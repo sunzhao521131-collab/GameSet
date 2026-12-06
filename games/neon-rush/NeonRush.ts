@@ -129,6 +129,10 @@ export class NeonRush implements GameModule {
   private readonly nitroBadge = document.createElement('div');
   private readonly shieldBadge = document.createElement('div');
   private readonly nitroButton = document.createElement('button');
+  private readonly steerPad = document.createElement('div');
+  private readonly steerLeftButton = document.createElement('button');
+  private readonly steerRightButton = document.createElement('button');
+  private readonly throttleButton = document.createElement('button');
   private readonly countdownEl = document.createElement('div');
   private readonly bannerEl = document.createElement('div');
   private readonly flashEl = document.createElement('div');
@@ -176,6 +180,17 @@ export class NeonRush implements GameModule {
   private shieldNeon!: THREE.MeshStandardMaterial;
   private nitroBeamMaterial!: THREE.SpriteMaterial;
   private shieldBeamMaterial!: THREE.SpriteMaterial;
+  private virtualSteerLeft = false;
+  private virtualSteerRight = false;
+  private virtualThrottle = false;
+  private readonly releaseVirtualControls = (): void => {
+    this.virtualSteerLeft = false;
+    this.virtualSteerRight = false;
+    this.virtualThrottle = false;
+    this.steerLeftButton.dataset.held = 'false';
+    this.steerRightButton.dataset.held = 'false';
+    this.throttleButton.dataset.held = 'false';
+  };
   private readonly unsubscribeResize: () => void;
   private readonly paintKeyHandler: (event: KeyboardEvent) => void;
 
@@ -250,6 +265,52 @@ export class NeonRush implements GameModule {
       this.nitroQueued = true;
     });
     ctx.hud.append(this.nitroButton);
+
+    this.steerPad.className = 'nr-steer';
+    this.steerLeftButton.className = 'nr-hold nr-steer-btn';
+    this.steerLeftButton.type = 'button';
+    this.steerLeftButton.textContent = '◀';
+    this.steerLeftButton.setAttribute('aria-label', '向左');
+    this.steerRightButton.className = 'nr-hold nr-steer-btn';
+    this.steerRightButton.type = 'button';
+    this.steerRightButton.textContent = '▶';
+    this.steerRightButton.setAttribute('aria-label', '向右');
+    this.steerPad.append(this.steerLeftButton, this.steerRightButton);
+
+    this.throttleButton.className = 'nr-hold nr-throttle';
+    this.throttleButton.type = 'button';
+    this.throttleButton.innerHTML = '油门<small>按住</small>';
+    this.throttleButton.setAttribute('aria-label', '按住加速');
+    ctx.hud.append(this.steerPad, this.throttleButton);
+
+    this.bindHold(
+      this.steerLeftButton,
+      () => {
+        this.virtualSteerLeft = true;
+      },
+      () => {
+        this.virtualSteerLeft = false;
+      },
+    );
+    this.bindHold(
+      this.steerRightButton,
+      () => {
+        this.virtualSteerRight = true;
+      },
+      () => {
+        this.virtualSteerRight = false;
+      },
+    );
+    this.bindHold(
+      this.throttleButton,
+      () => {
+        this.virtualThrottle = true;
+      },
+      () => {
+        this.virtualThrottle = false;
+      },
+    );
+    window.addEventListener('blur', this.releaseVirtualControls);
 
     this.scene.background = this.fogColor;
     this.scene.fog = new THREE.Fog(STAGE_FOG[0], 40, 280);
@@ -371,6 +432,7 @@ export class NeonRush implements GameModule {
   }
 
   onPause(): void {
+    this.releaseVirtualControls();
     this.sfx.pauseAmbient();
   }
 
@@ -421,9 +483,11 @@ export class NeonRush implements GameModule {
       1,
     );
 
-    const steer = input.pointer.down
-      ? -THREE.MathUtils.clamp(input.pointer.x, -1, 1)
-      : this.readSteering();
+    const steerButtons = this.virtualSteerLeft || this.virtualSteerRight;
+    const steer =
+      input.pointer.down && !steerButtons
+        ? -THREE.MathUtils.clamp(input.pointer.x, -1, 1)
+        : this.readSteering();
     this.lastSteer = steer;
     const steerSpeed = 14 - 4.5 * ratio;
     this.lateral += steer * steerSpeed * dt;
@@ -435,7 +499,9 @@ export class NeonRush implements GameModule {
     }
 
     const throttle =
-      started && !this.ended && (input.down('KeyW') || input.down('ArrowUp') || input.pointer.down);
+      started &&
+      !this.ended &&
+      (input.down('KeyW') || input.down('ArrowUp') || input.pointer.down || this.virtualThrottle);
 
     if ((input.pressed('Space') || this.nitroQueued) && this.nitro > 0 && started && !this.ended) {
       this.nitro -= 1;
@@ -510,14 +576,18 @@ export class NeonRush implements GameModule {
       if (root) disposeTree(root);
     }
     this.nitroButton.remove();
+    this.steerPad.remove();
+    this.throttleButton.remove();
     this.countdownEl.remove();
     this.bannerEl.remove();
     this.flashEl.remove();
+    window.removeEventListener('blur', this.releaseVirtualControls);
   }
 
   // —— 每局重置 ————————————————————————————————————————————————
 
   private resetRace(): void {
+    this.releaseVirtualControls();
     this.progress = START_DISTANCE;
     this.speed = 0;
     this.lateral = 0;
@@ -610,9 +680,32 @@ export class NeonRush implements GameModule {
   private readSteering(): number {
     const { input } = this.ctx;
     // 正数是向左（赛道的 lateral 正方向）
-    const left = input.down('KeyA') || input.down('ArrowLeft') ? 1 : 0;
-    const right = input.down('KeyD') || input.down('ArrowRight') ? -1 : 0;
-    return left + right;
+    const left =
+      input.down('KeyA') || input.down('ArrowLeft') || this.virtualSteerLeft ? 1 : 0;
+    const right =
+      input.down('KeyD') || input.down('ArrowRight') || this.virtualSteerRight ? 1 : 0;
+    return left - right;
+  }
+
+  /** 按住式虚拟按键：按下持续生效，抬起、取消或丢失指针捕获时释放 */
+  private bindHold(button: HTMLButtonElement, onDown: () => void, onUp: () => void): void {
+    button.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      try {
+        button.setPointerCapture(event.pointerId);
+      } catch {
+        // 个别浏览器不支持指针捕获，pointerup 依然会触发
+      }
+      button.dataset.held = 'true';
+      onDown();
+    });
+    const release = (): void => {
+      button.dataset.held = 'false';
+      onUp();
+    };
+    button.addEventListener('pointerup', release);
+    button.addEventListener('pointercancel', release);
+    button.addEventListener('lostpointercapture', release);
   }
 
   private placePlayer(time: number, ratio: number): void {
@@ -716,6 +809,11 @@ export class NeonRush implements GameModule {
         opponent.progress += opponent.speed * dt;
       }
       this.placeOpponent(opponent);
+      // 贴到镜头里的对手会穿帮，直接藏掉；正常跟车不受影响
+      if (!opponent.isBoss) {
+        opponent.holder.visible =
+          opponent.holder.position.distanceTo(this.camera.position) > 6.2;
+      }
 
       if (!opponent.isBoss && !this.ended && this.bumpCooldown <= 0) {
         if (
@@ -1181,6 +1279,13 @@ export class NeonRush implements GameModule {
       metalness: 0.3,
       roughness: 0.3,
     });
+    const hammerStripe = new THREE.MeshStandardMaterial({
+      color: 0x231a10,
+      emissive: 0xffd9a0,
+      emissiveIntensity: 1.8,
+      metalness: 0.2,
+      roughness: 0.45,
+    });
     const spikeNeon = new THREE.MeshStandardMaterial({
       color: 0x140609,
       emissive: 0xff3b3b,
@@ -1228,6 +1333,7 @@ export class NeonRush implements GameModule {
     this.disposables.push(
       darkMetal,
       hammerNeon,
+      hammerStripe,
       spikeNeon,
       turbineNeon,
       turbineCore,
@@ -1253,7 +1359,7 @@ export class NeonRush implements GameModule {
       [new THREE.BoxGeometry(0.18, 0.1, 0.18), placePart(0, 1.92, 0)],
     ]);
     const hammerSwingDark = mergedGeometry([
-      [new THREE.BoxGeometry(6.2, 0.28, 0.38), placePart(3.15, 0, 0)],
+      [new THREE.BoxGeometry(6.2, 0.34, 0.46), placePart(3.15, 0, 0)],
       [new THREE.CylinderGeometry(0.3, 0.3, 0.9, 12), placePart(0, 0, 0, 0, 0, Math.PI / 2)],
       [new THREE.BoxGeometry(0.8, 0.5, 0.56), placePart(-0.55, 0, 0)],
       [new THREE.BoxGeometry(1.2, 1.1, 1.34), placePart(6.05, -0.16, 0)],
@@ -1261,6 +1367,15 @@ export class NeonRush implements GameModule {
       [new THREE.CylinderGeometry(0.52, 0.52, 0.14, 18), placePart(6.05, -0.16, -0.72, Math.PI / 2)],
       [new THREE.CylinderGeometry(0.07, 0.07, 2.6, 8), placePart(2.1, 0.26, 0, 0, 0, Math.PI / 2)],
     ]);
+    // 横臂上的暖白警示环，和粉色霓虹交替，远处一眼看出是危险机械
+    const hammerSwingStripe = mergedGeometry(
+      [0.8, 1.7, 2.6, 3.5, 4.4, 5.3].map(
+        (x): readonly [THREE.BufferGeometry, THREE.Matrix4] => [
+          new THREE.BoxGeometry(0.3, 0.52, 0.62),
+          placePart(x, 0, 0),
+        ],
+      ),
+    );
     const hammerSwingNeon = mergedGeometry([
       [new THREE.BoxGeometry(5.4, 0.05, 0.05), placePart(3.0, 0.16, 0.2)],
       [new THREE.BoxGeometry(5.4, 0.05, 0.05), placePart(3.0, 0.16, -0.2)],
@@ -1289,6 +1404,7 @@ export class NeonRush implements GameModule {
       hammerBaseDark,
       hammerBaseNeon,
       hammerSwingDark,
+      hammerSwingStripe,
       hammerSwingNeon,
       hammerDecalGeometry,
     );
@@ -1300,13 +1416,14 @@ export class NeonRush implements GameModule {
       const base = new THREE.Mesh(hammerBaseDark, darkMetal);
       const baseLights = new THREE.Mesh(hammerBaseNeon, hammerNeon);
       const arm = new THREE.Mesh(hammerSwingDark, darkMetal);
+      const stripes = new THREE.Mesh(hammerSwingStripe, hammerStripe);
       const armLights = new THREE.Mesh(hammerSwingNeon, hammerNeon);
       const decal = new THREE.Mesh(hammerDecalGeometry, hammerRingMaterial);
       decal.rotation.x = -Math.PI / 2;
       decal.position.y = 0.04;
       const glow = makeGlow(this.disposables, this.glowTexture, 0xff2d78, 3.0, 2.0);
       glow.position.set(6.05, -0.16, 0);
-      pivot.add(arm, armLights, glow);
+      pivot.add(arm, stripes, armLights, glow);
       group.add(base, baseLights, decal, pivot);
       group.visible = false;
       this.scene.add(group);

@@ -1,0 +1,117 @@
+/* 手机虚拟按键：左手转向、右手油门。桌面端隐藏，保留键鼠和拖动操作。 */
+
+.nr-steer,
+.nr-throttle {
+  display: none;
+}
+
+.nr-hold {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  border: 1px solid rgba(34, 211, 238, 0.62);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 32%, rgba(34, 211, 238, 0.3), rgba(6, 14, 30, 0.86));
+  box-shadow:
+    0 0 18px rgba(34, 211, 238, 0.24),
+    inset 0 0 18px rgba(34, 211, 238, 0.12);
+  color: #c9f7ff;
+  font: inherit;
+  font-weight: 800;
+  place-items: center;
+  cursor: pointer;
+  transform: scale(1);
+  transition:
+    transform 0.08s linear,
+    box-shadow 0.08s linear,
+    background 0.08s linear;
+}
+
+.nr-hold small {
+  display: block;
+  margin-top: 2px;
+  color: #7dd3fc;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.nr-hold[data-held='true'] {
+  border-color: rgba(174, 247, 255, 0.95);
+  background: radial-gradient(circle at 50% 32%, rgba(34, 211, 238, 0.62), rgba(8, 20, 42, 0.92));
+  box-shadow:
+    0 0 30px rgba(34, 211, 238, 0.55),
+    inset 0 0 24px rgba(34, 211, 238, 0.28);
+  transform: scale(0.94);
+}
+
+@media (pointer: coarse) {
+  .nr-steer {
+    position: fixed;
+    left: calc(16px + env(safe-area-inset-left));
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    display: flex;
+    gap: 12px;
+  }
+
+  .nr-steer-btn {
+    display: grid;
+    place-items: center;
+    width: 68px;
+    height: 68px;
+    font-size: 26px;
+    line-height: 1;
+  }
+
+  .nr-throttle {
+    position: fixed;
+    right: calc(18px + env(safe-area-inset-right));
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    display: grid;
+    width: 88px;
+    height: 88px;
+    font-size: 15px;
+  }
+
+  .nr-nitro {
+    right: calc(28px + env(safe-area-inset-right));
+    bottom: calc(124px + env(safe-area-inset-bottom));
+    width: 66px;
+    height: 66px;
+  }
+
+  .nr-nitro small {
+    display: none;
+  }
+}
+
+/* 手机横屏：压低按钮高度，给路面留视野 */
+@media (pointer: coarse) and (max-height: 500px) {
+  .nr-steer {
+    left: calc(12px + env(safe-area-inset-left));
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+
+  .nr-steer-btn {
+    width: 58px;
+    height: 58px;
+    font-size: 22px;
+  }
+
+  .nr-throttle {
+    right: calc(14px + env(safe-area-inset-right));
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    width: 74px;
+    height: 74px;
+    font-size: 13px;
+  }
+
+  .nr-nitro {
+    right: calc(20px + env(safe-area-inset-right));
+    bottom: calc(98px + env(safe-area-inset-bottom));
+    width: 58px;
+    height: 58px;
+  }
+}

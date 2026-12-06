@@ -47,6 +47,7 @@ export class City {
     this.buildBillboards();
     this.flyingMesh = this.buildFlyingCars();
     this.buildRings();
+    this.buildLanterns();
 
     this.skyTexture = makeSkyTexture();
     const skyGeometry = new THREE.SphereGeometry(230, 32, 20);
@@ -266,6 +267,130 @@ export class City {
       this.rings.push({ mesh, speed: 0.2 + Math.random() * 0.3 });
     }
   }
+
+  /** 护栏上的红灯笼路灯：暖色点缀，让赛博街景不只靠冷色霓虹 */
+  private buildLanterns(): void {
+    const postMatrices: THREE.Matrix4[] = [];
+    const armMatrices: THREE.Matrix4[] = [];
+    const lanternMatrices: THREE.Matrix4[] = [];
+    const glowPositions: number[] = [];
+    const glowColors: number[] = [];
+    const palette = [0xff3b30, 0xff6a2a, 0xffb347];
+    const color = new THREE.Color();
+    const dummy = new THREE.Object3D();
+    const lanternDummy = new THREE.Object3D();
+    const offset = new THREE.Vector3();
+
+    for (let distance = 42; distance < this.track.length - 30; distance += 84) {
+      const frame = this.track.frameAt(distance);
+      this.roadBasis(distance);
+      for (const side of [-1, 1]) {
+        const lateral = side * (ROAD_HALF + 0.45);
+        dummy.position
+          .copy(frame.point)
+          .addScaledVector(frame.side, lateral)
+          .addScaledVector(frame.up, 0.9);
+        dummy.quaternion.setFromRotationMatrix(this.basis);
+        if (side > 0) dummy.rotateY(Math.PI);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        postMatrices.push(dummy.matrix.clone());
+        armMatrices.push(dummy.matrix.clone());
+
+        offset.set(1.32, 3.62, 0).applyQuaternion(dummy.quaternion).add(dummy.position);
+        lanternDummy.position.copy(offset);
+        lanternDummy.quaternion.copy(dummy.quaternion);
+        lanternDummy.scale.set(1, 1.25, 1);
+        lanternDummy.updateMatrix();
+        lanternMatrices.push(lanternDummy.matrix.clone());
+
+        color.setHex(palette[lanternMatrices.length % palette.length]);
+        glowPositions.push(offset.x, offset.y, offset.z);
+        glowColors.push(color.r, color.g, color.b);
+      }
+    }
+
+    const count = postMatrices.length;
+    if (count === 0) return;
+
+    const postGeometry = new THREE.CylinderGeometry(0.06, 0.1, 4.2, 6);
+    postGeometry.translate(0, 2.1, 0);
+    const armGeometry = new THREE.BoxGeometry(1.7, 0.07, 0.07);
+    armGeometry.translate(0.72, 4.15, 0);
+    const lanternGeometry = new THREE.SphereGeometry(0.27, 10, 8);
+    const postMaterial = new THREE.MeshStandardMaterial({
+      color: 0x241815,
+      metalness: 0.5,
+      roughness: 0.55,
+    });
+    const lanternMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+
+    const posts = new THREE.InstancedMesh(postGeometry, postMaterial, count);
+    const arms = new THREE.InstancedMesh(armGeometry, postMaterial, count);
+    const lanterns = new THREE.InstancedMesh(lanternGeometry, lanternMaterial, count);
+    for (let i = 0; i < count; i++) {
+      posts.setMatrixAt(i, postMatrices[i]);
+      arms.setMatrixAt(i, armMatrices[i]);
+      lanterns.setMatrixAt(i, lanternMatrices[i]);
+      lanterns.setColorAt(i, new THREE.Color(palette[i % palette.length]));
+    }
+    posts.instanceMatrix.needsUpdate = true;
+    arms.instanceMatrix.needsUpdate = true;
+    lanterns.instanceMatrix.needsUpdate = true;
+    if (lanterns.instanceColor) lanterns.instanceColor.needsUpdate = true;
+    posts.frustumCulled = false;
+    arms.frustumCulled = false;
+    lanterns.frustumCulled = false;
+    this.group.add(posts, arms, lanterns);
+
+    const glowTexture = makeLanternGlowTexture();
+    const glowGeometry = new THREE.BufferGeometry();
+    glowGeometry.setAttribute('position', new THREE.Float32BufferAttribute(glowPositions, 3));
+    glowGeometry.setAttribute('color', new THREE.Float32BufferAttribute(glowColors, 3));
+    const glowMaterial = new THREE.PointsMaterial({
+      map: glowTexture,
+      size: 1.5,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const glow = new THREE.Points(glowGeometry, glowMaterial);
+    glow.frustumCulled = false;
+    this.group.add(glow);
+
+    this.disposables.push(
+      postGeometry,
+      armGeometry,
+      lanternGeometry,
+      postMaterial,
+      lanternMaterial,
+      glowTexture,
+      glowGeometry,
+      glowMaterial,
+    );
+  }
+}
+
+/** 灯笼的暖色光晕贴图 */
+function makeLanternGlowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const gradient = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+    gradient.addColorStop(0, 'rgba(255, 235, 200, 1)');
+    gradient.addColorStop(0.35, 'rgba(255, 120, 70, 0.55)');
+    gradient.addColorStop(1, 'rgba(255, 60, 40, 0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 /** 楼体贴图：暗楼体 + 亮着的赛博朋克窗户 */

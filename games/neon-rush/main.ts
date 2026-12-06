@@ -1,4 +1,5 @@
 import './style.css';
+import './controls.css';
 import { mountGame } from '@/mountGame';
 import meta from './game.json';
 import { NeonRush } from './NeonRush';
