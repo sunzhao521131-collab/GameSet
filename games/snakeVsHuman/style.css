@@ -18,7 +18,8 @@
   margin-top: max(0px, calc(env(safe-area-inset-top) - 24px));
 }
 
-.sv-hud-side:first-child {
+/* 左栏。不能用 :first-child 选它：叠在 HUD 里的特效画布排在更前面 */
+.sv-hud-side:not(.sv-hud-right) {
   margin-left: env(safe-area-inset-left);
 }
 
@@ -87,7 +88,8 @@
 
 .sv-stage {
   position: absolute;
-  top: -4px;
+  /* 和下面两栏一样，刘海有多高就让多少（见 .sv-hud-side 的 margin-top） */
+  top: calc(-4px + max(0px, calc(env(safe-area-inset-top) - 24px)));
   left: 50%;
   transform: translateX(-50%);
   text-align: center;
