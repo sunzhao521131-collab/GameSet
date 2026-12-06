@@ -164,3 +164,12 @@
   background: linear-gradient(180deg, rgba(3, 5, 12, 0.94), rgba(3, 5, 12, 0.62) 55%, rgba(3, 5, 12, 0));
   pointer-events: none;
 }
+
+/* 撞击时屏幕边缘闪红；透明度由游戏循环写入 */
+.nr-flash {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 45, 120, 0) 42%, rgba(255, 45, 120, 0.62) 100%);
+}

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createStat, type Stat } from '@/Overlay';
 import type { GameContext, GameModule } from '@/mountGame';
 import { Sfx } from './Sfx';
 import { City } from './City';
+import { SparkField } from './Effects';
 import { ROAD_HALF, Track } from './Track';
 
 /** 起跑线离赛道起点留出的距离，让镜头有地方站 */
@@ -75,6 +77,7 @@ interface Spike {
 interface Turbine {
   readonly group: THREE.Group;
   readonly blades: THREE.Object3D;
+  readonly halo: THREE.Object3D;
   progress: number;
   lateral: number;
   active: boolean;
@@ -92,8 +95,12 @@ interface Pad {
 interface Pickup {
   readonly group: THREE.Group;
   readonly spin: THREE.Object3D;
+  readonly nitroOrbit: THREE.Object3D;
+  readonly shieldOrbit: THREE.Object3D;
   readonly nitroMesh: THREE.Object3D;
   readonly shieldMesh: THREE.Object3D;
+  readonly nitroMarker: THREE.Object3D;
+  readonly shieldMarker: THREE.Object3D;
   kind: 'nitro' | 'shield';
   progress: number;
   lateral: number;
@@ -124,6 +131,7 @@ export class NeonRush implements GameModule {
   private readonly nitroButton = document.createElement('button');
   private readonly countdownEl = document.createElement('div');
   private readonly bannerEl = document.createElement('div');
+  private readonly flashEl = document.createElement('div');
   private readonly progressFill = document.createElement('div');
   private readonly fogColor = new THREE.Color(STAGE_FOG[0]);
 
@@ -151,11 +159,23 @@ export class NeonRush implements GameModule {
   private gateTemplate: THREE.Object3D | null = null;
   private bossTruckHolder: THREE.Group | null = null;
   private finishTrophy: THREE.Group | null = null;
-  private glowTexture: THREE.Texture | null = null;
+  private readonly glowTexture: THREE.Texture;
+  private readonly sparks: SparkField;
   private tailGlow: THREE.Sprite | null = null;
   private exhaustGlows: THREE.Sprite[] = [];
   private groundGlowMaterial: THREE.MeshBasicMaterial | null = null;
   private streakMaterial: THREE.LineBasicMaterial | null = null;
+  private hammerNeon!: THREE.MeshStandardMaterial;
+  private hammerRingMaterial!: THREE.MeshBasicMaterial;
+  private spikeNeon!: THREE.MeshStandardMaterial;
+  private turbineNeon!: THREE.MeshStandardMaterial;
+  private turbineCore!: THREE.MeshStandardMaterial;
+  private padArrowTexture!: THREE.CanvasTexture;
+  private padBeamMaterial!: THREE.SpriteMaterial;
+  private nitroNeon!: THREE.MeshStandardMaterial;
+  private shieldNeon!: THREE.MeshStandardMaterial;
+  private nitroBeamMaterial!: THREE.SpriteMaterial;
+  private shieldBeamMaterial!: THREE.SpriteMaterial;
   private readonly unsubscribeResize: () => void;
   private readonly paintKeyHandler: (event: KeyboardEvent) => void;
 
@@ -173,6 +193,7 @@ export class NeonRush implements GameModule {
   private boostTimer = 0;
   private invulnerable = 0;
   private shake = 0;
+  private flash = 0;
   private bumpCooldown = 0;
   private overtakeCooldown = 0;
   private countdown = COUNTDOWN;
@@ -200,6 +221,8 @@ export class NeonRush implements GameModule {
     const scrim = document.createElement('div');
     scrim.className = 'nr-scrim';
     ctx.hud.append(scrim);
+    this.flashEl.className = 'nr-flash';
+    ctx.hud.append(this.flashEl);
     ctx.hud.append(this.rankStat.root, this.speedStat.root, this.scoreStat.root);
 
     const badges = document.createElement('div');
@@ -253,6 +276,12 @@ export class NeonRush implements GameModule {
     this.playerGlow.position.set(0, 0.5, 0);
     this.playerGroup.add(this.playerGlow);
     this.scene.add(this.playerGroup);
+
+    this.glowTexture = makeGlowTexture();
+    this.disposables.push(this.glowTexture);
+    this.sparks = new SparkField(this.glowTexture, 260);
+    this.disposables.push(this.sparks);
+    this.scene.add(this.sparks.points);
 
     this.buildObstaclePools();
     this.buildPickupPools();
@@ -412,6 +441,13 @@ export class NeonRush implements GameModule {
       this.nitro -= 1;
       this.nitroTimer = 2.6;
       this.sfx.play('boost', 0.75);
+      this.sparks.burst(
+        this.track.positionAt(this.progress - 2.2, this.lateral, 0.75),
+        0x22d3ee,
+        18,
+        8,
+        0.55,
+      );
     }
     this.nitroQueued = false;
 
@@ -430,7 +466,10 @@ export class NeonRush implements GameModule {
     this.placePlayer(time, ratio);
     this.updateOpponents(dt);
     this.updateObstacles(dt, time);
-    this.updatePickups(dt);
+    this.updatePickups(dt, time);
+    this.sparks.update(dt);
+    this.flash = Math.max(0, this.flash - dt * 1.7);
+    this.flashEl.style.opacity = String(this.flash);
 
     for (const gate of this.gates) {
       gate.group.visible = Math.abs(gate.distance - this.progress) < 400;
@@ -473,6 +512,7 @@ export class NeonRush implements GameModule {
     this.nitroButton.remove();
     this.countdownEl.remove();
     this.bannerEl.remove();
+    this.flashEl.remove();
   }
 
   // —— 每局重置 ————————————————————————————————————————————————
@@ -491,6 +531,8 @@ export class NeonRush implements GameModule {
     this.boostTimer = 0;
     this.invulnerable = 0;
     this.shake = 0;
+    this.flash = 0;
+    this.flashEl.style.opacity = '0';
     this.bumpCooldown = 0;
     this.overtakeCooldown = 0;
     this.countdown = COUNTDOWN;
@@ -749,12 +791,20 @@ export class NeonRush implements GameModule {
       this.boss.speed = 24;
       this.showBanner('击败 Boss！+500', 2.2);
       this.sfx.play('overtake', 0.9);
+      this.sparks.burst(this.boss.holder.position.clone().setY(this.boss.holder.position.y + 1), 0xffd447, 28, 11, 0.75);
     }
   }
 
   // —— 障碍、道具与生成 ——————————————————————————————————————
 
   private updateObstacles(dt: number, time: number): void {
+    const beat = time * 4.2;
+    this.hammerNeon.emissiveIntensity = 2.8 + Math.sin(beat) * 0.5;
+    this.hammerRingMaterial.opacity = 0.13 + Math.sin(beat) * 0.05;
+    this.spikeNeon.emissiveIntensity = 1.8 + Math.sin(time * 5.6) * 0.45;
+    this.turbineNeon.emissiveIntensity = 2.3 + Math.sin(time * 3.3) * 0.4;
+    this.turbineCore.emissiveIntensity = 3.4 + Math.sin(time * 6.4) * 1.0;
+
     for (const hammer of this.hammers) {
       if (!hammer.active) continue;
       hammer.pivot.rotation.y = hammer.baseAngle + Math.sin(time * 1.35 + hammer.phase) * 0.85;
@@ -773,6 +823,7 @@ export class NeonRush implements GameModule {
     for (const turbine of this.turbines) {
       if (!turbine.active) continue;
       turbine.blades.rotation.z += dt * (5 + (this.progress - START_DISTANCE) / 800);
+      turbine.halo.rotation.z -= dt * 1.7;
       if (this.progress - turbine.progress > 30) {
         turbine.active = false;
         turbine.group.visible = false;
@@ -780,7 +831,14 @@ export class NeonRush implements GameModule {
     }
   }
 
-  private updatePickups(dt: number): void {
+  private updatePickups(dt: number, time: number): void {
+    this.nitroNeon.emissiveIntensity = 2.6 + Math.sin(time * 4.6) * 0.5;
+    this.shieldNeon.emissiveIntensity = 2.6 - Math.sin(time * 4.6) * 0.5;
+    this.nitroBeamMaterial.opacity = 0.84 + Math.sin(time * 3.4) * 0.12;
+    this.shieldBeamMaterial.opacity = 0.84 - Math.sin(time * 3.4) * 0.12;
+    this.padBeamMaterial.opacity = 0.9 + Math.sin(time * 3.8) * 0.1;
+    this.padArrowTexture.offset.y = (this.padArrowTexture.offset.y + dt * 1.3) % 1;
+
     for (const pad of this.pads) {
       if (!pad.active) continue;
       if (this.progress - pad.progress > 30) {
@@ -790,8 +848,10 @@ export class NeonRush implements GameModule {
     }
     for (const pickup of this.pickups) {
       if (!pickup.active) continue;
-      pickup.spin.rotation.y += dt * 2.2;
-      pickup.spin.position.y = 1.15 + Math.sin(this.progress * 0.1 + pickup.phase) * 0.12;
+      const orbit = pickup.kind === 'nitro' ? pickup.nitroOrbit : pickup.shieldOrbit;
+      orbit.rotation.y += dt * 2.1;
+      orbit.rotation.x = Math.sin(time * 1.4 + pickup.phase) * 0.4;
+      pickup.spin.position.y = 1.15 + Math.sin(time * 1.9 + pickup.phase) * 0.12;
       if (this.progress - pickup.progress > 30) {
         pickup.active = false;
         pickup.group.visible = false;
@@ -860,6 +920,7 @@ export class NeonRush implements GameModule {
         this.boostTimer = 1.6;
         this.bonus += 10;
         this.sfx.play('boost', 0.55);
+        this.sparks.burst(this.track.positionAt(pad.progress, pad.lateral, 0.35), 0x3dff9e, 18, 8, 0.5);
       }
     }
     for (const pickup of this.pickups) {
@@ -872,6 +933,13 @@ export class NeonRush implements GameModule {
         pickup.active = false;
         pickup.group.visible = false;
         this.bonus += 20;
+        this.sparks.burst(
+          this.track.positionAt(pickup.progress, pickup.lateral, 1.15),
+          pickup.kind === 'nitro' ? 0x22d3ee : 0x9a6bff,
+          22,
+          9,
+          0.6,
+        );
         if (pickup.kind === 'nitro') {
           this.nitro = Math.min(2, this.nitro + 1);
           this.sfx.play('pickup', 0.8);
@@ -891,12 +959,15 @@ export class NeonRush implements GameModule {
       this.shake = 0.4;
       this.sfx.play('shield', 0.9);
       this.showBanner('护盾挡下了一击', 1.1);
+      this.sparks.burst(this.track.positionAt(this.progress, this.lateral, 0.8), 0x9a6bff, 24, 10, 0.6);
       return;
     }
     this.speed = Math.min(this.speed, HIT_SPEED);
     this.invulnerable = 1.2;
     this.shake = 0.7;
+    this.flash = 0.62;
     this.sfx.play('hit', 0.9);
+    this.sparks.burst(this.track.positionAt(this.progress, this.lateral, 0.8), 0xff6b8a, 30, 12, 0.7);
   }
 
   private spawn(): void {
@@ -1002,6 +1073,8 @@ export class NeonRush implements GameModule {
     this.placeRoadObject(pickup.group, pickup.progress, lateral);
     pickup.nitroMesh.visible = kind === 'nitro';
     pickup.shieldMesh.visible = kind === 'shield';
+    pickup.nitroMarker.visible = kind === 'nitro';
+    pickup.shieldMarker.visible = kind === 'shield';
   }
 
   private placeRoadObject(group: THREE.Group, progress: number, lateral: number, height = 0.02): void {
@@ -1042,6 +1115,7 @@ export class NeonRush implements GameModule {
     this.score = Math.floor(RACE_DISTANCE / 10) + this.bonus;
     this.ctx.setScore(this.score);
     this.showBanner(place === 1 ? `冠军！+${placeBonus}` : `第 ${place} 名 · +${placeBonus}`, 3);
+    this.sparks.burst(this.track.positionAt(FINISH_DISTANCE, 0, 2.4), 0xffd447, 40, 12, 0.9);
     this.ctx.end();
   }
 
@@ -1095,29 +1169,145 @@ export class NeonRush implements GameModule {
   // —— 场景搭建 ————————————————————————————————————————————
 
   private buildObstaclePools(): void {
-    const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1b2440, metalness: 0.7, roughness: 0.4 });
-    const pinkNeon = new THREE.MeshStandardMaterial({
+    const darkMetal = new THREE.MeshStandardMaterial({
+      color: 0x151b2e,
+      metalness: 0.85,
+      roughness: 0.32,
+    });
+    const hammerNeon = new THREE.MeshStandardMaterial({
       color: 0x0b0b16,
       emissive: 0xff2d78,
       emissiveIntensity: 2.2,
-      roughness: 0.4,
+      metalness: 0.3,
+      roughness: 0.3,
     });
-    const barGeometry = new THREE.BoxGeometry(6.4, 0.28, 0.28);
-    const headGeometry = new THREE.BoxGeometry(0.9, 0.5, 0.6);
-    const postGeometry = new THREE.CylinderGeometry(0.18, 0.22, 1.1, 10);
-    this.disposables.push(darkMetal, pinkNeon, barGeometry, headGeometry, postGeometry);
+    const spikeNeon = new THREE.MeshStandardMaterial({
+      color: 0x140609,
+      emissive: 0xff3b3b,
+      emissiveIntensity: 1.8,
+      metalness: 0.25,
+      roughness: 0.35,
+    });
+    const turbineNeon = new THREE.MeshStandardMaterial({
+      color: 0x06141a,
+      emissive: 0x22d3ee,
+      emissiveIntensity: 2.3,
+      metalness: 0.3,
+      roughness: 0.3,
+    });
+    const turbineCore = new THREE.MeshStandardMaterial({
+      color: 0x0a1c22,
+      emissive: 0xc8f6ff,
+      emissiveIntensity: 3.4,
+      metalness: 0.1,
+      roughness: 0.2,
+    });
+    const hammerRingMaterial = new THREE.MeshBasicMaterial({
+      color: 0xff2d78,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const turbineRingMaterial = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.12,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    this.hammerNeon = hammerNeon;
+    this.hammerRingMaterial = hammerRingMaterial;
+    this.spikeNeon = spikeNeon;
+    this.turbineNeon = turbineNeon;
+    this.turbineCore = turbineCore;
+    this.disposables.push(
+      darkMetal,
+      hammerNeon,
+      spikeNeon,
+      turbineNeon,
+      turbineCore,
+      hammerRingMaterial,
+      turbineRingMaterial,
+    );
+
+    // 铁锤：带警示灯的旋转底座 + 液压横臂 + 双面锤头，地面画出挥击范围
+    const hammerBaseDark = mergedGeometry([
+      [new THREE.BoxGeometry(1.9, 0.16, 1.9), placePart(0, 0.08, 0)],
+      [new THREE.BoxGeometry(1.3, 0.26, 1.3), placePart(0, 0.3, 0)],
+      [new THREE.CylinderGeometry(0.24, 0.36, 1.0, 12), placePart(0, 0.93, 0)],
+      [new THREE.BoxGeometry(0.74, 0.72, 0.74), placePart(0, 1.5, 0)],
+    ]);
+    const hammerBaseNeon = mergedGeometry([
+      [new THREE.BoxGeometry(1.92, 0.06, 0.08), placePart(0, 0.15, 0.92)],
+      [new THREE.BoxGeometry(1.92, 0.06, 0.08), placePart(0, 0.15, -0.92)],
+      [new THREE.BoxGeometry(0.08, 0.06, 1.92), placePart(0.92, 0.15, 0)],
+      [new THREE.BoxGeometry(0.08, 0.06, 1.92), placePart(-0.92, 0.15, 0)],
+      [new THREE.TorusGeometry(0.33, 0.04, 6, 18), placePart(0, 0.62, 0, Math.PI / 2)],
+      [new THREE.BoxGeometry(0.07, 0.78, 0.07), placePart(0, 1.0, 0.3)],
+      [new THREE.BoxGeometry(0.07, 0.78, 0.07), placePart(0, 1.0, -0.3)],
+      [new THREE.BoxGeometry(0.18, 0.1, 0.18), placePart(0, 1.92, 0)],
+    ]);
+    const hammerSwingDark = mergedGeometry([
+      [new THREE.BoxGeometry(6.2, 0.28, 0.38), placePart(3.15, 0, 0)],
+      [new THREE.CylinderGeometry(0.3, 0.3, 0.9, 12), placePart(0, 0, 0, 0, 0, Math.PI / 2)],
+      [new THREE.BoxGeometry(0.8, 0.5, 0.56), placePart(-0.55, 0, 0)],
+      [new THREE.BoxGeometry(1.2, 1.1, 1.34), placePart(6.05, -0.16, 0)],
+      [new THREE.CylinderGeometry(0.52, 0.52, 0.14, 18), placePart(6.05, -0.16, 0.72, Math.PI / 2)],
+      [new THREE.CylinderGeometry(0.52, 0.52, 0.14, 18), placePart(6.05, -0.16, -0.72, Math.PI / 2)],
+      [new THREE.CylinderGeometry(0.07, 0.07, 2.6, 8), placePart(2.1, 0.26, 0, 0, 0, Math.PI / 2)],
+    ]);
+    const hammerSwingNeon = mergedGeometry([
+      [new THREE.BoxGeometry(5.4, 0.05, 0.05), placePart(3.0, 0.16, 0.2)],
+      [new THREE.BoxGeometry(5.4, 0.05, 0.05), placePart(3.0, 0.16, -0.2)],
+      [new THREE.BoxGeometry(0.07, 0.9, 0.9), placePart(6.68, -0.16, 0)],
+      // 锤头两个朝向玩家的面：霓虹矩形描边 + 中心块，近距离一眼看出是锤子
+      [new THREE.BoxGeometry(1.16, 0.12, 0.05), placePart(6.05, 0.36, 0.7)],
+      [new THREE.BoxGeometry(1.16, 0.12, 0.05), placePart(6.05, -0.68, 0.7)],
+      [new THREE.BoxGeometry(0.12, 1.04, 0.05), placePart(5.53, -0.16, 0.7)],
+      [new THREE.BoxGeometry(0.12, 1.04, 0.05), placePart(6.57, -0.16, 0.7)],
+      [new THREE.BoxGeometry(0.9, 0.14, 0.07), placePart(6.05, -0.16, 0.72)],
+      [new THREE.BoxGeometry(0.14, 0.86, 0.07), placePart(6.05, -0.16, 0.72)],
+      [new THREE.BoxGeometry(1.16, 0.12, 0.05), placePart(6.05, 0.36, -0.7)],
+      [new THREE.BoxGeometry(1.16, 0.12, 0.05), placePart(6.05, -0.68, -0.7)],
+      [new THREE.BoxGeometry(0.12, 1.04, 0.05), placePart(5.53, -0.16, -0.7)],
+      [new THREE.BoxGeometry(0.12, 1.04, 0.05), placePart(6.57, -0.16, -0.7)],
+      [new THREE.BoxGeometry(0.9, 0.14, 0.07), placePart(6.05, -0.16, -0.72)],
+      [new THREE.BoxGeometry(0.14, 0.86, 0.07), placePart(6.05, -0.16, -0.72)],
+      // 环绕锤头的霓虹腰带，侧视也能看出块头
+      [new THREE.BoxGeometry(1.36, 0.08, 0.08), placePart(6.05, 0.4, 0.65)],
+      [new THREE.BoxGeometry(1.36, 0.08, 0.08), placePart(6.05, 0.4, -0.65)],
+      [new THREE.BoxGeometry(1.36, 0.08, 0.08), placePart(6.05, -0.72, 0.65)],
+      [new THREE.BoxGeometry(1.36, 0.08, 0.08), placePart(6.05, -0.72, -0.65)],
+    ]);
+    const hammerDecalGeometry = new THREE.RingGeometry(5.4, 6.7, 48);
+    this.disposables.push(
+      hammerBaseDark,
+      hammerBaseNeon,
+      hammerSwingDark,
+      hammerSwingNeon,
+      hammerDecalGeometry,
+    );
 
     for (let i = 0; i < 8; i++) {
       const group = new THREE.Group();
       const pivot = new THREE.Group();
-      const post = new THREE.Mesh(postGeometry, darkMetal);
-      post.position.y = 0.55;
-      const bar = new THREE.Mesh(barGeometry, darkMetal);
-      bar.position.set(3.2, 1.15, 0);
-      const head = new THREE.Mesh(headGeometry, pinkNeon);
-      head.position.set(6.2, 1.15, 0);
-      pivot.add(bar, head);
-      group.add(post, pivot);
+      pivot.position.y = 1.5;
+      const base = new THREE.Mesh(hammerBaseDark, darkMetal);
+      const baseLights = new THREE.Mesh(hammerBaseNeon, hammerNeon);
+      const arm = new THREE.Mesh(hammerSwingDark, darkMetal);
+      const armLights = new THREE.Mesh(hammerSwingNeon, hammerNeon);
+      const decal = new THREE.Mesh(hammerDecalGeometry, hammerRingMaterial);
+      decal.rotation.x = -Math.PI / 2;
+      decal.position.y = 0.04;
+      const glow = makeGlow(this.disposables, this.glowTexture, 0xff2d78, 3.0, 2.0);
+      glow.position.set(6.05, -0.16, 0);
+      pivot.add(arm, armLights, glow);
+      group.add(base, baseLights, decal, pivot);
       group.visible = false;
       this.scene.add(group);
       this.hammers.push({
@@ -1132,126 +1322,333 @@ export class NeonRush implements GameModule {
       });
     }
 
-    const spikeMaterial = new THREE.MeshStandardMaterial({
-      color: 0x11131f,
-      emissive: 0xff3d3d,
-      emissiveIntensity: 0.7,
-      metalness: 0.5,
-      roughness: 0.5,
-    });
-    const spikeGeometry = new THREE.ConeGeometry(0.26, 0.8, 6);
-    this.disposables.push(spikeMaterial, spikeGeometry);
+    // 尖刺条：整排底板 + 交错钢刺，刺尖发红光
+    const spikeParts: Array<readonly [THREE.BufferGeometry, THREE.Matrix4]> = [
+      [new THREE.BoxGeometry(3.2, 0.16, 1.9), placePart(0, 0.08, 0)],
+    ];
+    const spikeTipParts: Array<readonly [THREE.BufferGeometry, THREE.Matrix4]> = [
+      [new THREE.BoxGeometry(3.24, 0.05, 0.08), placePart(0, 0.17, 0.94)],
+      [new THREE.BoxGeometry(3.24, 0.05, 0.08), placePart(0, 0.17, -0.94)],
+    ];
+    for (let k = 0; k < 7; k++) {
+      const x = -1.35 + k * 0.45;
+      const z = k % 2 === 0 ? 0.28 : -0.28;
+      spikeParts.push([new THREE.ConeGeometry(0.2, 0.92, 6), placePart(x, 0.62, z)]);
+      spikeTipParts.push([new THREE.ConeGeometry(0.085, 0.3, 6), placePart(x, 1.1, z)]);
+    }
+    const spikeBodyGeometry = mergedGeometry(spikeParts);
+    const spikeTipGeometry = mergedGeometry(spikeTipParts);
+    this.disposables.push(spikeBodyGeometry, spikeTipGeometry);
+
     for (let i = 0; i < 10; i++) {
       const group = new THREE.Group();
-      for (let k = -2; k <= 2; k++) {
-        const cone = new THREE.Mesh(spikeGeometry, spikeMaterial);
-        cone.position.set(k * 0.46, 0.4, (k % 2) * 0.3);
-        cone.castShadow = true;
-        group.add(cone);
-      }
+      const body = new THREE.Mesh(spikeBodyGeometry, darkMetal);
+      const tips = new THREE.Mesh(spikeTipGeometry, spikeNeon);
+      const glow = makeGlow(this.disposables, this.glowTexture, 0xff3b3b, 2.4, 1.2);
+      glow.position.y = 0.7;
+      group.add(body, tips, glow);
       group.visible = false;
       this.scene.add(group);
       this.spikes.push({ group, progress: 0, lateral: 0, active: false, hit: false });
     }
 
-    const turbineBody = new THREE.MeshStandardMaterial({ color: 0x1b2440, metalness: 0.8, roughness: 0.35 });
-    const turbineNeon = new THREE.MeshStandardMaterial({
-      color: 0x0b0b16,
-      emissive: 0x22d3ee,
-      emissiveIntensity: 2.2,
-      roughness: 0.4,
-    });
-    const ringGeometry = new THREE.TorusGeometry(0.95, 0.12, 8, 24);
-    const bladeGeometry = new THREE.BoxGeometry(0.16, 1.7, 0.08);
-    const standGeometry = new THREE.CylinderGeometry(0.14, 0.2, 0.9, 8);
-    this.disposables.push(turbineBody, turbineNeon, ringGeometry, bladeGeometry, standGeometry);
+    // 涡轮：立式支架 + 外圈光轮 + 六叶扭曲扇叶 + 发光轮毂，地面警示圈
+    const turbineBaseGeometry = mergedGeometry([
+      [new THREE.BoxGeometry(1.9, 0.16, 1.3), placePart(0, 0.08, 0)],
+      [new THREE.BoxGeometry(1.1, 0.4, 0.8), placePart(0, 0.34, -0.05)],
+      [new THREE.CylinderGeometry(0.15, 0.22, 1.0, 10), placePart(0, 0.98, -0.3)],
+      [new THREE.CylinderGeometry(0.1, 0.1, 0.5, 10), placePart(0, 1.55, -0.05, Math.PI / 2)],
+    ]);
+    const haloParts: Array<readonly [THREE.BufferGeometry, THREE.Matrix4]> = [
+      [new THREE.TorusGeometry(1.02, 0.07, 8, 28), placePart(0, 0, 0)],
+    ];
+    for (let k = 0; k < 4; k++) {
+      const angle = (k * Math.PI) / 2;
+      haloParts.push([
+        new THREE.BoxGeometry(0.16, 0.26, 0.1),
+        placePart(Math.cos(angle) * 1.02, Math.sin(angle) * 1.02, 0, 0, 0, angle),
+      ]);
+    }
+    const turbineHaloGeometry = mergedGeometry(haloParts);
+    const rotorParts: Array<readonly [THREE.BufferGeometry, THREE.Matrix4]> = [
+      [new THREE.CylinderGeometry(0.24, 0.24, 0.34, 14), placePart(0, 0, 0, Math.PI / 2)],
+    ];
+    for (let k = 0; k < 6; k++) {
+      const matrix = new THREE.Matrix4().makeRotationZ((k * Math.PI) / 3);
+      matrix.multiply(new THREE.Matrix4().makeRotationY(0.55));
+      matrix.multiply(new THREE.Matrix4().makeTranslation(0, 0.62, 0));
+      rotorParts.push([new THREE.BoxGeometry(0.32, 1.0, 0.06), matrix]);
+    }
+    const turbineRotorGeometry = mergedGeometry(rotorParts);
+    const turbineCoreGeometry = mergedGeometry([
+      [new THREE.CylinderGeometry(0.11, 0.11, 0.38, 12), placePart(0, 0, 0.02, Math.PI / 2)],
+      [new THREE.TorusGeometry(0.3, 0.03, 6, 20), placePart(0, 0, 0.18)],
+    ]);
+    const turbineDecalGeometry = new THREE.RingGeometry(1.15, 1.55, 40);
+    this.disposables.push(
+      turbineBaseGeometry,
+      turbineHaloGeometry,
+      turbineRotorGeometry,
+      turbineCoreGeometry,
+      turbineDecalGeometry,
+    );
+
     for (let i = 0; i < 8; i++) {
       const group = new THREE.Group();
-      const ring = new THREE.Mesh(ringGeometry, turbineNeon);
-      ring.position.y = 1.15;
+      const stand = new THREE.Mesh(turbineBaseGeometry, darkMetal);
+      const halo = new THREE.Group();
+      halo.position.set(0, 1.55, 0.15);
+      halo.add(new THREE.Mesh(turbineHaloGeometry, turbineNeon));
       const blades = new THREE.Group();
-      for (let k = 0; k < 4; k++) {
-        const blade = new THREE.Mesh(bladeGeometry, turbineBody);
-        blade.rotation.z = (k * Math.PI) / 2;
-        blade.castShadow = true;
-        blades.add(blade);
-      }
-      blades.position.y = 1.15;
-      const stand = new THREE.Mesh(standGeometry, turbineBody);
-      stand.position.y = 0.45;
-      group.add(ring, blades, stand);
+      blades.position.copy(halo.position);
+      blades.add(
+        new THREE.Mesh(turbineRotorGeometry, darkMetal),
+        new THREE.Mesh(turbineCoreGeometry, turbineCore),
+      );
+      const decal = new THREE.Mesh(turbineDecalGeometry, turbineRingMaterial);
+      decal.rotation.x = -Math.PI / 2;
+      decal.position.y = 0.04;
+      const glow = makeGlow(this.disposables, this.glowTexture, 0x22d3ee, 3.0, 3.0);
+      glow.position.set(0, 1.55, 0.3);
+      group.add(stand, halo, blades, decal, glow);
       group.visible = false;
       this.scene.add(group);
-      this.turbines.push({ group, blades, progress: 0, lateral: 0, active: false, hit: false });
+      this.turbines.push({
+        group,
+        blades,
+        halo,
+        progress: 0,
+        lateral: 0,
+        active: false,
+        hit: false,
+      });
     }
   }
 
   private buildPickupPools(): void {
-    this.glowTexture = makeGlowTexture();
-    this.disposables.push(this.glowTexture);
+    const beamTexture = makeBeamTexture();
+    this.disposables.push(beamTexture);
+    this.padBeamMaterial = makeBeamMaterial(beamTexture, 0x3dff9e);
 
-    const arrowTexture = makeArrowTexture();
-    const padMaterial = new THREE.MeshBasicMaterial({
-      map: arrowTexture,
+    // 加速带：半透明发光边框 + 滚动箭头 + 两侧光轨 + 光柱
+    const padBaseTexture = makePadBaseTexture();
+    const padBaseMaterial = new THREE.MeshBasicMaterial({
+      map: padBaseTexture,
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
       toneMapped: false,
+      blending: THREE.AdditiveBlending,
     });
-    const padGeometry = new THREE.PlaneGeometry(2.8, 3.4);
-    this.disposables.push(arrowTexture, padMaterial, padGeometry);
+    const padBaseGeometry = new THREE.PlaneGeometry(3.0, 3.6);
+    this.padArrowTexture = makePadArrowTexture();
+    const padArrowMaterial = new THREE.MeshBasicMaterial({
+      map: this.padArrowTexture,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const padArrowGeometry = new THREE.PlaneGeometry(2.3, 3.0);
+    const padRailGeometry = mergedGeometry([
+      [new THREE.BoxGeometry(0.08, 0.06, 3.6), placePart(-1.46, 0.04, 0)],
+      [new THREE.BoxGeometry(0.08, 0.06, 3.6), placePart(1.46, 0.04, 0)],
+    ]);
+    const padRailMaterial = new THREE.MeshStandardMaterial({
+      color: 0x061a10,
+      emissive: 0x3dff9e,
+      emissiveIntensity: 2.4,
+      metalness: 0.2,
+      roughness: 0.35,
+    });
+    this.disposables.push(
+      padBaseTexture,
+      padBaseMaterial,
+      padBaseGeometry,
+      this.padArrowTexture,
+      padArrowMaterial,
+      padArrowGeometry,
+      padRailGeometry,
+      padRailMaterial,
+      this.padBeamMaterial,
+    );
+
     for (let i = 0; i < 5; i++) {
       const group = new THREE.Group();
-      const pad = new THREE.Mesh(padGeometry, padMaterial);
-      pad.rotation.x = -Math.PI / 2;
-      pad.position.y = 0.06;
-      group.add(pad);
+      const base = new THREE.Mesh(padBaseGeometry, padBaseMaterial);
+      base.rotation.x = -Math.PI / 2;
+      base.position.y = 0.03;
+      const arrows = new THREE.Mesh(padArrowGeometry, padArrowMaterial);
+      arrows.rotation.x = -Math.PI / 2;
+      arrows.position.y = 0.05;
+      const rails = new THREE.Mesh(padRailGeometry, padRailMaterial);
+      const beam = new THREE.Sprite(this.padBeamMaterial);
+      beam.scale.set(2.6, 7.4, 1);
+      beam.position.y = 3.0;
+      group.add(base, arrows, rails, beam);
       group.visible = false;
       this.scene.add(group);
       this.pads.push({ group, progress: 0, lateral: 0, active: false, used: false });
     }
 
-    const nitroMaterial = new THREE.MeshStandardMaterial({
-      color: 0x07222e,
+    // 氮气罐：金属瓶身 + 发光燃料环 + 三层全息轨道
+    const nitroShell = new THREE.MeshStandardMaterial({
+      color: 0x0e1a26,
+      metalness: 0.9,
+      roughness: 0.26,
+    });
+    this.nitroNeon = new THREE.MeshStandardMaterial({
+      color: 0x06141a,
       emissive: 0x22d3ee,
-      emissiveIntensity: 2,
-      metalness: 0.6,
+      emissiveIntensity: 2.6,
+      metalness: 0.2,
       roughness: 0.25,
     });
-    const shieldMaterial = new THREE.MeshStandardMaterial({
-      color: 0x140a2e,
-      emissive: 0x8a5cff,
-      emissiveIntensity: 2,
-      metalness: 0.6,
+    const shieldShell = new THREE.MeshStandardMaterial({
+      color: 0x140d2a,
+      metalness: 0.9,
+      roughness: 0.26,
+    });
+    this.shieldNeon = new THREE.MeshStandardMaterial({
+      color: 0x0b0720,
+      emissive: 0x9a6bff,
+      emissiveIntensity: 2.6,
+      metalness: 0.2,
       roughness: 0.25,
     });
-    const tankGeometry = new THREE.CylinderGeometry(0.28, 0.28, 0.86, 12);
-    const ringGeometry = new THREE.TorusGeometry(0.44, 0.05, 8, 20);
-    const shieldGeometry = new THREE.TorusGeometry(0.58, 0.1, 8, 24);
-    this.disposables.push(nitroMaterial, shieldMaterial, tankGeometry, ringGeometry, shieldGeometry);
+    this.nitroBeamMaterial = makeBeamMaterial(beamTexture, 0x22d3ee);
+    this.shieldBeamMaterial = makeBeamMaterial(beamTexture, 0x9a6bff);
+    this.disposables.push(
+      nitroShell,
+      this.nitroNeon,
+      shieldShell,
+      this.shieldNeon,
+      this.nitroBeamMaterial,
+      this.shieldBeamMaterial,
+    );
+
+    const nitroBodyGeometry = mergedGeometry([
+      [new THREE.CylinderGeometry(0.24, 0.24, 0.62, 14), placePart(0, 0, 0)],
+      [new THREE.CylinderGeometry(0.17, 0.24, 0.12, 14), placePart(0, 0.37, 0)],
+      [new THREE.CylinderGeometry(0.08, 0.08, 0.16, 8), placePart(0, 0.5, 0)],
+      [new THREE.CylinderGeometry(0.15, 0.15, 0.06, 10), placePart(0, 0.59, 0)],
+      [new THREE.CylinderGeometry(0.24, 0.19, 0.1, 14), placePart(0, -0.36, 0)],
+      [new THREE.ConeGeometry(0.09, 0.18, 8), placePart(0, -0.48, 0, Math.PI)],
+    ]);
+    const nitroGlowGeometry = mergedGeometry([
+      [new THREE.TorusGeometry(0.245, 0.028, 6, 20), placePart(0, 0.3, 0, Math.PI / 2)],
+      [new THREE.TorusGeometry(0.245, 0.028, 6, 20), placePart(0, -0.3, 0, Math.PI / 2)],
+      [new THREE.BoxGeometry(0.06, 0.46, 0.06), placePart(0.24, 0, 0)],
+      [new THREE.BoxGeometry(0.06, 0.46, 0.06), placePart(-0.24, 0, 0)],
+      [new THREE.BoxGeometry(0.06, 0.46, 0.06), placePart(0, 0, 0.24)],
+      [new THREE.BoxGeometry(0.06, 0.46, 0.06), placePart(0, 0, -0.24)],
+    ]);
+    const nitroOrbitGeometry = mergedGeometry([
+      [new THREE.TorusGeometry(0.5, 0.022, 4, 28), placePart(0, 0, 0)],
+      [new THREE.TorusGeometry(0.46, 0.018, 4, 24), placePart(0, 0, 0, Math.PI / 2)],
+      [new THREE.TorusGeometry(0.42, 0.016, 4, 24), placePart(0, 0, 0, 0, Math.PI / 2)],
+    ]);
+
+    // 护盾：六边形装甲板 + 发光徽记 + 会旋转的轨道光环
+    const shieldBodyGeometry = mergedGeometry([
+      [new THREE.CylinderGeometry(0.46, 0.46, 0.09, 6), placePart(0, 0, 0, Math.PI / 2)],
+      [new THREE.CylinderGeometry(0.3, 0.3, 0.1, 6), placePart(0, 0, 0.06, Math.PI / 2)],
+    ]);
+    const shieldEmblemGeometry = mergedGeometry([
+      [new THREE.TorusGeometry(0.36, 0.028, 4, 6), placePart(0, 0, 0.12)],
+      [new THREE.OctahedronGeometry(0.16, 0), placePart(0, 0, 0.14)],
+    ]);
+    const shieldOrbitGeometry = mergedGeometry([
+      [new THREE.TorusGeometry(0.6, 0.016, 4, 32), placePart(0, 0, 0, 0, Math.PI / 2)],
+      [new THREE.TorusGeometry(0.66, 0.014, 4, 40), placePart(0, 0, 0, Math.PI / 2)],
+    ]);
+    const markerGeometry = new THREE.RingGeometry(0.78, 1.02, 40);
+    const nitroMarkerMaterial = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.32,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const shieldMarkerMaterial = new THREE.MeshBasicMaterial({
+      color: 0x9a6bff,
+      transparent: true,
+      opacity: 0.32,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    this.disposables.push(
+      nitroBodyGeometry,
+      nitroGlowGeometry,
+      nitroOrbitGeometry,
+      shieldBodyGeometry,
+      shieldEmblemGeometry,
+      shieldOrbitGeometry,
+      markerGeometry,
+      nitroMarkerMaterial,
+      shieldMarkerMaterial,
+    );
 
     for (let i = 0; i < 6; i++) {
       const group = new THREE.Group();
       const spin = new THREE.Group();
+
       const nitro = new THREE.Group();
-      const tank = new THREE.Mesh(tankGeometry, nitroMaterial);
-      const ring = new THREE.Mesh(ringGeometry, nitroMaterial);
-      ring.rotation.x = Math.PI / 2;
-      nitro.add(tank, ring);
+      nitro.scale.setScalar(1.3);
+      const nitroOrbit = new THREE.Mesh(nitroOrbitGeometry, this.nitroNeon);
+      nitro.add(
+        new THREE.Mesh(nitroBodyGeometry, nitroShell),
+        new THREE.Mesh(nitroGlowGeometry, this.nitroNeon),
+        nitroOrbit,
+      );
+      const nitroGlow = makeGlow(this.disposables, this.glowTexture, 0x22d3ee, 2.2, 2.2);
+      nitro.add(nitroGlow);
+      const nitroBeam = new THREE.Sprite(this.nitroBeamMaterial);
+      nitroBeam.scale.set(1.8, 6.6, 1);
+      nitroBeam.position.y = 0.5;
+      nitro.add(nitroBeam);
+
       const shield = new THREE.Group();
-      const shieldRing = new THREE.Mesh(shieldGeometry, shieldMaterial);
-      shield.add(shieldRing);
+      shield.scale.setScalar(1.25);
+      const shieldOrbit = new THREE.Mesh(shieldOrbitGeometry, this.shieldNeon);
+      shield.add(
+        new THREE.Mesh(shieldBodyGeometry, shieldShell),
+        new THREE.Mesh(shieldEmblemGeometry, this.shieldNeon),
+        shieldOrbit,
+      );
+      const shieldGlow = makeGlow(this.disposables, this.glowTexture, 0x9a6bff, 2.2, 2.2);
+      shield.add(shieldGlow);
+      const shieldBeam = new THREE.Sprite(this.shieldBeamMaterial);
+      shieldBeam.scale.set(1.9, 6.8, 1);
+      shieldBeam.position.y = 0.5;
+      shield.add(shieldBeam);
+
+      const nitroMarker = new THREE.Mesh(markerGeometry, nitroMarkerMaterial);
+      nitroMarker.rotation.x = -Math.PI / 2;
+      nitroMarker.position.y = 0.07;
+      const shieldMarker = new THREE.Mesh(markerGeometry, shieldMarkerMaterial);
+      shieldMarker.rotation.x = -Math.PI / 2;
+      shieldMarker.position.y = 0.07;
+
       spin.add(nitro, shield);
       spin.position.y = 1.15;
-      group.add(spin);
-      this.addGlowChild(group, 0x8a5cff, 1.8, 1.0, 1.15);
+      group.add(spin, nitroMarker, shieldMarker);
       group.visible = false;
       this.scene.add(group);
       this.pickups.push({
         group,
         spin,
+        nitroOrbit,
+        shieldOrbit,
         nitroMesh: nitro,
         shieldMesh: shield,
+        nitroMarker,
+        shieldMarker,
         kind: 'nitro',
         progress: 0,
         lateral: 0,
@@ -1623,30 +2020,160 @@ function makeShadowTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-/** 绿色加速带：箭头指向画布下方，铺到路面上后正好指向前方 */
-function makeArrowTexture(): THREE.CanvasTexture {
+/** 把多个带变换的图元合成一个几何体，减少障碍物的 draw call */
+function mergedGeometry(
+  parts: ReadonlyArray<readonly [THREE.BufferGeometry, THREE.Matrix4]>,
+): THREE.BufferGeometry {
+  const geometries = parts.map(([source, matrix]) => {
+    // 八面体这类多面体是非索引几何体，和索引几何体混在一起无法合并
+    const geometry = source.index ? source.toNonIndexed() : source;
+    if (geometry !== source) source.dispose();
+    return geometry.applyMatrix4(matrix);
+  });
+  const merged = mergeGeometries(geometries, false);
+  for (const geometry of geometries) geometry.dispose();
+  if (!merged) throw new Error('障碍物几何体合并失败');
+  return merged;
+}
+
+/** 生成只含平移/旋转的矩阵，用来摆放待合并的图元 */
+function placePart(x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.Matrix4 {
+  return new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+    new THREE.Vector3(1, 1, 1),
+  );
+}
+
+/** 竖直光柱贴图：底亮顶淡、左右羽化，让道具和加速带远远就能看见 */
+function makeBeamTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 160;
+  canvas.width = 64;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.clearRect(0, 0, 128, 160);
+    const vertical = ctx.createLinearGradient(0, 256, 0, 0);
+    vertical.addColorStop(0, 'rgba(255,255,255,1)');
+    vertical.addColorStop(0.55, 'rgba(255,255,255,0.8)');
+    vertical.addColorStop(0.85, 'rgba(255,255,255,0.25)');
+    vertical.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = vertical;
+    ctx.fillRect(0, 0, 64, 256);
+    ctx.globalCompositeOperation = 'destination-in';
+    const horizontal = ctx.createLinearGradient(0, 0, 64, 0);
+    horizontal.addColorStop(0, 'rgba(0,0,0,0)');
+    horizontal.addColorStop(0.5, 'rgba(0,0,0,1)');
+    horizontal.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = horizontal;
+    ctx.fillRect(0, 0, 64, 256);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function makeBeamMaterial(texture: THREE.Texture, color: number): THREE.SpriteMaterial {
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    color,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  // 光柱要在霓虹路面和楼群里也能一眼看到，稍微过曝一点
+  material.color.multiplyScalar(1.7);
+  return material;
+}
+
+/** 加速带底板：半透明深色路面 + 荧光圆角边框和四角高亮 */
+function makePadBaseTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 256);
+    roundRectPath(ctx, 12, 12, 232, 232, 30);
+    ctx.fillStyle = 'rgba(3, 20, 12, 0.55)';
+    ctx.fill();
     ctx.strokeStyle = '#3dff9e';
-    ctx.lineWidth = 14;
-    ctx.lineJoin = 'miter';
-    ctx.lineCap = 'butt';
+    ctx.lineWidth = 8;
     ctx.shadowColor = '#3dff9e';
-    ctx.shadowBlur = 18;
-    for (let i = 0; i < 3; i++) {
-      const y = 12 + i * 48;
+    ctx.shadowBlur = 20;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    roundRectPath(ctx, 28, 28, 200, 200, 20);
+    ctx.strokeStyle = 'rgba(61, 255, 158, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(220, 255, 238, 0.95)';
+    ctx.lineWidth = 6;
+    const corners: ReadonlyArray<readonly [number, number, number, number]> = [
+      [12, 12, 1, 1],
+      [244, 12, -1, 1],
+      [12, 244, 1, -1],
+      [244, 244, -1, -1],
+    ];
+    for (const [x, y, sx, sy] of corners) {
       ctx.beginPath();
-      ctx.moveTo(16, y);
-      ctx.lineTo(64, y + 34);
-      ctx.lineTo(112, y);
+      ctx.moveTo(x, y + sy * 34);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x + sx * 34, y);
       ctx.stroke();
     }
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
+}
+
+/** 加速带箭头贴图：一格箭头，靠 texture.offset 向下滚动。箭头指向画布下方，铺到路面上后指向前方 */
+function makePadArrowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.strokeStyle = '#3dff9e';
+    ctx.lineWidth = 16;
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'round';
+    ctx.shadowColor = '#3dff9e';
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.moveTo(20, 30);
+    ctx.lineTo(64, 74);
+    ctx.lineTo(108, 30);
+    ctx.stroke();
+    ctx.shadowBlur = 6;
+    ctx.strokeStyle = 'rgba(224, 255, 240, 0.9)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1, 3);
+  return texture;
+}
+
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): void {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + width, y, x + width, y + height, radius);
+  ctx.arcTo(x + width, y + height, x, y + height, radius);
+  ctx.arcTo(x, y + height, x, y, radius);
+  ctx.arcTo(x, y, x + width, y, radius);
+  ctx.closePath();
 }
