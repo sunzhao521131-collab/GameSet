@@ -358,13 +358,14 @@ export class WaterSlide implements GameModule {
 
   private readSteering(): number {
     const { input } = this.ctx;
+    // lane 的正方向是滑道左侧（frame.side），输入的正方向是屏幕右侧，所以整体取反
     if (input.pointer.down) {
       if (this.coarsePointer) {
-        return THREE.MathUtils.clamp((input.pointer.x - this.touchAnchorX) * 2.6, -1, 1);
+        return THREE.MathUtils.clamp((this.touchAnchorX - input.pointer.x) * 2.6, -1, 1);
       }
-      return THREE.MathUtils.clamp(input.pointer.x * 1.5, -1, 1);
+      return THREE.MathUtils.clamp(-input.pointer.x * 1.5, -1, 1);
     }
-    return input.axisX();
+    return -input.axisX();
   }
 
   /** AI 简单但不太笨：会换道、偶尔跳跃，速度有小幅起伏 */
