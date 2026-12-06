@@ -1,0 +1,23 @@
+# snake-tail.forma — 蛇尾尖。
+#
+# 约定同 snake-segment.forma：原点在底面中心，前进方向 −y（three.js 的 +z），z 朝上。
+# 前端（−y 一侧）和蛇身一样宽，往后收成一个尖，放大之后总长 5.1。
+
+{{snakePalette}}
+
+belly = extrude2d([(-1.39, -1.09), (1.39, -1.09), (0.92, 1.2), (0.12, 3.02), (-0.12, 3.02), (-0.92, 1.2)], 0.0, 0.13)
+  | bevel(top_rim, 0.05)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_belly", color=cBelly, metallic=0.0, roughness=0.6)
+
+plate = extrude2d([(-1.25, -0.96), (1.25, -0.96), (0.8, 1.1), (0.1, 2.9), (-0.1, 2.9), (-0.8, 1.1)], 0.1, 0.46)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_scale_dark", color=cScaleDark, metallic=0.0, roughness=0.5)
+
+# 顶面是一个渐窄的斜面：上面一层轮廓是下面一层缩到 0.6 倍（绕点 (0, 0.3) 缩）
+crown = loft([
+    (0.44, [(-1.25, -0.96), (1.25, -0.96), (0.8, 1.1), (0.1, 2.9), (-0.1, 2.9), (-0.8, 1.1)]),
+    (0.86, [(-0.75, -0.5), (0.75, -0.5), (0.48, 0.78), (0.06, 1.86), (-0.06, 1.86), (-0.48, 0.78)])
+  ], segs=8)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_scale", color=cScale, metallic=0.0, roughness=0.45)

@@ -1,0 +1,21 @@
+# crate.forma — 木箱：浅色箱体外面钉一圈深色的边框（四根立柱 + 上下各四根横梁）。
+# 原点在底面中心。外形 1.9 × 1.9 × 1.9（边框比箱体凸出 0.05）。
+
+cWood = hex("#F29A4B")
+cWoodDark = hex("#C96F2E")
+
+body = box(1.8, 1.8, 1.8, z0=0)
+  | bevel(vertical, 0.06)
+  | mat("crate_wood", color=cWood, metallic=0.0, roughness=0.8)
+
+_post = box(0.3, 0.3, 1.9)
+_beam_x = box(1.9, 0.24, 0.24)
+_beam_y = box(0.24, 1.9, 0.24)
+# 以一根横梁为起点，其余的用 add(…, at=…) 摆到位。at 写的是 move(0, 0, 0.95) 之前的坐标
+frame = _beam_x
+  | move(0, 0.8, 0.8)
+  | add(_beam_x, at=[(0, -0.8, 0.8), (0, 0.8, -0.8), (0, -0.8, -0.8)])
+  | add(_beam_y, at=[(0.8, 0, 0.8), (-0.8, 0, 0.8), (0.8, 0, -0.8), (-0.8, 0, -0.8)])
+  | add(_post, at=[(0.8, 0.8, 0), (-0.8, 0.8, 0), (0.8, -0.8, 0), (-0.8, -0.8, 0)])
+  | move(0, 0, 0.95)
+  | mat("crate_frame", color=cWoodDark, metallic=0.0, roughness=0.8)

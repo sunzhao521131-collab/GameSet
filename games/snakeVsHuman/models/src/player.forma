@@ -1,0 +1,60 @@
+# player.forma — 站在圆台上的玩家：一个戴兜帽的小枪手。
+#
+# 约定：原点在脚底中心，面朝 −y（导出后是 three.js 的 +z，正好是 Object3D.lookAt 认定的"正面"），z 朝上。
+# 身高 2.1。枪口在 (0, -1.14, 1.16)，导出后是 (0, 1.16, 1.14)，游戏从那里出子弹。
+
+cJacket = hex("#F0552B")
+cPants = hex("#2C3E6B")
+cBoots = hex("#4A3222")
+cSkin = hex("#F7CBA5")
+cGun = hex("#343A46")
+cAccent = hex("#F6C744")
+
+# 左边做一只，mirror(x) 得到右边
+boots = box(0.3, 0.46, 0.2, at=(0.22, -0.03, 0.1))
+  | bevel(vertical, 0.05)
+  | mirror(x)
+  | mat("boots", color=cBoots, metallic=0.0, roughness=0.8)
+legs = cyl(0.15, 0.5, segs=6, at=(0.22, 0, 0.45))
+  | mirror(x)
+  | mat("pants", color=cPants, metallic=0.0, roughness=0.8)
+
+# 上衣：下摆宽、肩上窄的八棱台
+torso = cone(0.47, 0.36, 0.64, segs=8)
+  | move(0, 0, 1.02)
+  | mat("jacket", color=cJacket, metallic=0.0, roughness=0.75)
+
+# 兜帽包着的头，前脸露一块
+hood = sphere(0.46, segs=8)
+  | scale(1.0, 0.95, 0.92)
+  | move(0, 0, 1.68)
+  | mat("jacket", color=cJacket, metallic=0.0, roughness=0.75)
+face = sphere(0.3, segs=8)
+  | scale(1.0, 0.7, 0.82)
+  | move(0, -0.27, 1.62)
+  | mat("skin", color=cSkin, metallic=0.0, roughness=0.6)
+
+# 背上的能量罐，从上面看能分清前后
+tank = box(0.5, 0.26, 0.5, at=(0, 0.42, 1.05))
+  | bevel(vertical, 0.07)
+  | mat("tank", color=cAccent, metallic=0.2, roughness=0.4)
+
+# 两条胳膊往前伸，握着枪
+arm = cyl(0.11, 0.5, segs=6)
+  | rot(90, 0, 0)
+  | move(0.34, -0.02, 1.16)
+  | mirror(x)
+  | mat("jacket", color=cJacket, metallic=0.0, roughness=0.75)
+hands = sphere(0.12, segs=6)
+  | move(0.13, -0.5, 1.16)
+  | mirror(x)
+  | mat("skin", color=cSkin, metallic=0.0, roughness=0.6)
+
+# 枪身和枪管
+gun = box(0.22, 0.72, 0.24, at=(0, -0.55, 1.16))
+  | bevel(all, 0.04)
+  | mat("gun", color=cGun, metallic=0.3, roughness=0.45)
+barrel = cyl(0.07, 0.42, segs=6)
+  | rot(90, 0, 0)
+  | move(0, -0.93, 1.16)
+  | mat("barrel", color=cAccent, metallic=0.3, roughness=0.4)

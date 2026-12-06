@@ -1,0 +1,19 @@
+# tree.forma — 低面数的树：六棱柱树干 + 两大团树冠。
+# 原点在树干底面中心。高约 5.7，树冠宽约 4.2。游戏里用缩放做出大小不同的树。
+
+cBark = hex("#7A4B2A")
+cLeafDark = hex("#3E8E2C")
+cLeaf = hex("#5CB437")
+
+trunk = cyl(0.38, 1.9, segs=6, z0=0)
+  | mat("bark", color=cBark, metallic=0.0, roughness=0.9)
+
+# 下面一团大而扁，上面一团小的偏在一侧，轮廓才不会像个球
+canopy = sphere(2.1, segs=7)
+  | scale(1.0, 1.0, 0.82)
+  | move(0, 0, 3.2)
+  | mat("leaf_dark", color=cLeafDark, metallic=0.0, roughness=0.9)
+canopy_top = sphere(1.35, segs=6)
+  | scale(1.0, 1.0, 0.8)
+  | move(0.25, -0.1, 4.65)
+  | mat("leaf", color=cLeaf, metallic=0.0, roughness=0.9)

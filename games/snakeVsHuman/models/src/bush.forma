@@ -1,0 +1,14 @@
+# bush.forma — 灌木：两团贴地的绿球。
+# 原点在底面中心。宽约 3.1，高约 1.7。
+
+cLeafDark = hex("#3A8A2E")
+cLeaf = hex("#64BC3E")
+
+lobe = sphere(1.25, segs=7)
+  | scale(1.25, 1.05, 0.75)
+  | move(0, 0, 0.55)
+  | mat("leaf_dark", color=cLeafDark, metallic=0.0, roughness=0.9)
+lobe_top = sphere(0.8, segs=6)
+  | scale(1.1, 1.0, 0.7)
+  | move(0.75, 0.35, 1.05)
+  | mat("leaf", color=cLeaf, metallic=0.0, roughness=0.9)

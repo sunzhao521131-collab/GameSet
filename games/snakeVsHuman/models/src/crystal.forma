@@ -1,0 +1,7 @@
+# crystal.forma — 蓝色水晶：六棱的双锥。打坏蛇节后掉落的资源之一。
+# 原点在底面中心。高 1.7，最宽处 1.0。
+
+cCrystal = hex("#46D6F5")
+
+crystal = revolve([(0, 0), (0.5, 0.4), (0.36, 1.15), (0, 1.7)], segs=6)
+  | mat("crystal", color=cCrystal, metallic=0.1, roughness=0.15)

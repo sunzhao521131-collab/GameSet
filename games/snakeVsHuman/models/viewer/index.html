@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>snakeVsHuman 模型预览 · GameSet</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #0b1020;
+        font-family: system-ui, 'Microsoft YaHei', sans-serif;
+      }
+      #app {
+        position: fixed;
+        inset: 0;
+      }
+      #toolbar {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: rgb(11 16 32 / 78%);
+        color: #dfe6ff;
+        font-size: 14px;
+      }
+      #toolbar button {
+        padding: 5px 12px;
+        border: 0;
+        border-radius: 999px;
+        background: rgb(255 255 255 / 12%);
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      #toolbar button.active {
+        background: #009cff;
+        color: #fff;
+      }
+      #toolbar span {
+        margin-left: 6px;
+        opacity: 0.7;
+      }
+      #status {
+        position: fixed;
+        left: 12px;
+        bottom: 12px;
+        margin: 0;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: rgb(11 16 32 / 78%);
+        color: #dfe6ff;
+        font: 12px/1.6 Consolas, monospace;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="toolbar">
+      <button type="button" data-mode="stage" class="active">场景</button>
+      <button type="button" data-mode="shelf">素材</button>
+      <button type="button" id="reset">回到初始视角</button>
+      <span>左键拖动旋转 · 滚轮缩放 · 右键平移</span>
+    </div>
+    <pre id="status">正在加载模型…</pre>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

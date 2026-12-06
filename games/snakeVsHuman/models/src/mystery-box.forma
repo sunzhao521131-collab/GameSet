@@ -1,0 +1,34 @@
+# mystery-box.forma — 蛇身里夹着的"？"宝箱：夹在两节蛇身之间随蛇移动，打坏有奖励。
+#
+# 约定同 snake-segment.forma：原点在底面中心，前进方向 −y（three.js 的 +z），z 朝上。
+# 和一节蛇身差不多大：放大之后宽 3.3、长 2.5、高 1.6。
+# 箱盖上的"？"从游戏的俯视镜头读得正：这个模型导出之后，画面的上方就是它的"上"。
+
+{{snakePalette}}
+
+cBox = hex("#D844E8")
+cLid = hex("#8A3BE0")
+cMark = hex("#FFFFFF")
+
+# 和蛇身一样的八边形板，这里直接写坐标
+base = extrude2d([(-0.95, -1.0), (0.95, -1.0), (1.3, -0.65), (1.3, 0.65), (0.95, 1.0), (-0.95, 1.0), (-1.3, 0.65), (-1.3, -0.65)], 0.1, 1.0)
+  | bevel(vertical, 0.12)
+  | scale(kBody, kBody, 1.2)
+  | mat("mystery_box", color=cBox, metallic=0.0, roughness=0.5)
+lid = extrude2d([(-1.0, -1.07), (1.0, -1.07), (1.37, -0.7), (1.37, 0.7), (1.0, 1.07), (-1.0, 1.07), (-1.37, 0.7), (-1.37, -0.7)], 0.98, 1.3)
+  | bevel(top_rim, 0.1)
+  | scale(kBody, kBody, 1.2)
+  | mat("mystery_lid", color=cLid, metallic=0.0, roughness=0.5)
+
+# "？"的钩：一根圆管沿样条走。先是一个 210° 的弧（开口朝下），再向内收成竖的一笔
+mark = tube(nurbs([
+    (-0.312, 0.217, 1.36), (-0.3255, 0.372, 1.36), (-0.2458, 0.513, 1.36), (-0.1326, 0.602, 1.36),
+    (0.022, 0.6155, 1.36), (0.1619, 0.5498, 1.36), (0.2491, 0.4226, 1.36), (0.2518, 0.2678, 1.36),
+    (0.2, 0.15, 1.36), (0.1, 0.04, 1.36), (0.0, -0.06, 1.36), (0.0, -0.18, 1.36)
+  ], degree=3, segs=40), r=0.085)
+  | scale(kBody, kBody, 1.2)
+  | mat("mystery_mark", color=cMark, metallic=0.0, roughness=0.4)
+mark_dot = sphere(0.11, segs=6)
+  | move(0, -0.48, 1.36)
+  | scale(kBody, kBody, 1.2)
+  | mat("mystery_mark", color=cMark, metallic=0.0, roughness=0.4)

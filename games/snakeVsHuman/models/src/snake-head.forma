@@ -1,0 +1,57 @@
+# snake-head.forma — 蛇头。
+#
+# 约定同 snake-segment.forma：原点在底面中心，前进方向 −y（three.js 的 +z），z 朝上。
+# 放大之后宽 4.3（x 向）、长 4.2（y 向），舌头再往前伸 1.6。比蛇身宽一圈，盖得住后面第一节。
+
+{{snakePalette}}
+
+# 俯视轮廓：后脑宽，往前收成一个圆吻
+jaw = extrude2d([
+    (1.45, 1.5), (1.7, 0.6), (1.55, -0.6), (1.05, -1.5), (0.45, -1.85),
+    (-0.45, -1.85), (-1.05, -1.5), (-1.55, -0.6), (-1.7, 0.6), (-1.45, 1.5)
+  ], 0.1, 0.55)
+  | bevel(bottom_rim, 0.12)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_scale_dark", color=cScaleDark, metallic=0.0, roughness=0.5)
+
+# 颅顶：压扁的低面数球，从颌部顶面鼓出来
+skull = sphere(1.0, segs=8)
+  | scale(1.45, 1.55, 0.75)
+  | move(0, 0.3, 0.5)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_scale", color=cScale, metallic=0.0, roughness=0.45)
+
+# 吻部：前面再鼓一个小包
+snout = sphere(0.62, segs=6)
+  | scale(1.25, 1.0, 0.6)
+  | move(0, -1.0, 0.5)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_scale", color=cScale, metallic=0.0, roughness=0.45)
+
+# 眼白和瞳孔：做一只，mirror(x) 得到另一只
+eyes = sphere(0.37, segs=6)
+  | scale(1.0, 1.1, 0.85)
+  | move(1.05, -0.45, 1.0)
+  | mirror(x)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_eye", color=cEye, metallic=0.0, roughness=0.3)
+pupils = sphere(0.16, segs=6)
+  | move(1.2, -0.68, 1.1)
+  | mirror(x)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_pupil", color=cPupil, metallic=0.0, roughness=0.3)
+
+# 眉骨：两道斜的棱，压在眼睛上沿，看起来凶一点
+brows = box(0.6, 0.2, 0.16, at=(1.0, -0.22, 1.26), rot=(0, 0, 16))
+  | bevel(top_rim, 0.05)
+  | mirror(x)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_scale_dark", color=cScaleDark, metallic=0.0, roughness=0.5)
+
+# 分叉的舌头：一片薄板，从吻部下面往前伸
+tongue = extrude2d([
+    (-0.07, -1.5), (0.07, -1.5), (0.07, -2.45), (0.33, -3.1), (0.19, -3.18),
+    (0.0, -2.72), (-0.19, -3.18), (-0.33, -3.1), (-0.07, -2.45)
+  ], 0.24, 0.34)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_tongue", color=cTongue, metallic=0.0, roughness=0.5)

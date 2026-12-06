@@ -1,0 +1,28 @@
+# arena.forma — 场地：草地、一条河、圆台。各关共用，关卡之间只换配色（见游戏里的主题表）。
+#
+# 草地和河的轮廓来自 shapes.mjs（{{…}} 会先被替换成点列），要改形状去那里改参数。
+# 颜色用 hex("#RRGGBB") 写，build 时会换成线性值。
+# Forma 里 z 朝上、单位是米；草地表面在 z = 0。
+#
+# 赛道带不在这里：每一关的赛道形状不同，由游戏按中心线在运行时画出来（../../Track.ts）。
+
+# 草地。河是在草地上挖的一个洞：extrude2d 的 holes 不走布尔运算，
+# 顶点很多的多边形用 cut() 会切出水密性错误。
+ground = extrude2d({{groundOutline}}, -1.4, 0.0, holes=[{{riverBank}}])
+  | mat("grass", color=hex("#7ACB33"), metallic=0.0, roughness=0.95)
+
+# 河岸是一圈沙（中间按河面的轮廓掏空），河面比沙岸低一截，水才露得出来
+river_bank = extrude2d({{riverBank}}, -1.4, -0.18, holes=[{{riverWater}}])
+  | mat("sand", color=hex("#EFDCA0"), metallic=0.0, roughness=0.9)
+river = extrude2d({{riverWater}}, -1.4, -0.42)
+  | mat("water", color=hex("#55B8BA"), metallic=0.0, roughness=0.2)
+
+# 圆台：一圈矮台阶，上面是石面，石面里嵌一圈深色的环
+platform_step = cyl(3.35, 0.2, segs=16, z0=0)
+  | bevel(top_rim, 0.07)
+  | mat("stone_dark", color=hex("#CFC9AA"), metallic=0.0, roughness=0.85)
+platform = cyl(2.9, 0.55, segs=16, z0=0)
+  | bevel(top_rim, 0.2, segs=2)
+  | mat("stone", color=hex("#E8E3CB"), metallic=0.0, roughness=0.8)
+platform_inlay = pipe(2.2, 1.9, 0.05, segs=16, z0=0.55)
+  | mat("stone_dark", color=hex("#BDB593"), metallic=0.0, roughness=0.8)

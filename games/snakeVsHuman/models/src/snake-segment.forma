@@ -1,0 +1,30 @@
+# snake-segment.forma — 蛇身的一节：一块鳞甲。
+#
+# 约定：原点在底面中心，蛇前进的方向是 −y（导出后是 three.js 的 +z），z 朝上，单位是米。
+# 放大之后宽 3.1（x 向）、长 2.4（y 向）、高 1.0，比 2.0 宽的赛道带宽出一截。
+# 数字由游戏画在顶面上，顶面中间留了一块平面（约 2.1 × 1.35）。
+
+{{snakePalette}}
+
+# 一块前宽后窄的八边形板：wf / wr 是前、后 half-width，hf / hr 是前、后 half-length，cf / cr 是切角
+def board(wf, wr, hf, hr, cf, cr) = [
+  (wf - cf, -hf), (wf, -hf + cf), (wr, hr - cr), (wr - cr, hr),
+  (-(wr - cr), hr), (-wr, hr - cr), (-wf, -hf + cf), (-(wf - cf), -hf)
+]
+
+# 底下一圈浅色的腹边，比鳞甲宽一点，从上面看两侧各露出一道窄边
+belly = extrude2d(board(1.39, 1.27, 1.09, 1.08, 0.42, 0.68), 0.0, 0.13)
+  | bevel(top_rim, 0.05)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_belly", color=cBelly, metallic=0.0, roughness=0.6)
+
+# 鳞甲的侧壁，深色
+plate = extrude2d(board(1.25, 1.12, 0.96, 0.96, 0.38, 0.62), 0.1, 0.46)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_scale_dark", color=cScaleDark, metallic=0.0, roughness=0.5)
+
+# 顶面：四周一圈斜面，中间是放数字的平面
+crown = extrude2d(board(1.25, 1.12, 0.96, 0.96, 0.38, 0.62), 0.44, 0.6)
+  | inset(top, 0.42, depth=0.26)
+  | scale(kBody, kBody, 1.2)
+  | mat("snake_scale", color=cScale, metallic=0.0, roughness=0.45)

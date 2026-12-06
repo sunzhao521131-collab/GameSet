@@ -1,0 +1,10 @@
+# rock.forma — 一块带棱角的石头：五面数的球拉长、再用斜平面切出底面。
+# 原点在底面中心。约 1.8 × 2.4 × 1.4。游戏里用缩放和旋转做出大小、朝向不同的石头。
+
+cRock = hex("#A3ABB0")
+
+rock = sphere(1.0, segs=5)
+  | scale(1.0, 1.25, 0.8)
+  | move(0.1, 0, 0.5)
+  | bisect(normal=(0.12, 0.05, 1), offset=0.0, clear_inner=true)
+  | mat("rock", color=cRock, metallic=0.0, roughness=0.9)

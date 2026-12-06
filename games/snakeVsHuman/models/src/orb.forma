@@ -1,0 +1,13 @@
+# orb.forma — 能量球：一颗红色的球套一圈金环。打坏蛇节后掉落的资源之二。
+# 原点在底面中心。直径约 0.9（金环 1.4）。
+
+cOrb = hex("#FF5A6E")
+cRing = hex("#F6C744")
+
+core = sphere(0.45, segs=8)
+  | scale(1.0, 1.0, 1.15)
+  | move(0, 0, 0.5)
+  | mat("orb", color=cOrb, metallic=0.0, roughness=0.2)
+ring = torus(0.62, 0.08, segs=8)
+  | move(0, 0, 0.5)
+  | mat("orb_ring", color=cRing, metallic=0.4, roughness=0.35)
