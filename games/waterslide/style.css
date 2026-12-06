@@ -147,6 +147,51 @@
   }
 }
 
+/* 触屏局内操作提示：常驻底部，告诉玩家拖动转向 / 点上方跳跃 */
+.ws-touch-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 14px;
+  background: rgba(6, 22, 42, 0.62);
+  color: #eaf7ff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+  backdrop-filter: blur(4px);
+}
+
+.ws-touch-hint.is-visible {
+  opacity: 0.92;
+  transform: translate(-50%, 0);
+}
+
+.ws-touch-hint-arrow {
+  color: #ffd23f;
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.ws-touch-hint-jump {
+  color: #a9f0ff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 /* 刘海屏 / 横屏圆角安全区。只覆盖本游戏页面，不改共享外壳。 */
 #app .gs-topbar {
   padding-top: calc(12px + env(safe-area-inset-top));
@@ -211,6 +256,15 @@
     font-size: 40px;
     -webkit-text-stroke-width: 5px;
   }
+
+  .ws-touch-hint {
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+
+  .ws-touch-hint-jump {
+    font-size: 11px;
+  }
 }
 
 /* 844×390 这类横屏：压缩面板和 HUD，保证开始 / 结算按钮都在屏幕内 */
@@ -269,6 +323,21 @@
     top: 34%;
     font-size: 40px;
     -webkit-text-stroke-width: 5px;
+  }
+
+  .ws-touch-hint {
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    gap: 0;
+    padding: 5px 12px;
+    font-size: 11px;
+  }
+
+  .ws-touch-hint-arrow {
+    font-size: 13px;
+  }
+
+  .ws-touch-hint-jump {
+    font-size: 10px;
   }
 }
 

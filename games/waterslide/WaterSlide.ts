@@ -56,6 +56,7 @@ export class WaterSlide implements GameModule {
   private readonly rankValue = document.createElement('span');
   private readonly koValue = document.createElement('span');
   private readonly callout = document.createElement('div');
+  private readonly touchHint = document.createElement('div');
   private readonly timeStat: Stat = createStat('用时');
   private readonly speedStat: Stat = createStat('速度');
   private readonly progressFill: HTMLElement;
@@ -114,6 +115,26 @@ export class WaterSlide implements GameModule {
     progress.className = 'ws-progress';
     progress.append(this.progressFill);
     ctx.hud.append(progress);
+
+    // 触屏上给一个常驻的局内操作提示，避免玩家忘了怎么转向
+    if (this.coarsePointer) {
+      this.touchHint.className = 'ws-touch-hint';
+      this.touchHint.setAttribute('aria-hidden', 'true');
+      const steer = document.createElement('span');
+      steer.className = 'ws-touch-hint-steer';
+      const left = document.createElement('span');
+      left.className = 'ws-touch-hint-arrow';
+      left.textContent = '←';
+      const right = document.createElement('span');
+      right.className = 'ws-touch-hint-arrow';
+      right.textContent = '→';
+      steer.append(left, ' 按住屏幕左右拖动转向 ', right);
+      const jump = document.createElement('span');
+      jump.className = 'ws-touch-hint-jump';
+      jump.textContent = '点屏幕上半部分跳跃 ▲';
+      this.touchHint.append(steer, jump);
+      ctx.hud.append(this.touchHint);
+    }
 
     this.scene.background = new THREE.Color(0x9fe8ff);
     this.scene.fog = new THREE.Fog(0xbdefff, 120, 430);
@@ -239,9 +260,11 @@ export class WaterSlide implements GameModule {
     this.sfx.startAmbient();
     this.sfx.play('launch', 0.7);
     this.showCallout('出发！', 'gold', true);
+    this.touchHint.classList.add('is-visible');
   }
 
   onPause(): void {
+    this.touchHint.classList.remove('is-visible');
     this.sfx.pauseAmbient();
     if (this.coarsePointer) {
       // 共享外壳的暂停面板会写「按 P / Esc 暂停」；触屏上等面板渲染完再隐藏这句
@@ -254,9 +277,11 @@ export class WaterSlide implements GameModule {
 
   onResume(): void {
     this.sfx.startAmbient();
+    this.touchHint.classList.add('is-visible');
   }
 
   onEnd(): void {
+    this.touchHint.classList.remove('is-visible');
     this.sfx.stopAmbient();
     this.sfx.play('finish', 0.9);
   }
