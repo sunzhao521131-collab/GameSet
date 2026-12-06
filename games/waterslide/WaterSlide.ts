@@ -10,13 +10,15 @@ const BASE_SPEED = 25.5;
 const JUMP_SPEED = 34;
 const AIR_TIME = 0.9;
 /** 冲出滑道后的腾空时间：留足左右调整、尝试落回滑道的时间 */
-const EDGE_AIR_TIME = 1.6;
+const EDGE_AIR_TIME = 2.2;
 /** 冲出滑道后的前冲速度，略低于主动跳跃 */
-const EDGE_AIR_SPEED = 31;
+const EDGE_AIR_SPEED = 30;
 /** 滑道内 / 滑道外分界（lane 单位） */
 const EDGE_LANE = 1.06;
+/** 落回滑道的判定宽度，比飞出阈值略宽一点，手感更宽容 */
+const LANDING_LANE = 1.16;
 /** 腾空时允许离开滑道中心的最大横向距离 */
-const AIR_LANE_LIMIT = 2.0;
+const AIR_LANE_LIMIT = 2.6;
 const FALL_TIME = 1.1;
 const FALL_SPEED = 12;
 /** 浮圈中心离滑道基准线的高度：正好让浮圈下半截浸在水里 */
@@ -69,6 +71,7 @@ export class WaterSlide implements GameModule {
   private readonly koValue = document.createElement('span');
   private readonly callout = document.createElement('div');
   private readonly touchHint = document.createElement('div');
+  private readonly airHint = document.createElement('div');
   private readonly timeStat: Stat = createStat('用时');
   private readonly speedStat: Stat = createStat('速度');
   private readonly progressFill: HTMLElement;
@@ -119,7 +122,9 @@ export class WaterSlide implements GameModule {
     this.rankBadge.append(this.rankValue, this.koValue);
     this.callout.className = 'ws-callout';
     this.callout.setAttribute('aria-hidden', 'true');
-    ctx.hud.append(this.rankBadge, this.timeStat.root, this.speedStat.root, this.callout);
+    this.airHint.className = 'ws-air-hint';
+    this.airHint.setAttribute('aria-hidden', 'true');
+    ctx.hud.append(this.rankBadge, this.timeStat.root, this.speedStat.root, this.callout, this.airHint);
 
     this.progressFill = document.createElement('div');
     this.progressFill.className = 'ws-progress-fill';
@@ -143,7 +148,7 @@ export class WaterSlide implements GameModule {
       steer.append(left, ' 按住屏幕左右拖动转向 ', right);
       const jump = document.createElement('span');
       jump.className = 'ws-touch-hint-jump';
-      jump.textContent = '点上方跳跃 ▲ · 飞出滑道后可空中救回';
+      jump.textContent = '点上方跳跃 ▲ · 飞出后反向拖动救回';
       this.touchHint.append(steer, jump);
       ctx.hud.append(this.touchHint);
     }
@@ -275,10 +280,12 @@ export class WaterSlide implements GameModule {
     this.sfx.play('launch', 0.7);
     this.showCallout('出发！', 'gold', true);
     this.touchHint.classList.add('is-visible');
+    this.airHint.classList.remove('is-visible');
   }
 
   onPause(): void {
     this.touchHint.classList.remove('is-visible');
+    this.airHint.classList.remove('is-visible');
     this.sfx.pauseAmbient();
     if (this.coarsePointer) {
       // 共享外壳的暂停面板会写「按 P / Esc 暂停」；触屏上等面板渲染完再隐藏这句
@@ -296,6 +303,7 @@ export class WaterSlide implements GameModule {
 
   onEnd(): void {
     this.touchHint.classList.remove('is-visible');
+    this.airHint.classList.remove('is-visible');
     this.sfx.stopAmbient();
     this.sfx.play('finish', 0.9);
   }
@@ -411,7 +419,7 @@ export class WaterSlide implements GameModule {
     racer.airMax = EDGE_AIR_TIME;
     racer.offEdge = true;
     racer.speed = Math.max(racer.speed, EDGE_AIR_SPEED);
-    racer.laneVelocity *= 0.35;
+    racer.laneVelocity *= 0.3;
     this.burst(racer, 18);
     if (racer.isPlayer) {
       this.sfx.play('jump', 0.75);
@@ -423,7 +431,7 @@ export class WaterSlide implements GameModule {
   private advance(racer: Racer, dt: number, steer: number): void {
     racer.bumpCooldown = Math.max(0, racer.bumpCooldown - dt);
     // 腾空时给更强一点的横向控制，方便从滑道外拉回来
-    const steerAccel = racer.offEdge ? 3.6 : 2.6;
+    const steerAccel = racer.offEdge ? 4.0 : 2.6;
     racer.laneVelocity +=
       (THREE.MathUtils.clamp(steer, -1, 1) * steerAccel - racer.laneVelocity) * Math.min(1, dt * 8);
 
@@ -443,11 +451,11 @@ export class WaterSlide implements GameModule {
       racer.air -= dt;
       const airSpeed = racer.offEdge ? EDGE_AIR_SPEED : JUMP_SPEED;
       racer.speed += (airSpeed - racer.speed) * Math.min(1, dt * 6);
-      racer.lane += racer.laneVelocity * dt * (racer.offEdge ? 1.15 : 1.35);
+      racer.lane += racer.laneVelocity * dt * (racer.offEdge ? 1.1 : 1.35);
       racer.lane = THREE.MathUtils.clamp(racer.lane, -AIR_LANE_LIMIT, AIR_LANE_LIMIT);
       if (racer.air <= 0) {
-        if (Math.abs(racer.lane) <= EDGE_LANE) {
-          racer.lane = THREE.MathUtils.clamp(racer.lane, -1.0, 1.0);
+        if (Math.abs(racer.lane) <= LANDING_LANE) {
+          racer.lane = THREE.MathUtils.clamp(racer.lane, -1.12, 1.12);
           if (racer.offEdge) {
             racer.speed = Math.min(racer.speed, BASE_SPEED * 0.92);
             if (racer.isPlayer) this.showCallout('回到滑道！', 'blue', true);
@@ -695,6 +703,15 @@ export class WaterSlide implements GameModule {
     this.timeStat.set(`${this.elapsed.toFixed(1)}s`);
     this.speedStat.set(`${player.speed.toFixed(1)} m/s`);
     this.progressFill.style.width = `${Math.max(0, Math.min(100, player.u * 100)).toFixed(1)}%`;
+
+    // 飞出滑道时直接告诉玩家往哪边拉回来
+    const flying = player.offEdge && player.air > 0;
+    this.airHint.classList.toggle('is-visible', flying);
+    if (flying) {
+      const arrow = player.lane > 0 ? '→' : '←';
+      const action = this.coarsePointer ? '拖动' : '转向';
+      this.airHint.textContent = `${arrow} 向滑道方向${action}，落回滑道`;
+    }
   }
 
   /** 撞飞计数跳一下，给玩家一个即时的正反馈 */
@@ -757,8 +774,8 @@ export class WaterSlide implements GameModule {
     });
     this.disposables.push(geometry, material);
 
-    for (let i = 0; i < 44; i++) {
-      const t = (i + 0.3) / 44;
+    for (let i = 0; i < 60; i++) {
+      const t = (i + 0.3) / 60;
       const frame = this.track.frameAt(t);
       const cloud = new THREE.Group();
       const puffs = 3;
@@ -823,8 +840,8 @@ export class WaterSlide implements GameModule {
       buoyMaterial,
     );
 
-    for (let i = 0; i < 10; i++) {
-      const t = 0.05 + i * 0.09;
+    for (let i = 0; i < 14; i++) {
+      const t = 0.05 + i * 0.065;
       const frame = this.track.frameAt(t);
       const radius = 11 + ((i * 7) % 8);
       const island = new THREE.Group();
@@ -938,8 +955,8 @@ export class WaterSlide implements GameModule {
     );
     this.disposables.push(...ringMaterials);
 
-    for (let i = 0; i < 18; i++) {
-      const t = 0.07 + (i / 18) * 0.86;
+    for (let i = 0; i < 26; i++) {
+      const t = 0.06 + (i / 26) * 0.88;
       const frame = this.track.frameAt(t);
       const side = i % 2 === 0 ? 1 : -1;
       const ring = new THREE.Mesh(ringGeometry, ringMaterials[i % ringMaterials.length]);

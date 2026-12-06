@@ -40,12 +40,12 @@ export class Track {
     const controlPoints = 52;
     for (let i = 0; i <= controlPoints; i++) {
       const t = i / controlPoints;
-      // 左右大摆 + 小摆，纵向一路向下，中间再压两段陡坡；整条道接近 850 米
+      // 左右大摆 + 小摆，纵向一路向下，中间再压两段陡坡；整条道接近 1200 米
       points.push(
         new THREE.Vector3(
-          Math.sin(t * Math.PI * 4.6) * 18 + Math.sin(t * Math.PI * 11.3) * 4.0,
-          34 - t * 60 + Math.sin(t * Math.PI * 3.2) * 2.4 - Math.max(0, Math.sin(t * Math.PI * 9)) * 2.0,
-          14 - t * 820,
+          Math.sin(t * Math.PI * 4.6) * 22 + Math.sin(t * Math.PI * 11.3) * 4.5,
+          40 - t * 90 + Math.sin(t * Math.PI * 3.2) * 2.4 - Math.max(0, Math.sin(t * Math.PI * 9)) * 2.0,
+          14 - t * 1160,
         ),
       );
     }
@@ -247,7 +247,7 @@ export class Track {
         );
       }
       const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.2);
-      const geometry = new THREE.TubeGeometry(curve, 360, 0.085, 7, false);
+      const geometry = new THREE.TubeGeometry(curve, 480, 0.085, 7, false);
       this.disposables.push(geometry);
       const rim = new THREE.Mesh(geometry, material);
       rim.castShadow = false;
