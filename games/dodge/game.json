@@ -1,0 +1,8 @@
+{
+  "title": "方块躲避",
+  "description": "左右移动，躲开迎面滚来的方块。坚持得越久得分越高，速度也会越来越快。",
+  "thumbnail": "thumbnail.webp",
+  "tags": ["反应", "街机"],
+  "order": 10,
+  "controls": "← → 或 A D 左右移动。手机上按住屏幕，朝手指的方向拖动。"
+}

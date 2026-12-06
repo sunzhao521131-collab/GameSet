@@ -1,0 +1,59 @@
+# 推送到 main：类型检查、构建，然后发布到 GitHub Pages。PR 只构建，不发布。
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 部署 Pages 需要这两个权限
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同一时刻只跑一个部署，新提交会打断还在进行的旧部署
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # 站点挂在 https://<用户名>.github.io/<仓库名>/ 下，所以构建时要把仓库名告诉 vite.config.ts，
+      # 由它推导出 base 路径（仓库就叫 <用户名>.github.io 时站点在根路径）。
+      - run: npm run build
+        env:
+          SITE_REPO: ${{ github.event.repository.name }}
+
+      # 读取 Pages 站点配置；仓库还没开启 Pages 时顺手开启
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

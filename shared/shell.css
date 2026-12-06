@@ -1,0 +1,208 @@
+/* 游戏页面的外壳：全屏画布，上面叠着顶栏、HUD 和面板 */
+
+html,
+body {
+  height: 100%;
+  /* 游戏占满整个视口，方向键和拖动不应该滚动页面 */
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+.gs-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 浏览器不支持 WebGL 时显示的提示 */
+.gs-fatal {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--gs-muted);
+  text-align: center;
+}
+
+.gs-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  pointer-events: none;
+}
+
+.gs-topbar > * {
+  pointer-events: auto;
+}
+
+.gs-back,
+.gs-pause {
+  padding: 8px 12px;
+  border: 1px solid var(--gs-border);
+  border-radius: 10px;
+  background: rgba(11, 16, 32, 0.6);
+  color: var(--gs-fg);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.gs-back:hover,
+.gs-pause:hover {
+  border-color: rgba(124, 140, 255, 0.6);
+}
+
+.gs-title {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+
+/* HUD：游戏自己往 .gs-hud 里放内容，这里只定位置，并且不拦截鼠标 */
+.gs-hud {
+  position: absolute;
+  top: 60px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.gs-hud:empty {
+  display: none;
+}
+
+.gs-stat {
+  font-size: 28px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+
+.gs-stat small {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--gs-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.gs-modal {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(5, 8, 20, 0.55);
+  backdrop-filter: blur(4px);
+}
+
+.gs-modal[hidden] {
+  display: none;
+}
+
+.gs-panel {
+  width: min(420px, 100%);
+  padding: 28px 24px 24px;
+  border: 1px solid var(--gs-border);
+  border-radius: 16px;
+  background: var(--gs-panel);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+
+.gs-panel h2 {
+  margin: 0 0 8px;
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+.gs-panel p {
+  margin: 0 0 8px;
+  color: var(--gs-muted);
+  line-height: 1.65;
+}
+
+.gs-panel .gs-stats {
+  margin: 14px 0 0;
+  color: var(--gs-fg);
+}
+
+.gs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.gs-primary,
+.gs-secondary {
+  min-width: 150px;
+  padding: 12px 24px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gs-primary {
+  background: var(--gs-accent);
+  color: #fff;
+}
+
+.gs-secondary {
+  border-color: var(--gs-border);
+  background: transparent;
+  color: var(--gs-fg);
+}
+
+.gs-primary:hover,
+.gs-secondary:hover {
+  filter: brightness(1.12);
+}
+
+.gs-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.gs-toast {
+  position: absolute;
+  bottom: 14px;
+  left: 0;
+  right: 0;
+  margin: 0;
+  color: var(--gs-muted);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* 触屏设备上没有键盘，隐藏键盘提示 */
+@media (hover: none) and (pointer: coarse) {
+  .gs-toast {
+    display: none;
+  }
+}

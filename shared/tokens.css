@@ -1,0 +1,30 @@
+/* 站点统一的外观变量：首页和游戏外壳共用 */
+:root {
+  --gs-bg: #0b1020;
+  --gs-bg-soft: #141b36;
+  --gs-fg: #e8ecf8;
+  --gs-muted: #94a3b8;
+  --gs-accent: #7c8cff;
+  --gs-accent-2: #22d3ee;
+  --gs-panel: rgba(13, 18, 38, 0.9);
+  --gs-border: rgba(255, 255, 255, 0.08);
+  --gs-font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--gs-bg);
+  color: var(--gs-fg);
+  font-family: var(--gs-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--gs-accent-2);
+  outline-offset: 2px;
+}

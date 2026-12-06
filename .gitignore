@@ -1,0 +1,24 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.local
+
+# 环境变量
+.env
+.env.*
+
+# 游戏开发过程中的分析产物（抓取、录屏、日志等）：体积大，而且可能含第三方内容
+games/*/analysis/
+
+# tools/ 是本地工具链：默认全部忽略，只保留自己写的脚本。
+# 以后往 tools/ 里再克隆或下载别的东西，也不会被误提交。
+tools/*
+!tools/scripts/
+
+# ZCode 为每次会话保存的计划文件
+.zcode/plans/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/

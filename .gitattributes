@@ -1,0 +1,2 @@
+# 统一使用 LF 换行，避免 Windows 上出现仅由 CRLF 造成的无意义改动
+* text=auto eol=lf
