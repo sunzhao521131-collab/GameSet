@@ -9,6 +9,14 @@ const RACERS = 4;
 const BASE_SPEED = 25.5;
 const JUMP_SPEED = 34;
 const AIR_TIME = 0.9;
+/** 冲出滑道后的腾空时间：留足左右调整、尝试落回滑道的时间 */
+const EDGE_AIR_TIME = 1.6;
+/** 冲出滑道后的前冲速度，略低于主动跳跃 */
+const EDGE_AIR_SPEED = 31;
+/** 滑道内 / 滑道外分界（lane 单位） */
+const EDGE_LANE = 1.06;
+/** 腾空时允许离开滑道中心的最大横向距离 */
+const AIR_LANE_LIMIT = 2.0;
 const FALL_TIME = 1.1;
 const FALL_SPEED = 12;
 /** 浮圈中心离滑道基准线的高度：正好让浮圈下半截浸在水里 */
@@ -32,6 +40,10 @@ interface Racer {
   speed: number;
   /** 剩余腾空时间 */
   air: number;
+  /** 本次腾空的持续时间，用来计算高度弧线 */
+  airMax: number;
+  /** 是否是从滑道边缘飞出去的腾空 */
+  offEdge: boolean;
   /** 剩余落水时间 */
   falling: number;
   bumpCooldown: number;
@@ -131,7 +143,7 @@ export class WaterSlide implements GameModule {
       steer.append(left, ' 按住屏幕左右拖动转向 ', right);
       const jump = document.createElement('span');
       jump.className = 'ws-touch-hint-jump';
-      jump.textContent = '点屏幕上半部分跳跃 ▲';
+      jump.textContent = '点上方跳跃 ▲ · 飞出滑道后可空中救回';
       this.touchHint.append(steer, jump);
       ctx.hud.append(this.touchHint);
     }
@@ -223,6 +235,8 @@ export class WaterSlide implements GameModule {
         laneTarget: 0,
         speed: BASE_SPEED,
         air: 0,
+        airMax: 0,
+        offEdge: false,
         falling: 0,
         bumpCooldown: 0,
         aiTimer: 1 + i * 0.4,
@@ -344,6 +358,8 @@ export class WaterSlide implements GameModule {
       racer.laneTarget = racer.lane;
       racer.speed = BASE_SPEED;
       racer.air = 0;
+      racer.airMax = 0;
+      racer.offEdge = false;
       racer.falling = 0;
       racer.bumpCooldown = 0;
       racer.aiTimer = 1 + i * 0.4;
@@ -381,18 +397,38 @@ export class WaterSlide implements GameModule {
   private jump(racer: Racer): void {
     if (racer.air > 0 || racer.falling > 0 || racer.finished) return;
     racer.air = AIR_TIME;
+    racer.airMax = AIR_TIME;
+    racer.offEdge = false;
     racer.speed = Math.max(racer.speed, JUMP_SPEED);
     this.burst(racer, 16);
     if (racer.isPlayer) this.sfx.play('jump', 0.75);
   }
 
+  /** 从滑道边缘冲出去：进入较长的腾空，玩家可以在空中转向尝试落回滑道 */
+  private takeOff(racer: Racer): void {
+    if (racer.air > 0 || racer.falling > 0 || racer.finished) return;
+    racer.air = EDGE_AIR_TIME;
+    racer.airMax = EDGE_AIR_TIME;
+    racer.offEdge = true;
+    racer.speed = Math.max(racer.speed, EDGE_AIR_SPEED);
+    racer.laneVelocity *= 0.35;
+    this.burst(racer, 18);
+    if (racer.isPlayer) {
+      this.sfx.play('jump', 0.75);
+      this.showCallout('飞出滑道！', 'pink', true);
+    }
+  }
+
   /** 推进一位选手：前进、横移、起跳 / 落水 */
   private advance(racer: Racer, dt: number, steer: number): void {
     racer.bumpCooldown = Math.max(0, racer.bumpCooldown - dt);
-    racer.laneVelocity += (THREE.MathUtils.clamp(steer, -1, 1) * 2.6 - racer.laneVelocity) * Math.min(1, dt * 8);
+    // 腾空时给更强一点的横向控制，方便从滑道外拉回来
+    const steerAccel = racer.offEdge ? 3.6 : 2.6;
+    racer.laneVelocity +=
+      (THREE.MathUtils.clamp(steer, -1, 1) * steerAccel - racer.laneVelocity) * Math.min(1, dt * 8);
 
     if (racer.falling > 0) {
-      // 落水后速度掉下来，同时慢慢漂回滑道中间，过一会儿恢复
+      // 落水后速度掉下来，同时慢慢漂回滑道中间，过一会儿复位
       racer.falling -= dt;
       racer.speed += (BASE_SPEED * 0.55 - racer.speed) * Math.min(1, dt * 1.6);
       racer.laneVelocity *= 0.82;
@@ -403,16 +439,26 @@ export class WaterSlide implements GameModule {
         if (racer.isPlayer) this.sfx.play('splash', 0.5);
       }
     } else if (racer.air > 0) {
+      // 腾空：主动跳跃或从边缘飞出去，都允许在空中继续转向
       racer.air -= dt;
-      racer.speed += (JUMP_SPEED - racer.speed) * Math.min(1, dt * 6);
-      racer.lane += racer.laneVelocity * dt * 1.35;
+      const airSpeed = racer.offEdge ? EDGE_AIR_SPEED : JUMP_SPEED;
+      racer.speed += (airSpeed - racer.speed) * Math.min(1, dt * 6);
+      racer.lane += racer.laneVelocity * dt * (racer.offEdge ? 1.15 : 1.35);
+      racer.lane = THREE.MathUtils.clamp(racer.lane, -AIR_LANE_LIMIT, AIR_LANE_LIMIT);
       if (racer.air <= 0) {
-        if (Math.abs(racer.lane) <= 1.06) {
+        if (Math.abs(racer.lane) <= EDGE_LANE) {
+          racer.lane = THREE.MathUtils.clamp(racer.lane, -1.0, 1.0);
+          if (racer.offEdge) {
+            racer.speed = Math.min(racer.speed, BASE_SPEED * 0.92);
+            if (racer.isPlayer) this.showCallout('回到滑道！', 'blue', true);
+          }
           if (racer.isPlayer) this.sfx.play('splash', 0.5);
-          this.burst(racer, 10);
+          this.burst(racer, racer.offEdge ? 16 : 10);
         } else {
           this.fall(racer);
         }
+        racer.offEdge = false;
+        racer.airMax = 0;
       }
     } else {
       const target = racer.isPlayer
@@ -421,16 +467,13 @@ export class WaterSlide implements GameModule {
       racer.speed += (target - racer.speed) * Math.min(1, dt * 2.4);
       // 急转弯会稍微减速
       racer.speed -= Math.abs(racer.laneVelocity) * dt * 0.35;
-    }
-
-    if (racer.falling <= 0) {
       racer.lane = THREE.MathUtils.clamp(racer.lane + racer.laneVelocity * dt, -1.16, 1.16);
       if (Math.abs(racer.lane) >= 1.16) {
         racer.lane = Math.sign(racer.lane) * 1.16;
         racer.laneVelocity = 0;
       }
-      // 贴着墙沿继续往外滑就会翻出去；AI 的换道范围在 0.86 以内，不会自己掉下去
-      if (racer.air <= 0 && Math.abs(racer.lane) > 1.06) this.fall(racer);
+      // 贴着墙沿继续往外滑就会飞出去；腾空后还有机会转向落回滑道
+      if (Math.abs(racer.lane) > EDGE_LANE) this.takeOff(racer);
     }
 
     racer.u += (racer.speed * dt) / this.track.length;
@@ -464,6 +507,8 @@ export class WaterSlide implements GameModule {
     if (racer.falling > 0) return;
     racer.falling = FALL_TIME;
     racer.air = 0;
+    racer.airMax = 0;
+    racer.offEdge = false;
     racer.speed = FALL_SPEED;
     racer.lane = THREE.MathUtils.clamp(racer.lane, -1.14, 1.14);
     this.burst(racer, 22);
@@ -552,8 +597,8 @@ export class WaterSlide implements GameModule {
     const frame = this.track.frameAt(Math.max(0, racer.u));
     let height = RIDE_HEIGHT;
     if (racer.air > 0) {
-      const p = 1 - racer.air / AIR_TIME;
-      height += Math.sin(p * Math.PI) * 3.1;
+      const p = 1 - racer.air / Math.max(0.001, racer.airMax);
+      height += Math.sin(THREE.MathUtils.clamp(p, 0, 1) * Math.PI) * (racer.offEdge ? 3.6 : 3.1);
     } else if (racer.falling > 0) {
       const p = 1 - racer.falling / FALL_TIME;
       height -= Math.sin(p * Math.PI) * 3.4;
@@ -563,7 +608,7 @@ export class WaterSlide implements GameModule {
 
     this.racerPosition
       .copy(frame.point)
-      .addScaledVector(frame.side, THREE.MathUtils.clamp(racer.lane, -1.14, 1.14) * RIDE_LANE_SCALE)
+      .addScaledVector(frame.side, THREE.MathUtils.clamp(racer.lane, -AIR_LANE_LIMIT, AIR_LANE_LIMIT) * RIDE_LANE_SCALE)
       .addScaledVector(frame.up, height);
     racer.model.position.copy(this.racerPosition);
 
@@ -572,7 +617,7 @@ export class WaterSlide implements GameModule {
     racer.model.quaternion.setFromRotationMatrix(this.basis);
     // 转向时稍微侧倾，跳跃时抬头，落水时低头
     racer.model.rotateZ(-racer.laneVelocity * 0.06);
-    racer.model.rotateX(racer.air > 0 ? -0.12 : racer.falling > 0 ? 0.35 : 0);
+    racer.model.rotateX(racer.air > 0 ? (racer.offEdge ? -0.25 : -0.12) : racer.falling > 0 ? 0.35 : 0);
 
     racer.wake.position
       .copy(this.racerPosition)
@@ -583,8 +628,10 @@ export class WaterSlide implements GameModule {
     // 追尾镜头里，落在玩家身后太远的对手会贴在镜头前，直接藏起来
     const player = this.racers[0];
     const behind = !racer.isPlayer && racer.u < player.u - 0.004;
-    racer.model.visible = !behind;
-    racer.wake.visible = !behind && racer.falling <= 0 && !racer.finished;
+    const falling = racer.falling > 0;
+    const flyingOffEdge = racer.offEdge && racer.air > 0;
+    racer.model.visible = !behind && !falling;
+    racer.wake.visible = !behind && !falling && !flyingOffEdge && !racer.finished;
     racer.wake.scale.setScalar(racer.air > 0 ? 0.55 : 1.18);
 
     racer.shadow.position
@@ -592,7 +639,7 @@ export class WaterSlide implements GameModule {
       .addScaledVector(frame.side, THREE.MathUtils.clamp(racer.lane, -1.14, 1.14) * RIDE_LANE_SCALE)
       .addScaledVector(frame.up, WATER_SURFACE + 0.01);
     racer.shadow.quaternion.setFromRotationMatrix(this.wakeBasis);
-    racer.shadow.visible = !behind && racer.falling <= 0 && !racer.finished;
+    racer.shadow.visible = !behind && !falling && !racer.finished;
     const shadowScale = racer.air > 0 ? 1.05 : 1.45;
     racer.shadow.scale.setScalar(shadowScale);
   }
@@ -710,8 +757,8 @@ export class WaterSlide implements GameModule {
     });
     this.disposables.push(geometry, material);
 
-    for (let i = 0; i < 30; i++) {
-      const t = (i + 0.3) / 30;
+    for (let i = 0; i < 44; i++) {
+      const t = (i + 0.3) / 44;
       const frame = this.track.frameAt(t);
       const cloud = new THREE.Group();
       const puffs = 3;
@@ -776,8 +823,8 @@ export class WaterSlide implements GameModule {
       buoyMaterial,
     );
 
-    for (let i = 0; i < 7; i++) {
-      const t = 0.05 + i * 0.14;
+    for (let i = 0; i < 10; i++) {
+      const t = 0.05 + i * 0.09;
       const frame = this.track.frameAt(t);
       const radius = 11 + ((i * 7) % 8);
       const island = new THREE.Group();
@@ -891,8 +938,8 @@ export class WaterSlide implements GameModule {
     );
     this.disposables.push(...ringMaterials);
 
-    for (let i = 0; i < 10; i++) {
-      const t = 0.07 + (i / 10) * 0.86;
+    for (let i = 0; i < 18; i++) {
+      const t = 0.07 + (i / 18) * 0.86;
       const frame = this.track.frameAt(t);
       const side = i % 2 === 0 ? 1 : -1;
       const ring = new THREE.Mesh(ringGeometry, ringMaterials[i % ringMaterials.length]);
