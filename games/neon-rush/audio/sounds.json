@@ -1,0 +1,13 @@
+{
+  "format": "ogg,mp3",
+  "sounds": [
+    { "name": "countdown", "want": "a short dry electronic countdown beep", "n": 1 },
+    { "name": "boost", "want": "a fast rising turbo whoosh", "n": 1 },
+    { "name": "hit", "want": "a heavy short metallic crash", "n": 1 },
+    { "name": "pickup", "want": "a bright short pickup chime", "n": 1 },
+    { "name": "shield", "sound": "shield/block", "n": 1 },
+    { "name": "overtake", "sound": "whoosh/pass", "n": 1 },
+    { "name": "finish", "want": "a short victory fanfare", "n": 1 },
+    { "name": "engine", "sound": "engine/chip", "loop": true }
+  ]
+}

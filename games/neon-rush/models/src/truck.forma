@@ -1,0 +1,92 @@
+# 最后一棒出场的 Boss 卡车：车头朝 +Y，Z 朝上。
+# 比普通车高一个头，冲线前从 AI 车阵里"变身"出来。
+
+cab = box(2.40, 2.20, 1.60)
+  | bevel(all, 0.10, segs=2)
+  | move(0, 2.85, 1.20)
+  | mat("paint", color=hex("#7a2cff"), metallic=0.45, roughness=0.40)
+
+cargo = box(2.70, 6.20, 2.40)
+  | bevel(all, 0.08, segs=1)
+  | move(0, -1.70, 1.75)
+  | mat("cargo", color=hex("#141a2e"), metallic=0.35, roughness=0.50)
+
+wheel_fl = cyl(0.55, 0.60, segs=20, axis=x)
+  | move(-1.35, 2.70, 0.58)
+  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+
+wheel_fr = cyl(0.55, 0.60, segs=20, axis=x)
+  | move(1.35, 2.70, 0.58)
+  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+
+wheel_ml = cyl(0.55, 0.60, segs=20, axis=x)
+  | move(-1.35, -1.20, 0.58)
+  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+
+wheel_mr = cyl(0.55, 0.60, segs=20, axis=x)
+  | move(1.35, -1.20, 0.58)
+  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+
+wheel_rl = cyl(0.55, 0.60, segs=20, axis=x)
+  | move(-1.35, -3.30, 0.58)
+  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+
+wheel_rr = cyl(0.55, 0.60, segs=20, axis=x)
+  | move(1.35, -3.30, 0.58)
+  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+
+rim_fl = cyl(0.28, 0.62, segs=16, axis=x)
+  | move(-1.35, 2.70, 0.58)
+  | mat("rim", color=hex("#c9b8ff"), metallic=1.0, roughness=0.20)
+
+rim_fr = cyl(0.28, 0.62, segs=16, axis=x)
+  | move(1.35, 2.70, 0.58)
+  | mat("rim", color=hex("#c9b8ff"), metallic=1.0, roughness=0.20)
+
+rim_ml = cyl(0.28, 0.62, segs=16, axis=x)
+  | move(-1.35, -1.20, 0.58)
+  | mat("rim", color=hex("#c9b8ff"), metallic=1.0, roughness=0.20)
+
+rim_mr = cyl(0.28, 0.62, segs=16, axis=x)
+  | move(1.35, -1.20, 0.58)
+  | mat("rim", color=hex("#c9b8ff"), metallic=1.0, roughness=0.20)
+
+rim_rl = cyl(0.28, 0.62, segs=16, axis=x)
+  | move(-1.35, -3.30, 0.58)
+  | mat("rim", color=hex("#c9b8ff"), metallic=1.0, roughness=0.20)
+
+rim_rr = cyl(0.28, 0.62, segs=16, axis=x)
+  | move(1.35, -3.30, 0.58)
+  | mat("rim", color=hex("#c9b8ff"), metallic=1.0, roughness=0.20)
+
+cargo_neon_l = box(0.06, 5.60, 0.12)
+  | move(-1.37, -1.70, 2.60)
+  | mat("neon3", color=hex("#a855f7"), metallic=0.0, roughness=0.4)
+
+cargo_neon_r = box(0.06, 5.60, 0.12)
+  | move(1.37, -1.70, 2.60)
+  | mat("neon3", color=hex("#a855f7"), metallic=0.0, roughness=0.4)
+
+front_light = box(1.80, 0.10, 0.18)
+  | move(0, 3.96, 1.10)
+  | mat("neon", color=hex("#aef7ff"), metallic=0.0, roughness=0.4)
+
+rear_light = box(2.40, 0.10, 0.16)
+  | move(0, -4.82, 1.60)
+  | mat("neon2", color=hex("#ff2d78"), metallic=0.0, roughness=0.4)
+
+rear_panel = box(2.50, 0.10, 1.30)
+  | move(0, -4.84, 1.60)
+  | mat("cargo", color=hex("#241c48"), metallic=0.35, roughness=0.50)
+
+rear_neon_l = box(0.07, 0.07, 1.50)
+  | move(-1.12, -4.92, 1.60)
+  | mat("neon3", color=hex("#a855f7"), metallic=0.0, roughness=0.4)
+
+rear_neon_r = box(0.07, 0.07, 1.50)
+  | move(1.12, -4.92, 1.60)
+  | mat("neon3", color=hex("#a855f7"), metallic=0.0, roughness=0.4)
+
+roof_beacon = box(0.60, 0.34, 0.12)
+  | move(0, 3.10, 2.08)
+  | mat("neon2", color=hex("#ffd447"), metallic=0.0, roughness=0.4)

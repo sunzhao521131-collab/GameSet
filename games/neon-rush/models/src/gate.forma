@@ -1,0 +1,30 @@
+# 横跨赛道的霓虹拱门：每 600 米的检查点，最后一道是终点。
+# 宽 16 米、高约 6.8 米，车辆从中间穿过。
+
+pillar_l = box(0.55, 0.55, 6.30)
+  | move(-7.75, 0, 3.15)
+  | mat("metal", color=hex("#101830"), metallic=0.70, roughness=0.40)
+
+pillar_r = box(0.55, 0.55, 6.30)
+  | move(7.75, 0, 3.15)
+  | mat("metal", color=hex("#101830"), metallic=0.70, roughness=0.40)
+
+beam = box(16.10, 0.75, 0.85)
+  | move(0, 0, 6.35)
+  | mat("metal", color=hex("#101830"), metallic=0.70, roughness=0.40)
+
+neon_l = box(0.09, 0.09, 5.90)
+  | move(-7.45, 0.30, 3.05)
+  | mat("neon", color=hex("#22d3ee"), metallic=0.0, roughness=0.4)
+
+neon_r = box(0.09, 0.09, 5.90)
+  | move(7.45, 0.30, 3.05)
+  | mat("neon", color=hex("#22d3ee"), metallic=0.0, roughness=0.4)
+
+beam_neon = box(15.60, 0.09, 0.09)
+  | move(0, -0.40, 5.90)
+  | mat("neon", color=hex("#22d3ee"), metallic=0.0, roughness=0.4)
+
+sign = box(5.40, 0.18, 1.30)
+  | move(0, -0.48, 5.50)
+  | mat("sign", color=hex("#ff2d78"), metallic=0.30, roughness=0.45)

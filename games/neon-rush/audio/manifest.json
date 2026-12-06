@@ -1,0 +1,127 @@
+{
+ "theme": null,
+ "format": "ogg",
+ "formats": [
+  "ogg",
+  "mp3"
+ ],
+ "sounds": [
+  {
+   "name": "countdown",
+   "file": "countdown.ogg",
+   "files": [
+    "countdown.ogg",
+    "countdown.mp3"
+   ],
+   "sound": "countdown/beep",
+   "dur_s": 0.219,
+   "lufs_max": -15.6,
+   "loop": false,
+   "ok": true,
+   "pitch": "A5"
+  },
+  {
+   "name": "boost",
+   "file": "boost.ogg",
+   "files": [
+    "boost.ogg",
+    "boost.mp3"
+   ],
+   "sound": "swoosh/in",
+   "dur_s": 1.109,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 2,
+    "of": 4,
+    "recording": "recording 2 of 4"
+   }
+  },
+  {
+   "name": "hit",
+   "file": "hit.ogg",
+   "files": [
+    "hit.ogg",
+    "hit.mp3"
+   ],
+   "sound": "boom/short",
+   "dur_s": 0.257,
+   "lufs_max": -20.3,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 2,
+    "recording": "recording 1 of 2"
+   }
+  },
+  {
+   "name": "pickup",
+   "file": "pickup.ogg",
+   "files": [
+    "pickup.ogg",
+    "pickup.mp3"
+   ],
+   "sound": "pickup/blip",
+   "dur_s": 0.366,
+   "lufs_max": -16.2,
+   "loop": false,
+   "ok": true,
+   "pitch": "C6"
+  },
+  {
+   "name": "shield",
+   "file": "shield.ogg",
+   "files": [
+    "shield.ogg",
+    "shield.mp3"
+   ],
+   "sound": "shield/block",
+   "dur_s": 0.685,
+   "lufs_max": -18.6,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "overtake",
+   "file": "overtake.ogg",
+   "files": [
+    "overtake.ogg",
+    "overtake.mp3"
+   ],
+   "sound": "whoosh/pass",
+   "dur_s": 1.469,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "finish",
+   "file": "finish.ogg",
+   "files": [
+    "finish.ogg",
+    "finish.mp3"
+   ],
+   "sound": "win/fanfare",
+   "dur_s": 2.902,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "C5"
+  },
+  {
+   "name": "engine",
+   "file": "engine.ogg",
+   "files": [
+    "engine.ogg",
+    "engine.flac"
+   ],
+   "sound": "engine/chip",
+   "dur_s": 1.451,
+   "lufs_max": -30.0,
+   "loop": true,
+   "ok": true
+  }
+ ]
+}

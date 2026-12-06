@@ -1,0 +1,77 @@
+# 玩家与 AI 共用的低多边形赛车。车头朝 +Y，Z 朝上。
+# 材质名 paint / neon* 会在游戏代码里按选手配色替换。
+# hex("#...") 会在 build.mjs 里换成 glTF 需要的线性颜色。
+
+body = box(1.92, 4.35, 0.50)
+  | bevel(all, 0.14, segs=2)
+  | move(0, 0, 0.56)
+  | mat("paint", color=hex("#ff2d78"), metallic=0.55, roughness=0.30)
+
+cabin = box(1.45, 1.75, 0.42)
+  | bevel(all, 0.12, segs=2)
+  | move(0, -0.18, 0.99)
+  | mat("glass", color=hex("#0a1626"), metallic=0.35, roughness=0.15)
+
+wing = box(1.86, 0.26, 0.06)
+  | move(0, -1.95, 1.05)
+  | mat("paint", color=hex("#ff2d78"), metallic=0.55, roughness=0.30)
+
+wing_post_l = box(0.08, 0.10, 0.26)
+  | move(-0.70, -1.90, 0.93)
+  | mat("trim", color=hex("#1b2440"), metallic=0.7, roughness=0.35)
+
+wing_post_r = box(0.08, 0.10, 0.26)
+  | move(0.70, -1.90, 0.93)
+  | mat("trim", color=hex("#1b2440"), metallic=0.7, roughness=0.35)
+
+splitter = box(1.80, 0.50, 0.06)
+  | move(0, 2.05, 0.34)
+  | mat("trim", color=hex("#1b2440"), metallic=0.7, roughness=0.35)
+
+wheel_fl = cyl(0.37, 0.34, segs=24, axis=x)
+  | move(-0.92, 1.42, 0.40)
+  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+
+wheel_fr = cyl(0.37, 0.34, segs=24, axis=x)
+  | move(0.92, 1.42, 0.40)
+  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+
+wheel_rl = cyl(0.37, 0.34, segs=24, axis=x)
+  | move(-0.92, -1.42, 0.40)
+  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+
+wheel_rr = cyl(0.37, 0.34, segs=24, axis=x)
+  | move(0.92, -1.42, 0.40)
+  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+
+rim_fl = cyl(0.20, 0.36, segs=16, axis=x)
+  | move(-0.92, 1.42, 0.40)
+  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.20)
+
+rim_fr = cyl(0.20, 0.36, segs=16, axis=x)
+  | move(0.92, 1.42, 0.40)
+  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.20)
+
+rim_rl = cyl(0.20, 0.36, segs=16, axis=x)
+  | move(-0.92, -1.42, 0.40)
+  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.20)
+
+rim_rr = cyl(0.20, 0.36, segs=16, axis=x)
+  | move(0.92, -1.42, 0.40)
+  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.20)
+
+headlight_l = box(0.52, 0.08, 0.12)
+  | move(-0.55, 2.14, 0.64)
+  | mat("neon", color=hex("#aef7ff"), metallic=0.0, roughness=0.4)
+
+headlight_r = box(0.52, 0.08, 0.12)
+  | move(0.55, 2.14, 0.64)
+  | mat("neon", color=hex("#aef7ff"), metallic=0.0, roughness=0.4)
+
+taillight = box(1.50, 0.07, 0.12)
+  | move(0, -2.14, 0.66)
+  | mat("neon2", color=hex("#ff2d78"), metallic=0.0, roughness=0.4)
+
+underglow = box(1.50, 3.60, 0.04)
+  | move(0, 0, 0.22)
+  | mat("neon3", color=hex("#22d3ee"), metallic=0.0, roughness=0.4)
