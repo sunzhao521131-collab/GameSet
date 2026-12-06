@@ -1,0 +1,17 @@
+# 终点门：两根柱子、横梁和一块横幅。整体宽度约 11.4 米，跨过整条半管滑道。
+
+left = box(0.32, 0.32, 4.4, z0=0)
+  | move(-5.3, 0, 0)
+  | mat("post", color=hex("#f5f7ff"), roughness=0.45, metallic=0.1)
+
+right = box(0.32, 0.32, 4.4, z0=0)
+  | move(5.3, 0, 0)
+  | mat("post", color=hex("#f5f7ff"), roughness=0.45, metallic=0.1)
+
+top = box(11.4, 0.36, 0.4, z0=0)
+  | move(0, 0, 4.22)
+  | mat("post", color=hex("#f5f7ff"), roughness=0.45, metallic=0.1)
+
+banner = box(9.6, 0.1, 1.0, z0=0)
+  | move(0, 0.24, 3.48)
+  | mat("banner", color=hex("#ff5d73"), roughness=0.6, metallic=0.0)

@@ -1,0 +1,279 @@
+/* 水位一样的进度条，放在 HUD 下方 */
+.ws-progress {
+  position: absolute;
+  top: 74px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 99px;
+  background: rgba(6, 22, 42, 0.55);
+  overflow: hidden;
+}
+
+.ws-progress-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #4cd6ff, #7c8cff 60%, #ff6b9d);
+  transition: width 0.1s linear;
+}
+
+/* 模仿原版顶部的大号名次牌 */
+.ws-rank {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 108px;
+  padding: 4px 20px 6px;
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #2d6cdf, #173a8a);
+  color: #ffd23f;
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 1px;
+  text-align: center;
+  text-shadow:
+    0 3px 0 #a85d00,
+    0 0 18px rgba(255, 210, 63, 0.65);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.35),
+    inset 0 2px 0 rgba(255, 255, 255, 0.42);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.ws-rank-value {
+  display: block;
+}
+
+/* 原版顶部用骷髅显示 KO 数；这里用同一位置的计数条，保持原创样式 */
+.ws-rank-ko {
+  display: block;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 1px;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  opacity: 0.92;
+}
+
+.ws-rank-ko.is-pop {
+  animation: ws-ko-pop 0.35s ease-out;
+}
+
+@keyframes ws-ko-pop {
+  0% {
+    transform: scale(1);
+    color: #fff;
+  }
+  40% {
+    transform: scale(1.45);
+    color: #ffd23f;
+  }
+  100% {
+    transform: scale(1);
+    color: #fff;
+  }
+}
+
+/* 画面中央的大字反馈：出发 / 超车 / 撞飞 / 落水 / 冲线 */
+.ws-callout {
+  position: fixed;
+  top: 32%;
+  left: 50%;
+  z-index: 3;
+  transform: translate(-50%, -50%) scale(0.7);
+  color: #ffd23f;
+  font-size: 58px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 7px #16357a;
+  text-shadow:
+    0 8px 0 rgba(10, 35, 90, 0.55),
+    0 0 26px rgba(255, 210, 63, 0.7);
+}
+
+.ws-callout[data-tone='pink'] {
+  color: #ff9ec1;
+  -webkit-text-stroke-color: #7a1b45;
+  text-shadow:
+    0 8px 0 rgba(90, 10, 45, 0.5),
+    0 0 26px rgba(255, 158, 193, 0.6);
+}
+
+.ws-callout[data-tone='blue'] {
+  color: #a9f0ff;
+  -webkit-text-stroke-color: #123f7a;
+  text-shadow:
+    0 8px 0 rgba(8, 45, 90, 0.5),
+    0 0 26px rgba(169, 240, 255, 0.6);
+}
+
+.ws-callout.is-show {
+  animation: ws-callout-pop 0.95s ease-out both;
+}
+
+@keyframes ws-callout-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4) rotate(-4deg);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.1) rotate(1deg);
+  }
+  30% {
+    transform: translate(-50%, -50%) scale(0.98) rotate(0);
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -58%) scale(1.12);
+  }
+}
+
+/* 刘海屏 / 横屏圆角安全区。只覆盖本游戏页面，不改共享外壳。 */
+#app .gs-topbar {
+  padding-top: calc(12px + env(safe-area-inset-top));
+  padding-right: calc(16px + env(safe-area-inset-right));
+  padding-left: calc(16px + env(safe-area-inset-left));
+}
+
+#app .gs-hud {
+  top: calc(76px + env(safe-area-inset-top));
+  left: calc(16px + env(safe-area-inset-left));
+  right: calc(16px + env(safe-area-inset-right));
+}
+
+#app .gs-modal {
+  padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+}
+
+/* 共享面板默认是 content-box，手机上 358px + 48px 内边距会溢出屏幕 */
+#app .gs-panel {
+  box-sizing: border-box;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+/* 手机上返回和暂停都要有 44×44 的触控目标；链接默认是 content-box，要一起改 */
+#app .gs-back,
+#app .gs-pause {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+@media (max-width: 540px) {
+  .gs-stat {
+    font-size: 21px;
+  }
+
+  .ws-progress {
+    top: 46px;
+  }
+
+  .gs-hud .gs-stat small {
+    display: none;
+  }
+
+  .ws-rank {
+    top: -4px;
+    min-width: 70px;
+    padding: 2px 10px 4px;
+    font-size: 22px;
+  }
+
+  .ws-rank-ko {
+    font-size: 9px;
+  }
+
+  .ws-callout {
+    font-size: 40px;
+    -webkit-text-stroke-width: 5px;
+  }
+}
+
+/* 844×390 这类横屏：压缩面板和 HUD，保证开始 / 结算按钮都在屏幕内 */
+@media (max-height: 480px) {
+  #app .gs-topbar {
+    padding-top: calc(8px + env(safe-area-inset-top));
+    padding-bottom: 8px;
+  }
+
+  #app .gs-hud {
+    top: calc(64px + env(safe-area-inset-top));
+  }
+
+  #app .gs-panel {
+    padding: 18px 20px 16px;
+  }
+
+  #app .gs-panel h2 {
+    font-size: 22px;
+  }
+
+  #app .gs-panel p {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  #app .gs-actions {
+    margin-top: 12px;
+  }
+
+  #app .gs-primary,
+  #app .gs-secondary {
+    min-width: 120px;
+    padding: 10px 18px;
+    font-size: 15px;
+  }
+
+  .gs-stat {
+    font-size: 20px;
+  }
+
+  .ws-progress {
+    top: 48px;
+  }
+
+  .ws-rank {
+    min-width: 78px;
+    font-size: 24px;
+  }
+
+  .ws-rank-ko {
+    font-size: 9px;
+  }
+
+  .ws-callout {
+    top: 34%;
+    font-size: 40px;
+    -webkit-text-stroke-width: 5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-callout.is-show {
+    animation-duration: 0.01ms;
+  }
+}
