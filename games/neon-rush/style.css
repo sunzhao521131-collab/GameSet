@@ -153,3 +153,15 @@
     font-size: 12px;
   }
 }
+
+/* 顶部暗色渐变：霓虹广告牌从 HUD 后面经过时保证数字可读 */
+.nr-scrim {
+  position: absolute;
+  top: -6px;
+  left: -16px;
+  right: -16px;
+  height: 118px;
+  background: linear-gradient(180deg, rgba(3, 5, 12, 0.9), rgba(3, 5, 12, 0.55) 55%, rgba(3, 5, 12, 0));
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}

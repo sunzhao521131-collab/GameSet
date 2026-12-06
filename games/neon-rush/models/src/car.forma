@@ -1,77 +1,150 @@
-# 玩家与 AI 共用的低多边形赛车。车头朝 +Y，Z 朝上。
+# 玩家与 AI 共用的低多边形超跑。车头朝 +Y，Z 朝上。
 # 材质名 paint / neon* 会在游戏代码里按选手配色替换。
 # hex("#...") 会在 build.mjs 里换成 glTF 需要的线性颜色。
 
-body = box(1.92, 4.35, 0.50)
-  | bevel(all, 0.14, segs=2)
-  | move(0, 0, 0.56)
-  | mat("paint", color=hex("#ff2d78"), metallic=0.55, roughness=0.30)
+body = box(2.02, 4.40, 0.34)
+  | bevel(all, 0.20, segs=3)
+  | move(0, 0, 0.50)
+  | mat("paint", color=hex("#ff2d78"), metallic=0.60, roughness=0.26)
 
-cabin = box(1.45, 1.75, 0.42)
-  | bevel(all, 0.12, segs=2)
-  | move(0, -0.18, 0.99)
-  | mat("glass", color=hex("#0a1626"), metallic=0.35, roughness=0.15)
+nose = box(1.55, 1.40, 0.20)
+  | bevel(all, 0.10, segs=2)
+  | move(0, 2.15, 0.40)
+  | mat("paint", color=hex("#ff2d78"), metallic=0.60, roughness=0.26)
 
-wing = box(1.86, 0.26, 0.06)
-  | move(0, -1.95, 1.05)
-  | mat("paint", color=hex("#ff2d78"), metallic=0.55, roughness=0.30)
+canopy = sphere(0.62)
+  | scale(0.75, 1.50, 0.55)
+  | move(0, -0.05, 0.82)
+  | mat("glass", color=hex("#08131f"), metallic=0.40, roughness=0.10)
 
-wing_post_l = box(0.08, 0.10, 0.26)
-  | move(-0.70, -1.90, 0.93)
-  | mat("trim", color=hex("#1b2440"), metallic=0.7, roughness=0.35)
+hood = box(1.50, 1.40, 0.08)
+  | bevel(all, 0.05, segs=1)
+  | move(0, 1.20, 0.63)
+  | mat("paint", color=hex("#ff2d78"), metallic=0.60, roughness=0.26)
 
-wing_post_r = box(0.08, 0.10, 0.26)
-  | move(0.70, -1.90, 0.93)
-  | mat("trim", color=hex("#1b2440"), metallic=0.7, roughness=0.35)
+intake = box(0.72, 0.55, 0.08)
+  | move(0, 0.70, 0.71)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
 
-splitter = box(1.80, 0.50, 0.06)
-  | move(0, 2.05, 0.34)
-  | mat("trim", color=hex("#1b2440"), metallic=0.7, roughness=0.35)
+side_l = box(0.16, 1.90, 0.24)
+  | bevel(all, 0.06, segs=1)
+  | move(-1.00, -0.30, 0.48)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
 
-wheel_fl = cyl(0.37, 0.34, segs=24, axis=x)
-  | move(-0.92, 1.42, 0.40)
-  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+side_r = box(0.16, 1.90, 0.24)
+  | bevel(all, 0.06, segs=1)
+  | move(1.00, -0.30, 0.48)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
 
-wheel_fr = cyl(0.37, 0.34, segs=24, axis=x)
-  | move(0.92, 1.42, 0.40)
-  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+splitter = box(1.95, 0.55, 0.06)
+  | move(0, 2.55, 0.30)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
 
-wheel_rl = cyl(0.37, 0.34, segs=24, axis=x)
-  | move(-0.92, -1.42, 0.40)
-  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+diffuser = box(1.70, 0.55, 0.08)
+  | move(0, -2.25, 0.24)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
 
-wheel_rr = cyl(0.37, 0.34, segs=24, axis=x)
-  | move(0.92, -1.42, 0.40)
-  | mat("tire", color=hex("#090a10"), metallic=0.0, roughness=0.90)
+fin_l = box(0.06, 0.50, 0.18)
+  | move(-0.55, -2.30, 0.16)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
 
-rim_fl = cyl(0.20, 0.36, segs=16, axis=x)
-  | move(-0.92, 1.42, 0.40)
-  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.20)
+fin_c = box(0.06, 0.50, 0.18)
+  | move(0, -2.30, 0.16)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
 
-rim_fr = cyl(0.20, 0.36, segs=16, axis=x)
-  | move(0.92, 1.42, 0.40)
-  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.20)
+fin_r = box(0.06, 0.50, 0.18)
+  | move(0.55, -2.30, 0.16)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
 
-rim_rl = cyl(0.20, 0.36, segs=16, axis=x)
-  | move(-0.92, -1.42, 0.40)
-  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.20)
+wing = box(2.15, 0.34, 0.06)
+  | bevel(all, 0.04, segs=1)
+  | move(0, -2.00, 1.08)
+  | mat("paint", color=hex("#ff2d78"), metallic=0.60, roughness=0.26)
 
-rim_rr = cyl(0.20, 0.36, segs=16, axis=x)
-  | move(0.92, -1.42, 0.40)
-  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.20)
+wing_end_l = box(0.06, 0.44, 0.26)
+  | move(-1.08, -2.00, 1.02)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
 
-headlight_l = box(0.52, 0.08, 0.12)
-  | move(-0.55, 2.14, 0.64)
+wing_end_r = box(0.06, 0.44, 0.26)
+  | move(1.08, -2.00, 1.02)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
+
+wing_post_l = box(0.08, 0.10, 0.32)
+  | move(-0.55, -1.95, 0.92)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
+
+wing_post_r = box(0.08, 0.10, 0.32)
+  | move(0.55, -1.95, 0.92)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
+
+wheel_fl = cyl(0.40, 0.38, segs=24, axis=x)
+  | move(-0.98, 1.42, 0.42)
+  | mat("tire", color=hex("#07080d"), metallic=0.0, roughness=0.90)
+
+wheel_fr = cyl(0.40, 0.38, segs=24, axis=x)
+  | move(0.98, 1.42, 0.42)
+  | mat("tire", color=hex("#07080d"), metallic=0.0, roughness=0.90)
+
+wheel_rl = cyl(0.40, 0.38, segs=24, axis=x)
+  | move(-0.98, -1.42, 0.42)
+  | mat("tire", color=hex("#07080d"), metallic=0.0, roughness=0.90)
+
+wheel_rr = cyl(0.40, 0.38, segs=24, axis=x)
+  | move(0.98, -1.42, 0.42)
+  | mat("tire", color=hex("#07080d"), metallic=0.0, roughness=0.90)
+
+rim_fl = cyl(0.23, 0.40, segs=18, axis=x)
+  | move(-0.98, 1.42, 0.42)
+  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.18)
+
+rim_fr = cyl(0.23, 0.40, segs=18, axis=x)
+  | move(0.98, 1.42, 0.42)
+  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.18)
+
+rim_rl = cyl(0.23, 0.40, segs=18, axis=x)
+  | move(-0.98, -1.42, 0.42)
+  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.18)
+
+rim_rr = cyl(0.23, 0.40, segs=18, axis=x)
+  | move(0.98, -1.42, 0.42)
+  | mat("rim", color=hex("#9fe8ff"), metallic=1.0, roughness=0.18)
+
+headlight_l = box(0.50, 0.07, 0.09)
+  | move(-0.52, 2.60, 0.50)
   | mat("neon", color=hex("#aef7ff"), metallic=0.0, roughness=0.4)
 
-headlight_r = box(0.52, 0.08, 0.12)
-  | move(0.55, 2.14, 0.64)
+headlight_r = box(0.50, 0.07, 0.09)
+  | move(0.52, 2.60, 0.50)
   | mat("neon", color=hex("#aef7ff"), metallic=0.0, roughness=0.4)
 
-taillight = box(1.50, 0.07, 0.12)
-  | move(0, -2.14, 0.66)
+taillight = box(1.75, 0.08, 0.10)
+  | move(0, -2.26, 0.56)
   | mat("neon2", color=hex("#ff2d78"), metallic=0.0, roughness=0.4)
 
-underglow = box(1.50, 3.60, 0.04)
+underglow = box(1.60, 3.80, 0.04)
   | move(0, 0, 0.22)
   | mat("neon3", color=hex("#22d3ee"), metallic=0.0, roughness=0.4)
+
+side_neon_l = box(0.04, 3.40, 0.05)
+  | move(-1.02, -0.10, 0.56)
+  | mat("neon3", color=hex("#22d3ee"), metallic=0.0, roughness=0.4)
+
+side_neon_r = box(0.04, 3.40, 0.05)
+  | move(1.02, -0.10, 0.56)
+  | mat("neon3", color=hex("#22d3ee"), metallic=0.0, roughness=0.4)
+
+exhaust_l = cyl(0.09, 0.26, segs=12, axis=y)
+  | move(-0.42, -2.36, 0.36)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
+
+exhaust_r = cyl(0.09, 0.26, segs=12, axis=y)
+  | move(0.42, -2.36, 0.36)
+  | mat("trim", color=hex("#0a0d16"), metallic=0.8, roughness=0.35)
+
+exhaust_tip_l = cyl(0.055, 0.06, segs=12, axis=y)
+  | move(-0.42, -2.50, 0.36)
+  | mat("neon2", color=hex("#ff2d78"), metallic=0.0, roughness=0.4)
+
+exhaust_tip_r = cyl(0.055, 0.06, segs=12, axis=y)
+  | move(0.42, -2.50, 0.36)
+  | mat("neon2", color=hex("#ff2d78"), metallic=0.0, roughness=0.4)
