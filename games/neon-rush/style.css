@@ -161,7 +161,6 @@
   left: -16px;
   right: -16px;
   height: 118px;
-  background: linear-gradient(180deg, rgba(3, 5, 12, 0.9), rgba(3, 5, 12, 0.55) 55%, rgba(3, 5, 12, 0));
-  backdrop-filter: blur(6px);
+  background: linear-gradient(180deg, rgba(3, 5, 12, 0.94), rgba(3, 5, 12, 0.62) 55%, rgba(3, 5, 12, 0));
   pointer-events: none;
 }
