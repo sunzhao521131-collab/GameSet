@@ -1,0 +1,7 @@
+{
+  "title": "BoxHead 僵尸生存",
+  "description": "俯视角僵尸生存射击：捡起场地里的十种武器，顶住一波波僵尸，支持单人和本地双人。",
+  "thumbnail": "thumbnail.webp",
+  "tags": ["射击", "生存", "双人"],
+  "order": 30
+}
