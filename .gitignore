@@ -15,8 +15,9 @@ games/*/analysis/
 tools/*
 !tools/scripts/
 
-# ZCode 为每次会话保存的计划文件
+# ZCode 为每次会话保存的计划文件和临时测试产物
 .zcode/plans/
+.zcode/tmp/
 
 # 系统与编辑器
 .DS_Store

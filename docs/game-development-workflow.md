@@ -1,0 +1,694 @@
+# 从原版分析到上线：GameSet 新游戏开发流程
+
+本文是 GameSet 的标准化开发流程（SOP），适用于每一款新游戏，也适用于接手项目的同学或 AI 代理。
+
+> **手机是硬要求。** 每款游戏必须同时支持桌面（键鼠）和手机（触屏）；手机不能玩，就不算完成，不能发布。
+>
+> **对外分享的是游戏链接。** 目标是让别人打开链接就能玩。当前仓库是公开仓库（方式 A），源码会随仓库公开；要源码私有，按第 10 节 B/C 迁移。
+
+一句话流程：
+
+```
+craft-anything 分析原版 → 写策划实施方案 → Forma / Earshot / three.js 制作
+→ 验证（桌面 + 手机）→ 构建并发布可玩版本到 GitHub Pages
+```
+
+---
+
+## 怎么用这篇文档
+
+| 你的情况 | 先读 |
+| --- | --- |
+| 新游戏从零开始 | 0 → 1 → 2 → 3 → 6 → 7 → 8 → 9 → 10 |
+| 接手一个做了一半的游戏 | 11 → 6 / 7 → 8 → 9 |
+| 只想发布 | 10 → 9 |
+| 只想做模型 / 音效 | 8.4 / 8.5 |
+| 只想检查 / 发布 | 2.1 → 9 → 10 |
+| 多会话并行 | 4 + 5 |
+| AI 代理接手 | 14 + 对应阶段 |
+
+专用文档：
+
+- [分析模板](templates/ANALYSIS.md)
+- [设计模板](templates/DESIGN.md)
+- [复核包模板](templates/REVIEW.md)
+- [会话交接模板](templates/SESSION.md)
+- [craft-anything 详细用法](tools/craft-anything.md)
+- [Forma 详细用法](tools/forma.md)
+- [Earshot 详细用法](tools/earshot.md)
+- [自动化检查与脚本](tools/checks.md)
+- [项目状态板](ROADMAP.md)
+
+---
+
+## 0. 一分钟版
+
+1. 定游戏 `id`，建 `games/<id>/`，开分支 / worktree；多会话先读第 4 节。
+2. 用 craft-anything 净室分析原版，保留链接和截图，写 `ANALYSIS.md` 和 `REVIEW.md`。
+3. 写 `DESIGN.md`：规则、数值、**手机操作**、资产、验收标准；用户复核后再写代码。
+4. 复制 `games/dodge/` 做垂直切片：先跑通「开始 → 一局 → 结算 → 重开」。
+5. 3D 用 Forma，音效用 Earshot；成品提交，运行时不依赖工具。
+6. 验证：先 `npm run typecheck`，再 `SITE_REPO=<仓库名> npm run build`，然后 `SITE_REPO=<仓库名> npm run smoke -- <id> --build`、`npm run check:game -- <id> --gate G5 --local`、`SITE_REPO=<仓库名> npm run check:dist`；最后人工确认桌面、手机竖屏/横屏、Safari 音频、性能。
+7. 每完成一版可玩游戏就发布：提交并合并/推送到 `main`，Actions 自动构建并部署 Pages，不需要手动上传 `dist/`。当前仓库是公开仓库（方式 A），源码会随仓库公开；要源码私有，按方式 B/C 迁移后再发布。
+8. 发布后用无痕窗口复验具体游戏链接，更新 README / `ROADMAP.md` 的线上链接和提交号，把 `.../games/<id>/` 发给别人。
+9. 上下文到约 50% 写 handoff 再压缩。
+
+---
+
+## 1. 术语与目标
+
+| 词 | 含义 |
+| --- | --- |
+| 提交 / `git commit` | 源码进本地 Git，用于版本管理 |
+| 推送 / `git push` | 源码进 remote（可以是私有仓库） |
+| 发布 | 把 `dist/` 放到 Pages，别人打开链接能玩 |
+| 源码仓库 | 开发仓库，可以私有；`games/`、`tools/`、`analysis/` 在这里 |
+| 部署仓库 | 只放构建产物 `dist/` 的公开仓库（可选） |
+| `dist/` | `npm run build` 生成的静态网站，真正对外的东西 |
+| 复核包 | `games/<id>/REVIEW.md`：原版链接、截图索引、关键结论 |
+| 门禁 | 阶段结束的硬性检查，见第 2 节 |
+
+三条底线：
+
+- **手机可玩是发布门槛。** 不是「有空再适配」。
+- **只借鉴玩法机制。** 不复制原版代码、美术、音频、文案、Logo、关卡数据。
+- **发布的是游戏。** `git push` 成功不等于发布完成；线上链接能玩才算。
+
+---
+
+## 2. 阶段门禁
+
+| 门禁 | 产物 | 通过条件 | 谁确认 |
+| --- | --- | --- | --- |
+| G0 准备 | id、目录、分支/worktree、order | 归属和地址确定；`id` 发布后不改 | 发起人 |
+| G1 分析 | `ANALYSIS.md`、`REVIEW.md`、截图 | 原版链接/日期、核心循环、操作、数值、未决问题齐全 | 用户复核 |
+| G2 策划 | `DESIGN.md` | 规则、数值、资产、手机操作、验收标准可执行 | 用户确认 |
+| G3 垂直切片 | 可跑通一局 | 开始 → 游戏 → 结算 → 重开；桌面可玩 | 开发者 |
+| G4 内容完成 | 模型、音效、关卡、难度 | 桌面 + 手机完整试玩；暂停/重开/最高分正常 | 开发者 |
+| G5 发布 | `dist/`、Pages | 无痕窗口 + 另一台手机/他人可玩；源码公开范围符合预期 | 发布负责人 |
+
+**不要跳过 G1/G2 直接大规模写代码。** 分析和方案可以短，但必须存在。
+
+### 2.1 自动化门禁
+
+机械检查不要靠人记，先跑命令：
+
+| 命令 | 覆盖 | 什么时候跑 |
+| --- | --- | --- |
+| `npm run typecheck` | 全仓 TypeScript | 每次改完、`build` 前 |
+| `npm run check:game -- <id>` | G0–G4：meta、入口、DESIGN/REVIEW、手机、音频、模型、路径 | 每个阶段结束 |
+| `npm run check:game -- <id> --gate G5 --local` | 加上 `dist/` 路由、本地 `ANALYSIS.md` 和 smoke 报告 | 发布前 |
+| `npm run smoke -- <id> --build` | 重新构建后跑桌面 1280×720、手机 390×844 / 844×390 加载并点开始 | G4/G5 |
+| `npm run check` | 仓库级不变量 + 文档链接/模板 | 提交前、CI |
+| `npm run check:dist` | 公开产物：路由、资源引用、源码/密钥泄漏 | `build` 之后 |
+| `npm run release -- --site-repo GameSet <id>` | 子路径构建 + 产物审计 | 发布前 |
+
+- 发布顺序：`typecheck` → `build` → `smoke --build` → `check:game --gate G5 --local` → `check:dist` → `check`。`check:game G5` 需要先有 `dist/`；smoke 报告缺失目前只是警告，不能省。
+- 自动化全绿后，提交并合并/推送到 `main`；Actions 自动构建并部署 Pages，再按第 10.6 节复验线上链接。
+- `check:game` 默认按发布候选 G4 检查；WIP 可以用 `--gate G2` / `G3`。
+- `check:repo` 默认只对结构性问题返回非零，避免 WIP 游戏把 CI 弄红；发布前用 `--strict`。
+- 命令覆盖不了手感、画面、原创性、真机音频和“别人能玩”，这些仍然按下面的门禁人工确认。
+- 完整说明和已知限制见 [自动化检查](tools/checks.md)。
+
+### Definition of Ready
+
+开始写代码前，确认：
+
+- [ ] `id`、中文名、`order` 已定
+- [ ] 原版链接、访问日期、截图已保留
+- [ ] `REVIEW.md` 已建
+- [ ] `DESIGN.md` 已写，手机操作已写清
+- [ ] 分支 / worktree 已确定
+- [ ] 源码可见性 / 发布方式已选（A/B/C，见第 10 节）
+- [ ] 验收标准可测试
+- [ ] 用户已复核分析和方案
+
+---
+
+## 3. 手机是硬要求
+
+每款游戏发布前必须满足：
+
+### 输入
+
+- 支持触屏：点按、拖动、按住，至少覆盖核心操作。
+- 不依赖 hover、右键、键盘快捷键才能玩。
+- `game.json` 的 `controls` 必须写手机操作，例如「手机按住屏幕左右拖动转向，点屏幕上半部分跳跃」。
+- 触控目标建议 ≥ 44×44 CSS px；HUD 里可点的按钮单独设 `pointer-events: auto`。
+
+### 布局
+
+- 竖屏 390×844 和横屏 844×390 都要完整可玩，不破版。
+- HUD 不挡核心视野；窄屏缩小数值字号或改布局。
+- `index.html` 使用 `viewport-fit=cover`，CSS 处理 `env(safe-area-inset-*)`。
+- 触屏设备上不显示「按 P / Esc 暂停」这类键盘提示；暂停用屏幕按钮。
+
+### 音频与性能
+
+- 音频在用户首次点击/触摸后启动，不能在加载时自动播放。
+- 循环音在暂停、结束、切后台时停止；Safari/WebKit 要有非 Ogg 兜底。
+- 手机像素比外壳已限制在 2；仍要控制阴影、粒子、透明材质和 draw call。
+- 目标：中端手机稳定 30fps 以上；桌面 60fps。
+
+### 验收
+
+- 用 Chrome DevTools 设备模拟至少跑一遍 390×844 和 844×390。
+- 条件允许时用真实手机跑一遍；模拟器不能代替真实触控和音频测试。
+- 手机不能玩，就不能发布。
+
+---
+
+## 4. 并行开发：多个会话同时做不同游戏
+
+> 只开一个会话可以跳过；同时开两个以上，先读这一节。
+
+### 总原则
+
+**一个游戏 = 一个 `id` = 一个分支 = 一个可写工作区。**
+
+每个会话只写自己的 `games/<id>/`；共享文件只读，或者由发布负责人统一改。
+
+`package.json` / `package-lock.json`、`shared/`、`hub/`、根配置、`.github/`、`README.md`、`docs/` 是仓库级共享文件；并行时不要各自改，需要时单独开一个基础设施 PR。
+
+### 推荐：每个游戏一个 git worktree
+
+```bash
+git fetch origin
+git worktree add ../GameSet-<id> -b feat/<id> origin/main
+cd ../GameSet-<id>
+npm ci
+```
+
+没有 remote 时把 `origin/main` 换成 `main`。先把流程文档等基础设施提交到 `main`，再开 worktree；新 worktree 只包含已提交内容。
+
+- 每个 worktree 有自己的工作文件、git 索引、`dist/`、`node_modules`，不会抢 `index.lock`。
+- 每个 worktree 都用自己已提交的 `tools/scripts/` 跑 `npm run check:*`、`smoke`、`status`；脚本按自身位置推导仓库根目录，用主 worktree 的绝对路径跑检查的是主 worktree，不是当前 worktree。
+- 重型工具链（`tools/craft-anything`、`tools/earshot`、`tools/_toolchain`）不必复制；需要时用目录联接共享，输出参数指向当前 worktree。
+- 不要把主 worktree 的 `tools/scripts` 传给别的 worktree，也不要整个 `tools` 联过去——worktree 里已有自己的一份 `tools/scripts`。
+- Forma 是全局 npm 包，各 worktree 都能用；模型只写自己的 `out/`。
+- 合并后清理：`git worktree remove ../GameSet-<id>`。
+
+`npm ci` 会各装一份 `node_modules`（约几百 MB）。磁盘紧张时至少给同时开发的两个游戏各留一份；不要让多个 worktree 共用同一个 `node_modules` 软链接。
+
+### 只能在同一个工作目录开多个会话
+
+- **只写自己的游戏目录**：`games/<id>/`（含 `analysis/`、`models/`、`audio/`、`DESIGN.md`）。
+- **不要切换分支**：`git switch` / `git checkout` 会影响所有会话；需要不同分支就用 worktree。
+- **不要 `git add -A` / `git add .` / `git commit -a`**：会把别的会话的改动一起提交。只 `git add games/<id>`。
+- **不要 `git stash` / `git reset` / `git clean`**：这些是工作区级别的，会动到别人的文件。
+- **git 写操作串行**：`add` / `commit` / `rebase` / `merge` 一次只让一个会话做；遇到 `index.lock` 先确认没有 git 进程。
+- **不要改共享文件**：`shared/`、`hub/`、`docs/`、根配置、`.github/`、`tools/scripts/`、`README.md`。
+- **不要同时 `npm install` / 改 `package.json` / `package-lock.json`**：会互相覆盖依赖树。
+- **不要同时 `npm run build`**：都会写 `dist/`。`npm run typecheck`、`check:game`、`check:repo`、`check:docs` 是只读的，可以并行。
+- **`smoke` 会起 preview 和 Chrome，串行跑**；Vite 的 command lock 也意味着同一个项目根目录同时只能有一个 preview。
+- **同一个项目根目录只跑一个 dev server。** Vite 8 有 command lock，第二个 `npm run dev` 会直接拒绝（不是自动换端口）。要各自独立，就用 worktree；同一个工作区就共用终端打印的地址。
+- **串行使用重工具**：craft-anything 浏览器抓取、Earshot 生成、Forma 全量构建都会抢 CPU/缓存/浏览器配置。
+- **临时文件带游戏 id**：`.zcode/plans/plan-<id>.md`、`.zcode/tmp/<id>-*.png`。
+- **`order` 先约定区间**：例如 A 会话 100–199，B 会话 200–299。
+- **README / ROADMAP 只由发布负责人改**：避免同一段冲突。
+- **看到不属于自己的改动，不要回滚**：`git status` 里别的游戏的文件，忽略它们。
+
+### 状态板与发布负责人
+
+- `docs/ROADMAP.md` 记录每个游戏的状态、负责人、分支/worktree、设计/复核/线上情况；只在门禁处更新。
+- 指定一个「发布负责人」会话：负责 README、ROADMAP、合并顺序、Pages 发布。
+- 合并 PR 一个一个来；`.github/workflows/deploy.yml` 的 `concurrency: pages` 会取消旧部署，等 deploy 完成再合下一个。
+
+---
+
+## 5. 上下文管理：过半就压缩
+
+游戏开发会话很长。**上下文用到约 50% 时就开始压缩，不要等到快满。**
+
+### 50 / 70 / 85 三档
+
+- **50%**：写 handoff，准备压缩；完成当前小阶段。
+- **70%**：不再开新模块，只收尾当前垂直切片。
+- **85%**：停止开发，提交/备份，压缩后再继续。
+
+判断方式：看客户端显示的上下文占用；没有显示时，按已产生的大截图、日志、代码和工具输出估算，宁可早一点。
+
+### 压缩前：写 handoff
+
+直接跑：
+
+```bash
+npm run handoff -- <id>
+```
+
+它会把分支、worktree、已改文件、最近提交和自动推断的门禁写进 `games/<id>/analysis/SESSION.md`，已有的手写部分保留。然后补上模板里的：
+
+- 当前阶段 / 门禁（以实际阶段为准，自动推断只作参考）
+- 关键决策 / 数值 / API
+- 未决问题 / 等用户确认
+- 下一步 1–3 件事
+
+同时：
+
+- 已确认的规则/数值写进 `DESIGN.md`，不要只留在对话里。
+- 跑一次 `npm run typecheck`（以及当前阶段需要的 build）。
+- 如果项目允许，在功能分支做 WIP 提交；不要提交 `analysis/`、`dist/`、工具链。
+- 不要停在「文件改了一半」的状态。
+
+### 压缩后：先恢复，再继续
+
+1. 读 `SESSION.md`。
+2. 读 `DESIGN.md` 相关章节。
+3. `git status --short`、`git diff --stat`。
+4. 跑 `npm run typecheck`。
+5. 从 handoff 的「下一步」继续。
+
+---
+
+## 6. 阶段 1：用 craft-anything 分析原版
+
+目标：弄清原版「长什么样、怎么玩、为什么好玩」，形成可复核的行为规格。
+
+详细步骤见 [craft-anything 用法](tools/craft-anything.md)，模板见 [ANALYSIS](templates/ANALYSIS.md) 和 [REVIEW](templates/REVIEW.md)。
+
+### 净室规则
+
+- 只看访客可见信息：截图、可见文本、布局、颜色、字体、交互流程。
+- 不登录、不提交表单、不点广告、不绕过付费墙，不下载原版游戏包。
+- **不复制**原版代码、美术、模型、音频、Logo、名称、文案、关卡数据。
+- `analysis/` 里的原版截图只作分析复核，不能作为游戏素材。
+
+### 要做的
+
+1. 建 `games/<id>/analysis/`，保存原版链接、访问日期、截图。可以先跑 `npm run analyze -- <id> <URL>` 生成目录、调用 JSON 和复核包骨架。
+2. craft-anything 抓页面（1440 / 390 两种宽度）。
+3. 手动试玩：核心循环、操作、失败/胜利、成长、手机视口。
+4. 记录数字：速度、血量、伤害、冷却、价格、波次间隔、关卡长度；读不到标【待验证】。
+5. 写 `ANALYSIS.md`。
+6. 写 `games/<id>/REVIEW.md`：链接、访问日期、截图索引、关键结论、待复核。
+7. 原始截图留在 `analysis/reference/`、`analysis/capture/`、`analysis/playtest/`；**不要删除**，直到用户复核完成。
+
+### 退出条件（G1）
+
+- 一句话能说清核心循环。
+- 能说清操作、胜负、计分、难度、成长。
+- 至少 3 个数值锚点和 3 个视觉锚点。
+- 手机操作方式有记录。
+- 未确认的问题有验证方法。
+- 链接、访问日期、截图索引齐全；用户能复核。
+- 没有把原版素材复制进项目资源。
+
+---
+
+## 7. 阶段 2：写策划实施方案
+
+方案写在 `games/<id>/DESIGN.md`，提交进仓库。模板：[DESIGN](templates/DESIGN.md)。
+
+### 必须冻结的决策
+
+| 决策 | 示例 | 为什么现在定 |
+| --- | --- | --- |
+| `id` | `neon-rush` | 文件夹、URL、最高分 key，发布后不能改 |
+| 中文名 | 霓虹狂飙 | 首页卡片、标题、开始面板 |
+| 单局时长 | 60–90 秒 | 决定赛道长度、数值和节奏 |
+| 视角 | 第三人称追尾 / 俯视 / 侧视 | 决定模型、镜头、操作 |
+| 核心操作 | 左右 + 油门 + 氮气 | 决定输入映射和手机布局 |
+| 手机操作 | 按住拖动 / 点按 / 屏幕按钮 | 手机是发布门槛 |
+| 计分公式 | 里程 + 道具 + 超车 + 名次 | 决定 HUD 和结算 |
+| 资产范围 | 3 个 GLB + 8 个音效 | 防止范围膨胀 |
+| 发布方式 | A / B / C | 决定源码是否公开、Pages 在哪 |
+| 非目标 | 不做联机、不做车库 | 防止中途加需求 |
+
+### 必须写清
+
+- 原版链接与访问日期、`REVIEW.md` 位置。
+- 规则、状态机、胜负、计分公式。
+- 数值表：速度、生成间隔、伤害、冷却、得分权重、分阶段难度。
+- 手机操作、HUD 布局、竖屏/横屏、安全区。
+- 资产清单：模型、音效、UI、缩略图，全部原创或有授权。
+- 验收标准：桌面 + 手机都能测。
+- 非目标。
+
+### 退出条件（G2）
+
+- 另一个开发者/AI 只看 `DESIGN.md` 就能实现。
+- 每条验收标准能实际测试。
+- 手机操作和布局明确。
+- 资产清单完整、原创。
+- 用户已复核链接、截图和方案。
+
+---
+
+## 8. 阶段 3：制作
+
+### 8.1 先做垂直切片
+
+1. 页面能打开，开始面板出现，`update` 在跑。
+2. 一个场景 + 一个相机 + 一个核心操作 + 计分 + 结束 + 重开。
+3. 核心机制：障碍/敌人/道具/AI/Boss。
+4. 内容与难度：分阶段、生成规则、对象池。
+5. 模型与音效：Forma + Earshot。
+6. 打磨：镜头、特效、HUD、手机、缩略图。
+
+每一步跑 `npm run typecheck`，阶段结束跑 `npm run check:game -- <id> --gate G3/G4`。
+
+### 8.2 游戏骨架
+
+复制 `games/dodge/`：
+
+```bash
+npm run new:game -- <id> "中文名"
+```
+
+它会生成可跑的骨架、`game.json`、`DESIGN.md`、`REVIEW.md`；先 `--dry-run` 可以只看要创建哪些文件。
+
+- 删除 `Dodge.ts`，新建 `<Game>.ts`。
+- 改 `main.ts`、`game.json`、`index.html`。
+- 保留 `lang="zh-CN"`、`#app`、`./main.ts`。
+- `game.json` 的 `controls` 必须包含手机操作。
+- `thumbnail` 必须和真实文件同名；拿不到就先删掉字段。
+- 不需要改 `vite.config.ts`；`games/<id>/index.html` 会自动成为入口。
+
+### 8.3 外壳契约
+
+`shared/mountGame.ts` 已经处理画布、渲染循环、尺寸自适应、开始/暂停/结束面板、重开和最高分。详细 API 见 `README.md` 和源码；这里只列必须遵守的：
+
+- 不要自己实现开始、暂停、结束、重开面板。
+- `onStart()` 在每局开始（含重开）调用，重置全部状态。
+- `update(dt, time)` 的 `dt` 已限制 ≤ 0.05s。
+- `ctx.setScore()` 只在 playing/ending 有效；`ctx.end()` 一局只调用一次。
+- `dispose()` 只在页面销毁时调用；重开不会调用。
+- 需要死亡动画时设置 `outro`；`onEnd()` 在 `ctx.end()` 后调用。
+- 不要自己写「暂停」「再来一局」文案，用 `shared/strings.ts`。
+- HUD 用 `createStat()`；需要点击的按钮单独设 `pointer-events: auto`。
+- 资源路径一律 `new URL('./...', import.meta.url).href`，不要以 `/` 开头。
+
+### 8.4 Forma 模型
+
+详细用法：[Forma](tools/forma.md)。
+
+```bash
+npm i -g forma-3d
+node games/<id>/models/build.mjs
+node games/<id>/models/build.mjs --only car
+```
+
+- 源码 `models/src/*.forma`，产物 `models/out/*.glb` + 预览。
+- 模型自包含；单位米、Y 朝上、原点在底面中心、正面 +Z。
+- 水密实体；`cut()` 高顶点多边形容易出非流形网格，挖洞用 `extrude2d`。
+- 预览颜色偏深，以 three.js 为准。
+- 单个 GLB 尽量 < 1 MB；手机性能优先。
+- 提交 `src/`、`build.mjs`、`out/*.glb`、预览；游戏运行不依赖 Forma。
+
+### 8.5 Earshot 音效
+
+详细用法：[Earshot](tools/earshot.md)。
+
+```bash
+tools/scripts/earshot-run.sh sounds --search splash
+tools/scripts/earshot-run.sh make --spec games/<id>/audio/sounds.json -o games/<id>/audio
+```
+
+- 所有音效一次 `--spec` 生成，保证音量平衡。
+- 循环音用 ogg/webm/wav/flac；不要用 mp3，接缝会停顿。
+- 看到 `earshot makes no X` 就是替身，换措辞或指定 `sound`。
+- Safari/WebKit 要有非 Ogg 兜底。
+- 音频在用户手势后启动；暂停/结束停循环音。
+- 成品提交；运行时不依赖 Earshot。
+
+### 8.6 手机适配与打磨
+
+- 触屏输入：点按、拖动、按住；不要依赖 hover。
+- HUD 按钮 ≥ 44×44 CSS px；`pointer-events: auto`。
+- 竖屏/横屏都检查；窄屏缩小字号或改布局。
+- `viewport-fit=cover` + `env(safe-area-inset-*)`。
+- 触屏不显示键盘提示；暂停用屏幕按钮。
+- 手机像素比 ≤ 2；减少阴影、粒子、透明材质。
+- 连续重开 3 次，检查残留对象/计时器/音效/分数。
+- 缩略图 16:9、宽约 960，用实机截图裁切。
+
+### 8.7 阶段检查点提交
+
+每个阶段结束都在功能分支提交，不要等全部做完：
+
+```bash
+git add games/<id>
+git commit -m "feat(<id>): ..."
+```
+
+不要 `git add -A`；不要提交 `analysis/`、`dist/`、工具链。
+
+---
+
+## 9. 阶段 4：验证（桌面 + 手机）
+
+先跑自动化：
+
+```bash
+npm run typecheck
+SITE_REPO=<仓库名> npm run build
+SITE_REPO=<仓库名> npm run smoke -- <id> --build
+npm run check:game -- <id> --gate G5 --local
+SITE_REPO=<仓库名> npm run check:dist
+```
+
+- `typecheck`：单独跑；`smoke --build` 内部只调 Vite，不做类型检查。
+- `build`：类型检查 + 构建 `dist/`；必须在 smoke 和 G5 之前。
+- `smoke`：必须加 `--build`，否则会复用旧 `dist/`；报告只证明那次构建，不证明当前代码。
+- `check:game`：meta、DESIGN/REVIEW、手机字段、音频、模型、资源路径、本地分析、smoke 报告。G5 需要先有 `dist/`；报告缺失目前只是警告，发布前要自己确认存在且是本次构建。
+- `check:dist`：子路径路由、资源引用、源码/密钥/分析产物泄漏。
+- 首页卡片和 `order` 由 `npm run check:repo` 检查。
+- 自动化全绿后，提交并合并/推送到 `main`；Actions 会自动构建并部署 Pages。发布后按第 10.6 节复验线上链接。
+
+下面这些命令覆盖不了，必须人工确认：
+
+| # | 检查 | 通过标准 |
+| --- | --- | --- |
+| 1 | 桌面完整玩一局 | 操作、胜负、计分、结算符合 `DESIGN.md` |
+| 2 | 手机竖屏 390×844 | 只用触摸能完成一局；HUD 不挡视线 |
+| 3 | 手机横屏 844×390 | 不破版；按钮可点 |
+| 4 | 暂停 / 重开 | 屏幕按钮、P/Esc、切标签页都正常 |
+| 5 | 最高分 | 超过历史最高分后刷新仍保留 |
+| 6 | 音频 | 首次触摸后播放；循环音无残留；Safari 有兜底 |
+| 7 | 性能 | 中端手机 30fps 以上；玩 2 分钟内存无明显增长 |
+| 8 | 视觉 / HUD | 不挡核心视野；触控目标 ≥ 44×44 CSS px |
+| 9 | 原创性 | 对照原版，没有复制代码/美术/音频/文案/Logo |
+| 10 | 真机 | 条件允许时用真实手机；模拟器不能代替触控和音频 |
+
+子路径验证：
+
+```bash
+SITE_REPO=<仓库名> npm run build
+SITE_REPO=<仓库名> npm run preview
+```
+
+`npm run preview` 默认端口 4173，以终端输出为准。PowerShell：
+
+```powershell
+$env:SITE_REPO="GameSet"; npm run build
+$env:SITE_REPO="GameSet"; npm run preview
+```
+
+**手机不能玩，就不能进入发布。**
+
+---
+
+## 10. 阶段 5：发布游戏（不是公开源码）
+
+### 10.1 发布对象
+
+发布对象是 `dist/` 里的静态文件（HTML/CSS/JS/GLB/音频），不是 `games/` 源码、`tools/`、`analysis/`、`docs/`。
+
+`.github/workflows/deploy.yml` 在源码仓库构建，把 `dist/` 作为 Pages artifact 上传。它不会把源码当页面发布；但如果源码仓库是公开的，源码本身仍然可见。
+
+### 10.2 选择发布方式
+
+| 方式 | 源码仓库 | 公开内容 | 适合 |
+| --- | --- | --- | --- |
+| A. 同仓库 Pages | 公开 | 源码 + Pages 上的 `dist/` | 不介意开源，最省事 |
+| B. 私有仓库 Pages | 私有 | 只有 Pages 上的 `dist/`（取决于 GitHub 计划） | 源码私有，链接公开 |
+| C. 私有源码 + 公开部署仓库 | 私有 | 公开仓库里的 `dist/` 和 Pages | 源码完全私有，发布可控 |
+
+当前仓库 `sunzhao521131-collab/GameSet` 是公开仓库，Pages 已有线上构建，实际按方式 A 运行；源码会随仓库公开。要改成 B/C，先把源码仓库转为私有、再准备公开部署仓库，并同步 README / AGENTS / DESIGN 的可见性。
+
+- 只想分享游戏：优先 B 或 C。
+- 选 C：私有仓库 Actions 构建 `dist/`，用 deploy key / 最小权限 PAT 推到公开部署仓库（如 `GameSet-play`），在部署仓库开启 Pages；token 不进仓库。
+- 当前 `deploy.yml` 属于 A/B；C 需要单独的发布流程。
+- 不要把 `dist/` 提交回源码仓库。
+- 发布前检查 `dist/` 没有 `.map`、`.env`、密钥、`analysis/`、`tools/`。
+
+### 10.3 源码提交与推送
+
+这一节只把源码交给 CI，不等于发布。发布前先跑：
+
+```bash
+npm run release -- --site-repo <仓库名> <id>
+```
+
+它会按子路径构建并审计 `dist/`（路由、资源引用、源码/密钥泄漏）。
+
+`release` 只验证构建产物，不替代单款游戏的 G5；合并前对每个改动的游戏跑 `check:game --gate G5 --local` 和 `smoke --build`。CI 的 `npm run check` 是非 strict 的仓库检查，不能代替这一步。
+
+```bash
+git status --short
+git add games/<id>
+git commit -m "feat(<id>): ..."
+git push origin <分支>
+```
+
+并行会话只 add 自己的目录；README/ROADMAP 由发布负责人统一更新。
+
+### 10.4 Pages 发布与公开产物审计
+
+1. push 到 `main` 触发 Actions：仓库/文档检查 → 类型检查 → 构建 → 产物审计 → 上传 `dist/` → 部署。
+2. PR 只构建，不部署；合并后等 deploy 完成。
+3. 首次使用在 Settings → Pages 把 Source 设为 **GitHub Actions**。
+4. 选 C 时，在公开部署仓库开启 Pages；线上地址里的 `<仓库名>` 换成部署仓库名。
+5. 审计公开仓库/部署产物：只能有 `dist/` 内容，没有源码、工具、分析、sourcemap、密钥。
+
+线上地址：
+
+```
+https://<用户名>.github.io/<仓库名>/games/<id>/
+```
+
+### 10.5 线上复验与分享
+
+用无痕窗口打开线上地址，并把它发给另一个人/另一台手机：
+
+- 首页游戏卡片正常，缩略图正常。
+- 具体游戏能加载，模型/音效无 404。
+- 桌面和手机都能完整玩一局。
+- 开始、暂停、结束、重开正常。
+- 最高分能保存。
+- 控制台无报错。
+- 对方不需要仓库权限、不需要安装 Node。
+
+分享的是**具体游戏链接** `.../games/<id>/`，不是 GitHub 仓库主页。
+
+### 10.6 每版自动发布（约定）
+
+**每完成一版可玩游戏就自动发布，不用再等用户确认。** 一版指通过 G4/G5、桌面和手机都能玩的增量版本，不是每次保存或每个小 commit。
+
+1. 前置：`typecheck`、`build`、`smoke --build`、`check:game --gate G5 --local`、`check:dist` 全过；手机不能玩不发。
+2. 提交：只提交 `games/<id>/` 和必要文档；不要带 `analysis/`、`dist/`、密钥或别的会话的改动。
+3. 推送：推功能分支，由发布负责人合并 `main`；单人开发可以直接推 `main`。合并/推送后 Actions 自动构建 `dist/` 并部署 Pages，不需要手动上传。
+4. 复验：用无痕窗口打开 `.../games/<id>/`，确认模型/音频无 404、开始/暂停/结束/重开正常；更新 `ROADMAP.md` 的线上链接和提交号，并在 `DESIGN.md` 的验证记录里记一条。
+5. 并行：发布串行，一次只合并/推送一个版本；WIP 游戏留在分支，避免半成品让全仓 `build` 失败。
+6. 回滚：线上坏了先 `git revert`，推 `main` 让 Actions 重新部署；不要直接改 `dist/`，不要 force-push `main`。
+7. 源码可见性：当前仓库是公开仓库（方式 A），自动发布也会公开源码；要源码私有，先按 B/C 迁移，再让自动发布指向部署仓库。
+
+### 10.7 回滚与更新
+
+- 线上有问题：`git revert` 反向提交，推 `main`，让 Actions 重新部署。
+- 不要直接改 `dist/`，不要 force-push `main`。
+- 发布后更新 `README.md` 的「现有游戏」和 `docs/ROADMAP.md`，写清线上链接和手机状态。
+
+---
+
+## 11. 存量游戏补流程
+
+`waterslide`、`neon-rush` 等是在流程完善前做的，至少补：
+
+- [ ] 一页 `DESIGN.md`：原版链接/日期、核心循环、操作（含手机）、计分、资产、验收。
+- [ ] 一个 `REVIEW.md`：链接、截图索引、关键结论、待复核。
+- [ ] `ROADMAP.md` 更新状态、负责人、线上链接。
+- [ ] README 更新「现有游戏」。
+- [ ] 确认手机能玩；不能就补，不能补就标为「未完成」。
+- [ ] 决定继续 / 暂停 / 归档；暂停的代码放 WIP 分支，不要留在主工作区当半成品。
+
+---
+
+## 12. 常见坑
+
+### 游戏骨架
+
+- `game.json` 缺 `title` / `description`，首页卡片会被静默丢弃。
+- `thumbnail` 写了文件名但文件不存在，首页退回渐变占位；宁可不写，不要写错。
+- JS 里用 `/assets/...` 绝对路径，部署到子路径会 404；用 `new URL('./...', import.meta.url).href`。
+- `ctx.setScore()` 只在 playing/ending 有效；`ctx.end()` 一局只调用一次。
+- `onStart()` 重开也会调用，必须重置所有状态；`dispose()` 重开不调用。
+- `order` 冲突导致排序不稳定；用 10、20、30 或约定区间。
+- 改 `id` 会改 URL 和最高分 key；发布后不要改。
+
+### 手机
+
+- 只做键盘操作，手机不能玩；这是发布阻塞项。
+- 触控目标太小、HUD 挡住画面、横屏破版。
+- 触屏上显示「按 P / Esc」；键盘提示要按设备隐藏。
+- 音频没在用户手势后启动，手机没声音。
+- 循环音只有 Ogg，Safari 没声音。
+
+### Forma / Earshot
+
+- Forma 预览颜色偏深，以 three.js 为准；部件必须水密。
+- `text3d()` 字符集有限；问号等用 `tube()`。
+- Earshot 一条一条生成会音量不平衡；用一次 `--spec`。
+- `earshot makes no X` 是替身；换措辞或指定 `sound`。
+- 循环音用 mp3 会停顿；循环用 ogg/webm/wav/flac。
+
+### 并行与发布
+
+- 同一个项目根目录开两个 `npm run dev` 会被 Vite 8 command lock 拒绝；用 worktree 或共用一个 dev server。
+- 两个会话同时 `npm run build` 会抢 `dist/`；串行或 worktree。
+- `git add -A` 会提交别的会话的文件；只 add 自己的目录。
+- `git push` 成功不等于发布；看 Pages deploy 和线上链接。
+- 源码仓库公开 = 源码公开；只想分享游戏用 B/C。
+- 公开部署仓库里只放 `dist/`；不要放源码/工具/分析。
+
+---
+
+## 13. Definition of Done
+
+先让自动化全绿：
+
+- [ ] `npm run typecheck` 通过。
+- [ ] `SITE_REPO=<仓库名> npm run build` 通过；`build` 已包含 typecheck。
+- [ ] `SITE_REPO=<仓库名> npm run smoke -- <id> --build` 三个视口都通过。
+- [ ] `npm run check:game -- <id> --gate G5 --local` 通过，smoke 报告是本次构建的。
+- [ ] `SITE_REPO=<仓库名> npm run check:dist` 通过。
+- [ ] `npm run check` 通过。
+- [ ] 已合并/推送到 `main`，Actions 自动部署成功；线上具体游戏链接已复验。
+
+再人工确认命令覆盖不了的部分：
+
+- [ ] 桌面完整玩一局；暂停、重开、最高分正常。
+- [ ] **手机 390×844 和 844×390 都能完整玩一局。**
+- [ ] 手机触控目标、HUD、横竖屏、安全区都检查过。
+- [ ] 真机或至少设备模拟下音频正常；Safari 循环音有兜底。
+- [ ] 没有复制原版代码/美术/音频/文案/Logo；`analysis/` 没有提交。
+- [ ] 暂存区只有预期文件；没有密钥、`dist/`、`analysis/`、工具链。
+- [ ] 源码公开范围符合预期；公开部署仓库/产物只有 `dist/`。
+- [ ] CI 绿色，线上链接别人打开就能玩。
+- [ ] README 和 `ROADMAP.md` 已更新。
+
+---
+
+## 14. 给 AI 代理的启动提示
+
+仓库根目录的 [`AGENTS.md`](../AGENTS.md) 会被 AI 客户端自动读取。**优先维护那一份**，不要把长提示词复制到每个会话。
+
+如果客户端不支持自动读取，把 `AGENTS.md` 的内容贴进去，再补一句：
+
+```text
+你在 GameSet 开发游戏 <id>，参考原版 <URL>。先读 AGENTS.md、docs/game-development-workflow.md、docs/ROADMAP.md；跑 npm run check:game -- <id> 看当前门禁；按 G1 → G2 → G3 → G4 → G5 推进，手机不能玩不算完成。
+```
+
+---
+
+## 15. 参考
+
+项目内：
+
+- `AGENTS.md`：AI 代理的硬规则和常用命令（客户端会自动读取）。
+- `README.md`：本地开发、目录结构、`game.json`、外壳 API、发布说明。
+- `shared/mountGame.ts`：GameContext / GameModule 的完整契约。
+- `games/dodge/`：最小游戏模板。
+- `games/waterslide/`：Forma + Earshot + 异步加载示例。
+- `games/neon-rush/`：Forma + Earshot + 异步加载示例。
+- `games/snakeVsHuman/analysis/README.md`：craft-anything 用法（本机资料，不提交）。
+- `docs/tools/checks.md`：检查命令、自动/人工边界、已知限制。
+- `tools/scripts/*.mjs`：检查、脚手架、smoke、交接脚本。
+- `.github/workflows/deploy.yml`：Pages 发布流程。
+
+工具上游：
+
+- craft-anything：<https://github.com/storytold/craft-anything>
+- Forma：<https://github.com/wrong-nebula/forma>（npm `forma-3d`）
+- Earshot：<https://github.com/Leonxlnx/earshot>
+- three.js：<https://threejs.org/>

@@ -32,9 +32,18 @@ jobs:
 
       - run: npm ci
 
+      # 仓库级门禁：game.json / 入口 / 缩略图 / 文档链接和模板。
+      # 单款游戏的严格发布门禁用 npm run check:game -- <id> --gate G5（本地/发布前）。
+      - run: npm run check
+
       # 站点挂在 https://<用户名>.github.io/<仓库名>/ 下，所以构建时要把仓库名告诉 vite.config.ts，
       # 由它推导出 base 路径（仓库就叫 <用户名>.github.io 时站点在根路径）。
       - run: npm run build
+        env:
+          SITE_REPO: ${{ github.event.repository.name }}
+
+      # 审计公开产物：每条游戏路由都在、没有源码/密钥/分析产物
+      - run: npm run check:dist
         env:
           SITE_REPO: ${{ github.event.repository.name }}
 

@@ -11,7 +11,18 @@
     "dev": "vite",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "npm run check:repo && npm run check:docs",
+    "check:game": "node tools/scripts/check-game.mjs",
+    "check:repo": "node tools/scripts/check-repo.mjs",
+    "check:dist": "node tools/scripts/check-dist.mjs",
+    "check:docs": "node tools/scripts/check-docs.mjs",
+    "smoke": "node tools/scripts/smoke-game.mjs",
+    "new:game": "node tools/scripts/new-game.mjs",
+    "analyze": "node tools/scripts/analyze-game.mjs",
+    "handoff": "node tools/scripts/handoff.mjs",
+    "status": "node tools/scripts/status.mjs",
+    "release": "node tools/scripts/release.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"
