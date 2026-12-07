@@ -25,8 +25,59 @@
   opacity: 0.35;
 }
 
+/* 画面四周压暗、中间留亮：一层径向渐变叠在画布上，不花显卡 */
+.hf-grade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    118% 92% at 50% 46%,
+    rgba(28, 12, 56, 0) 50%,
+    rgba(28, 12, 56, 0.16) 78%,
+    rgba(20, 8, 44, 0.42) 100%
+  );
+}
+
+/* 吞下楼 / 升级时闪一下：从画面中间散开的暖光，很快退干净，不晃眼 */
+.hf-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle at 50% 52%,
+    rgba(255, 240, 210, 0.26),
+    rgba(255, 220, 170, 0.1) 42%,
+    rgba(255, 220, 170, 0) 72%
+  );
+}
+
+.hf-flash.is-strong {
+  background: radial-gradient(
+    circle at 50% 52%,
+    rgba(255, 246, 220, 0.5),
+    rgba(255, 214, 120, 0.22) 44%,
+    rgba(255, 214, 120, 0) 78%
+  );
+}
+
+.hf-flash.is-run {
+  animation: hf-flash 0.28s ease-out both;
+}
+
+@keyframes hf-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 /* 结束面板出来之后只留排行榜：名次要盖在外壳的结束面板上面让人看见 */
 .hf-layer.is-over .hf-score,
+.hf-layer.is-over .hf-grade,
+.hf-layer.is-over .hf-flash,
 .hf-layer.is-over .hf-timer,
 .hf-layer.is-over .hf-tags,
 .hf-layer.is-over .hf-hint,

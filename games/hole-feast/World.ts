@@ -137,8 +137,8 @@ export class World {
     pmrem.dispose();
     scene.environment = this.environment.texture;
 
-    // 光：暖阳光 + 冷色天光，再来一点环境贴图没照到的死角补光
-    this.sun = new THREE.DirectionalLight('#ffe2a8', 2.6);
+    // 光：暖得发金的阳光 + 偏蓝的天光，亮部和阴影的颜色拉开，画面才不灰。环境贴图只补一点点死角
+    this.sun = new THREE.DirectionalLight('#ffd48a', 2.9);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
     this.sun.shadow.bias = -0.0004;
@@ -147,8 +147,8 @@ export class World {
     this.shadowCamera.near = 10;
     this.shadowCamera.far = 560;
     scene.add(this.sun, this.sun.target);
-    scene.add(new THREE.HemisphereLight('#9fc6ff', '#b08a66', 0.3));
-    scene.environmentIntensity = 0.6;
+    scene.add(new THREE.HemisphereLight('#7fb0ff', '#c98d5e', 0.5));
+    scene.environmentIntensity = 0.5;
 
     // 雾：颜色和地平线一样，远处的东西融进天色里
     this.fog = new THREE.Fog(SKY.horizon.clone(), 120, 520);

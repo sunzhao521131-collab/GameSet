@@ -26,6 +26,9 @@ export class Particles {
   private readonly material: THREE.ShaderMaterial;
   private readonly geometry: THREE.BufferGeometry;
   private readonly sizes: Float32Array;
+  /** 1 = 浮尘（会一明一暗地闪），0 = 其它粒子 */
+  private readonly sparks: Float32Array;
+  private readonly sparkAttribute: THREE.Float32BufferAttribute;
   private cursor = 0;
   private alive = 0;
   private readonly tint = new THREE.Color();
@@ -40,6 +43,7 @@ export class Particles {
     this.drags = new Float32Array(capacity);
     this.colors = new Float32Array(capacity * 3);
     this.sizes = new Float32Array(capacity);
+    this.sparks = new Float32Array(capacity);
     for (let i = 0; i < capacity; i++) this.positions[i * 3 + 1] = -500;
 
     this.geometry = new THREE.BufferGeometry();
@@ -48,6 +52,8 @@ export class Particles {
     this.lifeAttribute = new THREE.Float32BufferAttribute(new Float32Array(capacity), 1);
     this.sizeAttribute = new THREE.Float32BufferAttribute(this.sizes, 1);
     this.colorAttribute = new THREE.Float32BufferAttribute(this.colors, 3);
+    this.sparkAttribute = new THREE.Float32BufferAttribute(this.sparks, 1);
+    this.sparkAttribute.setUsage(THREE.DynamicDrawUsage);
     this.lifeAttribute.setUsage(THREE.DynamicDrawUsage);
     this.sizeAttribute.setUsage(THREE.DynamicDrawUsage);
     this.colorAttribute.setUsage(THREE.DynamicDrawUsage);
@@ -55,19 +61,29 @@ export class Particles {
     this.geometry.setAttribute('aLife', this.lifeAttribute);
     this.geometry.setAttribute('aSize', this.sizeAttribute);
     this.geometry.setAttribute('aColor', this.colorAttribute);
+    this.geometry.setAttribute('aSpark', this.sparkAttribute);
 
     this.material = new THREE.ShaderMaterial({
-      uniforms: { uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) } },
+      uniforms: {
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+        uTime: { value: 0 },
+      },
       vertexShader: /* glsl */ `
         attribute vec3 aColor;
         attribute float aLife;
         attribute float aSize;
+        attribute float aSpark;
         uniform float uPixelRatio;
+        uniform float uTime;
         varying vec3 vColor;
         varying float vLife;
+        varying float vGain;
         void main() {
           vColor = aColor;
           vLife = aLife;
+          // 浮尘一明一暗地闪；别的粒子 aSpark 是 0，亮度照旧
+          float twinkle = sin(uTime * 4.2 + position.x * 1.7 + position.y * 3.3 + position.z * 2.9);
+          vGain = mix(1.0, 0.3 + twinkle * twinkle, aSpark);
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = min(96.0, aSize * uPixelRatio * (460.0 / max(1.0, -mv.z)));
           gl_Position = projectionMatrix * mv;
@@ -76,11 +92,12 @@ export class Particles {
       fragmentShader: /* glsl */ `
         varying vec3 vColor;
         varying float vLife;
+        varying float vGain;
         void main() {
           vec2 uv = gl_PointCoord - 0.5;
           float d = length(uv) * 2.0;
           float alpha = (1.0 - smoothstep(0.3, 1.0, d)) * min(1.0, vLife * 2.5);
-          gl_FragColor = vec4(vColor * (0.55 + 0.6 * vLife), alpha);
+          gl_FragColor = vec4(vColor * (0.55 + 0.6 * vLife) * vGain, alpha);
           ${OUTPUT}
         }
       `,
@@ -97,10 +114,12 @@ export class Particles {
   /**
    * 放一个粒子。
    * @param drag 每秒速度衰减多少（0 不衰减，1 一秒减没）
+   * @param spark 当浮尘用：会一明一暗地闪
    */
-  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, color: THREE.Color, gravity = 9, drag = 0): void {
+  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, color: THREE.Color, gravity = 9, drag = 0, spark = false): void {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.capacity;
+    this.sparks[i] = spark ? 1 : 0;
     this.positions[i * 3] = x;
     this.positions[i * 3 + 1] = y;
     this.positions[i * 3 + 2] = z;
@@ -117,7 +136,14 @@ export class Particles {
     this.colors[i * 3 + 2] = color.b;
     this.geometry.getAttribute('aColor').needsUpdate = true;
     this.sizeAttribute.needsUpdate = true;
+    this.sparkAttribute.needsUpdate = true;
     this.alive = Math.min(this.capacity, this.alive + 1);
+  }
+
+  /** 阳光里的浮尘：一粒慢慢往上飘、一明一暗的暖白光点 */
+  mote(x: number, y: number, z: number, size: number): void {
+    this.tint.copy(WARM).multiplyScalar(0.5);
+    this.emit(x, y, z, (Math.random() - 0.5) * 0.5, 0.15 + Math.random() * 0.25, (Math.random() - 0.5) * 0.5, 2.4 + Math.random() * 2.6, size, this.tint, 0, 0, true);
   }
 
   /** 吞下东西：洞口溅一圈往里飞的光点，颜色一半跟黑洞、一半是暖白 */
@@ -193,6 +219,8 @@ export class Particles {
   }
 
   update(dt: number): void {
+    // 时间给浮尘的闪烁用，没有粒子的时候也要走
+    this.material.uniforms.uTime.value += dt;
     if (this.alive <= 0) return;
     const lifeArray = this.lifeAttribute.array as Float32Array;
     let living = 0;

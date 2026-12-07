@@ -21,6 +21,14 @@ export const ORIGIN = -174;
 export const CORE = 174;
 export const SHORE = 200;
 export const CURB = 0.12;
+/**
+ * 叠在街区地面上的第二层、第三层要抬高一点。画在同一个高度的两个面会抢深度（z-fighting），
+ * 看起来像半透明、带放射状的斑纹。每层 1 厘米，肉眼看不出高低差；
+ * 黑洞的发光环（见 Hole.ts）要抬到最高的一层之上。
+ */
+const ON_PAD = CURB + 0.01;
+const ON_LAWN = CURB + 0.02;
+const ON_TOP = CURB + 0.03;
 export const ROAD_HALF = 4;
 /** 车道中心离道路中线多远 */
 export const LANE_OFFSET = 2;
@@ -364,8 +372,8 @@ export class City {
       const along = range(this.rand, -edge + 6, edge - 6);
       const c = pick(this.rand, centers);
       const side = chance(this.rand, 0.5) ? LANE_OFFSET : -LANE_OFFSET;
-      if (chance(this.rand, 0.5)) this.g.disc(c + side, along, 0.55, y + 0.002, PAL.manhole, SURFACE.asphalt, 12);
-      else this.g.disc(along, c + side, 0.55, y + 0.002, PAL.manhole, SURFACE.asphalt, 12);
+      if (chance(this.rand, 0.5)) this.g.disc(c + side, along, 0.55, y + 0.012, PAL.manhole, SURFACE.asphalt, 12);
+      else this.g.disc(along, c + side, 0.55, y + 0.012, PAL.manhole, SURFACE.asphalt, 12);
     }
 
     // 车道：靠右行驶
@@ -522,8 +530,8 @@ export class City {
     const { g } = this;
     const { cx, cz, x0, z0 } = block;
     this.pad(block, PAL.stone, SURFACE.stone);
-    g.disc(cx, cz, 9.6, CURB, PAL.stoneWarm, SURFACE.stone, 48);
-    g.disc(cx, cz, 5.8, CURB, PAL.stone, SURFACE.stone, 40);
+    g.disc(cx, cz, 9.6, ON_PAD, PAL.stoneWarm, SURFACE.stone, 48);
+    g.disc(cx, cz, 5.8, ON_LAWN, PAL.stone, SURFACE.stone, 40);
 
     this.prop('fountain', cx, cz);
     for (let i = 0; i < 10; i++) {
@@ -537,7 +545,7 @@ export class City {
       for (const sz of [-1, 1]) {
         const x = cx + sx * 11.6;
         const z = cz + sz * 11.6;
-        g.disc(x, z, 3.4, CURB, PAL.lawn, SURFACE.lawn, 24);
+        g.disc(x, z, 3.4, ON_PAD, PAL.lawn, SURFACE.lawn, 24);
         this.prop('tree_small', x, z, range(this.rand, 0, Math.PI));
       }
       this.prop('kiosk', cx + sx * 11.4, cz + sx * 4.2, this.face(cx + sx * 11.4, cz + sx * 4.2, cx, cz));
@@ -571,9 +579,9 @@ export class City {
       const midX = x0 + ox + 6.5;
       const midZ = z0 + oz + 6.5;
       if (index === garden) {
-        g.quad(x0 + ox, z0 + oz, x0 + ox + 13, z0 + oz + 13, CURB, PAL.lawn, SURFACE.lawn);
-        g.quad(midX - 0.9, z0 + oz, midX + 0.9, z0 + oz + 13, CURB, PAL.path, SURFACE.stone);
-        g.quad(x0 + ox, midZ - 0.9, x0 + ox + 13, midZ + 0.9, CURB, PAL.path, SURFACE.stone);
+        g.quad(x0 + ox, z0 + oz, x0 + ox + 13, z0 + oz + 13, ON_PAD, PAL.lawn, SURFACE.lawn);
+        g.quad(midX - 0.9, z0 + oz, midX + 0.9, z0 + oz + 13, ON_LAWN, PAL.path, SURFACE.stone);
+        g.quad(x0 + ox, midZ - 0.9, x0 + ox + 13, midZ + 0.9, ON_LAWN, PAL.path, SURFACE.stone);
         for (const [dx, dz] of [
           [-3.6, -3.6],
           [3.6, -3.6],
@@ -613,10 +621,10 @@ export class City {
     const { g } = this;
     const { cx, cz } = block;
     this.pad(block, PAL.pavement, SURFACE.pavement);
-    g.quad(block.x0 + 3, block.z0 + 3, block.x0 + 27, block.z0 + 27, CURB, PAL.stone, SURFACE.stone);
-    g.quad(block.x0, block.z0, cx - 3, block.z0 + 30, CURB, PAL.lawn, SURFACE.lawn);
-    g.quad(cx + 3, block.z0, block.x0 + 30, block.z0 + 30, CURB, PAL.lawn, SURFACE.lawn);
-    g.quad(cx - 3, block.z0, cx + 3, block.z0 + 30, CURB, PAL.path, SURFACE.stone);
+    g.quad(block.x0 + 3, block.z0 + 3, block.x0 + 27, block.z0 + 27, ON_PAD, PAL.stone, SURFACE.stone);
+    g.quad(block.x0, block.z0, cx - 3, block.z0 + 30, ON_LAWN, PAL.lawn, SURFACE.lawn);
+    g.quad(cx + 3, block.z0, block.x0 + 30, block.z0 + 30, ON_LAWN, PAL.lawn, SURFACE.lawn);
+    g.quad(cx - 3, block.z0, cx + 3, block.z0 + 30, ON_TOP, PAL.path, SURFACE.stone);
     const h = range(this.rand, 64, 94);
     const pieces: RoofPiece[] = [
       makePiece('box', 0, 0, 0, 24, 16, 24, '#d9d2c4'),
@@ -686,10 +694,10 @@ export class City {
     // 院子
     const a = x0 + depth;
     const b = z0 + depth;
-    g.quad(a, b, a + BLOCK - depth * 2, b + BLOCK - depth * 2, CURB, PAL.lawn, SURFACE.lawn);
-    g.quad(a, cz - 1, a + BLOCK - depth * 2, cz + 1, CURB, PAL.path, SURFACE.stone);
-    g.quad(cx - 1, b, cx + 1, b + BLOCK - depth * 2, CURB, PAL.path, SURFACE.stone);
-    g.disc(cx, cz, 2.2, CURB, PAL.water, SURFACE.water, 20);
+    g.quad(a, b, a + BLOCK - depth * 2, b + BLOCK - depth * 2, ON_PAD, PAL.lawn, SURFACE.lawn);
+    g.quad(a, cz - 1, a + BLOCK - depth * 2, cz + 1, ON_LAWN, PAL.path, SURFACE.stone);
+    g.quad(cx - 1, b, cx + 1, b + BLOCK - depth * 2, ON_LAWN, PAL.path, SURFACE.stone);
+    g.disc(cx, cz, 2.2, ON_TOP, PAL.water, SURFACE.water, 20);
     for (const [dx, dz] of [
       [-3.6, -3.6],
       [3.6, -3.6],
@@ -732,7 +740,7 @@ export class City {
         this.fence(fenceColor, gate + 0.7, fenceZ, yardX1, fenceZ);
         const pathFrom = north ? fenceZ : front;
         const pathTo = north ? front : fenceZ;
-        g.quad(gate - 0.6, Math.min(pathFrom, pathTo), gate + 0.6, Math.max(pathFrom, pathTo), CURB, PAL.path, SURFACE.stone);
+        g.quad(gate - 0.6, Math.min(pathFrom, pathTo), gate + 0.6, Math.max(pathFrom, pathTo), ON_PAD, PAL.path, SURFACE.stone);
         for (let i = 0; i < 4; i++) {
           this.prop('bush', hx - w / 2 + 0.9 + i * (w - 1.8) / 3, front + (north ? 0.75 : -0.75));
         }
@@ -746,7 +754,7 @@ export class City {
         } else {
           const px = hx - yardSide * (w / 2 + 2.2);
           const pz = north ? z0 + oz + 10.5 : z0 + oz + 4.5;
-          g.quad(px - 1.6, pz - 3.2, px + 1.6, pz + 3.2, CURB, PAL.pavement, SURFACE.pavement);
+          g.quad(px - 1.6, pz - 3.2, px + 1.6, pz + 3.2, ON_PAD, PAL.pavement, SURFACE.pavement);
           this.prop(pick(this.rand, ['car', 'car', 'pickup', 'van']), px, pz, chance(this.rand, 0.5) ? 0 : Math.PI);
         }
         if (chance(this.rand, 0.85)) {
@@ -787,17 +795,17 @@ export class City {
     const { g } = this;
     const { x0, z0, cx, cz } = block;
     this.pad(block, PAL.lawn, SURFACE.lawn);
-    g.quad(cx - 1.3, z0, cx + 1.3, z0 + BLOCK, CURB, PAL.path, SURFACE.stone);
-    g.quad(x0, cz - 1.3, x0 + BLOCK, cz + 1.3, CURB, PAL.path, SURFACE.stone);
+    g.quad(cx - 1.3, z0, cx + 1.3, z0 + BLOCK, ON_PAD, PAL.path, SURFACE.stone);
+    g.quad(x0, cz - 1.3, x0 + BLOCK, cz + 1.3, ON_PAD, PAL.path, SURFACE.stone);
     const ring: Array<[number, number]> = [];
     for (let i = 0; i <= 24; i++) {
       const angle = (i / 24) * Math.PI * 2;
       ring.push([cx + Math.cos(angle) * 8, cz + Math.sin(angle) * 8]);
     }
-    g.strip(ring, 2.2, CURB, PAL.path, SURFACE.stone);
+    g.strip(ring, 2.2, ON_LAWN, PAL.path, SURFACE.stone);
     if (chance(this.rand, 0.5)) {
-      g.disc(cx, cz, 4.2, CURB, PAL.water, SURFACE.water, 32, 1.25, 0.85);
-      g.disc(cx, cz, 4.2, CURB, new THREE.Color('#8fe0ea'), SURFACE.water, 32, 1.2, 0.8);
+      g.disc(cx, cz, 4.2, ON_LAWN, PAL.water, SURFACE.water, 32, 1.25, 0.85);
+      g.disc(cx, cz, 4.2, ON_TOP, new THREE.Color('#8fe0ea'), SURFACE.water, 32, 1.2, 0.8);
     } else {
       this.prop('fountain', cx, cz);
     }
@@ -845,7 +853,7 @@ export class City {
       this.prop('umbrella', x, z, range(this.rand, 0, Math.PI * 2));
       const towel = pick(this.rand, TOWELS);
       const along = chance(this.rand, 0.5);
-      g.quad(x - (along ? 1.1 : 0.45), z + 1.5 - (along ? 0.45 : 1.1), x + (along ? 1.1 : 0.45), z + 1.5 + (along ? 0.45 : 1.1), CURB, new THREE.Color(towel), SURFACE.paint);
+      g.quad(x - (along ? 1.1 : 0.45), z + 1.5 - (along ? 0.45 : 1.1), x + (along ? 1.1 : 0.45), z + 1.5 + (along ? 0.45 : 1.1), ON_PAD, new THREE.Color(towel), SURFACE.paint);
     }
     for (let i = 0; i < 11; i++) {
       const x = range(this.rand, x0 + 2, x0 + BLOCK - 2);
@@ -876,7 +884,7 @@ export class City {
     const { g } = this;
     const { x0, z0, cx, cz } = block;
     this.pad(block, PAL.stone, SURFACE.stone);
-    g.quad(x0 + 1, cz - 3, x0 + BLOCK - 1, cz + 3, CURB, PAL.stoneWarm, SURFACE.stone);
+    g.quad(x0 + 1, cz - 3, x0 + BLOCK - 1, cz + 3, ON_PAD, PAL.stoneWarm, SURFACE.stone);
     for (const side of [-1, 1]) {
       for (const dx of [-9.5, 0, 9.5]) {
         const x = cx + dx;
@@ -915,7 +923,7 @@ export class City {
       for (let i = 0; i <= 9; i++) {
         const x = x0 + 2.5 + i * 2.8;
         if (i < 9) {
-          g.quad(x, z - 5.2, x + 0.12, z + 5.2, CURB, PAL.paint, SURFACE.paint);
+          g.quad(x, z - 5.2, x + 0.12, z + 5.2, ON_PAD, PAL.paint, SURFACE.paint);
         }
         if (i === 9) break;
         if (chance(this.rand, 0.74)) this.prop(pick(this.rand, kinds), x + 1.4, z - 2.6, Math.PI + range(this.rand, -0.05, 0.05));

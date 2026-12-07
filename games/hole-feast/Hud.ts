@@ -57,6 +57,9 @@ function formatTime(seconds: number): string {
 
 export class Hud {
   private readonly layer: HTMLDivElement;
+  private readonly flashNode: HTMLElement;
+  private readonly scoreBox: HTMLElement;
+  private readonly board: HTMLOListElement;
   private readonly scoreValue: HTMLElement;
   private readonly levelFill: HTMLElement;
   private readonly levelLabel: HTMLElement;
@@ -86,13 +89,19 @@ export class Hud {
   private scoreText = '';
   private levelText = '';
   private hintShown = false;
+  /** 顶上的界面块（分数、倒计时、排行榜或名次）在画面里的位置，黑洞的名牌要让开 */
+  private topBoxes: { left: number; right: number; top: number; bottom: number }[] = [];
 
   constructor(parent: HTMLElement, names: readonly string[], colors: readonly string[]) {
     this.layer = el('div', 'hf-layer');
     this.layer.setAttribute('aria-hidden', 'true');
+    // 最底下的一层：画面四周压暗，让中间更亮、更有纵深。只是一层渐变，不花显卡
+    el('div', 'hf-grade', this.layer);
+    // 吞下楼、升级时画面从中间闪一下暖光
+    this.flashNode = el('div', 'hf-flash', this.layer);
 
     // 左上：分数 + 等级条
-    const score = el('div', 'hf-score', this.layer);
+    const score = this.scoreBox = el('div', 'hf-score', this.layer);
     el('small', undefined, score, '分数');
     this.scoreValue = el('b', undefined, score, '0');
     const level = el('div', 'hf-level', score);
@@ -104,7 +113,7 @@ export class Hud {
     this.timer = el('div', 'hf-timer', this.layer, '02:00');
 
     // 右上：排行榜；窄屏换成一行名次
-    const board = el('ol', 'hf-board', this.layer);
+    const board = this.board = el('ol', 'hf-board', this.layer);
     names.forEach((name, index) => {
       const row = el('li', undefined, board);
       if (index === 0) row.classList.add('is-player');
@@ -165,6 +174,25 @@ export class Hud {
   /** 整层显示 / 隐藏（开始面板、暂停面板、结束面板的时候） */
   setVisible(visible: boolean): void {
     this.layer.hidden = !visible;
+    if (visible) this.measureTop();
+  }
+
+  /** 量一下顶上的界面块在画面里的哪里。界面刚显示出来、画面尺寸变了的时候调 */
+  measureTop(): void {
+    if (this.layer.clientWidth === 0) return;
+    const origin = this.layer.getBoundingClientRect();
+    this.topBoxes = [this.scoreBox, this.timer, this.board, this.rank]
+      .map((node) => node.getBoundingClientRect())
+      .filter((rect) => rect.width > 0 && rect.height > 0)
+      .map((rect) => ({ left: rect.left - origin.left, right: rect.right - origin.left, top: rect.top - origin.top, bottom: rect.bottom - origin.top }));
+  }
+
+  /** 一块名牌（下沿中点在 x、y，宽 half 的两倍、高 24）会不会压到顶上的界面块 */
+  blocksTag(x: number, y: number, half: number): boolean {
+    for (const box of this.topBoxes) {
+      if (x + half > box.left - 4 && x - half < box.right + 4 && y > box.top && y - 24 < box.bottom + 4) return true;
+    }
+    return false;
   }
 
   /** 暂停时压暗，免得和暂停面板抢眼 */
@@ -190,6 +218,7 @@ export class Hud {
     this.stick.hidden = true;
     this.hideHint();
     this.calloutBox.className = 'hf-callout';
+    this.flashNode.classList.remove('is-run');
     for (const pop of this.pops) pop.classList.remove('is-run');
     for (const row of this.rows) {
       row.classList.remove('is-out');
@@ -318,6 +347,14 @@ export class Hud {
     void node.offsetWidth;
     node.classList.toggle('is-big', big);
     node.classList.add('is-run');
+  }
+
+  /** 画面轻轻闪一下（吞下楼、升级）：一层暖光从中间散开，零点几秒就退干净 */
+  flash(strong: boolean): void {
+    this.flashNode.classList.toggle('is-strong', strong);
+    this.flashNode.classList.remove('is-run');
+    void this.flashNode.offsetWidth;
+    this.flashNode.classList.add('is-run');
   }
 
   /** 收尾横幅：时间到 / 被吞，加上名次和得分 */

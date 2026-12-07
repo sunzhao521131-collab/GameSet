@@ -92,14 +92,16 @@ bool hfInHole(vec2 p) {
 }
 
 // 按地面种类加细节：柏油颗粒、人行道砖缝、草坪色差……
+// 镜头拉远以后一个像素盖住好几粒细节，再逐像素采样就会闪成噪点：按像素 footprint 把细的那部分淡出到平均值
 vec3 hfSurface(vec2 p, float surf, vec3 base) {
-  float n = hfNoise(p * 1.4);
+  float detail = 1.0 - smoothstep(0.08, 0.35, max(fwidth(p.x), fwidth(p.y)));
+  float n = mix(0.5, hfNoise(p * 1.4), detail);
   float n2 = hfNoise(p * 0.13);
   if (surf < 0.5) {
     return base * (0.9 + 0.2 * n) * (0.93 + 0.14 * n2);
   } else if (surf < 1.5) {
     vec2 g = abs(fract(p / 2.0) - 0.5) * 2.0;
-    float line = smoothstep(0.975, 0.995, max(g.x, g.y));
+    float line = smoothstep(0.975, 0.995, max(g.x, g.y)) * detail;
     float checker = mod(floor(p.x / 2.0) + floor(p.y / 2.0), 2.0);
     return base * (0.95 + 0.1 * n) * (1.0 - 0.22 * line) * (0.96 + 0.08 * checker);
   } else if (surf < 2.5) {
@@ -110,7 +112,7 @@ vec3 hfSurface(vec2 p, float surf, vec3 base) {
     return base * (0.94 + 0.1 * n);
   } else if (surf < 5.5) {
     vec2 g = abs(fract(p / 3.0) - 0.5) * 2.0;
-    float line = smoothstep(0.985, 0.998, max(g.x, g.y));
+    float line = smoothstep(0.985, 0.998, max(g.x, g.y)) * detail;
     float checker = mod(floor(p.x / 3.0) + floor(p.y / 3.0), 2.0);
     return base * (0.95 + 0.08 * n) * (1.0 - 0.16 * line) * (0.95 + 0.1 * checker);
   } else if (surf < 6.5) {
@@ -469,11 +471,16 @@ export function createVoidMaterial(color: THREE.Color): THREE.ShaderMaterial {
         float h = clamp(vLocal.y + 0.5, 0.0, 1.0);
         float ang = atan(vLocal.z, vLocal.x);
         vec3 deep = vec3(0.004, 0.001, 0.009);
-        vec3 rim = uColor * 0.3 + vec3(0.035, 0.006, 0.05);
+        vec3 rim = uColor * 0.5 + vec3(0.03, 0.006, 0.05);
         vec3 col = mix(deep, rim, pow(h, 2.6));
-        float spiral = sin(ang * 5.0 + h * 11.0 - uTime * 1.5) * 0.5 + 0.5;
-        float spiral2 = sin(ang * 9.0 - h * 7.0 - uTime * 2.3) * 0.5 + 0.5;
-        col += uColor * (spiral * 0.1 + spiral2 * 0.05) * pow(h, 1.5) * (0.7 + uPulse);
+        // 三道旋臂往洞里卷，越靠洞口越亮；吞东西时整圈亮一下
+        float a1 = sin(ang * 5.0 + h * 11.0 - uTime * 1.5) * 0.5 + 0.5;
+        float a2 = sin(ang * 9.0 - h * 7.0 - uTime * 2.3) * 0.5 + 0.5;
+        float a3 = sin(ang * 3.0 + h * 17.0 - uTime * 0.9) * 0.5 + 0.5;
+        float arms = a1 * a1 * a1 * 0.42 + a2 * a2 * a2 * a2 * 0.26 + a3 * a3 * 0.14;
+        col += uColor * arms * pow(h, 1.2) * (1.1 + 1.2 * uPulse);
+        // 洞口一圈亮边
+        col += uColor * smoothstep(0.86, 1.0, h) * 0.7;
         gl_FragColor = vec4(col, 1.0);
         ${OUTPUT}
       }
@@ -506,10 +513,52 @@ export function createRingMaterial(color: THREE.Color): THREE.ShaderMaterial {
         float d = length(vLocal.xz);
         float t = clamp((d - 0.9) / 0.36, 0.0, 1.0);
         float ang = atan(vLocal.z, vLocal.x);
-        float core = pow(1.0 - t, 3.0);
-        float flow = 0.72 + 0.28 * sin(ang * 12.0 - uTime * 2.4) * sin(ang * 5.0 + uTime * 1.1);
-        float alpha = core * flow * (0.5 + 0.5 * uPulse);
-        gl_FragColor = vec4(uColor * (0.8 + 1.0 * uPulse), alpha);
+        // 贴着洞口一条白热的细边，外面是带流动条纹的彩色光
+        float hot = smoothstep(0.22, 0.0, t);
+        float core = pow(1.0 - t, 2.2);
+        float flow = 0.68 + 0.32 * sin(ang * 12.0 - uTime * 2.4) * sin(ang * 5.0 + uTime * 1.1);
+        float alpha = (core * flow + hot * 1.2) * (0.55 + 0.6 * uPulse);
+        vec3 col = uColor * (1.0 + 1.2 * uPulse) * (0.7 + 0.9 * core) + vec3(1.0, 0.96, 1.0) * hot * 1.3;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+        ${OUTPUT}
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+}
+
+/**
+ * 洞口外面一圈慢慢散掉的光晕（不用后期泛光，贴地放一个加色的圆盘就够了）。
+ * 圆盘半径是洞口半径的 2.6 倍；洞里面（半径 0.96 以内）不画，免得把虚空照亮。
+ */
+export function createHaloMaterial(color: THREE.Color): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: color.clone() },
+      uTime: { value: 0 },
+      uPulse: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vLocal;
+      void main() {
+        vLocal = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uTime;
+      uniform float uPulse;
+      varying vec3 vLocal;
+      void main() {
+        float d = length(vLocal.xz);
+        float ang = atan(vLocal.z, vLocal.x);
+        // 缓慢转动的四瓣光，免得光晕是个死板的圆
+        float lobe = 0.8 + 0.2 * sin(ang * 4.0 + uTime * 0.7);
+        float alpha = smoothstep(0.96, 1.14, d) * exp(-(d - 1.0) * 3.0) * lobe * (0.42 + 0.3 * uPulse);
+        gl_FragColor = vec4(uColor * (0.55 + 0.5 * uPulse), alpha);
         ${OUTPUT}
       }
     `,

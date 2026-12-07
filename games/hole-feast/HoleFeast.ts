@@ -8,6 +8,7 @@ import { Hud, type BoardRow } from './Hud';
 import { createBuildingMaterial, createFadeableVertexMaterial, createVertexMaterial } from './Materials';
 import { loadGeometries } from './Models';
 import { Particles } from './Particles';
+import { Shockwaves } from './Shockwaves';
 import { Props, type PropItem } from './Props';
 import {
   BOTS,
@@ -62,6 +63,9 @@ const WARN_LIFT = 38;
 type Phase = 'countdown' | 'playing' | 'ending';
 type EndKind = 'time' | 'eaten';
 
+/** 升级时冲出去的那圈金光 */
+const LEVEL_COLOR = new THREE.Color('#ffd76a');
+
 const NO_HOLES: readonly Hole[] = [];
 
 interface Projected {
@@ -102,6 +106,9 @@ export class HoleFeast implements GameModule {
   private readonly buildings: Buildings;
   private readonly props: Props;
   private readonly particles: Particles;
+  private readonly shockwaves: Shockwaves;
+  /** 升级时视野猛地张开一点：1 是刚发生，慢慢回到 0 */
+  private fovKick = 0;
   private readonly hud: Hud;
   private readonly sfx = new Sfx();
   private readonly botWorld: BotWorld;
@@ -124,8 +131,12 @@ export class HoleFeast implements GameModule {
   private eatSoundAt = 0;
   private popPoints = 0;
   private popCount = 0;
+  /** 浮尘的发放进度：攒够 1 个放一粒 */
+  private moteCarry = 0;
   private reportedScore = -1;
   private shownLevel = 1;
+  private hudWidth = 0;
+  private hudHeight = 0;
   private readonly point = new THREE.Vector3();
   private readonly tagViews: MutableTag[] = [];
   private readonly warnView: MutableWarn = { x: 0, y: 0, angle: 0, text: '' };
@@ -160,6 +171,8 @@ export class HoleFeast implements GameModule {
     }
 
     this.particles = new Particles(this.limits.particles);
+    this.shockwaves = new Shockwaves();
+    this.scene.add(this.shockwaves.group);
     this.scene.add(this.particles.points);
 
     this.hud = new Hud(ctx.hud, this.holes.map((hole) => hole.name), [PLAYER_COLOR, ...BOTS.map((bot) => bot.color)]);
@@ -218,6 +231,7 @@ export class HoleFeast implements GameModule {
     this.sfx.dispose();
     this.hud.dispose();
     this.particles.dispose();
+    this.shockwaves.dispose();
     this.props.dispose();
     this.buildings.dispose();
     for (const hole of this.holes) hole.dispose();
@@ -243,6 +257,8 @@ export class HoleFeast implements GameModule {
     this.props.reset();
     this.buildings.reset();
     this.particles.clear();
+    this.shockwaves.clear();
+    this.fovKick = 0;
     const { x, z } = this.city.spawn;
     this.player.reset(x, z, SAFE_SECONDS + COUNTDOWN_SECONDS);
     this.bots.reset(x, z, SAFE_SECONDS + COUNTDOWN_SECONDS);
@@ -427,6 +443,7 @@ export class HoleFeast implements GameModule {
     eater.addScore(prey.score * RIVAL_BONUS);
     eater.pulse = 1;
     this.particles.burst(prey.x, prey.z, prey.color, prey.radius, this.limits.particles * 0.14, true);
+    this.shockwaves.spawn(eater.x, eater.z, eater.color, eater.radius * 1.1, eater.radius * 3.2, 0.8, 1.4);
     if (prey === this.player) {
       // 玩家被吞这一局就结束了，分数原样留着去结算；扣分只给会重生的 AI
       this.shake = 1;
@@ -439,6 +456,7 @@ export class HoleFeast implements GameModule {
     if (bot) bot.respawnIn = RESPAWN_SECONDS;
     if (eater === this.player) {
       this.shake = 1;
+      this.hud.flash(true);
       this.hud.callout(`吞掉了 ${prey.name}！`, `奖励 ${bonus} 分`, 'violet');
       this.sfx.play('eatHole');
     } else {
@@ -522,6 +540,8 @@ export class HoleFeast implements GameModule {
     hole.addScore(item.points);
     hole.pulse = Math.min(1, hole.pulse + (big ? 0.6 : 0.25));
     this.particles.burst(item.x, item.z, hole.color, hole.radius, big ? 16 : 4, big);
+    // 吞下大东西：一圈光从洞口冲出去
+    if (big) this.shockwaves.spawn(item.x, item.z, hole.color, hole.radius * 1.1, hole.radius * 2.6, 0.5, 0.9);
     if (hole !== this.player) return;
     this.popPoints += item.points;
     this.popCount++;
@@ -539,8 +559,10 @@ export class HoleFeast implements GameModule {
     hole.addScore(points);
     hole.pulse = 1;
     this.particles.dust(spawn.x, spawn.z, Math.max(spawn.w, spawn.d) / 2, 20);
+    this.shockwaves.spawn(spawn.x, spawn.z, hole.color, hole.radius * 1.1, hole.radius * 3, 0.75, 1.3);
     if (hole !== this.player) return;
     this.shake = 1;
+    this.hud.flash(false);
     this.popPoints += points;
     this.popCount++;
     this.sfx.play('eatBig');
@@ -554,7 +576,24 @@ export class HoleFeast implements GameModule {
     for (const hole of this.holes) {
       if (hole.active && Math.random() < dt * feedRate) this.particles.feed(hole.x, hole.z, hole.color, hole.radius, 1);
     }
+    // 阳光里的浮尘：镜头越高，光点越大、铺得越开；窄屏只往前后铺
+    this.moteCarry += dt * (this.mobile ? 3 : 7);
+    if (this.moteCarry >= 1) {
+      const distance = this.cameraDistance;
+      const scale = Math.max(1, distance / 30);
+      const halfX = distance * Math.min(0.95, 0.3 * (this.ctx.size.width / Math.max(1, this.ctx.size.height)) + 0.1);
+      while (this.moteCarry >= 1) {
+        this.moteCarry -= 1;
+        this.particles.mote(
+          this.lookX + (Math.random() - 0.5) * halfX * 2,
+          0.6 + Math.random() * 6 * scale,
+          this.lookZ - distance * 0.1 + (Math.random() - 0.5) * distance * 1.4,
+          (0.16 + Math.random() * 0.14) * scale,
+        );
+      }
+    }
     this.particles.update(dt);
+    this.shockwaves.update(dt);
     this.updateCamera(dt);
     const horizontal = this.cameraDistance * Math.cos(CAMERA.pitch);
     const height = this.cameraDistance * Math.sin(CAMERA.pitch);
@@ -592,6 +631,10 @@ export class HoleFeast implements GameModule {
     this.shake = Math.max(0, this.shake - dt * 2.2);
     const jitter = this.shake * this.shake * 0.4;
     this.camera.position.set(this.lookX + (Math.random() - 0.5) * jitter, height, this.lookZ + horizontal + (Math.random() - 0.5) * jitter * 0.5);
+    // 升级时视野猛地张开一点再收回来
+    this.fovKick = damp(this.fovKick, 0, 0.4, dt);
+    this.camera.fov = CAMERA.fov + this.fovKick * 3.5;
+    this.camera.updateProjectionMatrix();
     this.camera.lookAt(this.lookX, 0, this.lookZ);
     // 裁剪要读镜头的逆矩阵，渲染之前先把它更新好
     this.camera.updateMatrixWorld();
@@ -625,6 +668,12 @@ export class HoleFeast implements GameModule {
   private presentHud(): void {
     const width = this.ctx.size.width;
     const height = this.ctx.size.height;
+    // 画面大小变了，顶上的界面块跟着换位置（窄屏还会把排行榜换成一行名次），重量一次
+    if (width !== this.hudWidth || height !== this.hudHeight) {
+      this.hudWidth = width;
+      this.hudHeight = height;
+      this.hud.measureTop();
+    }
     this.hud.setScore(this.player.score, LEVELS, this.player.level);
     this.hud.setTimer(this.timeLeft);
 
@@ -634,6 +683,10 @@ export class HoleFeast implements GameModule {
       const unlock = LEVELS[this.player.level - 1]?.unlocks ?? '';
       this.hud.callout(`LV ${this.player.level}`, unlock ? `现在可以吞：${unlock}` : '', 'gold');
       this.sfx.play('levelUp');
+      // 一圈金光冲出去，镜头视野猛地张开一点
+      this.shockwaves.spawn(this.player.x, this.player.z, LEVEL_COLOR, this.player.radius * 1.1, this.player.radius * 3.6, 0.9, 1.6);
+      this.fovKick = 1;
+      this.hud.flash(true);
     }
 
     // 分数报给外壳（结束面板和最高分用它）
@@ -711,10 +764,18 @@ export class HoleFeast implements GameModule {
       // 镜头拉得很远时黑洞在画面里只有几个像素，名牌只会叠成一团：太小的不挂名牌
       const edge = this.project(hole.x + hole.radius, 0, hole.z);
       const radiusPx = Math.abs(edge.x - where.x);
-      view.visible = (index === 0 || radiusPx >= 15) && where.front && where.x > -70 && where.x < width + 70 && where.y > -10 && where.y < height + 20;
       // 洞贴着屏幕边时名牌会被裁掉一半，往画面里收一点
       view.x = THREE.MathUtils.clamp(where.x, TAG_HALF, width - TAG_HALF);
       view.y = where.y;
+      // 压到顶上的分数、倒计时、排行榜的名牌不挂
+      view.visible =
+        (index === 0 || radiusPx >= 15) &&
+        where.front &&
+        where.x > -70 &&
+        where.x < width + 70 &&
+        where.y > -10 &&
+        where.y < height + 20 &&
+        !this.hud.blocksTag(view.x, view.y, TAG_HALF);
     });
     this.hud.setTags(this.tagViews);
 

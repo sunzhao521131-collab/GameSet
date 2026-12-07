@@ -1,7 +1,14 @@
 import * as THREE from 'three';
-import { createRingMaterial, createVoidMaterial } from './Materials';
+import { createHaloMaterial, createRingMaterial, createVoidMaterial } from './Materials';
 import { levelForScore, radiusForScore, speedForRadius } from './Rules';
 import { damp } from './util';
+
+/**
+ * 发光环和虚空上沿的高度。街区地面上最多叠三层（见 City.ts 的 ON_TOP = 0.15），
+ * 环要抬到它们之上，不然走到小路、池塘上时环会被地面盖住。
+ */
+const RING_Y = 0.17;
+const VOID_TOP = 0.16;
 
 /**
  * 一个黑洞。玩家和 AI 共用这一个类：自己不管怎么决策，只管
@@ -40,8 +47,10 @@ export class Hole {
   readonly group = new THREE.Group();
   private readonly voidMesh: THREE.Mesh;
   private readonly ringMesh: THREE.Mesh;
+  private readonly haloMesh: THREE.Mesh;
   private readonly voidMaterial: THREE.ShaderMaterial;
   private readonly ringMaterial: THREE.ShaderMaterial;
+  private readonly haloMaterial: THREE.ShaderMaterial;
 
   constructor(name: string, color: THREE.Color, x: number, z: number, segments: number) {
     this.name = name;
@@ -60,7 +69,13 @@ export class Hole {
     ringGeometry.rotateX(-Math.PI / 2);
     this.ringMesh = new THREE.Mesh(ringGeometry, this.ringMaterial);
     this.ringMesh.renderOrder = 5;
-    this.group.add(this.voidMesh, this.ringMesh);
+    // 光晕：贴地的大圆盘，从洞口往外散（不用后期泛光）
+    const haloGeometry = new THREE.CircleGeometry(2.6, segments);
+    haloGeometry.rotateX(-Math.PI / 2);
+    this.haloMaterial = createHaloMaterial(this.color);
+    this.haloMesh = new THREE.Mesh(haloGeometry, this.haloMaterial);
+    this.haloMesh.renderOrder = 4;
+    this.group.add(this.voidMesh, this.haloMesh, this.ringMesh);
   }
 
   /** 画面里的黑洞有多深 */
@@ -180,11 +195,15 @@ export class Hole {
     const depth = this.depth;
     this.group.position.set(this.x, 0, this.z);
     this.voidMesh.scale.set(scale, depth * this.visualScale, scale);
-    this.voidMesh.position.set(0, 0.14 - (depth * this.visualScale) / 2, 0);
+    this.voidMesh.position.set(0, VOID_TOP - (depth * this.visualScale) / 2, 0);
+    this.haloMesh.scale.set(scale, 1, scale);
+    this.haloMesh.position.set(0, RING_Y - 0.006, 0);
     this.ringMesh.scale.set(scale, 1, scale);
-    this.ringMesh.position.set(0, 0.15 + (1 - this.visualScale) * 0.2, 0);
+    this.ringMesh.position.set(0, RING_Y + (1 - this.visualScale) * 0.2, 0);
     this.voidMaterial.uniforms.uTime.value = time;
     this.voidMaterial.uniforms.uPulse.value = this.pulse;
+    this.haloMaterial.uniforms.uTime.value = time;
+    this.haloMaterial.uniforms.uPulse.value = this.pulse;
     this.ringMaterial.uniforms.uTime.value = time;
     this.ringMaterial.uniforms.uPulse.value = this.pulse;
   }
@@ -192,7 +211,9 @@ export class Hole {
   dispose(): void {
     this.voidMesh.geometry.dispose();
     this.ringMesh.geometry.dispose();
+    this.haloMesh.geometry.dispose();
     this.voidMaterial.dispose();
     this.ringMaterial.dispose();
+    this.haloMaterial.dispose();
   }
 }
