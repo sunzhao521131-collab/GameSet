@@ -11,7 +11,7 @@
 | id | 阶段 / 门禁 | 负责人 / 会话 | 分支 / worktree | 线上 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | `dodge` | 模板 / G0 | — | `main` | <https://sunzhao521131-collab.github.io/GameSet/games/dodge/> | 新游戏模板；不要求 DESIGN/REVIEW；safe-area 待补；smoke 2026-12-07 通过 |
-| `waterslide` | G5 已发布 | — | `main`（`7cb31aa`） | <https://sunzhao521131-collab.github.io/GameSet/games/waterslide/> | 1191 m 滑道 + 空中救回；2026-12-07 smoke 三视口通过；真机/Safari 音频待测 |
+| `waterslide` | G5 已发布 | — | `main`（`31d92dc`） | <https://sunzhao521131-collab.github.io/GameSet/games/waterslide/> | 1447 m 曲折滑道（3 个螺旋环 + 2 处断道）+ 冲出沿口/环口起跳抄近道 + 海岛终点；2026-12-07 release / smoke 三视口 / G5 / 线上复验通过；真机/Safari 音频待测 |
 | `neon-rush` | G5 已发布（真机待测） | — | `main`（`e51b8ca`） | <https://sunzhao521131-collab.github.io/GameSet/games/neon-rush/> | DESIGN/REVIEW 已补；Safari 引擎声 FLAC 兜底；order 25；2026-12-07 smoke 通过；真机/Safari 待测 |
 | `snake-guard` | G5 已发布 | — | `main`（`fded56e`） | <https://sunzhao521131-collab.github.io/GameSet/games/snake-guard/> | id 已改全小写；旧链接 `/games/snakeVsHuman/` 跳转到新地址；2026-12-07 smoke 通过；手机完整一局、真机未验 |
 | `boxhead` | G5 已发布（自定义外壳，合规保持现状） | — | `main`（`821895e`） | <https://sunzhao521131-collab.github.io/GameSet/games/boxhead/> | 根 DESIGN/REVIEW、`controls`、safe-area、smoke 已补；`shell: custom` 跳过 mountGame；三视口 smoke + 线上开火/暂停/重开通过；真机未验 |
