@@ -50,6 +50,7 @@ npm run dev
 ├── games/
 │   ├── boxhead/            BoxHead 僵尸生存：俯视角射击，支持单人和本地双人
 │   ├── dodge/              示例游戏「方块躲避」，也是新游戏的模板
+│   ├── gt-fortune/         超跑发财记：黄昏公路算术门跑酷 + 超跑车库收藏
 │   ├── hole-feast/         黑洞吞城：操控黑洞吞噬海岛小城
 │   ├── merge-snake/        翻倍贪吃蛇：数字方块合成，无尽 / 熔岩 / 迷宫三模式
 │   ├── neon-rush/          霓虹狂飙：赛博朋克都市竞速
@@ -79,9 +80,10 @@ npm run dev
 
 ### 现有游戏
 
-线上站点：<https://sunzhao521131-collab.github.io/GameSet/>。`dodge`、`waterslide`、`neon-rush`、`boxhead`、`snake-guard`、`merge-snake`、`hole-feast` 均已发布。线上是已部署版本，不一定包含当前工作区的改动。旧链接 `/games/snakeVsHuman/` 会自动跳转到 `/games/snake-guard/`。
+线上站点：<https://sunzhao521131-collab.github.io/GameSet/>。`dodge`、`waterslide`、`neon-rush`、`boxhead`、`snake-guard`、`merge-snake`、`hole-feast`、`gt-fortune` 均已发布。线上是已部署版本，不一定包含当前工作区的改动。旧链接 `/games/snakeVsHuman/` 会自动跳转到 `/games/snake-guard/`。
 
 - **方块躲避**：左右移动躲开迎面滚来的方块，坚持越久分越高。
+- **超跑发财记**：黄昏公路上冲过 +/−/×/÷ 门，把身价一路滚大；终点卖车换现金或收藏超跑，8 辆原创超跑等你集齐。手机按住屏幕左右拖动转向。
 - **水滑道竞速**：奶牛、小猪、兔子、小狗四种动物骑手坐在浮圈里，从天空中的蓝白半管滑道一路冲下。← → / A D 转向，空格跳跃抄近路；撞到一起会把对方挤下滑道，贴着墙沿滑太久还会翻出去。手机版按住屏幕左右拖动转向，点屏幕上半部分跳跃。名次、用时、速度和 KO 数都会显示在 HUD 上。
 - **霓虹狂飙**：赛博朋克都市竞速，闪避铁锤、尖刺和涡轮，踩加速带抢名次，放氮气冲刺挑战终点 Boss。手机按住屏幕拖动转向、按住加速，点 HUD 上的氮气按钮。
 - **BoxHead 僵尸生存**：俯视角僵尸生存射击，捡起场地里的十种武器，顶住一波波僵尸，支持单人和本地双人。
@@ -171,11 +173,11 @@ export class MyGame implements GameModule {
 
 ## 素材生成
 
-`waterslide` 和 `neon-rush` 的模型和音效都是本地生成的，产物已经提交进仓库，**玩游戏和构建时不需要这些工具**。
+`waterslide`、`neon-rush` 和 `gt-fortune` 的模型和音效都是本地生成的，产物已经提交进仓库，**玩游戏和构建时不需要这些工具**。
 
 ### Forma（3D 模型）
 
-Forma 是一个本地的 3D 建模引擎，用声明式语言写模型，导出 glTF/GLB。示例源文件在 `games/waterslide/models/src/` 和 `games/neon-rush/models/src/`，编译产物在各自的 `models/out/`。滑道上的四位骑手是四份独立的模型：`racer_cow`、`racer_pig`、`racer_rabbit`、`racer_dog`，另外还有 `palm` 和 `finish_arch`。
+Forma 是一个本地的 3D 建模引擎，用声明式语言写模型，导出 glTF/GLB。示例源文件在 `games/waterslide/models/src/`、`games/neon-rush/models/src/` 和 `games/gt-fortune/models/src/`，编译产物在各自的 `models/out/`。滑道上的四位骑手是四份独立的模型：`racer_cow`、`racer_pig`、`racer_rabbit`、`racer_dog`，另外还有 `palm` 和 `finish_arch`。
 
 ```bash
 npm i -g forma-3d                              # 只需要装一次
@@ -187,7 +189,7 @@ node games/waterslide/models/build.mjs --only palm   # 只编译一个
 
 ### Earshot（音效）
 
-音效由 `tools/earshot` 生成，输出到各游戏的 `audio/` 目录（如 `games/waterslide/audio/`、`games/neon-rush/audio/`）。仓库里已经有 mp3/ogg/flac 成品，不需要重新生成；想换音色时可以这样：
+音效由 `tools/earshot` 生成，输出到各游戏的 `audio/` 目录（如 `games/waterslide/audio/`、`games/neon-rush/audio/`、`games/gt-fortune/audio/`）。仓库里已经有 mp3/ogg/flac 成品，不需要重新生成；想换音色时可以这样：
 
 ```bash
 tools/scripts/earshot-run.sh sounds --search splash
@@ -202,7 +204,7 @@ tools/scripts/earshot-run.sh make "water splash" --sound splash/big -o games/wat
 
 ## 视觉参考
 
-`waterslide` 的滑道和角色参考了 Poki 上的 Aquapark.io：宽大的半管滑道、蓝白波浪纹、漂浮在天空中的沙岛和动物浮圈。实现时没有复制原版素材，模型、贴图和缩略图都是本地生成的。
+`waterslide` 的滑道和角色参考了 Poki 上的 Aquapark.io：宽大的半管滑道、蓝白波浪纹、漂浮在天空中的沙岛和动物浮圈。`gt-fortune` 的公路和车库机制参考了 Poki 上的 Supercar Legends（算术门、卖车/收藏），主题、模型、界面和数值都是原创的。实现时没有复制原版素材，模型、贴图和缩略图都是本地生成的。
 
 ## 发布
 
@@ -210,7 +212,7 @@ tools/scripts/earshot-run.sh make "water splash" --sound splash/big -o games/wat
 
 发布后要用无痕窗口打开具体游戏链接复验，并更新 `docs/ROADMAP.md` 的线上链接和提交号。
 
-当前仓库是公开仓库，按方式 A 运行，源码会随仓库公开；线上已有 `dodge`、`waterslide`、`neon-rush`、`boxhead`、`snake-guard`、`merge-snake`、`hole-feast` 的构建。只想公开游戏、不公开源码时，按方式 B/C 迁移：
+当前仓库是公开仓库，按方式 A 运行，源码会随仓库公开；线上已有 `dodge`、`waterslide`、`neon-rush`、`boxhead`、`snake-guard`、`merge-snake`、`hole-feast`、`gt-fortune` 的构建。只想公开游戏、不公开源码时，按方式 B/C 迁移：
 
 - 源码放私有仓库，用私有仓库的 Pages（是否可用取决于 GitHub 计划）；或
 - 私有仓库构建后，只把 `dist/` 发布到一个公开的部署仓库（如 `GameSet-play`），源码保持私有。

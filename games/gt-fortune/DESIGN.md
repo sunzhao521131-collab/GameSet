@@ -228,10 +228,10 @@ loading → garage（选车/升级/战利品）
 
 ## 13. 原创性与合规检查
 
-- [ ] 原版截图只留在 `analysis/`
-- [ ] 模型 / 音效 / UI / 文案全部原创或有授权
-- [ ] 没有使用原版名称、Logo、截图、音频、关卡数据
-- [ ] `REVIEW.md` 已记录和原版的差异
+- [x] 原版截图只留在 `analysis/`
+- [x] 模型 / 音效 / UI / 文案全部原创或有授权
+- [x] 没有使用原版名称、Logo、截图、音频、关卡数据
+- [x] `REVIEW.md` 已记录和原版的差异
 
 ## 14. 验证记录
 
@@ -240,4 +240,5 @@ loading → garage（选车/升级/战利品）
 - 2026-12-07：桌面 1280×720 完整一局（车库 → 跑酷 → 终点 → 外壳结算 → 再来一局 → 战利品出售/收藏）通过；暂停/继续、暂停面板重开、连续重开 3 次通过，控制台 0 报错。
 - 2026-12-07：手机竖屏 390×844 完整一局（触摸拖动转向、终点、结算、车库）通过；横屏 844×390 的开局、跑酷、车库布局通过。
 - 2026-12-07：`npm run typecheck`、`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- gt-fortune --build`（桌面/竖屏/横屏三视口）、`npm run check:game -- gt-fortune --gate G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check` 全部通过。
+- 2026-12-07：已推送 `main`（`135a538`）并由 Actions 部署；线上 <https://sunzhao521131-collab.github.io/GameSet/games/gt-fortune/> 用独立无头 Chrome 复验桌面/手机开局与跑酷，0 控制台报错/404；首页卡片和缩略图正常。
 - 未验证：真机触控手感、iOS Safari 实际音频、低端手机帧率；无头浏览器的触摸和音频只是模拟。
