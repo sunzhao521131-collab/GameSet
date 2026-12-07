@@ -528,3 +528,4 @@ games/merge-snake/
 - 2026-12-07：自动驾驶 `auto-7`，15 局（迷宫 9 / 熔岩 3 / 无尽 3）：迷宫 4 胜（17.8–45.3 秒），最早一局死在 17.4 秒，**10–16 秒这个保护期结束的窗口里没有死亡**（上一批 `auto-6` 有 4 局死在 11–18 秒）；熔岩 1 胜（74.9 秒）、另两局 61.8 / 13.8 秒被吃；无尽 1 胜（67.3 秒）、另两局 69.8 / 25.2 秒被吃。数据在本地 `analysis/playtest-modes/auto-7.json`。
 - 未验证：真机（桌面和手机）的帧率、内存、触控手感、音频策略；Safari 上的 flac 兜底；真人觉得难度和节奏合不合适；170 秒加时判定（熔岩规则检查那一局在第 114 秒就赢了，没轮到）；原版 Endless 的胜利条件、紫色拱形道具、两个新模式的通关画面。
 - 2026-12-07（提交前最终）：`npm run typecheck` 0 错误；`SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- merge-snake --build` 三视口通过（修掉了 `PCFSoftShadowMap` 在 three r0.187 里被移除导致的 console 警告；改用默认的 PCF + `shadow.radius` 2.5）；`check:game --gate G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过。
+- 2026-12-07（发布后）：提交 `5cabdaa` 推送到 `main`，GitHub Actions run 47819291049 构建 + 部署成功；用无痕方式打开线上 <https://sunzhao521131-collab.github.io/GameSet/games/merge-snake/>，开始游戏 → 按 3 进迷宫，蛇头模型、奶油色墙、宝箱、排行榜和冲刺按钮都正常，控制台没有报错。
