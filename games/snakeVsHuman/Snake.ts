@@ -6,7 +6,8 @@ import { onStage, type StageView, type TrackPath } from './Track';
 /**
  * 蛇：蛇头、一串带数字的节段（中间夹着宝箱）、尾尖。
  *
- * 每一节记的是"沿赛道离入口多远"，世界坐标每帧从赛道上量出来。
+ * 每一节记的是"沿赛道离入口多远"，世界坐标每帧从赛道上量出来，再叠上一道沿着蛇身传的波：
+ * 整条蛇左右扭着爬，蛇头和尾尖摆得比蛇身更大。被打掉的节段不再占位置，后面的节段会滑上来合拢。
  * 蛇身节段用三个 InstancedMesh 画（底板、鳞片、顶盖），几十节也只画三次。
  */
 
@@ -25,6 +26,8 @@ export interface Piece {
   readonly radius: number;
   /** 离赛道入口多远（沿中心线量）。负数表示还在画面外面 */
   at: number;
+  /** 紧跟在它后面的那一节离它多远：蛇身后面是 SEGMENT_PITCH，宝箱后面是 BOX_PITCH。合拢时按它贴上去 */
+  readonly trail: number;
   /** 排在蛇身的第几位（从 0 数）。飘出来的伤害数字按它的奇偶错开两行，免得叠在一起 */
   readonly order: number;
   alive: boolean;
@@ -38,6 +41,13 @@ export interface Piece {
   z: number;
   /** 朝向（弧度），和 Object3D.rotation.y 一个意思 */
   heading: number;
+  /** 绕着身体方向歪一点，跟着摆动的波一起晃 */
+  roll: number;
+  /** 这一帧一伸一缩了多少：正数是拉长，负数是缩短 */
+  stretch: number;
+  /** 刚被子弹顶了一下，偏离了多少（米）。会慢慢弹回赛道中心线上 */
+  pushX: number;
+  pushZ: number;
   /** 挤在一起时抬高一点，免得几节的顶面闪成一片 */
   lift: number;
   /** 攒着还没飘出来的伤害：过一小会儿合成一个数字 */
@@ -66,8 +76,26 @@ const EVERYWHERE: StageView = { top: -1e4, bottom: 1e4, nearHalf: 1e4, farHalf: 
 const DIE_TIME = 0.2;
 /** 蛇头咬一口的动作多长，咬到是在动作的一半 */
 const BITE_ANIM = 0.45;
+/** 蛇头到了以后，后面的节段最多挤掉多长的间距（0.65 就是剩 35%） */
+const SQUEEZE_DOWN = 0.65;
+/** 被打掉的节段缩没以后，后面的节段往前补的最快速度（米 / 秒）。贴上去之前会先慢下来 */
+const CLOSE_SPEED = 12;
+/** 摆动的波长（几节一个来回）和频率（每秒几个来回） */
+const WAVE_PITCHES = 5;
+const WAVE_HZ = 0.9;
+/** 蛇身、蛇头、尾尖左右摆动的幅度（米）。两条赛道中心只隔 3.2 米，摆出去也不能压到隔壁那条 */
+const WAVE_BODY = 0.28;
+const WAVE_HEAD = 0.3;
+const WAVE_TAIL = 0.45;
+/** 蛇头转头的幅度是蛇身斜率的多少倍。1 是刚好顺着蛇身，再大一点像在东张西望 */
+const HEAD_TURN = 1.8;
+/** 节段画成模型宽度的多少倍。模型一节宽 3.5 米，两条赛道中心才隔 3.2 米，不收窄的话一摆就压到隔壁 */
+const SEGMENT_WIDTH = 0.71;
+/** 节段跟着波一伸一缩的幅度 */
+const STRETCH = 0.05;
 
 const UP = new THREE.Vector3(0, 1, 0);
+const FORWARD = new THREE.Vector3(0, 0, 1);
 const HIT_COLOUR = new THREE.Color(1, 0.12, 0.08);
 
 /** 复制一个模型，并给每个部件一份自己的材质，这样这条蛇换色、变红都不会连带别的 */
@@ -122,12 +150,15 @@ export class Snake {
   private readonly position = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
   private readonly quaternion = new THREE.Quaternion();
+  private readonly twist = new THREE.Quaternion();
   private readonly scale = new THREE.Vector3();
   private readonly colour = new THREE.Color();
 
   private headAt = 0;
   private tailAt = 0;
   private arrived = false;
+  /** 现在还能摆多开：1 是平常，挤成一团时降到 0，免得节段叠在一起 */
+  private calm = 1;
   /** 蛇头到了以后过了几秒：越久后面的节段挤得越密 */
   private crowd = 0;
   private biteTimer = 0;
@@ -203,6 +234,7 @@ export class Snake {
     this.tailAt = startAt - HEAD_LENGTH;
     this.arrived = false;
     this.crowd = 0;
+    this.calm = 1;
     this.biteTimer = BASE.biteInterval * 0.6;
     this.biteAnim = BITE_ANIM + 1;
     this.bit = true;
@@ -250,20 +282,32 @@ export class Snake {
       }
     }
 
-    // 每一节最多追到前一节身后一个间距的地方。被打掉的节段不再占位置，后面的会补上来
-    const squeeze = this.arrived ? 1 - 0.65 * Math.min(1, this.crowd / 6) : 1;
+    // 蛇头到了以后，后面的节段越挤越密
+    const squeeze = this.arrived ? 1 - SQUEEZE_DOWN * Math.min(1, this.crowd / 6) : 1;
+    this.calm = squeeze >= 1 ? 1 : Math.max(0, (squeeze - (1 - SQUEEZE_DOWN)) / SQUEEZE_DOWN);
+
+    // 每一节最多追到前面那个东西身后 trail 的地方（紧挨蛇头的那一节是 HEAD_LENGTH）。
+    // 除了跟着蛇头往前爬（move），它还会往前"补"：和前面空出多少（room），就以最快 CLOSE_SPEED 的速度
+    // 贴回去，快贴上时先慢下来。平时大家本来就贴着，这一项不起作用；
+    // 被打掉的节段缩没以后，空当就这么合拢
+    const follow = (at: number, room: number): number => at + Math.max(0, Math.min(room, move + Math.min(CLOSE_SPEED, room * 16) * dt));
     let front = this.headAt;
+    let trail = HEAD_LENGTH;
     let order = 0;
     for (const piece of this.pieces) {
-      if (!piece.alive) continue;
-      const gap = order === 0 ? HEAD_LENGTH : SEGMENT_PITCH * squeeze;
-      piece.at = Math.min(piece.at + move, front - gap);
+      const gone = !piece.alive;
+      // 已经缩没的节段不再占位置；还在缩的那一节先让它占着，免得两节叠在一起
+      if (gone && piece.dying <= 0) continue;
+      if (!gone) {
+        piece.at = follow(piece.at, front - trail * squeeze - piece.at);
+        // 挤起来以后每三节一个高度，顶面互相错开
+        piece.lift = order === 0 || squeeze >= 0.98 ? 0 : ((order % 3) * 0.07 * (1 - squeeze)) / SQUEEZE_DOWN;
+        order++;
+      }
       front = piece.at;
-      // 挤起来以后每三节一个高度，顶面互相错开
-      piece.lift = order === 0 || squeeze >= 0.98 ? 0 : ((order % 3) * 0.07 * (1 - squeeze)) / 0.65;
-      order++;
+      trail = piece.trail;
     }
-    this.tailAt = Math.min(this.tailAt + move, front - TAIL_GAP);
+    this.tailAt = follow(this.tailAt, front - TAIL_GAP - this.tailAt);
     return bites;
   }
 
@@ -272,22 +316,46 @@ export class Snake {
     for (const piece of this.pieces) {
       if (piece.flash > 0) piece.flash = Math.max(0, piece.flash - dt * 7);
       if (!piece.alive && piece.dying > 0) piece.dying = Math.max(0, piece.dying - dt);
+      if (piece.pushX !== 0 || piece.pushZ !== 0) {
+        const spring = Math.exp(-12 * dt);
+        piece.pushX *= spring;
+        piece.pushZ *= spring;
+        if (Math.abs(piece.pushX) < 1e-4 && Math.abs(piece.pushZ) < 1e-4) piece.pushX = piece.pushZ = 0;
+      }
     }
   }
 
-  /** 把每一节摆到它此刻该在的位置上。time 用来让蛇头轻轻起伏 */
+  /**
+   * 把每一节摆到它此刻该在的位置上。
+   * 摆动是一道沿着蛇身、从蛇头传向尾尖的波：每一节在赛道中心线的左右两侧摆开（sway），
+   * 同时顺着这道波的斜率转头（turn）。位置和朝向用的是同一道波，所以看起来是整条蛇连贯地在扭，
+   * 而不是一节一节各晃各的。
+   */
   sync(path: TrackPath, time: number): void {
-    // 蛇头：平时轻轻起伏，咬人的时候朝着面前扑出去
+    const start = Math.PI * 2 * WAVE_HZ * time;
+    const k = (Math.PI * 2) / (SEGMENT_PITCH * WAVE_PITCHES);
+    const calm = this.calm;
+
+    // 蛇头：左右探着往前爬，咬人的时候朝着面前扑出去
     path.frame(this.headAt, TRACK_TOP, this.position, this.direction);
     const biting = this.biteAnim <= BITE_ANIM;
     const lunge = biting ? Math.sin((this.biteAnim / BITE_ANIM) * Math.PI) * 1.7 : 0;
+    // 赛道的侧向
+    const sideX = this.direction.z;
+    const sideZ = -this.direction.x;
+    const headSway = Math.sin(start) * WAVE_HEAD * calm;
+    const headTurn = Math.cos(start) * WAVE_HEAD * k * HEAD_TURN * calm;
     // 扑出去的时候蛇头会探到圆台上方，跟着抬高一点，鼻子才不会插进石头里
     this.head.position.set(
-      this.position.x + this.direction.x * lunge,
-      TRACK_TOP + lunge * 0.4 + Math.sin(time * 7) * 0.04 - this.dark * 0.3,
-      this.position.z + this.direction.z * lunge,
+      this.position.x + this.direction.x * lunge + sideX * headSway,
+      TRACK_TOP + lunge * 0.4 + Math.sin(time * 7) * 0.04 + Math.sin(start * 2) * 0.05 * calm - this.dark * 0.3,
+      this.position.z + this.direction.z * lunge + sideZ * headSway,
     );
-    this.head.rotation.set(0, Math.atan2(this.direction.x, this.direction.z), this.dark * 0.55);
+    this.head.rotation.set(
+      Math.sin(start * 2 + 0.7) * 0.07 * calm,
+      Math.atan2(this.direction.x + sideX * headTurn, this.direction.z + sideZ * headTurn),
+      this.dark * 0.55,
+    );
 
     let slot = 0;
     let boxIndex = 0;
@@ -296,22 +364,33 @@ export class Snake {
       if (dying && piece.dying <= 0) continue;
       if (!dying) {
         path.frame(piece.at, TRACK_TOP, this.position, this.direction);
-        piece.x = this.position.x;
-        piece.z = this.position.z;
-        piece.heading = Math.atan2(this.direction.x, this.direction.z);
+        // 它落在蛇头后面多远，相位就往后推多少
+        const phase = start - k * (this.headAt - piece.at);
+        const nx = this.direction.z;
+        const nz = -this.direction.x;
+        const sway = Math.sin(phase) * WAVE_BODY * calm;
+        const turn = Math.cos(phase) * WAVE_BODY * k * calm;
+        piece.x = this.position.x + nx * sway + piece.pushX;
+        piece.z = this.position.z + nz * sway + piece.pushZ;
+        piece.heading = Math.atan2(this.direction.x + nx * turn, this.direction.z + nz * turn);
+        piece.roll = Math.sin(phase + 1.3) * 0.07 * calm;
+        // 摆到两侧的那一节缩得很短、鼓起来，摆回中间时拉长、压扁，像肌肉一收一放
+        piece.stretch = Math.sin(phase) * STRETCH * calm;
         piece.onScreen = onStage(piece.x, piece.z, this.view);
       }
       const size = dying ? piece.dying / DIE_TIME : 1 + 0.12 * piece.flash;
       this.position.set(piece.x, TRACK_TOP + piece.lift, piece.z);
-      this.matrix.compose(
-        this.position,
-        this.quaternion.setFromAxisAngle(UP, piece.heading),
-        this.scale.setScalar(size),
-      );
+      this.quaternion.setFromAxisAngle(UP, piece.heading);
+      if (piece.roll !== 0) this.quaternion.multiply(this.twist.setFromAxisAngle(FORWARD, piece.roll));
       if (piece.kind === 'segment') {
+        this.scale.set(
+          SEGMENT_WIDTH * size * (1 - piece.stretch * 0.5),
+          size * (1 + piece.stretch * 0.8),
+          size * (1 + piece.stretch),
+        );
         // 被打中时从本色往红过渡
         for (const part of this.parts) {
-          part.mesh.setMatrixAt(slot, this.matrix);
+          part.mesh.setMatrixAt(slot, this.matrix.compose(this.position, this.quaternion, this.scale));
           part.mesh.setColorAt(slot, this.colour.copy(part.base).lerp(HIT_COLOUR, piece.flash));
         }
         slot++;
@@ -320,7 +399,7 @@ export class Snake {
         boxIndex++;
         box.visible = true;
         box.position.copy(this.position);
-        box.rotation.set(0, piece.heading, 0);
+        box.rotation.set(0, piece.heading, piece.roll);
         box.scale.setScalar(size);
         for (const material of this.boxPaint[boxIndex - 1]) {
           material.emissive.setRGB(piece.flash, piece.flash * 0.1, 0);
@@ -334,16 +413,28 @@ export class Snake {
     }
     for (; boxIndex < this.boxes.length; boxIndex++) this.boxes[boxIndex].visible = false;
 
-    // 尾尖跟着最后一节。全打光了就不用画了
+    // 尾尖跟着最后一节，甩得比蛇身更大。全打光了就不用画了
     this.tail.visible = this.alive > 0;
     if (this.tail.visible) {
       path.frame(this.tailAt, TRACK_TOP, this.position, this.direction);
-      this.tail.position.copy(this.position);
-      this.tail.rotation.set(0, Math.atan2(this.direction.x, this.direction.z), 0);
+      const phase = start - k * (this.headAt - this.tailAt);
+      const nx = this.direction.z;
+      const nz = -this.direction.x;
+      const sway = Math.sin(phase) * WAVE_TAIL * calm;
+      const turn = Math.cos(phase) * WAVE_TAIL * k * 2 * calm;
+      this.tail.position.set(this.position.x + nx * sway, TRACK_TOP, this.position.z + nz * sway);
+      this.tail.rotation.set(0, Math.atan2(this.direction.x + nx * turn, this.direction.z + nz * turn), 0);
     }
   }
 
-  /** 打掉一节：它开始缩小消失，后面的节段会往前补 */
+  /** 子弹打进某一节：它顺着子弹的方向被顶开一点，再自己弹回来 */
+  nudge(piece: Piece, dx: number, dz: number, amount: number): void {
+    const cap = 0.3;
+    piece.pushX = THREE.MathUtils.clamp(piece.pushX + dx * amount, -cap, cap);
+    piece.pushZ = THREE.MathUtils.clamp(piece.pushZ + dz * amount, -cap, cap);
+  }
+
+  /** 打掉一节：它开始缩小消失，缩没以后后面的节段会滑上来合拢 */
   kill(piece: Piece): void {
     piece.alive = false;
     piece.dying = DIE_TIME;
@@ -377,6 +468,7 @@ export class Snake {
   private makePiece(kind: PieceKind, hp: number, at: number): Piece {
     return {
       kind,
+      trail: kind === 'box' ? BOX_PITCH : SEGMENT_PITCH,
       order: this.pieces.length,
       hp,
       maxHp: hp,
@@ -389,6 +481,10 @@ export class Snake {
       x: 0,
       z: 0,
       heading: 0,
+      roll: 0,
+      stretch: 0,
+      pushX: 0,
+      pushZ: 0,
       lift: 0,
       pending: 0,
       pendingCrit: false,

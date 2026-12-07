@@ -515,15 +515,26 @@ export class SnakeVsHuman implements GameModule {
     this.sfx.play('shot');
   };
 
-  /** 子弹打中了 target，打在 (x, z)。power 是这一发相对第一发的伤害，kind 见 Shooter.ts */
-  private readonly onHit: HitHandler = (target, x, z, power) => {
+  /** 子弹打中了 target，打在 (x, z)。power 是这一发相对第一发的伤害；(dx, dz) 是子弹飞来的方向 */
+  private readonly onHit: HitHandler = (target, x, z, power, dx, dz) => {
     const crit = Math.random() < this.stats.critChance;
     const base = this.shooter.bulletDamage * power;
     this.damage(target, base * (crit ? this.stats.critMultiplier : 1), crit);
-    this.effects.spark(x, GUN_HEIGHT, z);
+    const height = GUN_HEIGHT - 0.3;
+
+    // 命中：一朵星形火花，加一圈往外溅的光屑；暴击是橙色的、大一号，再多一个冲击圈，镜头跟着一震
+    this.effects.spark(x, height, z, crit ? '#ffb257' : '#fffbe0', crit ? 1.7 : 1);
+    this.effects.streaks(x, height, z, crit ? '#ffb257' : '#fff3c4', crit ? 10 : 4, Math.random);
+    if (crit) {
+      this.effects.flare(x, height, z, '#ffe0b0', 1.4, 0.18);
+      this.effects.ring(x, height, z, '#ffc98a', 0.3, 2.4, 0.3);
+      this.shake = Math.max(this.shake, 0.14);
+    }
+    // 被打中的那一节顺着子弹的方向往后顶一下，再弹回来
+    if (target.kind !== 'crate') this.snake.nudge(target as Piece, dx, dz, crit ? 0.2 : 0.09);
     this.sfx.play('hit');
 
-    // 爆炸弹头：波及落点附近的蛇身
+    // 爆炸弹头：一团火光炸开，波及落点附近的蛇身
     const level = this.stats.splash;
     if (level <= 0) return;
     const radius = 3.2 + 1.5 * level;
@@ -532,6 +543,10 @@ export class SnakeVsHuman implements GameModule {
       if (!piece.alive || piece === target) continue;
       if (Math.hypot(piece.x - x, piece.z - z) <= radius) this.damage(piece, blast, false);
     }
+    this.effects.flare(x, 1.4, z, '#ffb347', radius * 0.55, 0.3);
+    this.effects.ring(x, 1.2, z, '#ffd9a0', 0.5, radius, 0.4);
+    this.effects.burst(x, 1.4, z, '#ffc257', 6 + 4 * level, Math.random, 13);
+    this.shake = Math.max(this.shake, 0.22);
   };
 
   // ---------------------------------------------------------------- 伤害、击毁、拾取
@@ -559,6 +574,8 @@ export class SnakeVsHuman implements GameModule {
       const crate = target as Crate;
       crate.model.visible = false;
       this.effects.burst(target.x, 1, target.z, '#d98a4a', 16, Math.random, 11);
+      this.effects.ring(target.x, 1, target.z, '#ffcf8a', 0.5, 2.8, 0.35);
+      this.effects.flare(target.x, 1.2, target.z, '#ffd9a0', 1.5, 0.2);
       this.pickups.spawn('crystal', target.x, target.z, Math.random);
       this.sfx.play('crate');
       return;
@@ -568,7 +585,10 @@ export class SnakeVsHuman implements GameModule {
     const box = piece.kind === 'box';
     this.snake.kill(piece);
     this.effects.burst(target.x, 1.2, target.z, box ? '#d04cf0' : '#8a3fd8', box ? 22 : 12, Math.random, box ? 12 : 9);
-    this.effects.spark(target.x, 1.4, target.z);
+    this.effects.spark(target.x, 1.4, target.z, '#ffffff', 1.4);
+    // 打碎：中心闪一下，一圈冲击波散开；宝箱更大
+    this.effects.flare(target.x, 1.4, target.z, box ? '#f7b8ff' : '#e6ccff', box ? 2.6 : 1.9, 0.26);
+    this.effects.ring(target.x, 1.2, target.z, box ? '#f3a0ff' : '#d9b3ff', 0.6, box ? 4.6 : 3.4, 0.42);
     // 一节掉一颗水晶，宝箱掉三颗再加一颗回命的能量球
     for (let drop = 0; drop < (box ? 3 : 1); drop++) this.pickups.spawn('crystal', target.x, target.z, Math.random);
     if (box) this.pickups.spawn('orb', target.x, target.z, Math.random);
@@ -749,8 +769,11 @@ export class SnakeVsHuman implements GameModule {
     effects.camera = this.camera;
     effects.begin();
     if (fighting) this.drawAim();
+    effects.drawFlares();
+    effects.drawRings();
     effects.drawParticles();
     if (fighting) this.drawLabels();
+    effects.drawStreaks();
     effects.drawSparks();
     effects.drawTexts();
   }
@@ -777,7 +800,8 @@ export class SnakeVsHuman implements GameModule {
     effects.project(0, 1, 0);
     const x0 = effects.x;
     effects.project(1, 1, 0);
-    const size = THREE.MathUtils.clamp((Math.abs(effects.x - x0) * 1.3) / effects.scale, 11, 30);
+    // 节段比以前窄了（要给摆动留地方），数字也跟着收一点，太长的缩到刚好盖在节段上
+    const size = THREE.MathUtils.clamp((Math.abs(effects.x - x0) * 1.15) / effects.scale, 11, 27);
 
     for (const piece of this.snake.pieces) {
       if (!piece.alive) continue;
@@ -787,7 +811,7 @@ export class SnakeVsHuman implements GameModule {
         continue;
       }
       if (!effects.project(piece.x, SEGMENT_TOP + 0.06, piece.z)) continue;
-      effects.text(formatNumber(piece.hp), effects.x, effects.y, '#ffffff', size, 'rgba(42, 21, 64, 0.95)', size * 2.3);
+      effects.text(formatNumber(piece.hp), effects.x, effects.y, '#ffffff', size, 'rgba(42, 21, 64, 0.95)', size * 1.9);
     }
   }
 

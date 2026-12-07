@@ -8,6 +8,7 @@ import { ROW_DAMAGE, fireParams, volleyAngles, type PlayerStats } from './Skills
  * 玩家站在圆台正中不动，面朝瞄准方向，一直自动开火。
  * 子弹沿直线飞，打到路线上碰到的第一个东西就停下（穿甲弹头除外）。
  * 碰撞都按圆算、在地面平面上算，不看高度。
+ * 画面上一颗子弹是两层：又细又亮的弹芯，加后面拖着的一块光尾；三路子弹颜色不同，每开一次火枪口闪一下。
  */
 
 /** 子弹能打中的东西：蛇身节段、宝箱、木箱 */
@@ -45,8 +46,11 @@ export interface Bullet {
   hitOnce: boolean;
 }
 
-/** 子弹打中东西时交给 onHit 的几样东西：打中了谁、打在哪里、这一发伤害多少、是哪一路的 */
-export type HitHandler = (target: Target, x: number, z: number, power: number) => void;
+/**
+ * 子弹打中东西时交给 onHit 的几样东西：打中了谁、打在哪里、这一发伤害多少，
+ * 以及子弹飞来的方向（被打中的东西顺着它往后顶一下）。
+ */
+export type HitHandler = (target: Target, x: number, z: number, power: number, dx: number, dz: number) => void;
 
 /** 圆台石面的高度 */
 const PLATFORM_TOP = 0.55;
@@ -60,9 +64,77 @@ export const GUN_HEIGHT = PLATFORM_TOP + MUZZLE_UP;
 const MAX_BULLETS = 480;
 /** 并排的子弹之间隔多远 */
 const ROW_GAP = 0.75;
+/** 三路子弹的颜色：正前方（连同并排的）金色，斜向青色，横向品红 */
+const BULLET_COLOURS: readonly number[] = [0xffd24a, 0x5ee8ff, 0xff7cf0];
+/** 光尾多长、多宽（米） */
+const TAIL_LENGTH = 4.4;
+const TAIL_WIDTH = 1.1;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const HURT_COLOUR = new THREE.Color(1, 0.25, 0.1);
+const WHITE = new THREE.Color(1, 1, 1);
+
+/**
+ * 光尾的贴图：一条中间亮、两边淡，头亮尾淡的白色光带。颜色由每个实例自己给，这里只有明暗。
+ * 贴图的下面一行（v = 0）是子弹的头。
+ */
+function streakTexture(): THREE.Texture {
+  const width = 32;
+  const height = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('浏览器不支持 2D 画布');
+  const image = context.createImageData(width, height);
+  for (let row = 0; row < height; row++) {
+    const v = 1 - row / (height - 1);
+    // 头上 8% 从全暗亮起来，往尾巴越来越淡
+    const along = (1 - v) ** 1.6 * Math.min(1, v / 0.08);
+    for (let column = 0; column < width; column++) {
+      const u = (column + 0.5) / width - 0.5;
+      const across = Math.exp(-(u * u) / (2 * 0.17 * 0.17));
+      const at = (row * width + column) * 4;
+      image.data[at] = 255;
+      image.data[at + 1] = 255;
+      image.data[at + 2] = 255;
+      image.data[at + 3] = Math.round(255 * 0.75 * along * across);
+    }
+  }
+  context.putImageData(image, 0, 0);
+  return new THREE.CanvasTexture(canvas);
+}
+
+/** 枪口火光的贴图：中间一团亮，上下左右各一根短刺 */
+function flashTexture(): THREE.Texture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('浏览器不支持 2D 画布');
+  const glow = context.createRadialGradient(32, 32, 0, 32, 32, 30);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  glow.addColorStop(0.35, 'rgba(255, 255, 255, 0.6)');
+  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  context.fillStyle = glow;
+  context.fillRect(0, 0, size, size);
+  context.translate(32, 32);
+  for (let spike = 0; spike < 4; spike++) {
+    context.rotate(Math.PI / 2);
+    const fade = context.createLinearGradient(0, 0, 0, -31);
+    fade.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    fade.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    context.fillStyle = fade;
+    context.beginPath();
+    context.moveTo(-5, 0);
+    context.lineTo(0, -31);
+    context.lineTo(5, 0);
+    context.closePath();
+    context.fill();
+  }
+  return new THREE.CanvasTexture(canvas);
+}
 
 export class Shooter {
   readonly group = new THREE.Group();
@@ -72,11 +144,18 @@ export class Shooter {
   private readonly body: THREE.Object3D;
   private readonly jacket: THREE.MeshStandardMaterial[] = [];
   private readonly bullets: Bullet[] = [];
-  private readonly tracer: THREE.InstancedMesh;
+  /** 弹芯和它后面的光尾 */
+  private readonly core: THREE.InstancedMesh;
+  private readonly tail: THREE.InstancedMesh;
+  private readonly layers: THREE.InstancedMesh[];
+  /** 枪口火光 */
+  private readonly flash: THREE.Sprite;
   private readonly matrix = new THREE.Matrix4();
   private readonly position = new THREE.Vector3();
   private readonly quaternion = new THREE.Quaternion();
   private readonly scale = new THREE.Vector3(1, 1, 1);
+  private readonly tailScale = new THREE.Vector3();
+  private readonly colour = new THREE.Color();
 
   private aimX = 0;
   private aimZ = -1;
@@ -93,6 +172,8 @@ export class Shooter {
   private nextFree = 0;
   private cooldown = 0;
   private recoil = 0;
+  /** 枪口火光还剩多亮，0 就是灭了 */
+  private flashLeft = 0;
   private hurt = 0;
   private fall = 0;
 
@@ -115,13 +196,47 @@ export class Shooter {
     this.body.position.y = PLATFORM_TOP;
     this.group.add(this.body);
 
-    const geometry = new THREE.BoxGeometry(0.14, 0.14, 1.3);
-    const material = new THREE.MeshBasicMaterial({ color: 0xfff6c0, toneMapped: false });
-    this.tracer = new THREE.InstancedMesh(geometry, material, MAX_BULLETS);
-    this.tracer.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.tracer.frustumCulled = false;
-    this.tracer.count = 0;
-    this.group.add(this.tracer);
+    // 弹芯：细、短、很亮
+    this.core = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.13, 0.13, 1.0),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      MAX_BULLETS,
+    );
+    // 光尾：平铺在子弹高度上的一块亮片，叠加混合，贴图里黑的地方等于透明
+    const quad = new THREE.PlaneGeometry(1, 1);
+    // 平放下来，贴图的下面一行朝前
+    quad.rotateX(-Math.PI / 2);
+    this.tail = new THREE.InstancedMesh(
+      quad,
+      new THREE.MeshBasicMaterial({
+        map: streakTexture(),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+      MAX_BULLETS,
+    );
+    this.layers = [this.tail, this.core];
+    for (const layer of this.layers) {
+      layer.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      layer.frustumCulled = false;
+      layer.count = 0;
+      this.group.add(layer);
+    }
+    this.flash = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: flashTexture(),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: false,
+        toneMapped: false,
+      }),
+    );
+    this.flash.visible = false;
+    this.flash.renderOrder = 10;
+    this.group.add(this.flash);
     for (let index = 0; index < MAX_BULLETS; index++) {
       this.bullets.push({ x: 0, z: 0, vx: 0, vz: 0, pierce: 0, life: 0, alive: false, power: 1, kind: 0, hitOnce: false });
     }
@@ -184,6 +299,9 @@ export class Shooter {
       this.spawn(aimX * MUZZLE_AHEAD, aimZ * MUZZLE_AHEAD, aimX * cos + aimZ * sin, -aimX * sin + aimZ * cos, 1, kind);
     });
     this.recoil = 1;
+    this.flashLeft = 1;
+    // 每次的火光转一个方向，连开的时候不会看着像同一张图在闪
+    this.flash.material.rotation = Math.random() * Math.PI;
     this.cooldown += this.interval;
     onShot();
   }
@@ -200,6 +318,16 @@ export class Shooter {
     this.body.updateMatrixWorld();
     this.muzzle.set(0, MUZZLE_UP, MUZZLE_AHEAD).applyMatrix4(this.body.matrixWorld);
     for (const material of this.jacket) material.emissive.copy(HURT_COLOUR).multiplyScalar(this.hurt * 0.8);
+
+    // 枪口火光：开火那一瞬间最大最亮，七十毫秒左右熄掉
+    this.flashLeft = Math.max(0, this.flashLeft - dt * 15);
+    this.flash.visible = this.flashLeft > 0;
+    if (this.flash.visible) {
+      const size = 1.1 + 1.1 * this.flashLeft;
+      this.flash.position.copy(this.muzzle);
+      this.flash.scale.set(size, size, 1);
+      this.flash.material.opacity = this.flashLeft;
+    }
   }
 
   /**
@@ -239,7 +367,7 @@ export class Shooter {
           bullet.hitOnce = true;
           this.landed[bullet.kind]++;
         }
-        onHit(hit, bullet.x, bullet.z, bullet.power);
+        onHit(hit, bullet.x, bullet.z, bullet.power, bullet.vx / BASE.bulletSpeed, bullet.vz / BASE.bulletSpeed);
         if (bullet.pierce > 0) {
           bullet.pierce--;
           // 直接挪到圆的另一边，下一帧才不会又撞上同一个
@@ -255,20 +383,37 @@ export class Shooter {
     }
   }
 
-  /** 把还活着的子弹摆成拖着的一条亮线 */
+  /** 把还活着的子弹摆出来：一条亮弹芯，后面拖着一块光尾 */
   sync(): void {
     let count = 0;
+    const speed = BASE.bulletSpeed;
     for (const bullet of this.bullets) {
       if (!bullet.alive) continue;
+      const heading = Math.atan2(bullet.vx, bullet.vz);
+      const dx = bullet.vx / speed;
+      const dz = bullet.vz / speed;
+      this.quaternion.setFromAxisAngle(UP, heading);
+      this.matrix.compose(this.position.set(bullet.x, GUN_HEIGHT, bullet.z), this.quaternion, this.scale);
+      this.core.setMatrixAt(count, this.matrix);
+      // 光尾的中心挪到子弹后面，前沿比弹芯稍微探出一点
+      const behind = TAIL_LENGTH / 2 - 0.5;
       this.matrix.compose(
-        this.position.set(bullet.x, GUN_HEIGHT, bullet.z),
-        this.quaternion.setFromAxisAngle(UP, Math.atan2(bullet.vx, bullet.vz)),
-        this.scale,
+        this.position.set(bullet.x - dx * behind, GUN_HEIGHT - 0.03, bullet.z - dz * behind),
+        this.quaternion,
+        this.tailScale.set(TAIL_WIDTH, 1, TAIL_LENGTH),
       );
-      this.tracer.setMatrixAt(count++, this.matrix);
+      this.tail.setMatrixAt(count, this.matrix);
+      // 并排的那几发伤害减半，光也暗一点；弹芯偏白，光尾才是子弹自己的颜色
+      this.colour.setHex(BULLET_COLOURS[bullet.kind] ?? 0xffffff).multiplyScalar(0.6 + 0.4 * bullet.power);
+      this.tail.setColorAt(count, this.colour);
+      this.core.setColorAt(count, this.colour.lerp(WHITE, 0.6));
+      count++;
     }
-    this.tracer.count = count;
-    this.tracer.instanceMatrix.needsUpdate = true;
+    for (const layer of this.layers) {
+      layer.count = count;
+      layer.instanceMatrix.needsUpdate = true;
+      if (layer.instanceColor) layer.instanceColor.needsUpdate = true;
+    }
   }
 
   clearBullets(): void {
@@ -279,6 +424,7 @@ export class Shooter {
     this.clearBullets();
     this.cooldown = 0;
     this.recoil = 0;
+    this.flashLeft = 0;
     this.hurt = 0;
     this.fall = 0;
     this.fired.fill(0);
@@ -286,6 +432,14 @@ export class Shooter {
   }
 
   dispose(): void {
+    for (const layer of this.layers) {
+      const material = layer.material as THREE.MeshBasicMaterial;
+      layer.geometry.dispose();
+      material.map?.dispose();
+      material.dispose();
+    }
+    this.flash.material.map?.dispose();
+    this.flash.material.dispose();
     this.group.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       object.geometry.dispose();
