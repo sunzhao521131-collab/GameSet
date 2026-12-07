@@ -252,8 +252,9 @@ export class SnakeVsHuman implements GameModule {
       this.deathTimer += dt;
       this.shooter.setFallen(Math.min(1, this.deathTimer / 0.6));
       this.shooter.update(dt);
-      // 蛇头还在一下一下地咬
+      // 蛇头还在一下一下地咬；刚被打掉、还在缩的那几节也让它缩完
       this.snake.advance(dt, 0, this.path);
+      this.snake.update(dt);
       this.finishFrame(dt);
       return;
     }
@@ -273,6 +274,8 @@ export class SnakeVsHuman implements GameModule {
     if (this.phase === 'clear') {
       this.clearTimer += dt;
       this.pickups.update(dt);
+      // 最后一节是在这一关结束的同一帧被打掉的：不往前走它就停在半缩的状态
+      this.snake.update(dt);
       this.finishFrame(dt);
       if (!this.clearShown && this.clearTimer >= 1) {
         this.clearShown = true;

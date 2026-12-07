@@ -7,7 +7,8 @@ import { onStage, type StageView, type TrackPath } from './Track';
  * 蛇：蛇头、一串带数字的节段（中间夹着宝箱）、尾尖。
  *
  * 每一节记的是"沿赛道离入口多远"，世界坐标每帧从赛道上量出来，再叠上一道沿着蛇身传的波：
- * 整条蛇左右扭着爬，蛇头和尾尖摆得比蛇身更大。被打掉的节段不再占位置，后面的节段会滑上来合拢。
+ * 整条蛇左右扭着爬，蛇头和尾尖摆得比蛇身更大。被打掉的节段缩没以后，它让出来的位置由它前面的一截
+ * （连同蛇头）沿着赛道退回来补上，后面的身体只是照常往前爬，不会自己往前滑。
  * 蛇身节段用三个 InstancedMesh 画（底板、鳞片、顶盖），几十节也只画三次。
  */
 
@@ -26,7 +27,7 @@ export interface Piece {
   readonly radius: number;
   /** 离赛道入口多远（沿中心线量）。负数表示还在画面外面 */
   at: number;
-  /** 紧跟在它后面的那一节离它多远：蛇身后面是 SEGMENT_PITCH，宝箱后面是 BOX_PITCH。合拢时按它贴上去 */
+  /** 紧跟在它后面的那一节离它多远：蛇身后面是 SEGMENT_PITCH，宝箱后面是 BOX_PITCH。它缩没以后，前面的一截要退回这么长才接得上 */
   readonly trail: number;
   /** 排在蛇身的第几位（从 0 数）。飘出来的伤害数字按它的奇偶错开两行，免得叠在一起 */
   readonly order: number;
@@ -78,8 +79,12 @@ const DIE_TIME = 0.2;
 const BITE_ANIM = 0.45;
 /** 蛇头到了以后，后面的节段最多挤掉多长的间距（0.65 就是剩 35%） */
 const SQUEEZE_DOWN = 0.65;
-/** 被打掉的节段缩没以后，后面的节段往前补的最快速度（米 / 秒）。贴上去之前会先慢下来 */
+/** 被打掉的节段缩没以后，它前面的一截（连同蛇头）往回退、去和后面的身体接上的最快速度（米 / 秒）。快接上时先慢下来 */
 const CLOSE_SPEED = 12;
+/** 一次空出好几节的时候，蛇头往回退的总速度最多这么快（米 / 秒），免得整条蛇猛地一颤 */
+const RETREAT_CAP = 24;
+/** 快接上时慢下来的比例：速度和空当剩下的距离成正比，每秒能走完剩下距离的 16 倍（所以最后 0.75 米以内开始减速） */
+const EASE = 16;
 /** 摆动的波长（几节一个来回）和频率（每秒几个来回） */
 const WAVE_PITCHES = 5;
 const WAVE_HZ = 0.9;
@@ -97,6 +102,11 @@ const STRETCH = 0.05;
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const HIT_COLOUR = new THREE.Color(1, 0.12, 0.08);
+
+/** 蛇头往回退补空当的速度（米 / 秒）：空当大的时候最快 CLOSE_SPEED，快接上时和剩下的距离成正比地慢下来，不会撞上去 */
+function closing(distance: number): number {
+  return distance > 0 ? Math.min(CLOSE_SPEED, distance * EASE) : 0;
+}
 
 /** 复制一个模型，并给每个部件一份自己的材质，这样这条蛇换色、变红都不会连带别的 */
 function ownMaterials(model: THREE.Object3D): THREE.Object3D {
@@ -156,9 +166,14 @@ export class Snake {
 
   private headAt = 0;
   private tailAt = 0;
+  /** 蛇头这一关爬到过赛道尽头。爬到了就一直算：被空当顶回去一小段再爬回来，后面挤紧的节段不会又松开 */
   private arrived = false;
+  /** 上一帧的间距挤到了多少：1 是平常，挤到最密是 0.35。量空当的时候要按它算 */
+  private squeeze = 1;
   /** 现在还能摆多开：1 是平常，挤成一团时降到 0，免得节段叠在一起 */
   private calm = 1;
+  /** 每一帧量出来的空当，按蛇身里的先后排：[0] 是蛇头后面那一节，最后一个留给尾尖 */
+  private gaps: Float64Array = new Float64Array(1);
   /** 蛇头到了以后过了几秒：越久后面的节段挤得越密 */
   private crowd = 0;
   private biteTimer = 0;
@@ -213,7 +228,7 @@ export class Snake {
     return this.alive;
   }
 
-  /** 蛇头有没有爬到赛道尽头 */
+  /** 蛇头这一关爬到过赛道尽头（见 arrived） */
   get isArrived(): boolean {
     return this.arrived;
   }
@@ -234,6 +249,7 @@ export class Snake {
     this.tailAt = startAt - HEAD_LENGTH;
     this.arrived = false;
     this.crowd = 0;
+    this.squeeze = 1;
     this.calm = 1;
     this.biteTimer = BASE.biteInterval * 0.6;
     this.biteAnim = BITE_ANIM + 1;
@@ -252,19 +268,91 @@ export class Snake {
       offset += SEGMENT_PITCH;
     }
     this.alive = this.pieces.length;
+    // 每一节一个位置，再多一个给尾尖
+    this.gaps = new Float64Array(this.pieces.length + 1);
   }
 
   /**
    * 往前爬 dt 秒。返回这一帧咬中了几口（0 或 1）。
    * 蛇头爬到尽头就停下开咬，后面的节段继续往前挤。
+   * 被打掉的节段缩没以后空出来的位置，由它前面的一截（连同蛇头）沿着赛道退回来补上；后面的身体只是照常往前爬。
    */
   advance(dt: number, speed: number, path: TrackPath): number {
     const move = speed * dt;
-    this.headAt = Math.min(this.headAt + move, path.length);
-    this.arrived ||= this.headAt >= path.length - 1e-6;
+    const end = path.length;
 
-    if (this.arrived) {
-      this.crowd += dt;
+    // ① 先量空当：每一样东西离前面那样东西，比该留的间距多出来多少。间距按上一帧的挤紧程度算，
+    //    所以这一帧挤紧缩短的那一点不算空当，它在 ③ 里照常补上，轮不到前面退回来。
+    //    刚缩没的一节不再排在队伍里，它原来占的那一段就自动算成了它后面那一节前面的空当
+    let count = 0;
+    let front = this.headAt;
+    let trail = HEAD_LENGTH;
+    for (const piece of this.pieces) {
+      if (!piece.alive && piece.dying <= 0) continue;
+      this.gaps[count++] = front - trail * this.squeeze - piece.at;
+      front = piece.at;
+      trail = piece.trail;
+    }
+    // 尾尖排在队伍的最后
+    this.gaps[count] = front - TAIL_GAP - this.tailAt;
+
+    // ② 蛇头往前爬。爬到过尽头，这一关就算"到了"：被空当顶回去一小段再爬回来，后面挤紧的节段不会又松开
+    const headOld = this.headAt;
+    this.headAt = Math.min(this.headAt + move, end);
+    this.arrived ||= this.headAt >= end - 1e-6;
+    if (this.arrived) this.crowd += dt;
+    // 蛇头到了以后，后面的节段越挤越密
+    const squeezeOld = this.squeeze;
+    this.squeeze = this.arrived ? 1 - SQUEEZE_DOWN * Math.min(1, this.crowd / 6) : 1;
+    this.calm = this.squeeze >= 1 ? 1 : Math.max(0, (this.squeeze - (1 - SQUEEZE_DOWN)) / SQUEEZE_DOWN);
+
+    // ③ 每一样东西跟着前面那样东西走：前面走了多少、这一对的间距又被挤紧了多少，它就走多少；
+    //    只有前面比它还慢（比如蛇头停在尽头）的时候，才用得上自己往前爬的那一步 move，而且不会爬过该留的间距。
+    //    这里不能"限速追赶"：追不上的那一点余量下一帧会被量成空当，让蛇头白白往回退。
+    //    空当不算在 room 里：后面的身体不会为了填空当多往前走一步
+    front = this.headAt;
+    trail = HEAD_LENGTH;
+    let frontStep = this.headAt - headOld;
+    count = 0;
+    let order = 0;
+    for (const piece of this.pieces) {
+      if (!piece.alive && piece.dying <= 0) continue;
+      const room = front - trail * this.squeeze - this.gaps[count] - piece.at;
+      const step = Math.min(room, Math.max(move, frontStep + trail * (squeezeOld - this.squeeze)));
+      piece.at += step;
+      if (piece.alive) {
+        // 挤起来以后每三节一个高度，顶面互相错开
+        piece.lift = order === 0 || this.squeeze >= 0.98 ? 0 : ((order % 3) * 0.07 * (1 - this.squeeze)) / SQUEEZE_DOWN;
+        order++;
+      }
+      front = piece.at;
+      frontStep = step;
+      trail = piece.trail;
+      count++;
+    }
+    // 尾尖同理，但它还有个老规矩：开局时它先停在赛道入口，等身体都爬过去、最后一节把它"让"出来以后才跟着走。
+    // 所以只看它离"最后一节身后 TAIL_GAP"还差多少，差的是负数（还在前头）就原地不动
+    const behind = front - TAIL_GAP - this.tailAt;
+    this.tailAt += Math.max(0, Math.min(behind, Math.max(move, frontStep)));
+
+    // ④ 合拢：空当由前面的那一截退回来补。先算每个空当这一帧合上多少（先快后慢）；
+    //    一次空出很多节的时候蛇头会退得太快，按比例一起放慢，总速度不超过 RETREAT_CAP
+    let wanted = 0;
+    for (let index = 0; index <= count; index++) wanted += this.gaps[index] = closing(this.gaps[index]) * dt;
+    const pace = wanted > RETREAT_CAP * dt ? (RETREAT_CAP * dt) / wanted : 1;
+    // 从队尾往蛇头走：某样东西要退多远 = 它后面所有空当这一帧合上的长度之和。尾尖后面没有东西，它不用退
+    let back = this.gaps[count] * pace;
+    for (let index = this.pieces.length - 1; index >= 0; index--) {
+      const piece = this.pieces[index];
+      if (!piece.alive && piece.dying <= 0) continue;
+      piece.at -= back;
+      back += this.gaps[--count] * pace;
+    }
+    this.headAt -= back;
+
+    // ⑤ 蛇头停在尽头才咬。刚被顶回去的那一小段路上不咬（咬的间隔也停住），爬回来接着咬
+    const atEnd = this.headAt >= end - 1e-6;
+    if (atEnd) {
       this.biteTimer -= dt;
       if (this.biteTimer <= 0) {
         this.biteTimer = BASE.biteInterval;
@@ -275,39 +363,12 @@ export class Snake {
     let bites = 0;
     if (this.biteAnim <= BITE_ANIM) {
       this.biteAnim += dt;
-      // 扑到一半的时候才算咬到
+      // 扑到一半的时候才算咬到；已经被顶离尽头的那一下够不着圆台，咬空
       if (!this.bit && this.biteAnim >= BITE_ANIM / 2) {
         this.bit = true;
-        bites = 1;
+        if (atEnd) bites = 1;
       }
     }
-
-    // 蛇头到了以后，后面的节段越挤越密
-    const squeeze = this.arrived ? 1 - SQUEEZE_DOWN * Math.min(1, this.crowd / 6) : 1;
-    this.calm = squeeze >= 1 ? 1 : Math.max(0, (squeeze - (1 - SQUEEZE_DOWN)) / SQUEEZE_DOWN);
-
-    // 每一节最多追到前面那个东西身后 trail 的地方（紧挨蛇头的那一节是 HEAD_LENGTH）。
-    // 除了跟着蛇头往前爬（move），它还会往前"补"：和前面空出多少（room），就以最快 CLOSE_SPEED 的速度
-    // 贴回去，快贴上时先慢下来。平时大家本来就贴着，这一项不起作用；
-    // 被打掉的节段缩没以后，空当就这么合拢
-    const follow = (at: number, room: number): number => at + Math.max(0, Math.min(room, move + Math.min(CLOSE_SPEED, room * 16) * dt));
-    let front = this.headAt;
-    let trail = HEAD_LENGTH;
-    let order = 0;
-    for (const piece of this.pieces) {
-      const gone = !piece.alive;
-      // 已经缩没的节段不再占位置；还在缩的那一节先让它占着，免得两节叠在一起
-      if (gone && piece.dying <= 0) continue;
-      if (!gone) {
-        piece.at = follow(piece.at, front - trail * squeeze - piece.at);
-        // 挤起来以后每三节一个高度，顶面互相错开
-        piece.lift = order === 0 || squeeze >= 0.98 ? 0 : ((order % 3) * 0.07 * (1 - squeeze)) / SQUEEZE_DOWN;
-        order++;
-      }
-      front = piece.at;
-      trail = piece.trail;
-    }
-    this.tailAt = follow(this.tailAt, front - TAIL_GAP - this.tailAt);
     return bites;
   }
 
@@ -434,7 +495,7 @@ export class Snake {
     piece.pushZ = THREE.MathUtils.clamp(piece.pushZ + dz * amount, -cap, cap);
   }
 
-  /** 打掉一节：它开始缩小消失，缩没以后后面的节段会滑上来合拢 */
+  /** 打掉一节：它开始缩小消失。还在缩的时候先占着位置；缩没以后，它前面的一截会退回来和后面的身体接上 */
   kill(piece: Piece): void {
     piece.alive = false;
     piece.dying = DIE_TIME;
