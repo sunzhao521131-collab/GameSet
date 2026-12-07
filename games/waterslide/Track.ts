@@ -1,13 +1,5 @@
 import * as THREE from 'three';
-import {
-  createSlidePath,
-  JUMP_ZONE_FROM,
-  JUMP_ZONE_TO,
-  PATH_STEP,
-  SHORTCUT_LEAD,
-  type PathSample,
-  type TrackPath,
-} from './Path';
+import { createSlidePath, PATH_STEP, type PathSample, type TrackPath } from './Path';
 import { fullProfile, surfaceHeight, WATER_FILM_LIFT, WATER_FILM_X, wallPoint } from './Profile';
 
 /** 滑道纹理沿纵向重复一次的长度（米） */
@@ -41,26 +33,8 @@ export function createTrackFrame(): TrackFrame {
   };
 }
 
-/** 一处可以抄近道的螺旋环 */
-export interface ShortcutZone {
-  /** 从外侧沿口冲出去能落到出口直道的里程范围 */
-  readonly from: number;
-  readonly to: number;
-  /** 环起点的里程 */
-  readonly loopStart: number;
-  /** 外侧是哪一边：1 左沿，-1 右沿 */
-  readonly outer: number;
-}
-
-/** 一处起跳区：在这里起跳会直接飞过螺旋环 */
-export interface JumpZone {
-  readonly from: number;
-  readonly to: number;
-  readonly loopIndex: number;
-}
-
 /**
- * 一条从高处盘旋而下、最终滑进海岛的水滑道。
+ * 一条围着海岛锥形盘旋而下的水滑道：一圈比一圈往外、往下，最后贴着岛边滑进泻湖。
  *
  * 截面是「大碗 + 两侧急墙」：碗底好滑，急墙把人往回挡，墙顶的沿口又是可以冲出去的起飞点。
  * 中心线和截面都来自纯数学模块，网格只是把它们铺成三角形。
@@ -70,12 +44,11 @@ export class Track {
   readonly group = new THREE.Group();
   /** 终点线里程：终点门和冲线判定都用它 */
   readonly finishDistance = this.path.length - 45;
-  readonly shortcutZones: readonly ShortcutZone[];
-  readonly jumpZones: readonly JumpZone[];
+  /** 抄近道区：外沿画橙色箭头，AI 照着这里计划起飞 */
+  readonly shortcutZones = this.path.shortcutZones;
 
   private readonly flumeTexture: THREE.Texture;
   private readonly waterTexture: THREE.Texture;
-  private readonly arrowTexture: THREE.Texture;
   private readonly chevronTexture: THREE.Texture;
   private readonly disposables: { dispose(): void }[] = [];
   private readonly sample: PathSample = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, bank: 0, width: 1 };
@@ -83,23 +56,8 @@ export class Track {
   constructor() {
     this.flumeTexture = makeFlumeTexture();
     this.waterTexture = makeWaterTexture();
-    this.arrowTexture = makeArrowTexture();
     this.chevronTexture = makeWallChevronTexture();
-    this.disposables.push(this.flumeTexture, this.waterTexture, this.arrowTexture, this.chevronTexture);
-
-    const { path } = this;
-    this.shortcutZones = path.loopStarts.map((loopStart, i) => ({
-      from: loopStart - SHORTCUT_LEAD,
-      to: loopStart,
-      loopStart,
-      // 左环的外侧是右沿
-      outer: path.loopTurns[i] > 0 ? -1 : 1,
-    }));
-    this.jumpZones = path.loopStarts.map((loopStart, loopIndex) => ({
-      from: loopStart - JUMP_ZONE_FROM,
-      to: loopStart - JUMP_ZONE_TO,
-      loopIndex,
-    }));
+    this.disposables.push(this.flumeTexture, this.waterTexture, this.chevronTexture);
 
     this.group.add(this.buildFlume(), this.buildWaterFilm(), this.buildFinishStripe(), this.buildZoneMarkers());
   }
@@ -124,7 +82,6 @@ export class Track {
   animate(dt: number): void {
     this.waterTexture.offset.y = (this.waterTexture.offset.y - dt * 0.9) % 1;
     this.flumeTexture.offset.y = (this.flumeTexture.offset.y - dt * 0.025) % 1;
-    this.arrowTexture.offset.y = (this.arrowTexture.offset.y - dt * 1.6) % 1;
     this.chevronTexture.offset.y = (this.chevronTexture.offset.y - dt * 1.2) % 1;
   }
 
@@ -132,18 +89,14 @@ export class Track {
     for (const item of this.disposables) item.dispose();
   }
 
-  /** 所有截面所在的采样下标：每 2 米一圈（弯道半径最小 24 米，2 米的弦只差 2 厘米），断道的起跳点和接回点各补一圈 */
+  /** 所有截面所在的采样下标：每 2 米一圈（最急的弯半径 28 米，2 米的弦只差 2 厘米） */
   private ringIndices(): number[] {
-    const set = new Set<number>();
-    for (let i = 0; i < this.path.count; i += 4) set.add(i);
-    for (const kicker of this.path.kickers) {
-      set.add(Math.round(kicker.launch / PATH_STEP));
-      set.add(Math.round((kicker.launch + kicker.gap) / PATH_STEP));
-    }
-    return [...set].sort((a, b) => a - b);
+    const rings: number[] = [];
+    for (let i = 0; i < this.path.count; i += 4) rings.push(i);
+    return rings;
   }
 
-  /** 碗底 + 急墙的管状网格；断道的缺口里不放三角形 */
+  /** 碗底 + 急墙的管状网格 */
   private buildFlume(): THREE.Mesh {
     const { path } = this;
     const profile = fullProfile();
@@ -176,8 +129,6 @@ export class Track {
 
     const indices: number[] = [];
     for (let r = 0; r + 1 < rings.length; r++) {
-      const middle = ((rings[r] + rings[r + 1]) * PATH_STEP) / 2;
-      if (!path.isSolid(middle)) continue;
       for (let j = 0; j < count; j++) {
         // 截面是闭合的，最后一段接回第一个点
         const next = (j + 1) % count;
@@ -235,8 +186,6 @@ export class Track {
 
     const indices: number[] = [];
     for (let r = 0; r + 1 < rings.length; r++) {
-      const middle = ((rings[r] + rings[r + 1]) * PATH_STEP) / 2;
-      if (!path.isSolid(middle)) continue;
       for (let k = 0; k < columns - 1; k++) {
         const a = r * columns + k;
         const b = a + 1;
@@ -285,7 +234,7 @@ export class Track {
     return this.buildBand(this.finishDistance - 1.8, this.finishDistance + 1.8, 4.6, material, 0.06);
   }
 
-  /** 抄近道区：外沿上滚动的箭头，加一块起跳区 */
+  /** 抄近道区：外侧急墙的外沿上铺橙色箭头，告诉玩家从这里冲出去能落到下一圈 */
   private buildZoneMarkers(): THREE.Group {
     const group = new THREE.Group();
 
@@ -298,19 +247,7 @@ export class Track {
     });
     this.disposables.push(chevronMaterial);
     for (const zone of this.shortcutZones) {
-      group.add(this.buildWallRibbon(zone.from, zone.to - 2, zone.outer, chevronMaterial));
-    }
-
-    const arrowMaterial = new THREE.MeshBasicMaterial({
-      map: this.arrowTexture,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -4,
-      polygonOffsetUnits: -4,
-    });
-    this.disposables.push(arrowMaterial);
-    for (const zone of this.jumpZones) {
-      group.add(this.buildBand(zone.from, zone.to, 4.2, arrowMaterial, 0.06));
+      group.add(this.buildWallRibbon(zone.from, zone.to - 2, zone.side, chevronMaterial));
     }
     return group;
   }
@@ -577,39 +514,6 @@ function makeCheckerTexture(): THREE.CanvasTexture {
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(2, 1);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-/** 起跳区：黄底黑色箭头，指向前进方向 */
-function makeArrowTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#ffd23f';
-    ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = '#173a5e';
-    // 两个朝上的箭头（纹理的上方就是前进方向）
-    for (const baseY of [104, 44]) {
-      ctx.beginPath();
-      ctx.moveTo(64, baseY - 34);
-      ctx.lineTo(106, baseY);
-      ctx.lineTo(82, baseY);
-      ctx.lineTo(82, baseY + 14);
-      ctx.lineTo(46, baseY + 14);
-      ctx.lineTo(46, baseY);
-      ctx.lineTo(22, baseY);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(2, 3);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }

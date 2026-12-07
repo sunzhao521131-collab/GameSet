@@ -92,7 +92,8 @@
   z-index: 3;
   transform: translate(-50%, -50%) scale(0.7);
   color: #ffd23f;
-  font-size: 58px;
+  /* 竖屏手机上字号和描边跟着屏宽缩，长句子（抄近道区：冲上右沿！）不裁边 */
+  font-size: clamp(30px, 8.2vw, 58px);
   font-weight: 900;
   letter-spacing: 2px;
   line-height: 1;
@@ -101,6 +102,7 @@
   pointer-events: none;
   paint-order: stroke fill;
   -webkit-text-stroke: 7px #16357a;
+  -webkit-text-stroke-width: clamp(4px, 0.55vw, 7px);
   text-shadow:
     0 8px 0 rgba(10, 35, 90, 0.55),
     0 0 26px rgba(255, 210, 63, 0.7);

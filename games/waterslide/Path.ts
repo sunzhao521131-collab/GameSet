@@ -1,9 +1,10 @@
 /**
  * 滑道中心线：纯数学，不依赖 three.js，方便用脚本离线模拟飞行和落点。
  *
- * 赛道由一串「路元」拼成：每段有长度和这一段总共转过的角度（正数左转）。
- * 直道的转角是 0，一整圈螺旋环是 360。把每个路元的曲率涂在细网格上再做高斯平滑，
- * 得到的方向角是连续的，所以弯道入口不会突然折一下。
+ * 整条滑道是一路往下的「锥形盘旋」：俯视是一圈圈往外扩的螺线，盘旋中心就是终点海岛的岛心。
+ * 从外侧沿口冲出去以后，斜下方永远有下一圈接着。每一圈再按正弦做出几个急弯和几段缓弯（曲折）：
+ *  - 急弯处滑道很快从脚下弯走，人会飞出去落到下一圈 —— 抄近道；
+ *  - 缓弯处把方向拉回来，就能落回原来这一圈。
  */
 
 /** 中心线上某一处的采样 */
@@ -21,75 +22,110 @@ export interface PathSample {
   width: number;
 }
 
-/** 一段路元：长度（米）和总转角（度，正数左转） */
-export interface PathElement {
-  length: number;
-  turn: number;
-}
-
-/** 一处断道飞跃：launch 是起跳点的里程，gap 是断开的长度，t 是跳台末端的朝向 */
-export interface Kicker {
-  launch: number;
-  gap: number;
-  tx: number;
-  ty: number;
-  tz: number;
-}
-
-/** 一处加宽的落回区。pools 里前 loops.length 个按顺序对应每个螺旋环的出口直道 */
+/** 一处加宽的落回区 */
 export interface LandingPool {
   from: number;
   to: number;
   peak: number;
 }
 
-export interface PathOptions {
-  elements: readonly PathElement[];
-  /** 断道飞跃：这些路元的前 ramp 米是跳台，之后断开 gap 米 */
-  kickers: readonly { element: number; ramp: number; gap: number }[];
-  /** 螺旋环所在的路元序号，出环后的直道加宽成落回区 */
-  loops: readonly { element: number; exitElement: number }[];
+/** 一处抄近道区：这段里程里从外侧沿口冲出去，能落到下一圈滑道上 */
+export interface ShortcutZone {
+  readonly from: number;
+  readonly to: number;
+  /** 外侧是哪一边：1 左沿，-1 右沿 */
+  readonly side: number;
+}
+
+export interface SpiralOptions {
+  /** 起步直道（米）：先从一条直线滑进盘旋，开局能看清整座岛和下面的滑道 */
+  lead: number;
+  /** 盘旋起点的半径（米） */
+  r0: number;
+  /** 每圈往外扩多少米（按圈给），也就是相邻两圈的水平间距 */
+  spread: readonly number[];
+  /** 一共盘多少圈 */
+  laps: number;
+  /** 最后多少弧度不再外扩：贴着岛边巡游，滑进泻湖 */
+  shore: number;
+  /**
+   * 曲折：半径起伏的比例（按圈给，圈与圈交界处平滑过渡）、每圈几个急弯、相位。
+   * 起伏越强弯越急；相位取 0 时每圈起点处起伏正好为 0，所以圈与圈之间半径是连续的。
+   */
+  wobble: readonly number[];
+  lobes: number;
+  phase: number;
   /** 基础坡度（每米下降多少） */
   grade: number;
   /** 终点高度 */
   endHeight: number;
-  /** 起点朝向（弧度），默认朝 -Z */
-  startHeading?: number;
+  /** 转向：1 左盘（外侧是右沿），-1 右盘 */
+  turn: 1 | -1;
+  /** 抄近道区（里程范围）：不转向从外侧冲出去也能落到下一圈的路段，由离线模拟扫出来 */
+  shortcuts: readonly (readonly [number, number])[];
+  pools?: readonly LandingPool[];
 }
 
 export const PATH_STEP = 0.5;
 
-const CURVATURE_GRID = 0.25;
-/** 曲率平滑的标准差（米） */
-const CURVATURE_SIGMA = 5;
 /** 设计速度和重力，只用来算倾角 */
 const BANK_SPEED = 26;
 const BANK_GRAVITY = 10;
 /** 倾角只取物理值的一半多，整条道翻得没那么厉害 */
 const BANK_SCALE = 0.58;
 const BANK_LIMIT = (42 * Math.PI) / 180;
-/** 跳台长度 */
-export const RAMP_LENGTH = 10;
-/** 跳台末端的坡度：+0.2 约等于 11° */
-const RAMP_SLOPE = 0.2;
-/** 断道长度：正常速度起跳正好落在对面的落回区里（由离线模拟校准） */
-export const DEFAULT_GAP = 31;
-/** 螺旋环入口前的抄近道区（环前这么多米到环起点）：从外侧沿口冲出去，会落到环后面的出口直道上 */
-export const SHORTCUT_LEAD = 30;
-/** 螺旋环入口前的起跳区（环前 24 米到 8 米）：在这里起跳会直接飞过整个环 */
-export const JUMP_ZONE_FROM = 24;
-export const JUMP_ZONE_TO = 8;
+/** 曲率平滑的标准差（米） */
+const CURVATURE_SIGMA = 6;
+/** 倾角从 0 升到设计值的过渡长度（米），从起步直道的末段开始 */
+const BANK_RAMP = 18;
+/** 曲折在贴岸段入口收平的弧度 */
+const WOBBLE_TAPER = 0.4;
+
+/**
+ * 滑道布局：40 米起步直道 → 从 20 米半径的圈顶盘 2.75 圈下来，一圈比一圈往外、往下，岛心就是盘旋中心。
+ * 圈距和曲折都按圈给（离线模拟 `.zcode/tmp/ws-spiral.mts` 扫出来的）：
+ *  - 圈距：越往外每圈的弧越长、要掉得越深才够得到下一圈，所以里圈间距大、外圈略小；
+ *  - 曲折：第 1 圈弯道本来就急；第 2、3 圈略作起伏，急弯处冲出去够得着下一圈，缓弯处拉回来能落回本圈。
+ * 不转向从外沿冲出去：第 1 圈 86%、第 2 圈 38% 的位置能直接落到下一圈；空中拉一把方向则三圈都能落回滑道。
+ * 抄近道区只放「正好落到下一圈」的路段：2 米细扫时有几段会一口气飞过下一圈、落到再下面一圈，不算进去。
+ */
+export const SLIDE: SpiralOptions = {
+  lead: 40,
+  r0: 20,
+  spread: [48, 44, 42],
+  laps: 2.75,
+  shore: 0.9,
+  wobble: [0.06, 0.04, 0.04],
+  lobes: 3,
+  phase: 0,
+  grade: 0.078,
+  endHeight: 1.5,
+  turn: 1,
+  // 2 米细扫（正好落到下一圈的连续段，两头各留 4 米余量）：第 1 圈 54–104 / 126–196 / 234–260，
+  // 第 2 圈 374–486 / 540–638；起步直道上的 24–48 不放，免得开局还没看清就先教人飞出去。
+  // 最后一个区不到 638：再往后飞会越过终点拱门才落地
+  shortcuts: [
+    [58, 100],
+    [130, 192],
+    [238, 256],
+    [378, 482],
+    [544, 616],
+  ],
+};
 
 export class TrackPath {
   readonly length: number;
   readonly count: number;
-  readonly kickers: readonly Kicker[];
-  readonly pools: readonly LandingPool[];
-  /** 每个螺旋环起点的里程 */
-  readonly loopStarts: readonly number[];
-  /** 每个螺旋环的转向（度，正数左转） */
-  readonly loopTurns: readonly number[];
   readonly endHeight: number;
+  readonly pools: readonly LandingPool[];
+  readonly shortcutZones: readonly ShortcutZone[];
+  /** 盘旋中心，也就是海岛中心 */
+  readonly centerX = 0;
+  readonly centerZ = 0;
+  /** 贴岸巡游的半径，滑道离岛心最远到这里 */
+  readonly shoreRadius: number;
+  /** 外侧是哪一边：1 左沿，-1 右沿 */
+  readonly outer: number;
 
   /** 位置 [x, y, z] × count，给落点搜索按步长扫 */
   readonly positions: Float64Array;
@@ -97,129 +133,106 @@ export class TrackPath {
   readonly tangents: Float64Array;
   readonly banks: Float64Array;
   readonly widths: Float64Array;
+  /** 切线的水平长度 × count：落点搜索每一步都要用，先算好 */
+  readonly horizontals: Float64Array;
+  /** 每个采样对应的圈角，只增不减 */
+  private readonly thetas: Float64Array;
 
-  constructor(options: PathOptions) {
-    const { elements } = options;
-    const total = elements.reduce((sum, item) => sum + item.length, 0);
-    const count = Math.floor(total / PATH_STEP) + 1;
-    this.count = count;
-    this.length = (count - 1) * PATH_STEP;
-    this.endHeight = options.endHeight;
-
-    // 每个路元的起始里程
-    const starts: number[] = [];
-    let cursor = 0;
-    for (const item of elements) {
-      starts.push(cursor);
-      cursor += item.length;
-    }
-
-    this.kickers = options.kickers.map((item) => ({
-      launch: starts[item.element] + item.ramp,
-      gap: item.gap,
-      tx: 0,
-      ty: 0,
-      tz: 0,
-    }));
-    const pools: LandingPool[] = options.loops.map((item) => ({
-      from: starts[item.element + 1] - 4,
-      to: starts[item.element + 1] + 62,
-      peak: 1.5,
-    }));
-    for (const kicker of this.kickers) {
-      pools.push({ from: kicker.launch + kicker.gap - 2, to: kicker.launch + kicker.gap + 62, peak: 1.5 });
-    }
-    this.pools = pools;
-    this.loopStarts = options.loops.map((item) => starts[item.element]);
-    this.loopTurns = options.loops.map((item) => elements[item.element].turn);
-
-    // 1. 曲率：涂在细网格上，再做高斯平滑
-    const gridCount = Math.ceil(total / CURVATURE_GRID) + 2;
-    const raw = new Float64Array(gridCount);
-    for (let i = 0; i < elements.length; i++) {
-      const kappa = ((elements[i].turn * Math.PI) / 180) / elements[i].length;
-      const from = Math.floor(starts[i] / CURVATURE_GRID);
-      const to = Math.floor((starts[i] + elements[i].length) / CURVATURE_GRID);
-      for (let j = from; j < to && j < gridCount; j++) raw[j] = kappa;
-    }
-    const smooth = new Float64Array(gridCount);
-    const radius = Math.ceil((CURVATURE_SIGMA * 2.5) / CURVATURE_GRID);
-    const kernel: number[] = [];
-    let kernelSum = 0;
-    for (let j = -radius; j <= radius; j++) {
-      const weight = Math.exp(-(j * j * CURVATURE_GRID * CURVATURE_GRID) / (2 * CURVATURE_SIGMA * CURVATURE_SIGMA));
-      kernel.push(weight);
-      kernelSum += weight;
-    }
-    for (let i = 0; i < gridCount; i++) {
-      let sum = 0;
-      for (let j = -radius; j <= radius; j++) {
-        const index = i + j;
-        if (index < 0 || index >= gridCount) continue;
-        sum += raw[index] * kernel[j + radius];
+  constructor(options: SpiralOptions) {
+    const sweep = options.laps * Math.PI * 2;
+    const flatFrom = sweep - options.shore;
+    const spreads = options.spread;
+    // 半径：一圈一圈往外扩，每圈的扩幅可以不同；贴岸段不再外扩
+    const base = (theta: number): number => {
+      let r = options.r0;
+      const flat = Math.min(theta, flatFrom);
+      for (let lap = 0; lap * Math.PI * 2 < flat; lap++) {
+        // 这一圈走了多少弧度（最后一圈可能不满一圈）；圈距没给够的沿用最后一个
+        const span = Math.min(Math.PI * 2, Math.max(0, flat - Math.PI * 2 * lap));
+        const growth = spreads[Math.min(lap, spreads.length - 1)];
+        r += (growth * span) / (Math.PI * 2);
       }
-      smooth[i] = sum / kernelSum;
-    }
-    const kappaAt = (distance: number): number => {
-      const position = distance / CURVATURE_GRID;
-      const index = Math.min(gridCount - 2, Math.max(0, Math.floor(position)));
-      const frac = Math.min(1, Math.max(0, position - index));
-      return smooth[index] + (smooth[index + 1] - smooth[index]) * frac;
+      return r;
     };
+    const wobbles = options.wobble;
+    const wobbleAt = (theta: number): number => {
+      if (wobbles.length === 1) return wobbles[0];
+      const lap = theta / (Math.PI * 2);
+      const index = Math.max(0, Math.min(wobbles.length - 2, Math.floor(lap)));
+      // 圈与圈交界处（0.06 圈宽）平滑过渡，圈中间保持各自的起伏强度
+      const blend = smoothstep((lap - index - 0.97) / 0.06);
+      return wobbles[index] + (wobbles[index + 1] - wobbles[index]) * blend;
+    };
+    const radius = (theta: number): number => {
+      // 起伏在贴岸段入口收平，最后一段是干净的圆弧
+      const taper = smoothstep((flatFrom - theta) / WOBBLE_TAPER);
+      return base(theta) * (1 + taper * wobbleAt(theta) * Math.sin(options.lobes * theta + options.phase));
+    };
+    // 走 1 弧度对应多少米（极坐标下的弧长）
+    const stepPerRadian = (theta: number): number => {
+      const delta = 1e-4;
+      const slope = (radius(theta + delta) - radius(theta - delta)) / (2 * delta);
+      return Math.hypot(radius(theta), slope);
+    };
+    this.shoreRadius = radius(flatFrom);
+    this.outer = options.turn > 0 ? -1 : 1;
+    this.endHeight = options.endHeight;
+    this.pools = options.pools ?? [];
 
-    // 2. 坡度：最后一段放缓，滑道贴着海岛滑进泻湖；跳台额外抬起来
+    // 1. 先量出螺线总长，加上起步直道，才能按 0.5 米等距采样
+    let length = 0;
+    const fine = 2e-4;
+    for (let theta = 0; theta < sweep; theta += fine) length += stepPerRadian(theta) * fine;
+    const leadCount = Math.round(options.lead / PATH_STEP);
+    const count = leadCount + Math.floor(length / PATH_STEP) + 1;
+    this.length = (count - 1) * PATH_STEP;
+    this.count = count;
+
+    // 2. 坡度：最后一段放缓，滑道贴着海岛滑进泻湖
     const runoutFrom = this.length - 190;
     const runoutTo = this.length - 50;
     const gradeAt = (distance: number): number => {
       if (distance <= runoutFrom) return options.grade;
       const frac = Math.min(1, Math.max(0, (distance - runoutFrom) / (runoutTo - runoutFrom)));
-      const eased = frac * frac * (3 - 2 * frac);
-      return options.grade + (0.012 - options.grade) * eased;
-    };
-    // 跳台坡度按 sin² 从 0 升到 RAMP_SLOPE：入口和末端都平顺，末端正好是最陡的起跳角
-    const rampSlope = (distance: number): number => {
-      let slope = 0;
-      for (const kicker of this.kickers) {
-        const u = (distance - (kicker.launch - RAMP_LENGTH)) / RAMP_LENGTH;
-        if (u > 0 && u < 1) {
-          const wave = Math.sin((u * Math.PI) / 2);
-          slope += (RAMP_SLOPE + options.grade) * wave * wave;
-        }
-      }
-      return slope;
+      return options.grade + (0.012 - options.grade) * smoothstep(frac);
     };
 
-    // 3. 积分出中心线
+    // 3. 起步直道沿着螺线起点处的切线铺回来，之后接着沿螺线积分
     this.positions = new Float64Array(count * 3);
-    this.tangents = new Float64Array(count * 3);
+    this.thetas = new Float64Array(count);
     this.banks = new Float64Array(count);
     this.widths = new Float64Array(count);
-    let heading = options.startHeading ?? -Math.PI / 2;
-    let x = 0;
+    const startRadius = radius(0);
+    const startSlope = (radius(fine) - radius(0)) / fine;
+    const startLength = Math.hypot(startSlope, startRadius);
+    const dirX = startSlope / startLength;
+    const dirZ = (-options.turn * startRadius) / startLength;
+    let theta = 0;
     let y = 0;
-    let z = 0;
     for (let i = 0; i < count; i++) {
       const distance = i * PATH_STEP;
-      const kappa = kappaAt(distance);
-      this.positions[i * 3] = x;
+      this.widths[i] = widthAt(distance, this.pools);
+      y -= gradeAt(distance) * PATH_STEP;
+      if (i < leadCount) {
+        const back = (leadCount - i) * PATH_STEP;
+        this.positions[i * 3] = startRadius - dirX * back;
+        this.positions[i * 3 + 1] = y;
+        this.positions[i * 3 + 2] = -dirZ * back;
+        continue;
+      }
+      const r = radius(theta);
+      this.positions[i * 3] = Math.cos(theta) * r;
       this.positions[i * 3 + 1] = y;
-      this.positions[i * 3 + 2] = z;
-      this.banks[i] = clamp(
-        BANK_SCALE * Math.atan((BANK_SPEED * BANK_SPEED * kappa) / BANK_GRAVITY),
-        -BANK_LIMIT,
-        BANK_LIMIT,
-      );
-      this.widths[i] = widthAt(distance, pools);
-      heading -= kappa * PATH_STEP;
-      x += Math.cos(heading) * PATH_STEP;
-      z += Math.sin(heading) * PATH_STEP;
-      y += (rampSlope(distance) - gradeAt(distance)) * PATH_STEP;
+      this.positions[i * 3 + 2] = -options.turn * Math.sin(theta) * r;
+      this.thetas[i] = theta;
+      theta += PATH_STEP / stepPerRadian(theta);
     }
-
     // 先把整条道抬到「终点正好在 endHeight」
     const shift = options.endHeight - this.positions[(count - 1) * 3 + 1];
     for (let i = 0; i < count; i++) this.positions[i * 3 + 1] += shift;
-    // 再用前后点求切线
+
+    // 4. 用前后点求切线
+    this.tangents = new Float64Array(count * 3);
     for (let i = 0; i < count; i++) {
       const previous = Math.max(0, i - 1);
       const next = Math.min(count - 1, i + 1);
@@ -231,13 +244,43 @@ export class TrackPath {
       this.tangents[i * 3 + 1] = dy * inverse;
       this.tangents[i * 3 + 2] = dz * inverse;
     }
-    // 起跳点的切线会被缺口那一段拉平，这里单独取跳台最后一米的朝向
-    for (const kicker of this.kickers) {
-      const index = Math.max(1, Math.round(kicker.launch / PATH_STEP) - 1);
-      kicker.tx = this.tangents[index * 3];
-      kicker.ty = this.tangents[index * 3 + 1];
-      kicker.tz = this.tangents[index * 3 + 2];
+    this.horizontals = new Float64Array(count);
+    for (let i = 0; i < count; i++) this.horizontals[i] = Math.hypot(this.tangents[i * 3], this.tangents[i * 3 + 2]);
+
+    // 5. 倾角：由水平航向的变化率算曲率，高斯平滑后按设计速度给超高
+    const raw = new Float64Array(count);
+    for (let i = 1; i < count - 1; i++) {
+      const before = Math.atan2(this.tangents[(i - 1) * 3 + 2], this.tangents[(i - 1) * 3]);
+      const after = Math.atan2(this.tangents[(i + 1) * 3 + 2], this.tangents[(i + 1) * 3]);
+      // 航向角变小是左转，曲率记正数
+      raw[i] = -Math.atan2(Math.sin(after - before), Math.cos(after - before)) / (2 * PATH_STEP);
     }
+    raw[0] = raw[1];
+    raw[count - 1] = raw[count - 2];
+    const reach = Math.ceil((CURVATURE_SIGMA * 2.5) / PATH_STEP);
+    const kernel: number[] = [];
+    let kernelSum = 0;
+    for (let j = -reach; j <= reach; j++) {
+      const weight = Math.exp(-(j * j * PATH_STEP * PATH_STEP) / (2 * CURVATURE_SIGMA * CURVATURE_SIGMA));
+      kernel.push(weight);
+      kernelSum += weight;
+    }
+    for (let i = 0; i < count; i++) {
+      let sum = 0;
+      for (let j = -reach; j <= reach; j++) {
+        const index = Math.min(count - 1, Math.max(0, i + j));
+        sum += raw[index] * kernel[j + reach];
+      }
+      const kappa = sum / kernelSum;
+      // 起步直道是平的，倾角从直道末段开始升到设计值
+      const ramp = smoothstep(((i - leadCount) * PATH_STEP + 6) / BANK_RAMP);
+      this.banks[i] = clamp(BANK_SCALE * Math.atan((BANK_SPEED * BANK_SPEED * kappa) / BANK_GRAVITY), -BANK_LIMIT, BANK_LIMIT) * ramp;
+    }
+
+    // 6. 抄近道区：布局里给的里程范围，外侧沿口上画箭头，AI 也照着这里计划
+    this.shortcutZones = options.shortcuts
+      .filter(([from, to]) => from >= 0 && to - from >= 4)
+      .map(([from, to]) => ({ from, to, side: this.outer }));
   }
 
   /** 取某一里程处的采样，结果写进 out（避免每帧分配对象） */
@@ -262,32 +305,31 @@ export class TrackPath {
     return out;
   }
 
-  /** 这一里程处有没有滑道（断道飞跃的缺口里没有） */
-  isSolid(distance: number): boolean {
-    for (const kicker of this.kickers) {
-      if (distance > kicker.launch + 0.01 && distance < kicker.launch + kicker.gap) return false;
-    }
-    return true;
+  /** 圈角对应的里程 */
+  distanceAtTheta(theta: number): number {
+    return this.indexAtTheta(theta) * PATH_STEP;
   }
 
-  /** 从 from 开始第一段有滑道的里程 */
-  nextSolid(from: number): number {
-    let distance = from;
-    while (distance < this.length && !this.isSolid(distance)) distance += PATH_STEP;
-    return Math.min(distance, this.length);
-  }
-
-  /** 刚刚越过哪一个起跳点（上一帧在跳台前、这一帧在跳台后），没有就返回 null */
-  kickerCrossed(before: number, after: number): Kicker | null {
-    for (const kicker of this.kickers) {
-      if (before < kicker.launch && after >= kicker.launch) return kicker;
+  /** 圈角对应的采样下标 */
+  private indexAtTheta(theta: number): number {
+    let low = 0;
+    let high = this.count - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (this.thetas[middle] < theta) low = middle + 1;
+      else high = middle;
     }
-    return null;
+    return low;
   }
 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function smoothstep(value: number): number {
+  const t = Math.min(1, Math.max(0, value));
+  return t * t * (3 - 2 * t);
 }
 
 function widthAt(distance: number, pools: readonly LandingPool[]): number {
@@ -304,51 +346,6 @@ function widthAt(distance: number, pools: readonly LandingPool[]): number {
   return width;
 }
 
-/** 滑道布局：起步直道 → S 弯 → 螺旋环 → … → 海岛。长度单位米，转角单位度（正数左转） */
-export const SLIDE_ELEMENTS: readonly PathElement[] = [
-  { length: 50, turn: 0 },
-  { length: 24.4, turn: -40 },
-  { length: 48.9, turn: 80 },
-  { length: 24.4, turn: -40 },
-  { length: 30, turn: 0 },
-  { length: 151, turn: 360 },
-  { length: 90, turn: 0 },
-  { length: 26.2, turn: 50 },
-  { length: 52.4, turn: -100 },
-  { length: 26.2, turn: 50 },
-  { length: 20, turn: 0 },
-  { length: 151, turn: -360 },
-  { length: 80, turn: 0 },
-  { length: 100, turn: 0 },
-  { length: 21, turn: -40 },
-  { length: 41.9, turn: 80 },
-  { length: 21, turn: -40 },
-  { length: 20, turn: 0 },
-  { length: 138, turn: 360 },
-  { length: 80, turn: 0 },
-  { length: 96, turn: 0 },
-  { length: 50, turn: 0 },
-  { length: 55, turn: -90 },
-  { length: 50, turn: 0 },
-];
-
-export const SLIDE_KICKERS: readonly { element: number; ramp: number; gap: number }[] = [
-  { element: 13, ramp: RAMP_LENGTH, gap: DEFAULT_GAP },
-  { element: 20, ramp: RAMP_LENGTH, gap: DEFAULT_GAP },
-];
-
-export const SLIDE_LOOPS: readonly { element: number; exitElement: number }[] = [
-  { element: 5, exitElement: 6 },
-  { element: 11, exitElement: 12 },
-  { element: 18, exitElement: 19 },
-];
-
-export function createSlidePath(): TrackPath {
-  return new TrackPath({
-    elements: SLIDE_ELEMENTS,
-    kickers: SLIDE_KICKERS,
-    loops: SLIDE_LOOPS,
-    grade: 0.078,
-    endHeight: 1.5,
-  });
+export function createSlidePath(overrides: Partial<SpiralOptions> = {}): TrackPath {
+  return new TrackPath({ ...SLIDE, ...overrides });
 }

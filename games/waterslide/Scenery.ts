@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PATH_STEP, type PathSample, type TrackPath } from './Path';
+import type { PathSample, TrackPath } from './Path';
 import { RIM_X } from './Profile';
 
 /** 海面高度 */
@@ -13,6 +13,7 @@ const matrix = new THREE.Matrix4();
 const position = new THREE.Vector3();
 const scale = new THREE.Vector3();
 const quaternion = new THREE.Quaternion();
+const sample: PathSample = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, bank: 0, width: 1 };
 
 function smoothstep(value: number): number {
   const t = Math.min(1, Math.max(0, value));
@@ -28,37 +29,24 @@ function makeRandom(seed: number): () => number {
   };
 }
 
-/** 终点海岛的地形：一个矮穹顶，最后一段滑道从挖开的泻湖水道上方滑进终点湖 */
+/**
+ * 终点海岛的地形：一个矮穹顶。锥形盘旋的滑道整条都悬在岛的上空，岛心就是盘旋中心；
+ * 最后一段滑道贴着岛边巡游，从挖开的泻湖水道上方滑进终点湖。
+ */
 class IslandShape {
   readonly centerX: number;
   readonly centerZ: number;
-  readonly radius = 150;
+  /** 岛心到岛缘：比贴岸巡游的滑道再往外 60 米，给沙滩和终点湖留地方 */
+  readonly radius: number;
   readonly lagoonX: number;
   readonly lagoonZ: number;
   readonly lagoonRadius = 48;
   private readonly channel: Float64Array;
 
   constructor(path: TrackPath) {
-    const sample: PathSample = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, bank: 0, width: 1 };
-    // 岛心放在最后一个直角弯的圆心：滑道沿着岛的一条弦进来，拐弯后滑进岛心的泻湖
-    let cornerIndex = path.count - 1;
-    let cornerTurn = 0;
-    for (let i = path.count - 320; i < path.count - 24; i++) {
-      const a = headingAt(path, i - 12);
-      const b = headingAt(path, i + 12);
-      const turn = Math.atan2(Math.sin(b - a), Math.cos(b - a));
-      if (Math.abs(turn) > Math.abs(cornerTurn)) {
-        cornerTurn = turn;
-        cornerIndex = i;
-      }
-    }
-    path.at(cornerIndex * PATH_STEP, sample);
-    const horizontal = Math.hypot(sample.tx, sample.tz);
-    const turnRadius = 24 / Math.max(0.05, Math.abs(cornerTurn));
-    // 转角为负是左转，圆心在滑道左侧
-    const sideSign = cornerTurn < 0 ? 1 : -1;
-    this.centerX = sample.x + (sample.tz / horizontal) * turnRadius * sideSign;
-    this.centerZ = sample.z - (sample.tx / horizontal) * turnRadius * sideSign;
+    this.centerX = path.centerX;
+    this.centerZ = path.centerZ;
+    this.radius = path.shoreRadius + 60;
 
     // 最后 260 米的中心线：泻湖水道沿着它挖
     const from = Math.max(0, path.length - 260);
@@ -70,8 +58,9 @@ class IslandShape {
       this.channel[i * 2 + 1] = sample.z;
     }
     path.at(path.length, sample);
-    this.lagoonX = sample.x + (sample.tx / Math.hypot(sample.tx, sample.tz)) * 30;
-    this.lagoonZ = sample.z + (sample.tz / Math.hypot(sample.tx, sample.tz)) * 30;
+    const horizontal = Math.hypot(sample.tx, sample.tz);
+    this.lagoonX = sample.x + (sample.tx / horizontal) * 30;
+    this.lagoonZ = sample.z + (sample.tz / horizontal) * 30;
   }
 
   /** 到泻湖水道中心线的水平距离 */
@@ -103,11 +92,6 @@ class IslandShape {
     const radius = Math.hypot(x - this.centerX, z - this.centerZ);
     return radius < this.radius + 18 ? this.height(x, z) : -3;
   }
-}
-
-function headingAt(path: TrackPath, index: number): number {
-  const base = Math.min(path.count - 1, Math.max(0, index)) * 3;
-  return Math.atan2(path.tangents[base + 2], path.tangents[base]);
 }
 
 /** 一个几何体的所有实例合成一次绘制 */
@@ -208,7 +192,7 @@ export class Scenery {
     this.disposables.push(this.seaTexture);
     const palmGeometry = makePalmGeometry();
     const palmMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
-    this.palms = new Instances(palmGeometry, palmMaterial, 150);
+    this.palms = new Instances(palmGeometry, palmMaterial, 190);
     this.own(palmGeometry, palmMaterial);
     this.group.add(this.palms.mesh);
 
@@ -221,6 +205,11 @@ export class Scenery {
     this.palms.finish();
     this.sky = this.buildSky();
     this.sunGlow = this.buildSunGlow();
+  }
+
+  /** 地面上这一点的地面高度（岛上是地形，岛外是海床）：腾空落到这里就算落地 */
+  groundAt(x: number, z: number): number {
+    return this.island.ground(x, z);
   }
 
   /** 天空球和太阳光晕跟着相机走，永远不会穿帮 */
@@ -349,7 +338,7 @@ export class Scenery {
     let huts = 0;
     let umbrellas = 0;
     // 在岛上来回撒点，按地面高度决定放什么
-    for (let attempt = 0; attempt < 2600; attempt++) {
+    for (let attempt = 0; attempt < 3400; attempt++) {
       const angle = random() * Math.PI * 2;
       const distance = Math.sqrt(random()) * island.radius * 0.97;
       const x = island.centerX + Math.cos(angle) * distance;
@@ -366,7 +355,7 @@ export class Scenery {
       if (clearance < 21) continue;
       if (y > -0.5 && y < 0.6 && pick < 0.1) {
         boulders.add(x, y + 0.2, z, 1.2 + random() * 1.6, 0.9 + random(), 1.1 + random() * 1.3, random() * 3);
-      } else if (y > 0.7 && y < 5.4 && pick < 0.42 && palms < 96) {
+      } else if (y > 0.7 && y < 5.4 && pick < 0.42 && palms < 130) {
         palms++;
         const size = 1 + random() * 0.5;
         this.palms.add(x, y, z, size, size, size, random() * Math.PI * 2);
@@ -426,7 +415,6 @@ export class Scenery {
 
   /** 终点门和 FINISH 横幅，柱子下面接两根木桩插进泻湖 */
   private buildFinish(path: TrackPath, finishDistance: number, arch: THREE.Object3D): void {
-    const sample: PathSample = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, bank: 0, width: 1 };
     path.at(finishDistance, sample);
     const tangent = new THREE.Vector3(sample.tx, sample.ty, sample.tz);
     const side = new THREE.Vector3(sample.tz, 0, -sample.tx).normalize();
@@ -495,12 +483,9 @@ export class Scenery {
     const geometry = new THREE.CylinderGeometry(0.28, 0.36, 1, 8);
     const material = new THREE.MeshStandardMaterial({ color: 0xe4edf5, roughness: 0.7 });
     this.own(geometry, material);
-    const pillars = new Instances(geometry, material, 220);
-    const sample: PathSample = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, bank: 0, width: 1 };
+    const pillars = new Instances(geometry, material, 240);
 
     for (let distance = 12; distance < path.length - 3; distance += 16) {
-      // 断道的缺口前后不立柱子
-      if (!path.isSolid(distance - 6) || !path.isSolid(distance + 6)) continue;
       path.at(distance, sample);
       const horizontal = Math.hypot(sample.tx, sample.tz);
       const sideX = sample.tz / horizontal;
@@ -521,14 +506,16 @@ export class Scenery {
           if (dx * dx + dz * dz < 81) blocked = true;
         }
         if (blocked) continue;
-        pillars.add(x, (ground + top) / 2, z, 1, top - ground, 1);
+        // 高柱子加粗，顶上的滑道看起来才站得住
+        const thickness = 1 + (top - ground) / 55;
+        pillars.add(x, (ground + top) / 2, z, thickness, top - ground, thickness);
       }
     }
     pillars.finish();
     this.group.add(pillars.mesh);
   }
 
-  /** 大朵大朵的云：滑道高的地方飘在下面像云海，低的地方飘在上面 */
+  /** 大朵大朵的云：盘旋滑道罩在整座岛的上空，云只能飘在岛外一圈；滑道高的那段云在脚下，低的那段云在头顶 */
   private buildClouds(path: TrackPath): void {
     const geometry = new THREE.SphereGeometry(1, 10, 7);
     const material = new THREE.MeshStandardMaterial({
@@ -539,36 +526,24 @@ export class Scenery {
       emissiveIntensity: 0.12,
     });
     this.own(geometry, material);
-    const clouds = new Instances(geometry, material, 170, false);
-    const sample: PathSample = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, bank: 0, width: 1 };
+    const clouds = new Instances(geometry, material, 190, false);
     const random = makeRandom(77);
-    const count = 56;
+    const count = 62;
     for (let i = 0; i < count; i++) {
+      // 沿滑道取一点，沿着「岛心 → 这一点」的方向推到岛外
       path.at(((i + 0.4) / count) * path.length, sample);
-      const horizontal = Math.hypot(sample.tx, sample.tz);
-      const sideX = sample.tz / horizontal;
-      const sideZ = -sample.tx / horizontal;
-      const sideSign = i % 2 === 0 ? 1 : -1;
-      const high = sample.y > 46;
-      const offset = (high ? 34 : 46) + ((i * 17) % 46);
-      const back = -20 + ((i * 13) % 46);
-      const baseX = sample.x + sideX * offset * sideSign - sample.tx * back;
-      const baseZ = sample.z + sideZ * offset * sideSign - sample.tz * back;
-      // 别的路段可能正好从这里经过（螺旋环的对面、下面的出口），离滑道太近的云不要
-      let clear = true;
-      for (let k = 0; k < path.count && clear; k += 4) {
-        const dx = path.positions[k * 3] - baseX;
-        const dz = path.positions[k * 3 + 2] - baseZ;
-        if (dx * dx + dz * dz < 3000) clear = false;
-      }
-      if (!clear) continue;
-      const baseY = high ? sample.y - 16 - ((i * 11) % 22) : sample.y + 28 + (i % 3) * 10;
+      const distance = Math.hypot(sample.x - this.island.centerX, sample.z - this.island.centerZ) || 1;
+      const reach = this.island.radius + 30 + ((i * 17) % 80);
+      const baseX = this.island.centerX + ((sample.x - this.island.centerX) / distance) * reach;
+      const baseZ = this.island.centerZ + ((sample.z - this.island.centerZ) / distance) * reach;
+      const high = sample.y > 58;
+      const baseY = high ? sample.y - 20 - ((i * 11) % 24) : sample.y + 30 + (i % 3) * 12;
       for (let j = 0; j < 3; j++) {
-        const size = 5 + ((i * 7 + j * 13) % 8) + random() * 2;
+        const size = 6 + ((i * 7 + j * 13) % 9) + random() * 2;
         clouds.add(
-          baseX + j * 4.2 - 4.2,
+          baseX + j * 5.2 - 5.2,
           baseY + Math.sin(j * 1.7) * 1.1,
-          baseZ + Math.cos(j * 2.1) * 1.8,
+          baseZ + Math.cos(j * 2.1) * 2.2,
           size,
           size * 0.46,
           size * 0.72,
@@ -579,14 +554,14 @@ export class Scenery {
     this.group.add(clouds.mesh);
   }
 
-  /** 天空浮岛：沙地、岩石底座、椰子树，只放在滑道前半段的高处 */
+  /** 天空浮岛：沙地、岩石底座、椰子树，飘在岛外一圈，给盘旋滑道当远景 */
   private buildSkyIslands(path: TrackPath): void {
     const sand = new THREE.MeshStandardMaterial({ color: 0xf6dca4, roughness: 0.95 });
     const rock = new THREE.MeshStandardMaterial({ color: 0xb97c4d, roughness: 1 });
     const grass = new THREE.MeshStandardMaterial({ color: 0x63c76f, roughness: 0.9 });
-    const tops = new Instances(new THREE.CylinderGeometry(1, 0.94, 1.5, 16), sand, 14);
-    const domes = new Instances(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), sand, 14);
-    const bases = new Instances(new THREE.CylinderGeometry(0.93, 0.2, 1, 10, 2), rock, 14);
+    const tops = new Instances(new THREE.CylinderGeometry(1, 0.94, 1.5, 16), sand, 10);
+    const domes = new Instances(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), sand, 10);
+    const bases = new Instances(new THREE.CylinderGeometry(0.93, 0.2, 1, 10, 2), rock, 10);
     const boulders = new Instances(new THREE.DodecahedronGeometry(1, 0), rock, 30);
     const bushes = new Instances(new THREE.SphereGeometry(1, 9, 7), grass, 45);
     for (const item of [tops, domes, bases, boulders, bushes]) {
@@ -595,23 +570,17 @@ export class Scenery {
     }
     this.own(sand, rock, grass);
     const props = this.beachProps();
-    const sample: PathSample = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, bank: 0, width: 1 };
     const random = makeRandom(4242);
     let placed = 0;
 
-    for (let i = 0; i < 12 && placed < 12; i++) {
-      const distance = 60 + (i / 12) * (path.length - 500);
-      path.at(distance, sample);
-      if (sample.y < 38) continue;
-      const horizontal = Math.hypot(sample.tx, sample.tz);
-      const sideX = sample.tz / horizontal;
-      const sideZ = -sample.tx / horizontal;
-      const sideSign = i % 2 === 0 ? 1 : -1;
+    for (let i = 0; i < 9; i++) {
+      const angle = i * 0.74 + 0.5;
+      const reach = this.island.radius + 62 + (i % 3) * 30;
+      const x = this.island.centerX + Math.cos(angle) * reach;
+      const z = this.island.centerZ + Math.sin(angle) * reach;
+      // 高处的圈往下看是脚下的小岛，低处的圈往上看是浮在头顶的岛
+      const y = (i % 3 === 0 ? 30 : 84) + ((i * 23) % 26) - 12;
       const radius = 11 + ((i * 7) % 8);
-      const offset = radius + 26 + (i % 3) * 9;
-      const x = sample.x + sideX * offset * sideSign - sample.tx * ((i * 13) % 30);
-      const z = sample.z + sideZ * offset * sideSign - sample.tz * ((i * 13) % 30);
-      const y = sample.y - 13 - (i % 4) * 6;
       // 不能压到滑道任何一段
       let clear = true;
       for (let k = 0; k < path.count && clear; k += 2) {

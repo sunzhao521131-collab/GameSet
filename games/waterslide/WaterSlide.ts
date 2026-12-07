@@ -4,18 +4,22 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createStat, type Stat } from '@/Overlay';
 import type { GameContext, GameModule } from '@/mountGame';
 import { Sfx } from './Sfx';
-import { createTrackFrame, Track, type JumpZone, type ShortcutZone, type TrackFrame } from './Track';
+import { createTrackFrame, Track, type TrackFrame } from './Track';
 import { SEA_LEVEL, Scenery } from './Scenery';
-import { PATH_STEP, RAMP_LENGTH, type Kicker } from './Path';
+import { PATH_STEP, type ShortcutZone } from './Path';
 import { RIDE_LIFT, RIM_HEIGHT, RIM_X, surfaceHeight, surfaceSlope } from './Profile';
 import {
   AIR_GRAVITY,
+  beginFlight,
+  createAirState,
+  createAirTarget,
   landingVelocity,
   predictLanding,
   rimLaunchVelocity,
   stepFlight,
   type AirState,
   type AirTarget,
+  type FloorAt,
 } from './Flight';
 
 const RACERS = 4;
@@ -25,12 +29,8 @@ const BASE_SPEED = 26;
 const JUMP_SPEED = 30;
 /** 起跳加速持续的秒数 */
 const BOOST_TIME = 2.2;
-/** 断道起跳的保底速度：低于它飞不过缺口 */
-const KICKER_SPEED = 27.5;
-/** 贴着滑道跳跃时的起跳速度（沿滑道法线，米/秒） */
+/** 贴地跳跃时的起跳速度（沿滑道法线，米/秒） */
 const HOP_UP = 7.5;
-/** 在环口起跳区起跳、直接飞过螺旋环时的向上速度 */
-const LOOP_JUMP_UP = 7;
 /** 贴地横向：满舵推力、阻尼、碗壁把人往中心拉的力度 */
 const LATERAL_THRUST = 22;
 const LATERAL_DRAG = 2.4;
@@ -40,14 +40,27 @@ const DRAG_DEADZONE = 10;
 const DRAG_FULL = 70;
 /** 落水后在水面扑腾多久再回到滑道 */
 const SPLASH_TIME = 1.1;
-/** 腾空超过这么久还看不到落点，就认定落不回去了 */
-const MAX_AIR_TIME = 2.6;
+/** 腾空超过这么久，保持 / 左满舵 / 右满舵 三种飞法都看不到落点，才认定落不回去了 */
+const MAX_AIR_TIME = 4.6;
+/** 落点比起飞点靠后这么多里程，就是落到了下一圈：抄近道 */
+const SHORTCUT_GAIN = 150;
 /** 抄近道一次的加分 */
 const SHORTCUT_BONUS = 300;
+/** 落地后这么长时间里横向阻尼加大：斜着落到下一圈，不会被横向速度又甩出去 */
+const LANDING_GRIP = 0.8;
+/** 镜头在贴地、空中两套机位之间过渡的秒数（起飞 / 落地） */
+const CAM_BLEND_OUT = 0.7;
+const CAM_BLEND_IN = 0.75;
+/** 空中镜头比贴地多拉开多少视场角 */
+const CAM_AIR_FOV = 5;
 const MODEL_FILES = ['racer_cow', 'racer_pig', 'racer_rabbit', 'racer_dog'] as const;
+const SKILLS = [0, 0.6, 0.4, 0.25] as const;
 
 /** ride 贴着滑道；hop 是贴着滑道轨迹的小跳；fly 是真实抛物线飞行；splash 是落水后等着回到滑道 */
 type RacerMode = 'ride' | 'hop' | 'fly' | 'splash';
+
+/** 空中某种飞法的预测结果：0 落空，1 落回本圈，2 落到下一圈 */
+type Landing = 0 | 1 | 2;
 
 interface Racer {
   readonly model: THREE.Group;
@@ -56,8 +69,10 @@ interface Racer {
   readonly isPlayer: boolean;
   readonly air: AirState;
   readonly target: AirTarget;
-  /** AI 每个螺旋环去抄近道的概率 */
+  /** AI 每个抄近道区去尝试的概率 */
   readonly skill: number;
+  /** AI 空中起飞后过多久才开始修正方向：本事越小反应越慢 */
+  readonly airDelay: number;
   /** AI 自己的巡航速度偏移 */
   readonly pace: number;
   readonly phase: number;
@@ -73,37 +88,67 @@ interface Racer {
   hopVy: number;
   /** 跳跃加速剩余时间 */
   boost: number;
-  /** 起飞点的里程：落水以后回到这里 */
+  /** 起飞点的里程：落水以后回到这里；落点比它靠后很多就算抄近道 */
   launchS: number;
-  /** 这次飞行是不是从抄近道区飞出去的 */
-  shortcut: boolean;
+  /** 这次飞行是被人撞出去的 */
+  knocked: boolean;
+  /** 落地后横向阻尼加大的倒计时 */
+  grip: number;
+  /** 落地后姿态从飞行姿态转回贴面姿态的进度，1 是完成 */
+  settle: number;
+  readonly settleFrom: THREE.Quaternion;
   /** 落水后在水面扑腾的时间 */
   splashTimer: number;
   /** 冲过终点后继续冲出滑道尽头的距离 */
   coast: number;
   coastSplash: boolean;
   bumpCooldown: number;
-  /** 刚被撞开的倒计时：这段时间里被撞出滑道算撞飞 */
+  /** 刚被撞开的倒计时：这段时间里冲出沿口算撞飞 */
   bumpedTimer: number;
   bumpedBy: Racer | null;
   knockCounted: boolean;
   aiTimer: number;
   laneTarget: number;
   /** AI 计划好的抄近道起飞点 */
-  plan: { launchS: number; outer: number } | null;
-  /** AI 已经对第几个螺旋环做过决定（-1 表示还没开始） */
-  planLoop: number;
+  plan: { launchS: number; side: number } | null;
+  /** AI 下一个要考虑的抄近道区序号 */
+  planZone: number;
+  /** 空中三种飞法的预测结果，每 0.15 s 更新一次 */
+  airTimer: number;
+  optionHold: Landing;
+  optionLeft: Landing;
+  optionRight: Landing;
+  /** AI 空中当前打的舵 */
+  airPick: number;
   finished: boolean;
   finishPlace: number;
   rank: number;
   shortcuts: number;
 }
 
+/** 一套镜头的平滑状态 */
+interface CameraRig {
+  /** 镜头朝向（水平） */
+  forward: THREE.Vector3;
+  up: THREE.Vector3;
+  position: THREE.Vector3;
+  look: THREE.Vector3;
+}
+
+function createCameraRig(): CameraRig {
+  return {
+    forward: new THREE.Vector3(0, 0, -1),
+    up: new THREE.Vector3(0, 1, 0),
+    position: new THREE.Vector3(),
+    look: new THREE.Vector3(),
+  };
+}
+
 /**
- * 水滑道竞速：四位动物选手从高空一路盘旋滑进海岛，转向、跳跃、撞开对手，争第一。
+ * 水滑道竞速：四位动物选手围着海岛盘旋而下，转向、跳跃、撞开对手，争第一。
  *
- * 滑道是「曲折下降」的：三处螺旋环、两处断道。从沿口冲出去或者在环口起跳，会飞过整段弯道、
- * 落到更靠下的滑道上——这就是抄近道。腾空用的是真实抛物线（Flight.ts），落点和离线模拟完全一致。
+ * 滑道是「锥形盘旋」：一圈比一圈往外、往下，所以从沿口冲出去以后斜下方永远有下一圈。
+ * 腾空是真实抛物线（Flight.ts），空中拉方向可以落到下一圈（抄近道）或落回本圈；落点和离线模拟完全一致。
  */
 export class WaterSlide implements GameModule {
   readonly scene = new THREE.Scene();
@@ -126,6 +171,8 @@ export class WaterSlide implements GameModule {
   private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.0);
   private readonly sunOffset = new THREE.Vector3(-26, 46, 18);
   private readonly disposables: { dispose(): void }[] = [];
+  /** 贴地 / 竖屏的基础视场角 */
+  private baseFov = 62;
 
   private scenery: Scenery | null = null;
   private archTemplate: THREE.Object3D | null = null;
@@ -146,34 +193,48 @@ export class WaterSlide implements GameModule {
   private calloutCooldown = 0;
   private knockouts = 0;
   private slideTimer = 1.5;
-  private hintLoop = 0;
+  private hintZone = 0;
   private finalScore = 0;
   private finishCount = 0;
   private ended = false;
-  /** 玩家这次飞行按当前转向能不能落回滑道 */
+  /** 玩家这次飞行按当前转向能不能落回滑道、是不是落到下一圈 */
   private predicted = false;
+  private predictedNext = false;
+  /** 左满舵 / 右满舵能不能落回：每 0.1 s 算一次，给空中提示用 */
+  private airProbe = 0;
+
+  // 镜头：贴地和空中各有一套机位，各自平滑；起飞 / 落地时在两套机位之间过渡，不再硬切
+  private readonly rideCam = createCameraRig();
+  private readonly flyCam = createCameraRig();
+  /** 0 是贴地机位，1 是空中机位 */
+  private camAir = 0;
+  private readonly worldUp = new THREE.Vector3(0, 1, 0);
+  private readonly goalForward = new THREE.Vector3(0, 0, -1);
+  private readonly goalUp = new THREE.Vector3(0, 1, 0);
+  private readonly goalPosition = new THREE.Vector3();
+  private readonly lookAt = new THREE.Vector3();
+  /** 实际注视点：再低通一次。落地瞬间落点会往前/后跳一小段，直接跟会甩一下 */
+  private readonly cameraLook = new THREE.Vector3();
 
   private readonly frame = createTrackFrame();
   private readonly aiFrame = createTrackFrame();
   private readonly reticleFrame = createTrackFrame();
   private readonly cameraFrame = createTrackFrame();
-  private readonly launchFrame = createTrackFrame();
-  private readonly predictScratch: AirState = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, time: 0, fromIndex: 0, gravity: 1 };
-  private readonly predictedTarget: AirTarget = { index: -1, lat: 0, surfaceY: 0, width: 1, nearIndex: -1, nearLat: 0 };
+  private readonly predictScratch = createAirState();
+  private readonly predictedTarget = createAirTarget();
+  private readonly probeTarget = createAirTarget();
   private readonly landing = { forward: 0, lateral: 0 };
   private readonly launchVelocity = { vx: 0, vy: 0, vz: 0 };
-  /** 镜头朝向（水平）和竖直方向，逐帧平滑 */
-  private readonly forward = new THREE.Vector3(0, 0, -1);
-  private readonly forwardGoal = new THREE.Vector3(0, 0, -1);
-  private readonly camUp = new THREE.Vector3(0, 1, 0);
-  private readonly camUpGoal = new THREE.Vector3(0, 1, 0);
-  private readonly worldUp = new THREE.Vector3(0, 1, 0);
-  private readonly cameraGoal = new THREE.Vector3();
-  private readonly lookAt = new THREE.Vector3();
   private readonly groundSide = new THREE.Vector3();
   private readonly groundNormal = new THREE.Vector3();
   private readonly basis = new THREE.Matrix4();
   private readonly wakeBasis = new THREE.Matrix4();
+  private readonly groundRotation = new THREE.Quaternion();
+  private readonly airRotation = new THREE.Quaternion();
+  private readonly airEuler = new THREE.Euler();
+  /** 腾空时脚下这一点的地面高度（海面或岛面） */
+  private readonly floorAt: FloorAt = (x, z) =>
+    this.scenery ? Math.max(SEA_LEVEL, this.scenery.groundAt(x, z)) : SEA_LEVEL;
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
@@ -212,7 +273,7 @@ export class WaterSlide implements GameModule {
       steer.append(left, ' 按住屏幕左右拖动转向 ', right);
       const jump = document.createElement('span');
       jump.className = 'ws-touch-hint-jump';
-      jump.textContent = '点上方跳跃 · 冲出滑道后拖回滑道 = 抄近道';
+      jump.textContent = '点上方跳跃 · 冲出滑道后拖动转向，落回滑道 = 抄近道';
       this.touchHint.append(steer, jump);
       ctx.hud.append(this.touchHint);
     }
@@ -237,9 +298,10 @@ export class WaterSlide implements GameModule {
 
     this.buildReticle();
     this.buildSplash();
+    this.baseFov = this.camera.aspect < 1 ? 78 : 62;
+    this.camera.fov = this.baseFov;
     ctx.on('resize', () => {
-      this.camera.fov = this.camera.aspect < 1 ? 78 : 62;
-      this.camera.updateProjectionMatrix();
+      this.baseFov = this.camera.aspect < 1 ? 78 : 62;
     });
   }
 
@@ -274,7 +336,6 @@ export class WaterSlide implements GameModule {
     this.disposables.push(wakeGeometry, wakeTexture, wakeMaterial, shadowGeometry, shadowTexture, shadowMaterial);
 
     const models = [cow.scene, pig.scene, rabbit.scene, dog.scene];
-    const skills = [0, 0.6, 0.4, 0.25];
     const paces = [0, 0.5, -0.2, -0.8];
     for (let i = 0; i < RACERS; i++) {
       const model = models[i];
@@ -292,9 +353,11 @@ export class WaterSlide implements GameModule {
         wake,
         shadow,
         isPlayer: i === 0,
-        air: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, time: 0, fromIndex: 0, gravity: 1 },
-        target: { index: -1, lat: 0, surfaceY: 0, width: 1, nearIndex: -1, nearLat: 0 },
-        skill: skills[i],
+        air: createAirState(),
+        target: createAirTarget(),
+        skill: SKILLS[i],
+        // 起飞后 0.9–1.3 s 才开始修正方向，本事越小越慢
+        airDelay: 0.7 + (1 - SKILLS[i]) * 0.8,
         pace: paces[i],
         phase: i * 1.7,
         mode: 'ride',
@@ -306,7 +369,10 @@ export class WaterSlide implements GameModule {
         hopVy: 0,
         boost: 0,
         launchS: 0,
-        shortcut: false,
+        knocked: false,
+        grip: 0,
+        settle: 1,
+        settleFrom: new THREE.Quaternion(),
         splashTimer: 0,
         coast: 0,
         coastSplash: false,
@@ -317,7 +383,12 @@ export class WaterSlide implements GameModule {
         aiTimer: 1 + i * 0.4,
         laneTarget: 0,
         plan: null,
-        planLoop: -1,
+        planZone: 0,
+        airTimer: 0,
+        optionHold: 0,
+        optionLeft: 0,
+        optionRight: 0,
+        airPick: 0,
         finished: false,
         finishPlace: 0,
         rank: i + 1,
@@ -327,12 +398,11 @@ export class WaterSlide implements GameModule {
     }
 
     this.archTemplate = arch.scene;
-    this.camera.fov = this.camera.aspect < 1 ? 78 : 62;
-    this.camera.updateProjectionMatrix();
     this.scenery = new Scenery(this.track.path, this.track.finishDistance, arch.scene);
     this.scene.add(this.scenery.group);
     this.resetRacers();
     this.snapCamera();
+    this.updateCamera(5);
   }
 
   onStart(): void {
@@ -347,7 +417,9 @@ export class WaterSlide implements GameModule {
     this.calloutCooldown = 0;
     this.knockouts = 0;
     this.slideTimer = 1.5;
-    this.hintLoop = 0;
+    this.hintZone = 0;
+    this.airProbe = 0;
+    this.predicted = false;
     this.pointerWasDown = false;
     this.snapCamera();
     this.sfx.startAmbient();
@@ -409,15 +481,13 @@ export class WaterSlide implements GameModule {
     for (const racer of this.racers) {
       if (racer.mode === 'splash') {
         racer.splashTimer -= dt;
-        racer.model.position.y -= 2.2 * dt;
         racer.model.visible = false;
         if (racer.splashTimer <= 0) this.respawn(racer);
         continue;
       }
       if (!racer.isPlayer && !racer.finished) this.updateAI(racer, dt);
-      const control = racer.finished ? 0 : racer.isPlayer ? steer : racer.mode === 'fly' ? 0 : this.botSteer(racer);
-      this.advance(racer, dt, control);
-      this.placeRacer(racer, time);
+      this.advance(racer, dt, this.control(racer, dt, steer));
+      this.placeRacer(racer, dt, time);
     }
     this.updateZoneHint();
 
@@ -430,10 +500,24 @@ export class WaterSlide implements GameModule {
     this.updateSun(player);
 
     // 落点预测：按玩家此刻的转向，这次飞行落在哪里
+    this.predicted = false;
+    this.predictedNext = false;
     if (player.mode === 'fly' && !player.finished) {
-      this.predicted = predictLanding(this.track.path, player.air, steer, this.predictedTarget, this.predictScratch);
-    } else {
-      this.predicted = false;
+      this.predicted = predictLanding(
+        this.track.path,
+        player.air,
+        steer,
+        this.predictedTarget,
+        this.predictScratch,
+        this.floorAt,
+      );
+      this.predictedNext = this.predicted && this.predictedTarget.index * PATH_STEP - player.launchS > SHORTCUT_GAIN;
+      // 左满舵 / 右满舵能不能救回来：不用每帧算
+      this.airProbe -= dt;
+      if (this.airProbe <= 0) {
+        this.airProbe = 0.1;
+        this.assessAir(player, steer);
+      }
     }
     this.updateReticle(time);
     this.updateCamera(dt);
@@ -464,7 +548,9 @@ export class WaterSlide implements GameModule {
       racer.hopVy = 0;
       racer.boost = 0;
       racer.launchS = racer.s;
-      racer.shortcut = false;
+      racer.knocked = false;
+      racer.grip = 0;
+      racer.settle = 1;
       racer.splashTimer = 0;
       racer.coast = 0;
       racer.coastSplash = false;
@@ -474,13 +560,15 @@ export class WaterSlide implements GameModule {
       racer.knockCounted = false;
       racer.aiTimer = 1 + i * 0.4;
       racer.plan = null;
-      racer.planLoop = -1;
+      racer.planZone = 0;
+      racer.airTimer = 0;
+      racer.airPick = 0;
       racer.finished = false;
       racer.finishPlace = 0;
       racer.rank = i + 1;
       racer.shortcuts = 0;
       racer.model.visible = true;
-      this.placeRacer(racer, 0);
+      this.placeRacer(racer, 0, 0);
     }
     this.updateRanks();
     this.updateHud();
@@ -495,40 +583,52 @@ export class WaterSlide implements GameModule {
     return Math.sign(drag) * Math.min(1, amount);
   }
 
-  /** 跳跃：冲刺一小段；在环口起跳区按跳跃，直接飞过整个螺旋环 */
+  /** 跳跃：冲刺一小段，并贴着滑道轨迹小跳；小跳途中冲出沿口会带着现有速度转成真实飞行 */
   private jump(racer: Racer): void {
     if (racer.mode !== 'ride' || racer.finished) return;
     racer.speed = Math.max(racer.speed, JUMP_SPEED);
     racer.boost = BOOST_TIME;
-    const zone = this.track.jumpZones.find((item) => racer.s >= item.from && racer.s <= item.to);
-    if (zone) {
-      this.launchOverLoop(racer, zone);
-    } else {
-      racer.mode = 'hop';
-      racer.hopY = 0;
-      racer.hopVy = HOP_UP;
-    }
+    racer.mode = 'hop';
+    racer.hopY = 0;
+    racer.hopVy = HOP_UP;
     this.burst(racer, 16);
     if (racer.isPlayer) this.sfx.play('jump', 0.75);
+  }
+
+  /** 这一位这一帧打多少舵：玩家看输入；AI 在地上瞄准、在空中按预测结果修正 */
+  private control(racer: Racer, dt: number, steer: number): number {
+    if (racer.finished) return 0;
+    if (racer.isPlayer) return steer;
+    if (racer.mode !== 'fly') return this.botSteer(racer);
+    racer.airTimer -= dt;
+    if (racer.airTimer <= 0) {
+      racer.airTimer = 0.15;
+      this.assessAir(racer, 0);
+      racer.airPick = pickLanding(racer.optionHold, racer.optionLeft, racer.optionRight);
+    }
+    return racer.air.time < racer.airDelay ? 0 : racer.airPick;
   }
 
   private advance(racer: Racer, dt: number, steer: number): void {
     racer.bumpCooldown = Math.max(0, racer.bumpCooldown - dt);
     racer.bumpedTimer = Math.max(0, racer.bumpedTimer - dt);
     racer.boost = Math.max(0, racer.boost - dt);
+    racer.grip = Math.max(0, racer.grip - dt);
     if (racer.mode === 'ride') this.ride(racer, dt, steer);
     else if (racer.mode === 'hop') this.hopStep(racer, dt, steer);
     else if (racer.mode === 'fly') this.flyStep(racer, dt, steer);
   }
 
-  /** 贴着滑道：前进、横向受力、冲上沿口、断道起跳 */
+  /** 贴着滑道：前进、横向受力、冲上沿口 */
   private ride(racer: Racer, dt: number, steer: number): void {
     const frame = this.track.frameAt(racer.s, this.frame);
     racer.speed += (this.targetSpeed(racer) - racer.speed) * Math.min(1, dt * 1.6);
     // 碗壁越陡越把人往中心拉
     const slope = surfaceSlope(racer.x / frame.width);
     const pull = WALL_GRAVITY * Math.sin(slope) * Math.cos(slope) * Math.sign(racer.x);
-    racer.vx += (steer * LATERAL_THRUST - LATERAL_DRAG * racer.vx - pull) * dt;
+    // 刚落地那一下横向阻尼更大，斜着落下来不会顺势又被甩出沿口
+    const drag = LATERAL_DRAG * (racer.grip > 0 ? 4 : 1);
+    racer.vx += (steer * LATERAL_THRUST - drag * racer.vx - pull) * dt;
     racer.x += racer.vx * dt;
     // 贴着墙沿继续往外滑就冲出去了
     if (Math.abs(racer.x) >= RIM_X * frame.width) {
@@ -559,15 +659,9 @@ export class WaterSlide implements GameModule {
     }
   }
 
-  /** 沿滑道前进；越过断道或终点线时做相应处理。返回 false 表示这一帧已经切换到别的状态 */
+  /** 沿滑道前进；越过终点线时做相应处理。返回 false 表示这一帧已经切换到别的状态 */
   private moveAlong(racer: Racer, dt: number): boolean {
-    const before = racer.s;
     racer.s += racer.speed * dt;
-    const kicker = this.track.path.kickerCrossed(before, racer.s);
-    if (kicker) {
-      this.launchKicker(racer, kicker);
-      return false;
-    }
     if (!racer.finished && racer.s >= this.track.finishDistance) this.finish(racer);
     // 冲过终点以后继续往前滑；到滑道尽头就冲进泻湖
     const end = this.track.path.length - 0.5;
@@ -579,155 +673,88 @@ export class WaterSlide implements GameModule {
     return true;
   }
 
-  /** 真实飞行：抛物线 + 落点搜索；落到海面就算落水 */
+  /** 真实飞行：抛物线 + 落点搜索；碰到海面或岛面就算落水 */
   private flyStep(racer: Racer, dt: number, steer: number): void {
-    const path = this.track.path;
-    if (stepFlight(path, racer.air, steer, dt, racer.target) === 'landed') {
+    const air = racer.air;
+    if (stepFlight(this.track.path, air, steer, dt, racer.target) === 'landed') {
       this.land(racer);
       return;
     }
     // 空中的进度按最近的前方采样算，排名和进度条才跟得上
     const near = racer.target.nearIndex;
     if (near >= 0) racer.s = Math.max(racer.s, near * PATH_STEP);
-    const air = racer.air;
-    if (air.time > MAX_AIR_TIME) {
-      // 这么久还落不到滑道上，后面基本也没戏了：加大重力让下坠快点结束
-      const willLand = racer.isPlayer
-        ? this.predicted || predictLanding(path, air, 0, this.predictedTarget, this.predictScratch)
-        : predictLanding(path, air, 0, racer.target, this.predictScratch);
-      if (!willLand) air.gravity = 4;
+    if (air.time > MAX_AIR_TIME && air.gravity === 1) {
+      // 这么久还落不到滑道上，三种飞法也都看不到落点：后面基本没戏了，加大重力让下坠快点结束
+      if (racer.optionHold === 0 && racer.optionLeft === 0 && racer.optionRight === 0) air.gravity = 4;
     }
-    if (air.y <= SEA_LEVEL + 0.25 || air.time > 7) this.splash(racer);
+    if (air.y <= this.floorAt(air.x, air.z) + 0.25 || air.time > 8) {
+      const onIsland = this.scenery ? this.scenery.groundAt(air.x, air.z) > SEA_LEVEL + 0.3 : false;
+      this.splash(racer, onIsland);
+    }
   }
 
-  /** 从沿口冲出去：真实的抛物线飞行 */
+  /** 三种飞法（保持 / 左满舵 / 右满舵）各自能落到哪，写进选手的预测结果 */
+  private assessAir(racer: Racer, steer: number): void {
+    const path = this.track.path;
+    const check = (input: number): Landing => {
+      if (!predictLanding(path, racer.air, input, this.probeTarget, this.predictScratch, this.floorAt)) return 0;
+      return this.probeTarget.index * PATH_STEP - racer.launchS > SHORTCUT_GAIN ? 2 : 1;
+    };
+    racer.optionHold = check(steer);
+    racer.optionLeft = check(1);
+    racer.optionRight = check(-1);
+  }
+
+  /** 从沿口冲出去：固定速度、固定弹跳的真实抛物线飞行 */
   private launchFromRim(racer: Racer, frame: TrackFrame): void {
     const sign = Math.sign(racer.x) || 1;
     racer.x = sign * RIM_X * frame.width;
-    racer.launchS = racer.s;
-    racer.shortcut = this.inShortcutZone(racer.s, sign) !== undefined;
-    racer.mode = 'fly';
-    rimLaunchVelocity(
-      frame.tangent.x,
-      frame.tangent.y,
-      frame.tangent.z,
-      frame.side.x,
-      frame.side.z,
-      sign,
-      racer.speed,
-      racer.vx,
-      this.launchVelocity,
-    );
-    this.startFlight(
-      racer,
-      frame.point.x + frame.bankSide.x * racer.x + frame.bankUp.x * (RIM_HEIGHT + 0.3),
-      frame.point.y + frame.bankSide.y * racer.x + frame.bankUp.y * (RIM_HEIGHT + 0.3),
-      frame.point.z + frame.bankSide.z * racer.x + frame.bankUp.z * (RIM_HEIGHT + 0.3),
-    );
-    this.burst(racer, 18);
+    rimLaunchVelocity(frame.tangent.x, frame.tangent.y, frame.tangent.z, frame.side.x, frame.side.z, sign, this.launchVelocity);
+    this.takeOff(racer, frame, RIM_HEIGHT + 0.3);
     if (racer.isPlayer) {
+      const zone = this.inShortcutZone(racer.s, sign) !== undefined;
       this.sfx.play('jump', 0.75);
-      this.showCallout(racer.shortcut ? '抄近道！' : '飞出滑道！', racer.shortcut ? 'gold' : 'pink', true);
+      this.showCallout(zone ? '抄近道起飞！' : '飞出滑道！', zone ? 'gold' : 'pink', true);
     }
-    this.countKnockout(racer);
   }
 
   /** 小跳途中冲出沿口：带着现有的高度和速度转成真实飞行 */
   private launchFromHop(racer: Racer, frame: TrackFrame): void {
     const sign = Math.sign(racer.x) || 1;
     racer.x = sign * RIM_X * frame.width;
-    racer.launchS = racer.s;
-    racer.shortcut = this.inShortcutZone(racer.s, sign) !== undefined;
-    racer.mode = 'fly';
     racer.hopY = 0;
-    const height = surfaceHeight(sign * RIM_X) + RIDE_LIFT + racer.hopY;
     this.launchVelocity.vx = frame.tangent.x * racer.speed + frame.side.x * racer.vx;
     this.launchVelocity.vy = frame.tangent.y * racer.speed + racer.hopVy;
     this.launchVelocity.vz = frame.tangent.z * racer.speed + frame.side.z * racer.vx;
-    this.startFlight(
-      racer,
-      frame.point.x + frame.bankSide.x * racer.x + frame.bankUp.x * height,
-      frame.point.y + frame.bankSide.y * racer.x + frame.bankUp.y * height,
-      frame.point.z + frame.bankSide.z * racer.x + frame.bankUp.z * height,
-    );
+    this.takeOff(racer, frame, surfaceHeight(sign * RIM_X) + RIDE_LIFT + racer.hopY);
     if (racer.isPlayer) this.sfx.play('jump', 0.75);
-    this.countKnockout(racer);
   }
 
-  /** 在环口起跳区起跳：直接飞过整个螺旋环，落点只认出口直道 */
-  private launchOverLoop(racer: Racer, zone: JumpZone): void {
-    const path = this.track.path;
-    const frame = this.track.frameAt(racer.s, this.frame);
+  /** 冲出沿口的公共部分：记下起飞点、清掉 AI 的计划、开始飞 */
+  private takeOff(racer: Racer, frame: TrackFrame, height: number): void {
     racer.launchS = racer.s;
-    racer.shortcut = true;
+    racer.knocked = racer.bumpedTimer > 0;
     racer.mode = 'fly';
-    const height = surfaceHeight(racer.x / frame.width) + RIDE_LIFT;
-    // 沿出口直道的朝向起飞：环是 360°，入口直道和出口直道同向，横向偏移全程不变。
-    // 用脚下的切线会因为高斯平滑的残余曲率偏几度，飞到两百米外就偏出落回区了。
-    const guide = this.track.frameAt(path.pools[zone.loopIndex].from + 20, this.launchFrame);
-    const horizontal = Math.hypot(guide.tangent.x, guide.tangent.z) || 1;
-    this.launchVelocity.vx = (guide.tangent.x / horizontal) * racer.speed;
-    this.launchVelocity.vy = guide.tangent.y * racer.speed + LOOP_JUMP_UP;
-    this.launchVelocity.vz = (guide.tangent.z / horizontal) * racer.speed;
-    this.startFlight(
-      racer,
-      frame.point.x + frame.bankSide.x * racer.x + frame.bankUp.x * height,
-      frame.point.y + frame.bankSide.y * racer.x + frame.bankUp.y * height,
-      frame.point.z + frame.bankSide.z * racer.x + frame.bankUp.z * height,
-      Math.round(path.pools[zone.loopIndex].from / PATH_STEP),
-    );
-    if (racer.isPlayer) {
-      this.sfx.play('jump', 0.8);
-      this.showCallout('飞过螺旋环！', 'gold', true);
-    }
-  }
-
-  /** 断道起跳：所有人都自动飞出去，速度有保底 */
-  private launchKicker(racer: Racer, kicker: Kicker): void {
-    racer.s = kicker.launch;
-    racer.mode = 'fly';
-    racer.hopY = 0;
-    racer.shortcut = false;
-    racer.speed = Math.max(racer.speed, KICKER_SPEED);
-    // 落水回到跳台前面，重新冲一次
-    racer.launchS = kicker.launch - RAMP_LENGTH - 4;
-    const frame = this.track.frameAt(kicker.launch, this.frame);
-    const lateral = THREE.MathUtils.clamp(racer.x, -3.2, 3.2);
-    racer.x = lateral;
-    const height = surfaceHeight(lateral / frame.width) + RIDE_LIFT;
-    this.launchVelocity.vx = kicker.tx * racer.speed;
-    this.launchVelocity.vy = kicker.ty * racer.speed;
-    this.launchVelocity.vz = kicker.tz * racer.speed;
-    this.startFlight(
-      racer,
+    racer.plan = null;
+    racer.airTimer = 0;
+    const lateral = racer.x;
+    beginFlight(
+      racer.air,
       frame.point.x + frame.bankSide.x * lateral + frame.bankUp.x * height,
       frame.point.y + frame.bankSide.y * lateral + frame.bankUp.y * height,
       frame.point.z + frame.bankSide.z * lateral + frame.bankUp.z * height,
+      this.launchVelocity.vx,
+      this.launchVelocity.vy,
+      this.launchVelocity.vz,
+      Math.min(this.track.path.count - 1, Math.round(racer.s / PATH_STEP) + 4),
     );
-    this.burst(racer, 20);
-    if (racer.isPlayer) {
-      this.sfx.play('jump', 0.85);
-      this.showCallout('飞跃！', 'blue', true);
-    }
-  }
-
-  private startFlight(racer: Racer, x: number, y: number, z: number, fromIndex?: number): void {
-    const air = racer.air;
-    air.x = x;
-    air.y = y;
-    air.z = z;
-    air.vx = this.launchVelocity.vx;
-    air.vy = this.launchVelocity.vy;
-    air.vz = this.launchVelocity.vz;
-    air.time = 0;
-    air.gravity = 1;
-    const path = this.track.path;
-    air.fromIndex = fromIndex ?? Math.min(path.count - 1, Math.round(racer.s / PATH_STEP) + 4);
     racer.target.index = -1;
     racer.target.nearIndex = Math.round(racer.s / PATH_STEP);
+    this.burst(racer, 18);
+    this.countKnockout(racer);
   }
 
-  /** 落回滑道：沿着落点继续往下滑 */
+  /** 落回滑道：落到下一圈是抄近道，落回本圈就接着滑 */
   private land(racer: Racer): void {
     const path = this.track.path;
     const target = racer.target;
@@ -739,29 +766,34 @@ export class WaterSlide implements GameModule {
       (racer.air.y - path.positions[base + 1]) * path.tangents[base + 1] +
       (racer.air.z - path.positions[base + 2]) * path.tangents[base + 2];
     racer.s = index * PATH_STEP + THREE.MathUtils.clamp(along, -0.6, 0.6);
-    racer.x = target.lat * target.width;
+    // 擦沿接住的落点可能在沿口外面一点，拉回沿口里面
+    const limit = RIM_X * target.width - 0.6;
+    racer.x = THREE.MathUtils.clamp(target.lat * target.width, -limit, limit);
     landingVelocity(path, index, racer.air, this.landing);
     racer.speed = THREE.MathUtils.clamp(this.landing.forward, BASE_SPEED * 0.8, BASE_SPEED * 1.25);
-    racer.vx = THREE.MathUtils.clamp(this.landing.lateral / Math.max(0.5, Math.cos(path.banks[index])), -6, 6);
+    // 被撞飞出去的：落地要吃点亏，撞人才划算
+    if (racer.knocked) racer.speed *= 0.75;
+    racer.vx = THREE.MathUtils.clamp(this.landing.lateral / Math.max(0.5, Math.cos(path.banks[index])), -3, 3);
     racer.mode = 'ride';
     racer.hopY = 0;
+    racer.grip = LANDING_GRIP;
+    racer.settle = 0;
+    racer.settleFrom.copy(racer.model.quaternion);
+    const shortcut = !racer.knocked && racer.s - racer.launchS > SHORTCUT_GAIN;
+    if (shortcut) racer.shortcuts++;
     this.burst(racer, 20);
-    if (racer.isPlayer) {
-      this.sfx.play('splash', 0.55);
-      if (racer.shortcut) {
-        racer.shortcuts++;
-        this.sfx.play('overtake', 0.6);
-        this.showCallout(`抄近道！ +${SHORTCUT_BONUS}`, 'gold', true);
-      } else {
-        this.showCallout('回到滑道！', 'blue', true);
-      }
-    } else if (racer.shortcut) {
-      racer.shortcuts++;
+    if (!racer.isPlayer) return;
+    this.sfx.play('splash', 0.55);
+    if (shortcut) {
+      this.sfx.play('overtake', 0.6);
+      this.showCallout(`抄近道！ +${SHORTCUT_BONUS}`, 'gold', true);
+    } else {
+      this.showCallout('回到滑道！', 'blue', true);
     }
   }
 
-  /** 落水：从起飞点重新回到滑道 */
-  private splash(racer: Racer): void {
+  /** 落水或摔到岛上：从起飞点重新回到滑道 */
+  private splash(racer: Racer, onIsland: boolean): void {
     racer.mode = 'splash';
     racer.splashTimer = SPLASH_TIME;
     racer.hopY = 0;
@@ -769,10 +801,10 @@ export class WaterSlide implements GameModule {
     racer.wake.visible = false;
     racer.shadow.visible = false;
     const air = racer.air;
-    this.spawnSplash(air.x, SEA_LEVEL + 0.1, air.z, 0, 7, 0, 34);
+    this.spawnSplash(air.x, Math.max(SEA_LEVEL, this.floorAt(air.x, air.z)) + 0.1, air.z, 0, 7, 0, 34);
     if (racer.isPlayer) {
       this.sfx.play('splash', 0.9);
-      this.showCallout('落水！回到滑道', 'pink', true);
+      this.showCallout(onIsland ? '摔到岛上！回到滑道' : '落水！回到滑道', 'pink', true);
     }
     this.countKnockout(racer);
   }
@@ -784,7 +816,8 @@ export class WaterSlide implements GameModule {
     racer.vx = 0;
     racer.speed = BASE_SPEED * 0.75;
     racer.boost = 0;
-    this.placeRacer(racer, this.elapsed);
+    racer.settle = 1;
+    this.placeRacer(racer, 0, this.elapsed);
     if (racer.isPlayer) this.snapCamera();
   }
 
@@ -821,9 +854,9 @@ export class WaterSlide implements GameModule {
     }
   }
 
-  /** 这段里程、这一侧沿口，是不是某个螺旋环的抄近道区 */
+  /** 这段里程、这一侧沿口，是不是抄近道区 */
   private inShortcutZone(s: number, side: number): ShortcutZone | undefined {
-    return this.track.shortcutZones.find((zone) => s >= zone.from && s <= zone.to && zone.outer === side);
+    return this.track.shortcutZones.find((zone) => s >= zone.from && s <= zone.to && zone.side === side);
   }
 
   /** 巡航速度：跳跃加速时更高；AI 各有自己的节奏，离玩家太远时稍微等等或追一追 */
@@ -838,29 +871,28 @@ export class WaterSlide implements GameModule {
     return target;
   }
 
-  /** AI：换道、偶尔跳跃；快到螺旋环时按本事决定要不要从外沿抄近道 */
+  /** AI：换道、偶尔跳跃；快到抄近道区时按本事决定要不要从外沿冲出去 */
   private updateAI(racer: Racer, dt: number): void {
-    const path = this.track.path;
-    for (let i = racer.planLoop + 1; i < path.loopStarts.length; i++) {
-      const start = path.loopStarts[i];
-      if (racer.s < start - 100) break;
-      racer.planLoop = i;
-      if (Math.random() >= racer.skill) continue;
-      // 先站到外侧，起飞前按固定节奏满舵冲上沿口：从环前 12 米起飞，落点大致在环前 19–9 米起步，
-      // 正好在抄近道区里（模拟验证过这里一定落到出口直道）
-      racer.plan = { launchS: start - 12, outer: this.track.shortcutZones[i].outer };
-      racer.laneTarget = this.track.shortcutZones[i].outer * 2;
+    const zones = this.track.shortcutZones;
+    // 已经滑过的区跳掉（抄近道落到下一圈以后会一次跳过好几个）
+    while (racer.planZone < zones.length && racer.s >= zones[racer.planZone].to) racer.planZone++;
+    const zone = zones[racer.planZone];
+    if (zone && racer.s >= zone.from - 90) {
+      racer.planZone++;
+      if (Math.random() < racer.skill) {
+        // 在区的中段起飞：那里不转向也一定落到下一圈（离线模拟验证过）
+        racer.plan = { launchS: zone.from + (zone.to - zone.from) * (0.35 + Math.random() * 0.3), side: zone.side };
+        racer.laneTarget = zone.side * 2.2;
+      }
     }
 
     racer.aiTimer -= dt;
     if (racer.aiTimer > 0 || racer.mode !== 'ride') return;
     racer.aiTimer = 1.3 + Math.random() * 1.7;
-    racer.laneTarget = (Math.random() * 2 - 1) * 2.4;
+    // 有抄近道计划时不乱换道、不乱跳，免得打乱瞄准
     if (racer.plan) return;
-    // 环口和断道附近不乱跳：那里要么会触发抄近道，要么马上要自动起跳
-    const nearLoop = path.loopStarts.some((start) => racer.s > start - 110 && racer.s < start + 8);
-    const nearKicker = path.kickers.some((kicker) => racer.s > kicker.launch - 60 && racer.s < kicker.launch + kicker.gap + 10);
-    if (!nearLoop && !nearKicker && Math.random() < 0.24) this.jump(racer);
+    racer.laneTarget = (Math.random() * 2 - 1) * 2.4;
+    if (Math.random() < 0.24) this.jump(racer);
   }
 
   /** AI 的横向转向：朝目标位置开环控制；有抄近道计划时瞄准外侧沿口 */
@@ -869,21 +901,24 @@ export class WaterSlide implements GameModule {
     let goal = racer.laneTarget;
     if (racer.plan) {
       const remain = racer.plan.launchS - racer.s;
-      if (remain <= -3) racer.plan = null;
+      if (remain <= -4) racer.plan = null;
       // 提前 26 米开始往沿口打舵。瞄准沿口外 3 米，让推力一直加到冲过沿口，而不是在沿口前刹住
-      else if (remain < 26) goal = racer.plan.outer * (RIM_X * frame.width + 3);
+      else if (remain < 26) goal = racer.plan.side * (RIM_X * frame.width + 3);
     }
     return THREE.MathUtils.clamp((goal - racer.x) * 1.1 - racer.vx * 0.3, -1, 1);
   }
 
-  /** 快到螺旋环时告诉玩家这里可以抄近道 */
+  /** 进抄近道区前提醒玩家：从这里冲上外侧沿口能落到下一圈 */
   private updateZoneHint(): void {
     const player = this.racers[0];
-    const starts = this.track.path.loopStarts;
-    if (this.hintLoop >= starts.length || player.s < starts[this.hintLoop] - 95 || this.ended) return;
-    const outer = this.track.shortcutZones[this.hintLoop].outer > 0 ? '左' : '右';
-    this.hintLoop++;
-    this.showCallout(`抄近道：起跳，或冲上${outer}沿！`, 'blue');
+    const zones = this.track.shortcutZones;
+    if (this.ended || this.calloutCooldown > 0) return;
+    while (this.hintZone < zones.length && player.s > zones[this.hintZone].to) this.hintZone++;
+    const zone = zones[this.hintZone];
+    if (!zone || player.s < zone.from - (this.hintZone === 0 ? 12 : 26)) return;
+    this.hintZone++;
+    const outer = zone.side > 0 ? '左' : '右';
+    this.showCallout(this.hintZone === 1 ? `冲上${outer}沿，飞到下一圈！` : `抄近道区：冲上${outer}沿！`, 'blue');
   }
 
   /** 撞到一起时，横向速度更大的一方把对方挤开 */
@@ -955,9 +990,9 @@ export class WaterSlide implements GameModule {
   /**
    * 把选手摆到滑道上。
    * 关键是贴面：碗底和急墙是弧面，浮圈要顺着「脚下这一点的坡角」侧倾、中心沿法线抬起，
-   * 外缘才不会插进两侧的墙里（以前是固定高度平放，一往边上走就穿模）。
+   * 外缘才不会插进两侧的墙里。空中朝飞行方向；起飞、落地那两下姿态是平滑转过去的，不再瞬间跳变。
    */
-  private placeRacer(racer: Racer, time: number): void {
+  private placeRacer(racer: Racer, dt: number, time: number): void {
     const player = this.racers[0];
     // 追尾镜头里，卡在玩家和镜头之间的对手会糊在镜头前，直接藏起来
     const behind = !racer.isPlayer && player.s - racer.s > 2 && player.s - racer.s < 17;
@@ -966,10 +1001,11 @@ export class WaterSlide implements GameModule {
       const air = racer.air;
       racer.model.visible = !behind;
       racer.model.position.set(air.x, air.y, air.z);
-      // 朝飞行方向，鼻子跟着竖直速度起伏
+      // 朝飞行方向，鼻子跟着竖直速度起伏；从沿口那种贴墙的姿态平滑转过来
       const horizontal = Math.hypot(air.vx, air.vz);
       const pitch = -Math.atan2(air.vy, Math.max(0.001, horizontal)) * 0.55;
-      racer.model.rotation.set(pitch, Math.atan2(air.vx, air.vz), 0, 'YXZ');
+      this.airRotation.setFromEuler(this.airEuler.set(pitch, Math.atan2(air.vx, air.vz), 0, 'YXZ'));
+      racer.model.quaternion.slerp(this.airRotation, 1 - Math.exp(-dt * 8));
       racer.wake.visible = false;
       racer.shadow.visible = false;
       return;
@@ -988,7 +1024,10 @@ export class WaterSlide implements GameModule {
     this.groundSide.copy(frame.bankSide).multiplyScalar(cos).addScaledVector(frame.bankUp, sin);
     const surface = surfaceHeight(normalized);
     const bob = hopping ? 0 : Math.sin(time * 5.5 + racer.phase) * 0.03;
-    const height = surface + RIDE_LIFT + bob + racer.hopY;
+    // 刚落地时抬起来再落下：像落地弹一下，也给转回贴面姿态留出空间，落在陡壁上不会插进去。
+    // 用正弦从 0 开始，落地那一帧位置不跳
+    const settleLift = racer.settle < 1 ? Math.sin((1 - racer.settle) * Math.PI) * 0.32 : 0;
+    const height = surface + RIDE_LIFT + bob + racer.hopY + settleLift;
 
     racer.model.position
       .copy(frame.point)
@@ -1006,7 +1045,17 @@ export class WaterSlide implements GameModule {
     }
     // Forma 导出的模型是 Y 朝上、+Z 朝前；(侧向, 法线, 前进方向) 正好是一组右手基
     this.basis.makeBasis(this.groundSide, this.groundNormal, frame.tangent);
-    racer.model.quaternion.setFromRotationMatrix(this.basis);
+    this.groundRotation.setFromRotationMatrix(this.basis);
+    if (racer.settle < 1) {
+      // 落地后从飞行姿态平滑转回贴面姿态；配合上面那点抬升，落在陡壁上也不会插进去。
+      // 陡壁上要转的角度大（最多约 100°），转慢一点，别像翻了个个儿
+      const settleTime = Math.abs(normalized) > 0.6 ? 0.32 : 0.22;
+      racer.settle = Math.min(1, racer.settle + dt / settleTime);
+      const t = racer.settle * racer.settle * (3 - 2 * racer.settle);
+      racer.model.quaternion.copy(racer.settleFrom).slerp(this.groundRotation, t);
+    } else {
+      racer.model.quaternion.copy(this.groundRotation);
+    }
     // 转向时朝外侧压（像惯性），小跳时抬头
     racer.model.rotateZ(-racer.vx * 0.045);
     racer.model.rotateX(hopping ? -0.14 * contact : 0);
@@ -1025,13 +1074,12 @@ export class WaterSlide implements GameModule {
       .copy(frame.point)
       .addScaledVector(frame.bankSide, racer.x)
       .addScaledVector(frame.bankUp, surface + 0.045);
-    this.wakeBasis.makeBasis(frame.tangent, this.groundSide, this.groundNormal);
-    racer.shadow.quaternion.setFromRotationMatrix(this.wakeBasis);
+    racer.shadow.quaternion.copy(racer.wake.quaternion);
     racer.shadow.visible = !behind && racer.coast < 0.6;
     racer.shadow.scale.setScalar(hopping ? 1.05 : 1.45);
   }
 
-  /** 落点光圈和光柱：这次飞行按当前转向会落到的位置；落不回滑道时隐藏 */
+  /** 落点光圈和光柱：这次飞行按当前转向会落到的位置；落到下一圈是金色，落回本圈是绿色 */
   private buildReticle(): void {
     const geometry = new THREE.RingGeometry(2, 2.8, 40);
     const material = new THREE.MeshBasicMaterial({
@@ -1079,8 +1127,8 @@ export class WaterSlide implements GameModule {
     }
     const target = this.predictedTarget;
     const frame = this.track.frameAt(target.index * PATH_STEP, this.reticleFrame);
-    const lateral = target.lat * target.width;
-    const surface = surfaceHeight(target.lat);
+    const lateral = THREE.MathUtils.clamp(target.lat * target.width, -RIM_X * target.width + 0.6, RIM_X * target.width - 0.6);
+    const surface = surfaceHeight(lateral / target.width);
     const point = reticle.position
       .copy(frame.point)
       .addScaledVector(frame.bankSide, lateral)
@@ -1089,78 +1137,88 @@ export class WaterSlide implements GameModule {
     reticle.quaternion.setFromRotationMatrix(this.basis);
     reticle.scale.setScalar(1 + Math.sin(time * 9) * 0.1);
     reticle.visible = true;
+    (reticle.material as THREE.MeshBasicMaterial).color.setHex(this.predictedNext ? 0xffd23f : 0x6dff9a);
     beam.position.copy(point).addScaledVector(frame.bankUp, 4.6);
     beam.quaternion.copy(reticle.quaternion);
     beam.rotateX(Math.PI / 2);
     beam.visible = true;
+    (beam.material as THREE.MeshBasicMaterial).color.setHex(this.predictedNext ? 0xffe28a : 0x8dffc0);
   }
 
-  /** 追尾镜头：贴着滑道时朝滑道前方，腾空时朝飞行方向并拉远，好看到下面的落点 */
+  /**
+   * 追尾镜头。贴地和空中各是一套机位，各自逐帧平滑，每帧都更新（没在用的那套也跟着走）；
+   * 起飞、落地时只在两套机位之间按权重过渡（机位、注视点、上方向、视场角一起变），
+   * 所以切换那一瞬间镜头速度是连续的，不会硬切、也不会甩一下。
+   */
   private updateCamera(dt: number): void {
     const player = this.racers[0];
     const flying = player.mode === 'fly';
     const focus = player.model.position;
     const portrait = this.camera.aspect < 1;
-    if (flying) {
-      const horizontal = Math.hypot(player.air.vx, player.air.vz) || 1;
-      this.forwardGoal.set(player.air.vx / horizontal, 0, player.air.vz / horizontal);
-      this.camUpGoal.copy(this.worldUp);
-      const distance = portrait ? 15 : 17;
-      this.cameraGoal.copy(focus).addScaledVector(this.forwardGoal, -distance);
-      this.cameraGoal.y = focus.y + (portrait ? 6.5 : 7.5);
-    } else {
-      this.track.frameAt(player.s, this.frame);
-      this.forwardGoal.set(this.frame.tangent.x, 0, this.frame.tangent.z).normalize();
-      // 镜头跟着滑道稍微侧倾：外侧高、内侧低，能感觉到压弯
-      this.camUpGoal.copy(this.worldUp).multiplyScalar(0.7).addScaledVector(this.frame.bankUp, 0.3).normalize();
-      // 镜头挂在身后十几米那段滑道的正上方：再怎么大倾角、急的弯，它都在碗的上方，
-      // 不会被外墙挡在镜头和选手之间（挂在切线延长线上就会）。
-      const height = portrait ? 5.8 : 6.4;
-      this.track.frameAt(Math.max(0, player.s - (portrait ? 10.5 : 12)), this.cameraFrame);
-      this.cameraGoal
-        .copy(this.cameraFrame.point)
-        .addScaledVector(this.cameraFrame.bankSide, THREE.MathUtils.clamp(player.x * 0.5, -2.2, 2.2))
-        .addScaledVector(this.worldUp, height * 0.45)
-        .addScaledVector(this.cameraFrame.bankUp, height * 0.55);
-    }
-    this.forward.lerp(this.forwardGoal, 1 - Math.exp(-dt * (flying ? 2.6 : 7)));
-    this.forward.y = 0;
-    this.forward.normalize();
-    this.camUp.lerp(this.camUpGoal, 1 - Math.exp(-dt * 4)).normalize();
+    const lookAhead = portrait ? 10 : 12;
+    const ride = this.rideCam;
+    const fly = this.flyCam;
 
-    this.camera.position.lerp(this.cameraGoal, 1 - Math.exp(-dt * (flying ? 6 : 9)));
-    if (flying) {
-      // 竖直方向跟得更紧，下坠时选手不会跑出画面
-      this.camera.position.y += (this.cameraGoal.y - this.camera.position.y) * (1 - Math.exp(-dt * 4));
-    }
-
-    this.lookAt.copy(focus).addScaledVector(this.forward, portrait ? 10 : 12);
-    this.lookAt.y += flying ? -2.5 : 1.6;
-    this.camera.up.copy(this.camUp);
-    this.camera.lookAt(this.lookAt);
-    this.scenery?.follow(this.camera.position);
-  }
-
-  private snapCamera(): void {
-    const player = this.racers[0];
-    const portrait = this.camera.aspect < 1;
+    // 1. 贴地机位：挂在身后十几米那段滑道的正上方。再怎么大倾角、急的弯，它都在碗的上方，
+    //    不会被外墙挡在镜头和选手之间（挂在切线延长线上就会）。
     this.track.frameAt(player.s, this.frame);
-    this.forward.set(this.frame.tangent.x, 0, this.frame.tangent.z).normalize();
-    this.forwardGoal.copy(this.forward);
-    this.camUp.copy(this.worldUp).multiplyScalar(0.7).addScaledVector(this.frame.bankUp, 0.3).normalize();
-    this.camUpGoal.copy(this.camUp);
+    this.goalForward.set(this.frame.tangent.x, 0, this.frame.tangent.z).normalize();
+    ride.forward.lerp(this.goalForward, 1 - Math.exp(-dt * 7));
+    ride.forward.y = 0;
+    ride.forward.normalize();
+    // 镜头跟着滑道稍微侧倾：外侧高、内侧低，能感觉到压弯
+    this.goalUp.copy(this.worldUp).multiplyScalar(0.7).addScaledVector(this.frame.bankUp, 0.3).normalize();
+    ride.up.lerp(this.goalUp, 1 - Math.exp(-dt * 4)).normalize();
     const height = portrait ? 5.8 : 6.4;
     this.track.frameAt(Math.max(0, player.s - (portrait ? 10.5 : 12)), this.cameraFrame);
-    this.camera.position
+    this.goalPosition
       .copy(this.cameraFrame.point)
       .addScaledVector(this.cameraFrame.bankSide, THREE.MathUtils.clamp(player.x * 0.5, -2.2, 2.2))
       .addScaledVector(this.worldUp, height * 0.45)
       .addScaledVector(this.cameraFrame.bankUp, height * 0.55);
-    this.lookAt.copy(player.model.position).addScaledVector(this.forward, portrait ? 10 : 12);
-    this.lookAt.y += 1.6;
-    this.camera.up.copy(this.camUp);
-    this.camera.lookAt(this.lookAt);
+    ride.position.lerp(this.goalPosition, 1 - Math.exp(-dt * 9));
+    ride.look.copy(focus).addScaledVector(ride.forward, lookAhead);
+    ride.look.y += 1.6;
+
+    // 2. 空中机位：拉远抬高，朝飞行方向，视线下压，好看到下面的落点。
+    //    贴地时它按滑道朝向跟着走，起飞那一瞬已经站在该在的位置。
+    if (flying) {
+      const horizontal = Math.hypot(player.air.vx, player.air.vz) || 1;
+      this.goalForward.set(player.air.vx / horizontal, 0, player.air.vz / horizontal);
+    }
+    fly.forward.lerp(this.goalForward, 1 - Math.exp(-dt * 2.6));
+    fly.forward.y = 0;
+    fly.forward.normalize();
+    fly.up.lerp(this.worldUp, 1 - Math.exp(-dt * 4)).normalize();
+    this.goalPosition.copy(focus).addScaledVector(fly.forward, portrait ? -15 : -17);
+    this.goalPosition.y = focus.y + (portrait ? 6.5 : 7.5);
+    fly.position.lerp(this.goalPosition, 1 - Math.exp(-dt * 6));
+    // 竖直方向跟得更紧，下坠时选手不会跑出画面
+    fly.position.y += (this.goalPosition.y - fly.position.y) * (1 - Math.exp(-dt * 4));
+    fly.look.copy(focus).addScaledVector(fly.forward, lookAhead);
+    fly.look.y -= 2.5;
+
+    // 3. 两套机位之间过渡
+    this.camAir = THREE.MathUtils.clamp(this.camAir + (flying ? dt / CAM_BLEND_OUT : -dt / CAM_BLEND_IN), 0, 1);
+    const blend = this.camAir * this.camAir * (3 - 2 * this.camAir);
+    this.camera.position.lerpVectors(ride.position, fly.position, blend);
+    this.lookAt.lerpVectors(ride.look, fly.look, blend);
+    this.camera.up.lerpVectors(ride.up, fly.up, blend).normalize();
+    this.cameraLook.lerp(this.lookAt, 1 - Math.exp(-dt * 14));
+    this.camera.lookAt(this.cameraLook);
+    const fov = this.baseFov + CAM_AIR_FOV * blend;
+    if (Math.abs(this.camera.fov - fov) > 0.02) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
     this.scenery?.follow(this.camera.position);
+  }
+
+  /** 镜头直接对到位：开局、重开、落水回到滑道时用 */
+  private snapCamera(): void {
+    if (this.racers.length === 0) return;
+    this.camAir = this.racers[0].mode === 'fly' ? 1 : 0;
+    this.updateCamera(5);
   }
 
   private updateHud(): void {
@@ -1175,22 +1233,35 @@ export class WaterSlide implements GameModule {
     const progress = Math.max(0, Math.min(1, player.s / this.track.finishDistance));
     this.progressFill.style.width = `${(progress * 100).toFixed(1)}%`;
 
-    // 飞行中直接告诉玩家能不能落回、往哪边拉
+    // 飞行中直接告诉玩家能不能落回、该往哪边拉
     const flying = player.mode === 'fly' && !player.finished;
     this.airHint.classList.toggle('is-visible', flying);
     if (!flying) return;
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const action = coarse ? '拖动' : '拉';
     if (this.predicted) {
       this.airHint.dataset.tone = 'ok';
-      this.airHint.textContent = player.shortcut ? '抄近道！落点在前方滑道' : '稳了！马上落回滑道';
-    } else if (player.air.time > MAX_AIR_TIME) {
-      this.airHint.dataset.tone = 'lost';
-      this.airHint.textContent = '落不回滑道了…';
-    } else {
-      this.airHint.dataset.tone = 'warn';
-      const arrow = player.target.nearLat < 0 ? '←' : '→';
-      const action = window.matchMedia('(pointer: coarse)').matches ? '拖动' : '转向';
-      this.airHint.textContent = `${arrow} 往滑道方向${action}！`;
+      this.airHint.textContent = this.predictedNext ? '抄近道！落到下一圈' : '稳了！落回滑道';
+      return;
     }
+    // 保持现在的舵落不回：看看满舵往哪边拉还有救
+    const left = player.optionLeft;
+    const right = player.optionRight;
+    if (left === 0 && right === 0) {
+      if (player.air.time > 1.2) {
+        this.airHint.dataset.tone = 'lost';
+        this.airHint.textContent = '落不回滑道了…';
+      } else {
+        this.airHint.dataset.tone = 'warn';
+        this.airHint.textContent = `${player.target.nearLat >= 0 ? '←' : '→'} 往滑道方向${action}！`;
+      }
+      return;
+    }
+    const preferLeft = left > right || (left === right && player.target.nearLat >= 0);
+    const outcome = preferLeft ? left : right;
+    const name = preferLeft ? '左' : '右';
+    this.airHint.dataset.tone = 'warn';
+    this.airHint.textContent = `${preferLeft ? '←' : '→'} 往${name}${action}，${outcome === 2 ? '抄近道！' : '落回滑道！'}`;
   }
 
   /** 撞飞计数跳一下，给玩家一个即时的正反馈 */
@@ -1319,6 +1390,12 @@ export class WaterSlide implements GameModule {
       (this.splashPoints.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     }
   }
+}
+
+/** 三种飞法里挑最好的：能落到下一圈最好，其次是落回本圈；一样好时优先保持 */
+function pickLanding(hold: Landing, left: Landing, right: Landing): number {
+  if (hold >= left && hold >= right) return 0;
+  return left >= right ? 1 : -1;
 }
 
 function ordinal(rank: number): string {
