@@ -17,7 +17,7 @@
 | `boxhead` | G5 已发布（自定义外壳，合规保持现状） | — | `main`（`821895e`） | <https://sunzhao521131-collab.github.io/GameSet/games/boxhead/> | 根 DESIGN/REVIEW、`controls`、safe-area、smoke 已补；`shell: custom` 跳过 mountGame；三视口 smoke + 线上开火/暂停/重开通过；真机未验 |
 | `merge-snake` | G5 已发布（新模式待实玩验收） | — | `main`（`d910a02`） | <https://sunzhao521131-collab.github.io/GameSet/games/merge-snake/> | 三模式已接线；2026-12-07 smoke 通过；三模式均可启动、无报错；第 11 节 8 组新模式验收未勾选 |
 | `hole-feast` | G5 已发布（完整验收待补） | — | `main`（`42c374f`） | <https://sunzhao521131-collab.github.io/GameSet/games/hole-feast/> | 缩略图已补；已修结算扣分与横幅/倒计时重叠（`ff5243e`、`42c374f`）；线上三视口开局 0 报错；第 11 节完整一局/等级/AI/音频验收未勾选 |
-| `gt-fortune` | G5 已发布 | — | `main`（`135a538`） | <https://sunzhao521131-collab.github.io/GameSet/games/gt-fortune/> | 超跑发财记：1500 米算术门跑酷 + 8 辆超跑车库；2026-12-07 三视口 smoke、G5、线上桌面/手机复验 0 报错；真机/Safari 音频待测 |
+| `gt-fortune` | G5 已发布 | — | `main`（`6ced8ff`） | <https://sunzhao521131-collab.github.io/GameSet/games/gt-fortune/> | 超跑发财记：1500 米算术门跑酷 + 8 辆超跑车库；2026-12-07 三视口 smoke、G5、线上桌面/手机复验 0 报错；`6ced8ff` 车模重做（曲面车身/轮拱/多辐轮毂/环境反射）、修复车轮轴心；真机/Safari 音频待测 |
 
 ## 自动事实
 
@@ -58,4 +58,4 @@
 4. `merge-snake` / `hole-feast`：实玩新模式/完整一局并勾选第 11 节验收；smoke 只证明能加载。
 5. 真机验证：iOS Safari + Android Chrome，重点触控、音频策略、循环音残留、帧率。
 6. 源码可见性已统一为公开方式 A；要私有源码再迁移 B/C 并同步文档。
-7. `gt-fortune`：已发布并复验线上桌面/手机；真机触控、Safari 音频和低端机帧率待补。
+7. `gt-fortune`：车模已重做并线上复验；真机触控、Safari 音频和低端机帧率待补。
