@@ -233,6 +233,76 @@
   color: #ffe6a0;
 }
 
+/* ---------- 指针转向提示 ---------- */
+
+/* 两侧的箭头：触屏上淡淡地常驻，说明左右半屏各管一个方向；按着哪一侧哪一侧亮 */
+.gt-steer {
+  position: absolute;
+  bottom: calc(9% + env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border: 1px solid rgba(46, 230, 255, 0.3);
+  border-radius: 50%;
+  background: rgba(16, 10, 26, 0.34);
+  color: rgba(216, 251, 255, 0.78);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.16s ease-out,
+    visibility 0.16s,
+    transform 0.16s ease-out,
+    background 0.16s ease-out,
+    box-shadow 0.16s ease-out;
+}
+
+.gt-touch .gt-steer {
+  opacity: 0.52;
+  visibility: visible;
+}
+
+.gt-steer.gt-left {
+  left: calc(12px + env(safe-area-inset-left));
+}
+
+.gt-steer.gt-right {
+  right: calc(12px + env(safe-area-inset-right));
+}
+
+.gt-steer svg {
+  width: 30px;
+  height: 30px;
+  filter: drop-shadow(0 0 6px rgba(46, 230, 255, 0.5));
+}
+
+.gt-steer.gt-on {
+  opacity: 1;
+  visibility: visible;
+  transform: scale(1.12);
+  border-color: rgba(46, 230, 255, 0.85);
+  background: rgba(46, 230, 255, 0.2);
+  box-shadow: 0 0 22px rgba(46, 230, 255, 0.35);
+}
+
+/* 头几局的操作提示，一开始点就收起 */
+.gt-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(10% + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(16, 10, 26, 0.62);
+  color: #eef6ff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  animation: gt-hint-in 0.4s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
 /* ---------- 终点横幅 ---------- */
 
 .gt-finish {
@@ -650,6 +720,18 @@
   }
 }
 
+/* 带水平居中位移的入场动画：关键帧里的 transform 会覆盖元素自己的 translateX */
+@keyframes gt-hint-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 /* ---------- 竖屏 ---------- */
 
 @media (max-width: 560px) {
@@ -761,6 +843,30 @@
     bottom: 36%;
   }
 
+  .gt-steer {
+    bottom: calc(7% + env(safe-area-inset-bottom));
+    width: 52px;
+    height: 52px;
+  }
+
+  .gt-steer.gt-left {
+    left: calc(8px + env(safe-area-inset-left));
+  }
+
+  .gt-steer.gt-right {
+    right: calc(8px + env(safe-area-inset-right));
+  }
+
+  .gt-steer svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .gt-hint {
+    bottom: calc(8% + env(safe-area-inset-bottom));
+    font-size: 12px;
+  }
+
   .gt-chip {
     padding: 4px 8px 4px 4px;
     gap: 5px;
@@ -848,5 +954,19 @@
     right: 10px;
     transform: none;
     gap: 6px;
+  }
+
+  .gt-steer {
+    bottom: calc(9px + env(safe-area-inset-bottom));
+    width: 48px;
+    height: 48px;
+  }
+
+  /* 横屏车贴着画面底部，提示挪到上方身价胶囊和门预览之间的空档 */
+  .gt-hint {
+    top: calc(102px + env(safe-area-inset-top));
+    bottom: auto;
+    padding: 6px 12px;
+    font-size: 12px;
   }
 }

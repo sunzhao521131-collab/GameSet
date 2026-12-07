@@ -26,8 +26,14 @@ import {
   type RunPlan,
   type UpgradeKey,
 } from './Rules';
+import { PointerSteer } from './PointerSteer';
 import { Sfx } from './Sfx';
 import { Track } from './Track';
+
+/** 头几局在画面下方提示触屏转向怎么点 */
+const HINT_RUNS = 3;
+/** 最外侧车道中心：指针转向最远到这里 */
+const LANE_EDGE = LANE_X[LANE_X.length - 1];
 
 type Phase = 'garage' | 'run' | 'finish';
 
@@ -68,7 +74,7 @@ export class GtFortune implements GameModule {
   private readonly carVisuals = new Map<string, CarVisual>();
   private readonly trafficPool: { kind: 'van' | 'truck'; visual: CarVisual }[] = [];
   private readonly traffic: TrafficView[] = [];
-  private readonly ray = new THREE.Vector3();
+  private readonly pointerSteer: PointerSteer;
   private readonly lookAt = new THREE.Vector3();
   private envTexture: THREE.Texture | null = null;
   private readonly underglowTexture: THREE.Texture;
@@ -91,6 +97,8 @@ export class GtFortune implements GameModule {
   private invulnerable = 0;
   private slowTimer = 0;
   private railCooldown = 0;
+  /** 这一帧车顶着护栏还在往外走 */
+  private railPush = false;
   private shake = 0;
   private finishTime = 0;
   private lastFov = 0;
@@ -128,6 +136,9 @@ export class GtFortune implements GameModule {
     this.hud.onGo = () => this.startRun();
     this.hud.onSellPrize = () => this.resolvePrize(false);
     this.hud.onKeepPrize = () => this.resolvePrize(true);
+
+    this.pointerSteer = new PointerSteer(ctx.canvas);
+    this.pointerSteer.onActivity = (side) => this.hud.setSteer(side);
 
     ctx.on('resize', () => this.frameCamera(0));
     this.frameCamera(0);
@@ -223,6 +234,7 @@ export class GtFortune implements GameModule {
     this.railCooldown = 0;
     this.shake = 0;
     this.finishTime = 0;
+    this.pointerSteer.reset();
     this.hideRunContent();
     this.track.enterGarage();
     this.showVisual(this.selectedCar.id);
@@ -252,9 +264,11 @@ export class GtFortune implements GameModule {
 
   onPause(): void {
     this.sfx.pauseEngine();
+    this.pointerSteer.reset();
   }
 
   onResume(): void {
+    this.pointerSteer.reset();
     if (this.phase === 'run') this.sfx.startEngine();
   }
 
@@ -265,6 +279,7 @@ export class GtFortune implements GameModule {
 
   dispose(): void {
     this.sfx.dispose();
+    this.pointerSteer.dispose();
     this.hud.dispose();
     this.track.dispose();
     this.carFactory.dispose();
@@ -353,8 +368,11 @@ export class GtFortune implements GameModule {
     this.track.leaveGarage();
     this.carHolder.position.set(this.currentX, 0, 0);
     this.carHolder.rotation.set(0, 0, 0);
+    // 车库里点在车身上的那一下不该带进赛道
+    this.pointerSteer.reset();
     this.phase = 'run';
-    this.hud.startRun(level, car, this.meta.cash);
+    const touchUi = window.matchMedia('(hover: none) and (pointer: coarse)').matches || this.pointerSteer.touchSeen;
+    this.hud.startRun(level, car, this.meta.cash, touchUi, this.meta.runs < HINT_RUNS);
     this.hud.setPreview([]);
     this.hud.pop('出发！', 'good');
     this.ctx.setScore(this.bounty);
@@ -408,36 +426,29 @@ export class GtFortune implements GameModule {
 
   private steer(dt: number): void {
     const { input } = this.ctx;
-    const limit = PLAYER_LIMIT;
     const steer = steerSpeed(this.meta);
-    if (input.pointer.down) {
-      this.targetX = THREE.MathUtils.clamp(this.pointerWorldX(), -limit, limit);
+    // 指针优先：轻点换道、按住持续转向、拖动跟手，最远到外侧车道中心（再往外只有护栏）；
+    // 没有指针输入时用键盘
+    const steered = this.pointerSteer.apply(dt, this.targetX, steer, LANE_EDGE);
+    if (steered !== null) {
+      this.targetX = steered;
     } else {
       const axis = input.axisX();
       if (axis !== 0) {
-        this.targetX = THREE.MathUtils.clamp(this.targetX + axis * steer * dt, -limit, limit);
+        this.targetX = THREE.MathUtils.clamp(this.targetX + axis * steer * dt, -PLAYER_LIMIT, PLAYER_LIMIT);
       }
     }
     const previousX = this.currentX;
     const step = steer * 1.35 * dt;
     this.currentX += THREE.MathUtils.clamp(this.targetX - this.currentX, -step, step);
-    this.currentX = THREE.MathUtils.clamp(this.currentX, -limit, limit);
+    this.currentX = THREE.MathUtils.clamp(this.currentX, -PLAYER_LIMIT, PLAYER_LIMIT);
     const lateral = dt > 0 ? (this.currentX - previousX) / dt : 0;
+    // 这一帧是不是顶着护栏还在往外走：只有这种接触才刮蹭，停在护栏边不算
+    this.railPush = Math.abs(this.currentX) >= PLAYER_LIMIT - 0.02 && lateral * Math.sign(this.currentX) > 0.01;
     const lean = THREE.MathUtils.clamp(lateral / steer, -1, 1);
     this.yaw += (lean * 0.13 - this.yaw) * Math.min(1, dt * 9);
     this.carHolder.position.set(this.currentX, 0, -this.distance);
     this.carHolder.rotation.set(0, -this.yaw * 0.42, -this.yaw);
-  }
-
-  private pointerWorldX(): number {
-    const { input } = this.ctx;
-    const camera = this.camera;
-    this.ray.set(input.pointer.x, input.pointer.y, 0.5).unproject(camera).sub(camera.position);
-    if (Math.abs(this.ray.y) < 1e-4) return this.currentX;
-    const t = (0.6 - camera.position.y) / this.ray.y;
-    if (t <= 0) return this.currentX;
-    this.lookAt.copy(camera.position).addScaledVector(this.ray, t);
-    return this.lookAt.x;
   }
 
   private collectGates(previous: number): void {
@@ -527,11 +538,12 @@ export class GtFortune implements GameModule {
   }
 
   private checkRail(): void {
-    if (Math.abs(this.currentX) < PLAYER_LIMIT - 0.02) return;
-    if (this.railCooldown > 0) return;
+    if (!this.railPush || this.railCooldown > 0) return;
+    // 被顶回车道后目标跟着回来：这次接触只刮一次，松开方向键后不会接着刮
     this.railCooldown = 1.4;
     this.takeHit(0.94, '刮蹭 −6%', 0.55);
     this.currentX = THREE.MathUtils.clamp(this.currentX, -PLAYER_LIMIT + 0.15, PLAYER_LIMIT - 0.15);
+    this.targetX = this.currentX;
   }
 
   private takeHit(factor: number, text: string, shake: number): void {
@@ -634,6 +646,7 @@ export class GtFortune implements GameModule {
     if (this.phase !== 'run') return;
     this.phase = 'finish';
     this.finishTime = 0;
+    this.pointerSteer.reset();
     this.hud.setPreview([]);
     // 终点镜头会绕着车转，赛道上的车流必须先藏掉，否则卡车会挡住结算画面
     for (const item of this.traffic) {

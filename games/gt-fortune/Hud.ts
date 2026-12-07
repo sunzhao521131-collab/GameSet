@@ -50,6 +50,11 @@ export class Hud {
   private readonly finishNote: HTMLElement;
   private readonly garage: HTMLElement;
   private readonly garageCard: HTMLElement;
+  /** 屏幕两侧的转向箭头：[左, 右] */
+  private readonly steerNodes: HTMLElement[] = [];
+  private readonly hint: HTMLElement;
+  private hintTimer: number | null = null;
+  private steerSide = 0;
   private readonly collectionText: HTMLElement;
   private readonly cashText: HTMLElement;
   private readonly bestText: HTMLElement;
@@ -119,7 +124,17 @@ export class Hud {
       popLayer.append(pop);
       this.pops.push(pop);
     }
-    this.runRoot.append(top, bounty, this.previewRoot, popLayer);
+    // 触屏转向提示：两侧箭头在触屏上常驻，按着哪一侧哪一侧亮；开局几局额外给一行文字
+    for (const dir of ['left', 'right'] as const) {
+      const node = el('div', `gt-steer gt-${dir}`);
+      node.append(chevron(dir));
+      this.runRoot.append(node);
+      this.steerNodes.push(node);
+    }
+    this.hint = el('div', 'gt-hint', '轻点两侧换道 · 按住持续转向');
+    this.hint.hidden = true;
+    this.runRoot.append(top, bounty, this.previewRoot, popLayer, this.hint);
+
     this.runRoot.hidden = true;
     this.root.append(this.runRoot);
 
@@ -211,6 +226,7 @@ export class Hud {
   /** 进车库：显示面板并按存档重画 */
   showGarage(meta: Meta, best: number, driving: CarDef): void {
     this.runRoot.hidden = true;
+    this.hideHint();
     this.clearFinish();
     this.garage.hidden = false;
     this.renderGarage(meta, best, driving);
@@ -220,10 +236,17 @@ export class Hud {
     this.garage.hidden = true;
   }
 
-  /** 开始跑：切回跑酷 HUD */
-  startRun(level: number, car: CarDef, cash: number): void {
+  /**
+   * 开始跑：切回跑酷 HUD。
+   * @param touch 触屏界面：显示两侧的转向箭头
+   * @param showHint 开局要不要显示一行操作提示
+   */
+  startRun(level: number, car: CarDef, cash: number, touch: boolean, showHint: boolean): void {
     this.garage.hidden = true;
     this.clearFinish();
+    this.hideHint();
+    this.root.classList.toggle('gt-touch', touch);
+    this.setSteer(0);
     this.runRoot.hidden = false;
     this.levelText.textContent = `第 ${level} 关`;
     this.distanceText.textContent = `0 / 1500m`;
@@ -235,6 +258,17 @@ export class Hud {
     this.bountySignature = '';
     this.setPreview([]);
     clearPops(this.pops);
+    if (showHint) this.showHint();
+  }
+
+  /** 指针按在左半边传 -1、右半边传 1，抬起传 0 */
+  setSteer(side: number): void {
+    if (side === this.steerSide) return;
+    this.steerSide = side;
+    this.steerNodes[0]?.classList.toggle('gt-on', side < 0);
+    this.steerNodes[1]?.classList.toggle('gt-on', side > 0);
+    // 一开始操作就不再挡着画面
+    if (side !== 0) this.hideHint();
   }
 
   setRun(level: number, distance: number, bounty: number, cash: number, tierName: string): void {
@@ -258,6 +292,7 @@ export class Hud {
 
   showFinish(bounty: number, prize: CarDef | null, cash: number): void {
     this.runRoot.hidden = true;
+    this.hideHint();
     this.finish.hidden = false;
     this.finishValue.textContent = formatCash(bounty);
     this.finishNote.textContent = prize
@@ -330,8 +365,24 @@ export class Hud {
   dispose(): void {
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     if (this.finishTimer !== null) window.clearTimeout(this.finishTimer);
+    if (this.hintTimer !== null) window.clearTimeout(this.hintTimer);
     for (const pop of this.pops) for (const animation of pop.getAnimations()) animation.cancel();
     this.root.remove();
+  }
+
+  private showHint(): void {
+    this.hint.hidden = false;
+    if (this.hintTimer !== null) window.clearTimeout(this.hintTimer);
+    this.hintTimer = window.setTimeout(() => {
+      this.hint.hidden = true;
+      this.hintTimer = null;
+    }, 4200);
+  }
+
+  private hideHint(): void {
+    if (this.hintTimer !== null) window.clearTimeout(this.hintTimer);
+    this.hintTimer = null;
+    this.hint.hidden = true;
   }
 
   private clearFinish(): void {
@@ -421,6 +472,21 @@ export class Hud {
     this.goButton.disabled = Boolean(meta.pendingPrize);
     this.goButton.textContent = meta.pendingPrize ? '先处理战利品' : '出发';
   }
+}
+
+function chevron(dir: 'left' | 'right'): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', dir === 'left' ? 'M14.5 5.5 8 12l6.5 6.5' : 'M9.5 5.5 16 12l-6.5 6.5');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '2.6');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  return svg;
 }
 
 function clearPops(pops: readonly HTMLElement[]): void {
