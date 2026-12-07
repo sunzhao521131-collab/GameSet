@@ -1,0 +1,30 @@
+# 玩家的蛇头：圆角方块 + 一对鼓在头顶前缘的眼睛 + 眼里的一点高光。
+# 蛇头边长 = 1，底面在 z=0，正面朝 -Y（导出后正面是 +Z）。
+# 名叫 shell 的部件在游戏里按数值换色（MergeSnake.applyHeadModel），其它部件颜色固定。
+
+shell = box(1, 1, 1, z0=0)
+  | bevel(all, 0.17, segs=3)
+  | mat("shell", color=hex("#4fd1a5"), roughness=0.42, metallic=0.0)
+
+# 眼白：大半个埋在壳里，露出头顶一截
+eye_l = sphere(0.145, segs=16)
+  | move(-0.235, -0.3, 0.94)
+  | mat("eye_white", color=hex("#ffffff"), roughness=0.3, metallic=0.0)
+eye_r = sphere(0.145, segs=16)
+  | move(0.235, -0.3, 0.94)
+  | mat("eye_white", color=hex("#ffffff"), roughness=0.3, metallic=0.0)
+
+# 眼珠：偏头顶、略靠前。镜头在蛇头后上方，放在正前面的话朝前走时看不见
+pupil_l = sphere(0.075, segs=12)
+  | move(-0.235, -0.35, 1.02)
+  | mat("pupil", color=hex("#1b2a3a"), roughness=0.25, metallic=0.0)
+pupil_r = sphere(0.075, segs=12)
+  | move(0.235, -0.35, 1.02)
+  | mat("pupil", color=hex("#1b2a3a"), roughness=0.25, metallic=0.0)
+
+glint_l = sphere(0.024, segs=8)
+  | move(-0.265, -0.37, 1.07)
+  | mat("glint", color=hex("#ffffff"), roughness=0.1, metallic=0.0)
+glint_r = sphere(0.024, segs=8)
+  | move(0.205, -0.37, 1.07)
+  | mat("glint", color=hex("#ffffff"), roughness=0.1, metallic=0.0)

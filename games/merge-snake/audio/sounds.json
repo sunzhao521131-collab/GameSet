@@ -1,0 +1,14 @@
+{
+  "format": "ogg,mp3",
+  "sounds": [
+    { "name": "eat", "sound": "pop/bubble", "n": 3 },
+    { "name": "merge", "sound": "pop/pluck", "n": 1 },
+    { "name": "power-up", "sound": "level_up/fanfare", "n": 1 },
+    { "name": "kill", "sound": "cork/pop", "n": 1 },
+    { "name": "cut", "sound": "scissors/snip", "n": 1 },
+    { "name": "death", "sound": "fall/air", "n": 1 },
+    { "name": "win", "sound": "win/fanfare", "n": 1 },
+    { "name": "sprint", "sound": "whoosh/airy", "n": 1 },
+    { "name": "ambient", "want": "a seamless loop of a soft warm ambient music pad, calm and quiet, about 4 seconds", "loop": true }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "format": "ogg,mp3",
+  "sounds": [
+    { "name": "burn", "sound": "fire/whoosh", "n": 1 },
+    { "name": "chest", "sound": "chest/open", "n": 1 },
+    { "name": "magnet", "sound": "pro_logo_sting/zap_bloom", "n": 1 },
+    { "name": "unlock", "sound": "secret/reveal", "n": 1 },
+    { "name": "lava", "sound": "fire/large", "loop": true }
+  ]
+}

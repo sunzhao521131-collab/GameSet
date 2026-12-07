@@ -1,0 +1,229 @@
+{
+ "theme": null,
+ "format": "ogg",
+ "formats": [
+  "ogg",
+  "mp3"
+ ],
+ "sounds": [
+  {
+   "name": "eat_1",
+   "file": "eat_1.mp3",
+   "files": [
+    "eat_1.mp3"
+   ],
+   "sound": "pop/bubble",
+   "dur_s": 0.319,
+   "lufs_max": -18.4,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "eat_2",
+   "file": "eat_2.mp3",
+   "files": [
+    "eat_2.mp3"
+   ],
+   "sound": "pop/bubble",
+   "dur_s": 0.308,
+   "lufs_max": -18.2,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "eat_3",
+   "file": "eat_3.mp3",
+   "files": [
+    "eat_3.mp3"
+   ],
+   "sound": "pop/bubble",
+   "dur_s": 0.318,
+   "lufs_max": -18.2,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "merge",
+   "file": "merge.mp3",
+   "files": [
+    "merge.mp3"
+   ],
+   "sound": "pop/pluck",
+   "dur_s": 0.287,
+   "lufs_max": -17.8,
+   "loop": false,
+   "ok": true,
+   "pitch": "A5"
+  },
+  {
+   "name": "power-up",
+   "file": "power-up.mp3",
+   "files": [
+    "power-up.mp3"
+   ],
+   "sound": "level_up/fanfare",
+   "dur_s": 2.599,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "G5"
+  },
+  {
+   "name": "kill",
+   "file": "kill.mp3",
+   "files": [
+    "kill.mp3"
+   ],
+   "sound": "cork/pop",
+   "dur_s": 0.512,
+   "lufs_max": -17.2,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "cut",
+   "file": "cut.mp3",
+   "files": [
+    "cut.mp3"
+   ],
+   "sound": "scissors/snip",
+   "dur_s": 0.424,
+   "lufs_max": -14.1,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "death",
+   "file": "death.mp3",
+   "files": [
+    "death.mp3"
+   ],
+   "sound": "fall/air",
+   "dur_s": 1.912,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 2,
+    "of": 5,
+    "recording": "recording 2 of 5"
+   }
+  },
+  {
+   "name": "win",
+   "file": "win.mp3",
+   "files": [
+    "win.mp3"
+   ],
+   "sound": "win/fanfare",
+   "dur_s": 2.902,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "C5"
+  },
+  {
+   "name": "sprint",
+   "file": "sprint.mp3",
+   "files": [
+    "sprint.mp3"
+   ],
+   "sound": "whoosh/airy",
+   "dur_s": 3.024,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 2,
+    "of": 4,
+    "recording": "recording 2 of 4"
+   }
+  },
+  {
+   "name": "ambient",
+   "file": "ambient.ogg",
+   "files": [
+    "ambient.ogg",
+    "ambient.flac"
+   ],
+   "sound": "bed/warm",
+   "dur_s": 5.959,
+   "lufs_max": -24.0,
+   "loop": true,
+   "ok": true,
+   "pitch": "F3"
+  },
+  {
+   "name": "burn",
+   "file": "burn.mp3",
+   "files": [
+    "burn.mp3"
+   ],
+   "sound": "fire/whoosh",
+   "dur_s": 1.728,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 2,
+    "of": 3,
+    "recording": "recording 2 of 3"
+   }
+  },
+  {
+   "name": "chest",
+   "file": "chest.mp3",
+   "files": [
+    "chest.mp3"
+   ],
+   "sound": "chest/open",
+   "dur_s": 1.394,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "magnet",
+   "file": "magnet.mp3",
+   "files": [
+    "magnet.mp3"
+   ],
+   "sound": "pro_logo_sting/zap_bloom",
+   "dur_s": 0.939,
+   "lufs_max": -14.7,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "unlock",
+   "file": "unlock.mp3",
+   "files": [
+    "unlock.mp3"
+   ],
+   "sound": "secret/reveal",
+   "dur_s": 1.957,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "A5"
+  },
+  {
+   "name": "lava",
+   "file": "lava.ogg",
+   "files": [
+    "lava.ogg",
+    "lava.flac"
+   ],
+   "sound": "fire/large",
+   "dur_s": 12.0,
+   "lufs_max": -30.0,
+   "loop": true,
+   "ok": true
+  }
+ ],
+ "spec": [
+  "sounds.json",
+  "sounds-modes.json"
+ ],
+ "note": "one-shots are mp3; the two loops (ambient, lava) are ogg + flac; lava.flac is mono 16-bit"
+}

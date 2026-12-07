@@ -1,0 +1,800 @@
+/* 翻倍贪吃蛇的界面：分数和排行榜、冲刺按钮、拖动摇杆、胜利横幅 */
+
+/* 画布后面的一层：放冲刺按钮、摇杆、横幅。排在外壳的面板下面，平时不拦指针 */
+.ms-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* ---------- 左边：总分、最高分、事件提示；右边：排行榜 ---------- */
+
+.ms-hud {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 没开局时整块不显示：开始面板上已经有最高分了 */
+.ms-hud:not(.is-live) {
+  display: none;
+}
+
+.ms-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ms-score {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #fff;
+  text-shadow: 0 2px 10px rgba(8, 34, 46, 0.6);
+}
+
+.ms-score small {
+  font-size: 12px;
+  font-weight: 600;
+  color: #eaf8f4;
+}
+
+.ms-score-value {
+  font-size: 40px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transition: color 0.12s ease-out, transform 0.12s ease-out;
+}
+
+/* 被咬尾、总分掉了 */
+.ms-score.is-drop .ms-score-value {
+  color: #ff6b7a;
+  transform: scale(1.12);
+}
+
+.ms-best {
+  font-size: 12px;
+  color: #f0fffb;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 6px rgba(8, 34, 46, 0.6);
+}
+
+.ms-toasts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.ms-toast {
+  align-self: flex-start;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(9, 28, 46, 0.8);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  animation: ms-toast 2.2s ease-out both;
+}
+
+.ms-toast.is-bad {
+  color: #ffd0d5;
+}
+
+.ms-toast.is-gold {
+  color: #ffe38a;
+}
+
+@keyframes ms-toast {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+  10%,
+  78% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.ms-board {
+  width: 190px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(9, 28, 46, 0.74);
+  color: #fff;
+  font-size: 13px;
+  list-style: none;
+  backdrop-filter: blur(4px);
+}
+
+.ms-board-title {
+  margin-bottom: 4px;
+  color: #bfe9ef;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.ms-row {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 4px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.ms-row[hidden],
+.ms-gap[hidden] {
+  display: none;
+}
+
+.ms-rank {
+  color: #bfe9ef;
+  font-weight: 700;
+  text-align: right;
+}
+
+.ms-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-val {
+  font-weight: 700;
+}
+
+.ms-row.is-me {
+  background: rgba(124, 140, 255, 0.34);
+}
+
+/* 能吃掉玩家的蛇：名字前面一个红点 */
+.ms-row.is-danger .ms-name::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #ff4d5e;
+  vertical-align: 1px;
+}
+
+.ms-gap {
+  padding: 1px 0 3px;
+  color: #8fb6c4;
+  line-height: 1;
+  text-align: center;
+}
+
+/* ---------- 冲刺按钮：外圈是体力环 ---------- */
+
+.ms-sprint {
+  --stamina: 1;
+  position: absolute;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  display: none;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  place-items: center;
+  background: conic-gradient(#ffd23f calc(var(--stamina) * 360deg), rgba(255, 255, 255, 0.24) 0);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ms-sprint.is-live {
+  display: grid;
+}
+
+/* 内圈 */
+.ms-sprint::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffab4a, #f0741f);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.4),
+    0 4px 12px rgba(8, 34, 46, 0.35);
+}
+
+.ms-sprint:active::before {
+  filter: brightness(1.12);
+}
+
+/* 体力不够、按不出来 */
+.ms-sprint.is-empty::before {
+  background: linear-gradient(180deg, #a9bcc7, #7f93a1);
+}
+
+.ms-sprint-icon {
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  height: 30px;
+}
+
+.ms-sprint-icon::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  clip-path: polygon(58% 0, 18% 58%, 46% 58%, 40% 100%, 82% 40%, 52% 40%);
+}
+
+.ms-sprint-label {
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #fff;
+  color: #16324a;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+/* 触屏：按钮挪到左下角（右手拖动、左手按），不显示键盘提示 */
+@media (hover: none) and (pointer: coarse) {
+  .ms-sprint {
+    right: auto;
+    left: calc(16px + env(safe-area-inset-left));
+  }
+
+  .ms-sprint-label {
+    display: none;
+  }
+}
+
+/* ---------- 拖动摇杆 ---------- */
+
+.ms-stick {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  border: 3px solid rgba(255, 255, 255, 0.6);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.ms-stick[hidden] {
+  display: none;
+}
+
+.ms-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 2px 8px rgba(8, 34, 46, 0.3);
+}
+
+/* ---------- 胜利横幅 ---------- */
+
+.ms-banner {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  color: #ffe38a;
+  font-size: 64px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  white-space: nowrap;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 6px #16324a;
+  text-shadow:
+    0 4px 0 #b8641a,
+    0 0 28px rgba(255, 210, 63, 0.75);
+  transform: translate(-50%, -50%);
+  animation: ms-banner 0.5s ease-out both;
+}
+
+.ms-banner[hidden] {
+  display: none;
+}
+
+/* 输了的原因：白字红边，压在橙色的熔岩上也看得清 */
+.ms-banner.is-loss {
+  color: #fff;
+  -webkit-text-stroke-color: #7a1020;
+  text-shadow:
+    0 4px 0 #4a0810,
+    0 0 28px rgba(255, 60, 40, 0.55);
+}
+
+@keyframes ms-banner {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* ---------- 安全区：刘海屏 / 横屏圆角。只覆盖本游戏页面，不改共享外壳 ---------- */
+
+#app .gs-topbar {
+  padding-top: calc(12px + env(safe-area-inset-top));
+  padding-right: calc(16px + env(safe-area-inset-right));
+  padding-left: calc(16px + env(safe-area-inset-left));
+}
+
+#app .gs-hud {
+  top: calc(76px + env(safe-area-inset-top));
+  left: calc(16px + env(safe-area-inset-left));
+  right: calc(16px + env(safe-area-inset-right));
+}
+
+#app .gs-modal {
+  padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+}
+
+/* 共享面板默认是 content-box，手机上会溢出屏幕 */
+#app .gs-panel {
+  box-sizing: border-box;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+/* 手机上返回和暂停都要有 44×44 的触控目标（桌面保持外壳原来的大小） */
+@media (hover: none) and (pointer: coarse) {
+  #app .gs-back,
+  #app .gs-pause {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ---------- 窄屏（手机竖屏）---------- */
+
+@media (max-width: 480px), (max-aspect-ratio: 1/1) {
+  .ms-board {
+    width: 136px;
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+
+  .ms-row {
+    grid-template-columns: 12px 1fr auto;
+    gap: 4px;
+    padding: 1px 3px;
+  }
+
+  .ms-score-value {
+    font-size: 28px;
+  }
+
+  .ms-score small {
+    font-size: 11px;
+  }
+
+  .ms-best,
+  .ms-toast {
+    font-size: 11px;
+  }
+
+  .ms-banner {
+    font-size: 40px;
+    letter-spacing: 2px;
+    -webkit-text-stroke-width: 4px;
+  }
+}
+
+/* ---------- 矮屏（手机横屏）---------- */
+
+@media (max-height: 480px) {
+  #app .gs-topbar {
+    padding-top: calc(8px + env(safe-area-inset-top));
+    padding-bottom: 8px;
+  }
+
+  #app .gs-hud {
+    top: calc(64px + env(safe-area-inset-top));
+  }
+
+  #app .gs-panel {
+    padding: 18px 20px 16px;
+  }
+
+  #app .gs-panel h2 {
+    font-size: 22px;
+  }
+
+  #app .gs-panel p {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  #app .gs-actions {
+    margin-top: 12px;
+  }
+
+  #app .gs-primary,
+  #app .gs-secondary {
+    min-width: 120px;
+    padding: 10px 18px;
+    font-size: 15px;
+  }
+
+  .ms-score-value {
+    font-size: 26px;
+  }
+
+  .ms-board {
+    width: 160px;
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+
+  .ms-banner {
+    top: 38%;
+    font-size: 40px;
+    -webkit-text-stroke-width: 4px;
+  }
+}
+
+/* ---------- 目标行：每个模式要干什么、到哪了 ---------- */
+
+.ms-goal {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(9, 28, 46, 0.74);
+  color: #eaf8f4;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ms-goal[hidden] {
+  display: none;
+}
+
+/* 熔岩在涨 */
+.ms-goal.is-warn {
+  background: rgba(156, 32, 40, 0.86);
+  color: #ffe0e3;
+}
+
+/* 出口开了 */
+.ms-goal.is-go {
+  background: rgba(18, 112, 82, 0.86);
+  color: #dcffef;
+}
+
+/* ---------- 熔岩热浪：贴近熔岩时四边发红，--heat 0–1 ---------- */
+
+.ms-heat {
+  --heat: 0;
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(255, 72, 20, 0.62) 100%);
+  opacity: var(--heat);
+  transition: opacity 0.15s linear;
+}
+
+/* ---------- 屏幕边缘的指向箭头：金色指安全区，绿色指出口 ---------- */
+
+.ms-arrow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  filter: drop-shadow(0 2px 6px rgba(8, 34, 46, 0.65));
+  animation: ms-arrow 0.9s ease-in-out infinite alternate;
+}
+
+.ms-arrow[hidden] {
+  display: none;
+}
+
+.ms-arrow::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: -14px;
+  border-top: 14px solid transparent;
+  border-bottom: 14px solid transparent;
+  border-left: 26px solid #ffd23f;
+}
+
+.ms-arrow::after {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: -7px;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  border-left: 14px solid #b8641a;
+}
+
+.ms-arrow.is-exit::before {
+  border-left-color: #7fe7c8;
+}
+
+.ms-arrow.is-exit::after {
+  border-left-color: #0e7a63;
+}
+
+@keyframes ms-arrow {
+  from {
+    margin-left: -3px;
+  }
+  to {
+    margin-left: 3px;
+  }
+}
+
+/* ---------- 模式选择页：三张大卡片。盖在画面中央，顶栏的返回 / 暂停还在它上面 ---------- */
+
+.ms-menu {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+  background: rgba(5, 10, 24, 0.5);
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ms-menu[hidden] {
+  display: none;
+}
+
+.ms-menu-card {
+  box-sizing: border-box;
+  width: min(360px, 100%);
+  max-height: 100%;
+  padding: 18px 16px 14px;
+  overflow-y: auto;
+  border: 1px solid var(--gs-border, rgba(255, 255, 255, 0.08));
+  border-radius: 20px;
+  background: var(--gs-panel, rgba(13, 18, 38, 0.9));
+  color: var(--gs-fg, #fff);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+
+.ms-menu-card h2 {
+  margin: 0 0 12px;
+  font-size: 22px;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+
+.ms-mode {
+  --mode-color: #4fd1a5;
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 76px;
+  margin: 0 0 10px;
+  padding: 10px 12px 10px 16px;
+  border: 0;
+  border-left: 6px solid var(--mode-color);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--gs-fg, #fff);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s ease-out, transform 0.12s ease-out;
+}
+
+.ms-mode-lava {
+  --mode-color: #ff7a1a;
+}
+
+.ms-mode-maze {
+  --mode-color: #f3e9cf;
+}
+
+.ms-mode b {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.ms-mode span {
+  grid-column: 1;
+  grid-row: 2;
+  color: #bfe9ef;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* 键盘提示：右上角一个小键帽 */
+.ms-mode kbd {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  min-width: 26px;
+  padding: 3px 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-bottom-width: 3px;
+  border-radius: 7px;
+  background: rgba(9, 28, 46, 0.8);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ms-mode em {
+  position: absolute;
+  right: 48px;
+  top: 7px;
+  color: #ffe38a;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.ms-mode em[hidden] {
+  display: none;
+}
+
+.ms-mode:hover,
+.ms-mode:focus-visible {
+  background: rgba(255, 255, 255, 0.15);
+  outline: none;
+  transform: translateY(-1px);
+}
+
+.ms-mode:focus-visible {
+  box-shadow: 0 0 0 3px var(--mode-color);
+}
+
+.ms-mode:active {
+  transform: translateY(1px);
+}
+
+.ms-menu-hint {
+  margin: 2px 0 0;
+  color: #8fb6c4;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* 触屏上不显示键盘提示，省出地方给文字 */
+@media (hover: none) and (pointer: coarse) {
+  .ms-mode kbd {
+    display: none;
+  }
+
+  .ms-mode em {
+    right: 10px;
+  }
+}
+
+@media (max-width: 480px), (max-aspect-ratio: 1/1) {
+  .ms-goal,
+  .ms-menu-hint {
+    font-size: 11px;
+  }
+
+  .ms-menu-card {
+    padding: 16px 12px 12px;
+  }
+
+  .ms-mode {
+    padding-left: 13px;
+  }
+
+  .ms-mode b {
+    font-size: 18px;
+  }
+
+  .ms-mode span {
+    font-size: 12px;
+  }
+}
+
+/* 矮屏（手机横屏）：三张卡片横排 */
+@media (max-height: 480px) {
+  .ms-goal {
+    padding: 2px 8px;
+  }
+
+  .ms-menu-card {
+    width: min(720px, 100%);
+    padding: 12px 14px 10px;
+  }
+
+  .ms-menu-card h2 {
+    margin-bottom: 8px;
+    font-size: 17px;
+  }
+
+  .ms-modes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+
+  .ms-mode {
+    min-height: 70px;
+    margin: 0;
+    padding: 8px 8px 8px 12px;
+  }
+
+  .ms-mode b {
+    font-size: 17px;
+  }
+
+  .ms-mode span {
+    font-size: 12px;
+  }
+
+  .ms-menu-hint {
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-toast,
+  .ms-banner {
+    animation-duration: 0.01ms;
+  }
+
+  .ms-arrow {
+    animation: none;
+  }
+
+  .ms-mode {
+    transition: none;
+  }
+}
