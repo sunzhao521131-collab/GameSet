@@ -77,7 +77,11 @@ export class Track {
 
     // ---------- 灯光 ----------
     this.group.add(new THREE.HemisphereLight(0xffd6b0, 0x4a2a3a, 1.35));
-    scene.add(new THREE.AmbientLight(0xffffff, 0.18));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.24));
+    // 补光：从太阳的反方向压低阴影，让车漆、轮辐和侧裙在车尾视角也能看清
+    const fillLight = new THREE.DirectionalLight(0xffc9b8, 0.55);
+    fillLight.position.set(-38, 30, -34);
+    scene.add(fillLight);
     this.sunLight = new THREE.DirectionalLight(0xffd2a0, 2.1);
     this.sunLight.position.set(40, 60, 40);
     this.sunLight.castShadow = true;

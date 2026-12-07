@@ -27,7 +27,10 @@ export class CarFactory {
       const scenes = await Promise.all(
         MODEL_FILES.map((name) => loader.loadAsync(new URL(`./models/out/${name}.glb`, import.meta.url).href)),
       );
-      MODEL_FILES.forEach((name, index) => this.templates.set(name, scenes[index].scene));
+      MODEL_FILES.forEach((name, index) => {
+        this.prepareTemplate(scenes[index].scene);
+        this.templates.set(name, scenes[index].scene);
+      });
       this.loaded = true;
     } catch (error) {
       console.warn('[gt-fortune] 车模加载失败，使用代码几何替身', error);
@@ -82,6 +85,36 @@ export class CarFactory {
       if (node instanceof THREE.Mesh) node.castShadow = true;
     });
     return { group, wheels };
+  }
+
+  /** 把车轮几何平移到自己的轮心，节点位置补回原坐标，这样 rotation.x 才是原地转 */
+  private prepareTemplate(root: THREE.Object3D): void {
+    const center = new THREE.Vector3();
+    root.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      if (/^(wheel|rim)_/.test(node.name.toLowerCase())) {
+        node.geometry.computeBoundingBox();
+        const box = node.geometry.boundingBox;
+        if (box) {
+          box.getCenter(center);
+          node.geometry.translate(-center.x, -center.y, -center.z);
+          node.geometry.computeBoundingSphere();
+          node.position.copy(center);
+        }
+      }
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      for (const material of materials) {
+        if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+        const name = material.name.toLowerCase();
+        if (name.includes('lamp')) {
+          material.emissive.setHex(0xfff2d8);
+          material.emissiveIntensity = 0.55;
+        } else if (name.includes('tail')) {
+          material.emissive.setHex(0xff1a2a);
+          material.emissiveIntensity = 0.7;
+        }
+      }
+    });
   }
 
   dispose(): void {

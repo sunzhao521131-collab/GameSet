@@ -147,6 +147,7 @@ loading → garage（选车/升级/战利品）
 - 镜头：跑酷时第三人称追尾（车在画面下方 1/3），视场随速度 60→68；车库/终点时环绕转盘，缓慢旋转。
 - 模型清单：
   - Forma：`car_hatch`（旧车）、`car_coupe`、`car_super`、`car_hyper`、`traffic_van`、`traffic_truck`；
+  - 每辆车都带轮拱、低扁平比轮胎、五/六辐轮毂、刹车盘、灯组、后视镜、侧裙、尾翼或鸭尾、扩散器；厢车/重卡另有风挡、侧窗、货箱门缝和六轮；
   - 代码几何：门框/门牌、钞票捆、转盘、终点拱门、护栏、仙人掌、岩石、远山、路牌。
 - 音效清单（Earshot 一次 spec 生成）：
   - 循环：`engine`（ogg + flac 兜底）；
@@ -240,5 +241,6 @@ loading → garage（选车/升级/战利品）
 - 2026-12-07：桌面 1280×720 完整一局（车库 → 跑酷 → 终点 → 外壳结算 → 再来一局 → 战利品出售/收藏）通过；暂停/继续、暂停面板重开、连续重开 3 次通过，控制台 0 报错。
 - 2026-12-07：手机竖屏 390×844 完整一局（触摸拖动转向、终点、结算、车库）通过；横屏 844×390 的开局、跑酷、车库布局通过。
 - 2026-12-07：`npm run typecheck`、`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- gt-fortune --build`（桌面/竖屏/横屏三视口）、`npm run check:game -- gt-fortune --gate G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check` 全部通过。
+- 2026-12-07：车模重做：6 个 Forma 模型改为 loft 曲面车身，新增轮拱、低扁平比轮胎、五/六辐轮毂、刹车盘、灯组、后视镜、侧裙、尾翼/鸭尾、扩散器、货箱门缝；修正车轮几何轴心（原来绕车身原点公转）；车漆、轮毂、玻璃新增黄昏环境反射，并加了一盏补光。桌面/竖屏/横屏的车库与跑酷重新截图复验，终点结算与“再来一局”通过，0 控制台报错。
 - 2026-12-07：已推送 `main`（`135a538`）并由 Actions 部署；线上 <https://sunzhao521131-collab.github.io/GameSet/games/gt-fortune/> 用独立无头 Chrome 复验桌面/手机开局与跑酷，0 控制台报错/404；首页卡片和缩略图正常。
 - 未验证：真机触控手感、iOS Safari 实际音频、低端手机帧率；无头浏览器的触摸和音频只是模拟。

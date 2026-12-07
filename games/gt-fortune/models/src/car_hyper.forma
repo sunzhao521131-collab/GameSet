@@ -1,136 +1,265 @@
-# 终极超跑：极低车身、长楔形、巨大尾翼，车头朝 +Y，Z 朝上。
+# 终极超跑：极低车身、长楔形、玻璃座舱、巨大尾翼，车头朝 +Y，Z 朝上。
+# 材质名 paint / glass / trim / tire / rim / neon / tail / lamp 会被游戏识别。
 
-body = box(2.04, 4.6, 0.32, z0=0.24)
-  | bevel(all, 0.12, segs=3)
-  | mat("paint", color=hex("#111318"), metallic=0.7, roughness=0.2)
+def pxy(hw=1.0, lf=2.0, lr=2.0, np=0.0, nt=0.0, oy=0.0, i=0, n=48) = (hw * (cos(2*pi*i/n) / (abs(cos(2*pi*i/n)) + 0.000001)) * sqrt(abs(cos(2*pi*i/n))) * (1 - np * (((sin(2*pi*i/n)+abs(sin(2*pi*i/n)))/2) * ((sin(2*pi*i/n)+abs(sin(2*pi*i/n)))/2))) * (1 - nt * (((abs(sin(2*pi*i/n))-sin(2*pi*i/n))/2) * ((abs(sin(2*pi*i/n))-sin(2*pi*i/n))/2))), oy + ((lf+lr)/2) * ((sin(2*pi*i/n) / (abs(sin(2*pi*i/n)) + 0.000001)) * sqrt(sqrt(abs(sin(2*pi*i/n))))) + ((lf-lr)/2) * sqrt(sqrt(abs(sin(2*pi*i/n)))))
 
-nose = box(1.9, 1.7, 0.16, z0=0.24)
-  | bevel(all, 0.08, segs=2)
-  | move(0, 1.62, 0)
-  | mat("paint", color=hex("#111318"), metallic=0.7, roughness=0.2)
+def plan(hw=1.0, lf=2.0, lr=2.0, np=0.0, nt=0.0, oy=0.0, n=48) = [pxy(hw, lf, lr, np, nt, oy, i, n) for i in range(n)]
 
-cabin = box(1.36, 1.8, 0.34, z0=0.54)
-  | inset(top, 0.38, 0)
-  | move(0, 0.02, 0)
-  | mat("glass", color=hex("#060c12"), metallic=0.5, roughness=0.08)
+body = loft([(0.22, plan(0.76, 2.04, 1.94, 0.10, 0.07)), (0.3, plan(0.98, 2.2, 2.08, 0.04, 0.03)), (0.42, plan(1.05, 2.26, 2.16)), (0.58, plan(1.06, 2.3, 2.2)), (0.72, plan(1.03, 2.24, 2.12, 0.05, 0.03)), (0.8, plan(0.96, 2.12, 2.0, 0.12, 0.05)), (0.84, plan(0.86, 1.98, 1.86, 0.18, 0.08))], segs=32)
+  | cut(cyl(0.43, 0.66, segs=24, axis=x), at=[(0.9, 1.5, 0.39), (-0.9, 1.5, 0.39), (0.9, -1.42, 0.39), (-0.9, -1.42, 0.39)])
+  | cut(box(3.2, 5.0, 1.0) | rot(-6.3, 0, 0) | move(0, 0.1, 1.35))
+  | mat("paint", color=hex("#111318"), metallic=0.75, roughness=0.18)
 
-canopy = sphere(0.5)
-  | scale(1.2, 1.7, 0.5)
-  | move(0, -0.05, 0.62)
-  | mat("glass", color=hex("#060c12"), metallic=0.5, roughness=0.08)
+cabin = loft([(0.78, plan(0.8, 0.82, 1.34, 0.0, 0.0, -0.3)), (0.92, plan(0.74, 0.5, 1.18, 0.0, 0.0, -0.4)), (1.04, plan(0.62, 0.2, 0.96, 0.0, 0.0, -0.52)), (1.13, plan(0.46, 0.06, 0.74, 0.0, 0.0, -0.6))], segs=32)
+  | mat("glass", color=hex("#060c12"), metallic=0.55, roughness=0.06)
 
-hood = box(1.7, 1.7, 0.04, z0=0.54)
-  | move(0, 1.42, 0)
-  | mat("paint", color=hex("#111318"), metallic=0.7, roughness=0.2)
+roof = loft([(1.1, plan(0.52, 0.24, 0.82, 0.0, 0.0, -0.57)), (1.16, plan(0.46, 0.14, 0.71, 0.0, 0.0, -0.6)), (1.2, plan(0.34, 0.05, 0.54, 0.0, 0.0, -0.63))], segs=28)
+  | mat("paint", color=hex("#111318"), metallic=0.75, roughness=0.18)
 
-intake = box(1.12, 0.46, 0.1)
-  | move(0, 2.26, 0.3)
+# 车顶进气口
+roof_scoop = box(0.34, 0.5, 0.09, z0=0.86)
+  | bevel(all, 0.03, segs=1)
+  | move(0, -1.1, 0)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-splitter = box(2.0, 0.38, 0.05)
-  | move(0, 2.44, 0.14)
+# 前脸
+splitter = box(1.5, 0.44, 0.05, z0=0.18)
+  | bevel(all, 0.02, segs=1)
+  | move(0, 2.1, 0)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-diffuser = box(1.86, 0.5, 0.14)
-  | move(0, -2.22, 0.18)
+grille = box(0.86, 0.1, 0.14, z0=0.26)
+  | bevel(all, 0.03, segs=1)
+  | move(0, 2.26, 0)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-headlights = box(0.5, 0.1, 0.07, at=[(0.62, 2.26, 0.42), (-0.62, 2.26, 0.42)])
-  | mat("lamp", color=hex("#f0fdff"), metallic=0.0, roughness=0.18)
-
-taillight = box(1.5, 0.08, 0.07)
-  | move(0, -2.3, 0.5)
-  | mat("tail", color=hex("#ff1f3d"), metallic=0.0, roughness=0.28)
-
-side_intake_l = box(0.12, 1.6, 0.18)
-  | move(-1.0, -0.5, 0.38)
+intake_l = box(0.3, 0.16, 0.13, z0=0.23)
+  | move(-0.74, 1.98, 0)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-side_intake_r = box(0.12, 1.6, 0.18)
-  | move(1.0, -0.5, 0.38)
+intake_r = box(0.3, 0.16, 0.13, z0=0.23)
+  | move(0.74, 1.98, 0)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-neon_l = box(0.04, 2.6, 0.04)
-  | move(-1.02, -0.15, 0.4)
-  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.4)
-
-neon_r = box(0.04, 2.6, 0.04)
-  | move(1.02, -0.15, 0.4)
-  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.4)
-
-mirror_l = box(0.16, 0.1, 0.06)
-  | move(-1.02, 0.5, 0.7)
+canard_l = box(0.18, 0.28, 0.03)
+  | move(-0.86, 2.0, 0.33)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-mirror_r = box(0.16, 0.1, 0.06)
-  | move(1.02, 0.5, 0.7)
+canard_r = box(0.18, 0.28, 0.03)
+  | move(0.86, 2.0, 0.33)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-wing = box(2.14, 0.42, 0.06)
-  | bevel(all, 0.04, segs=1)
-  | move(0, -2.16, 1.14)
-  | mat("paint", color=hex("#111318"), metallic=0.7, roughness=0.2)
+headlight_l = box(0.32, 0.06, 0.075)
+  | rot(0, 0, 8)
+  | move(-0.52, 2.24, 0.6)
+  | mat("lamp", color=hex("#f0fdff"), metallic=0.0, roughness=0.14)
 
-wing_end_l = box(0.06, 0.5, 0.24)
-  | move(-1.08, -2.16, 1.06)
+headlight_r = box(0.32, 0.06, 0.075)
+  | rot(0, 0, -8)
+  | move(0.52, 2.24, 0.6)
+  | mat("lamp", color=hex("#f0fdff"), metallic=0.0, roughness=0.14)
+
+drl_l = box(0.26, 0.035, 0.03)
+  | rot(0, 0, 8)
+  | move(-0.52, 2.22, 0.52)
+  | mat("lamp", color=hex("#bfefff"), metallic=0.0, roughness=0.3)
+
+drl_r = box(0.26, 0.035, 0.03)
+  | rot(0, 0, -8)
+  | move(0.52, 2.22, 0.52)
+  | mat("lamp", color=hex("#bfefff"), metallic=0.0, roughness=0.3)
+
+# 侧面
+skirt_l = box(0.06, 1.6, 0.09, z0=0.2)
+  | move(-1.0, 0.0, 0)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-wing_end_r = box(0.06, 0.5, 0.24)
-  | move(1.08, -2.16, 1.06)
+skirt_r = box(0.06, 1.6, 0.09, z0=0.2)
+  | move(1.0, 0.0, 0)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-wing_post_l = box(0.08, 0.12, 0.36)
-  | move(-0.64, -2.12, 0.92)
+side_intake_l = box(0.04, 0.92, 0.16)
+  | move(-1.045, -0.7, 0.55)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-wing_post_r = box(0.08, 0.12, 0.36)
-  | move(0.64, -2.12, 0.92)
+side_intake_r = box(0.04, 0.92, 0.16)
+  | move(1.045, -0.7, 0.55)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-exhaust_l = cyl(0.09, 0.24, segs=10, axis=y)
-  | move(-0.3, -2.3, 0.26)
+intake_blade_l = box(0.06, 0.96, 0.04)
+  | move(-1.05, -0.7, 0.65)
+  | mat("paint", color=hex("#111318"), metallic=0.75, roughness=0.18)
+
+intake_blade_r = box(0.06, 0.96, 0.04)
+  | move(1.05, -0.7, 0.65)
+  | mat("paint", color=hex("#111318"), metallic=0.75, roughness=0.18)
+
+mirror_stem_l = box(0.14, 0.05, 0.04)
+  | move(-0.8, 0.42, 0.86)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-exhaust_r = cyl(0.09, 0.24, segs=10, axis=y)
-  | move(0.3, -2.3, 0.26)
+mirror_stem_r = box(0.14, 0.05, 0.04)
+  | move(0.8, 0.42, 0.86)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
-exhaust_tip_l = cyl(0.055, 0.06, segs=10, axis=y)
-  | move(-0.3, -2.44, 0.26)
-  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.4)
+mirror_l = box(0.055, 0.15, 0.08)
+  | move(-0.92, 0.42, 0.9)
+  | mat("paint", color=hex("#111318"), metallic=0.75, roughness=0.18)
 
-exhaust_tip_r = cyl(0.055, 0.06, segs=10, axis=y)
-  | move(0.3, -2.44, 0.26)
-  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.4)
+mirror_r = box(0.055, 0.15, 0.08)
+  | move(0.92, 0.42, 0.9)
+  | mat("paint", color=hex("#111318"), metallic=0.75, roughness=0.18)
 
-wheel_fl = cyl(0.39, 0.32, segs=18, axis=x)
-  | move(-0.92, 1.46, 0.4)
+# 尾部
+taillight = box(1.52, 0.06, 0.07)
+  | move(0, -2.24, 0.64)
+  | mat("tail", color=hex("#ff1f3d"), metallic=0.0, roughness=0.22)
+
+tail_l = box(0.24, 0.08, 0.14)
+  | move(-0.74, -2.2, 0.58)
+  | mat("tail", color=hex("#ff1f3d"), metallic=0.0, roughness=0.22)
+
+tail_r = box(0.24, 0.08, 0.14)
+  | move(0.74, -2.2, 0.58)
+  | mat("tail", color=hex("#ff1f3d"), metallic=0.0, roughness=0.22)
+
+deck_vent_1 = box(0.7, 0.05, 0.03, z0=0.82)
+  | move(0, -1.5, 0)
+  | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
+
+deck_vent_2 = box(0.76, 0.05, 0.03, z0=0.82)
+  | move(0, -1.62, 0)
+  | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
+
+deck_vent_3 = box(0.82, 0.05, 0.03, z0=0.82)
+  | move(0, -1.74, 0)
+  | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
+
+diffuser = box(1.66, 0.42, 0.16, z0=0.17)
+  | bevel(all, 0.02, segs=1)
+  | move(0, -2.08, 0)
+  | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
+
+fin_l = box(0.05, 0.36, 0.16, z0=0.18)
+  | move(-0.6, -2.09, 0)
+  | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
+
+fin_r = box(0.05, 0.36, 0.16, z0=0.18)
+  | move(0.6, -2.09, 0)
+  | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
+
+exhaust_l = pipe(0.075, 0.055, 0.14, segs=12, axis=y)
+  | move(-0.42, -2.24, 0.26)
+  | mat("chrome", color=hex("#b8c0c8"), metallic=1.0, roughness=0.16)
+
+exhaust_l2 = pipe(0.075, 0.055, 0.14, segs=12, axis=y)
+  | move(-0.24, -2.24, 0.26)
+  | mat("chrome", color=hex("#b8c0c8"), metallic=1.0, roughness=0.16)
+
+exhaust_r = pipe(0.075, 0.055, 0.14, segs=12, axis=y)
+  | move(0.24, -2.24, 0.26)
+  | mat("chrome", color=hex("#b8c0c8"), metallic=1.0, roughness=0.16)
+
+exhaust_r2 = pipe(0.075, 0.055, 0.14, segs=12, axis=y)
+  | move(0.42, -2.24, 0.26)
+  | mat("chrome", color=hex("#b8c0c8"), metallic=1.0, roughness=0.16)
+
+# 大尾翼
+wing = box(2.2, 0.44, 0.055, z0=0.98)
+  | bevel(all, 0.024, segs=1)
+  | move(0, -1.98, 0)
+  | mat("paint", color=hex("#111318"), metallic=0.75, roughness=0.18)
+
+wing_end_l = box(0.045, 0.46, 0.22, z0=0.95)
+  | move(-1.08, -1.98, 0)
+  | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
+
+wing_end_r = box(0.045, 0.46, 0.22, z0=0.95)
+  | move(1.08, -1.98, 0)
+  | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
+
+wing_post_l = box(0.07, 0.12, 0.2, z0=0.82)
+  | move(-0.66, -1.98, 0)
+  | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
+
+wing_post_r = box(0.07, 0.12, 0.2, z0=0.82)
+  | move(0.66, -1.98, 0)
+  | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
+
+# 车轮：六辐轮毂
+def starpt(i=0, n=12, ro=0.255, ri=0.06) = ((ro + (ri-ro) * (0.5 - 0.5*cos(pi*i))) * cos(2*pi*i/n), (ro + (ri-ro) * (0.5 - 0.5*cos(pi*i))) * sin(2*pi*i/n))
+def star(n=12, ro=0.255, ri=0.06) = [starpt(i, n, ro, ri) for i in range(n)]
+
+wheel_fl = torus(0.32, 0.06, segs=22)
+  | rot(0, 90, 0)
+  | scale(2.1, 1, 1)
+  | move(-0.92, 1.5, 0.38)
   | mat("tire", color=hex("#0a0a0e"), metallic=0.0, roughness=0.95)
 
-wheel_fr = cyl(0.39, 0.32, segs=18, axis=x)
-  | move(0.92, 1.46, 0.4)
+wheel_fr = torus(0.32, 0.06, segs=22)
+  | rot(0, 90, 0)
+  | scale(2.1, 1, 1)
+  | move(0.92, 1.5, 0.38)
   | mat("tire", color=hex("#0a0a0e"), metallic=0.0, roughness=0.95)
 
-wheel_rl = cyl(0.39, 0.32, segs=18, axis=x)
-  | move(-0.92, -1.46, 0.4)
+wheel_rl = torus(0.32, 0.06, segs=22)
+  | rot(0, 90, 0)
+  | scale(2.1, 1, 1)
+  | move(-0.92, -1.42, 0.38)
   | mat("tire", color=hex("#0a0a0e"), metallic=0.0, roughness=0.95)
 
-wheel_rr = cyl(0.39, 0.32, segs=18, axis=x)
-  | move(0.92, -1.46, 0.4)
+wheel_rr = torus(0.32, 0.06, segs=22)
+  | rot(0, 90, 0)
+  | scale(2.1, 1, 1)
+  | move(0.92, -1.42, 0.38)
   | mat("tire", color=hex("#0a0a0e"), metallic=0.0, roughness=0.95)
 
-rim_fl = cyl(0.22, 0.34, segs=14, axis=x)
-  | move(-0.92, 1.46, 0.4)
-  | mat("rim", color=hex("#d8b25c"), metallic=1.0, roughness=0.16)
+rim_fl = extrude2d(star(), z0=0, z1=0.05)
+  | rot(0, 90, 0)
+  | move(0.085, 0, 0)
+  | add(pipe(0.275, 0.25, 0.1, segs=20, axis=x) | move(0.055, 0, 0))
+  | add(cyl(0.065, 0.08, segs=12, axis=x) | move(0.09, 0, 0))
+  | mirror(x)
+  | move(-0.92, 1.5, 0.38)
+  | mat("rim", color=hex("#d8b25c"), metallic=1.0, roughness=0.14)
 
-rim_fr = cyl(0.22, 0.34, segs=14, axis=x)
-  | move(0.92, 1.46, 0.4)
-  | mat("rim", color=hex("#d8b25c"), metallic=1.0, roughness=0.16)
+rim_fr = extrude2d(star(), z0=0, z1=0.05)
+  | rot(0, 90, 0)
+  | move(0.085, 0, 0)
+  | add(pipe(0.275, 0.25, 0.1, segs=20, axis=x) | move(0.055, 0, 0))
+  | add(cyl(0.065, 0.08, segs=12, axis=x) | move(0.09, 0, 0))
+  | move(0.92, 1.5, 0.38)
+  | mat("rim", color=hex("#d8b25c"), metallic=1.0, roughness=0.14)
 
-rim_rl = cyl(0.22, 0.34, segs=14, axis=x)
-  | move(-0.92, -1.46, 0.4)
-  | mat("rim", color=hex("#d8b25c"), metallic=1.0, roughness=0.16)
+rim_rl = extrude2d(star(), z0=0, z1=0.05)
+  | rot(0, 90, 0)
+  | move(0.085, 0, 0)
+  | add(pipe(0.275, 0.25, 0.1, segs=20, axis=x) | move(0.055, 0, 0))
+  | add(cyl(0.065, 0.08, segs=12, axis=x) | move(0.09, 0, 0))
+  | mirror(x)
+  | move(-0.92, -1.42, 0.38)
+  | mat("rim", color=hex("#d8b25c"), metallic=1.0, roughness=0.14)
 
-rim_rr = cyl(0.22, 0.34, segs=14, axis=x)
-  | move(0.92, -1.46, 0.4)
-  | mat("rim", color=hex("#d8b25c"), metallic=1.0, roughness=0.16)
+rim_rr = extrude2d(star(), z0=0, z1=0.05)
+  | rot(0, 90, 0)
+  | move(0.085, 0, 0)
+  | add(pipe(0.275, 0.25, 0.1, segs=20, axis=x) | move(0.055, 0, 0))
+  | add(cyl(0.065, 0.08, segs=12, axis=x) | move(0.09, 0, 0))
+  | move(0.92, -1.42, 0.38)
+  | mat("rim", color=hex("#d8b25c"), metallic=1.0, roughness=0.14)
+
+brake_fl = cyl(0.155, 0.025, segs=14, axis=x)
+  | move(-0.8, 1.5, 0.38)
+  | mat("steel", color=hex("#9aa4ad"), metallic=0.9, roughness=0.4)
+
+brake_fr = cyl(0.155, 0.025, segs=14, axis=x)
+  | move(0.8, 1.5, 0.38)
+  | mat("steel", color=hex("#9aa4ad"), metallic=0.9, roughness=0.4)
+
+brake_rl = cyl(0.155, 0.025, segs=14, axis=x)
+  | move(-0.8, -1.42, 0.38)
+  | mat("steel", color=hex("#9aa4ad"), metallic=0.9, roughness=0.4)
+
+brake_rr = cyl(0.155, 0.025, segs=14, axis=x)
+  | move(0.8, -1.42, 0.38)
+  | mat("steel", color=hex("#9aa4ad"), metallic=0.9, roughness=0.4)

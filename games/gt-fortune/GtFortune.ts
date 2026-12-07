@@ -70,6 +70,7 @@ export class GtFortune implements GameModule {
   private readonly traffic: TrafficView[] = [];
   private readonly ray = new THREE.Vector3();
   private readonly lookAt = new THREE.Vector3();
+  private envTexture: THREE.Texture | null = null;
 
   private meta: Meta;
   private phase: Phase = 'garage';
@@ -100,6 +101,7 @@ export class GtFortune implements GameModule {
 
     this.track = new Track(this.scene);
     this.scene.add(this.carHolder);
+    this.buildEnvironment();
 
     this.hud = new Hud(ctx.hud);
     this.hud.onPickCar = (id) => this.pickCar(id);
@@ -110,6 +112,39 @@ export class GtFortune implements GameModule {
 
     ctx.on('resize', () => this.frameCamera(0));
     this.frameCamera(0);
+  }
+
+  /** 用黄昏天空生成一张环境贴图，让车漆、轮毂、玻璃有反射和高光 */
+  private buildEnvironment(): void {
+    const envScene = new THREE.Scene();
+    const skyGeometry = new THREE.SphereGeometry(50, 24, 16);
+    const skyMaterial = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x2a1a4a).convertSRGBToLinear() },
+        midColor: { value: new THREE.Color(0xc4506e).convertSRGBToLinear() },
+        botColor: { value: new THREE.Color(0xffb072).convertSRGBToLinear() },
+        sunColor: { value: new THREE.Color(0xffe2b8).convertSRGBToLinear() },
+        sunDir: { value: new THREE.Vector3(0.55, 0.42, -0.72).normalize() },
+      },
+      vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader:
+        'varying vec3 vDir; uniform vec3 topColor; uniform vec3 midColor; uniform vec3 botColor; uniform vec3 sunColor; uniform vec3 sunDir;' +
+        'void main() { vec3 d = normalize(vDir); float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);' +
+        'vec3 c = mix(botColor, midColor, smoothstep(0.0, 0.52, h)); c = mix(c, topColor, smoothstep(0.5, 1.0, h));' +
+        'float sun = pow(clamp(dot(d, sunDir), 0.0, 1.0), 220.0);' +
+        'gl_FragColor = vec4(c + sunColor * sun * 9.0, 1.0); }',
+    });
+    envScene.add(new THREE.Mesh(skyGeometry, skyMaterial));
+    const pmrem = new THREE.PMREMGenerator(this.ctx.renderer);
+    const target = pmrem.fromScene(envScene, 0.03);
+    this.envTexture = target.texture;
+    this.scene.environment = this.envTexture;
+    this.scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+    skyGeometry.dispose();
+    skyMaterial.dispose();
   }
 
   /** 加载车模；失败时使用代码几何替身，游戏照常能玩 */
@@ -195,6 +230,8 @@ export class GtFortune implements GameModule {
     this.hud.dispose();
     this.track.dispose();
     this.carFactory.dispose();
+    this.envTexture?.dispose();
+    this.envTexture = null;
     this.scene.clear();
   }
 
