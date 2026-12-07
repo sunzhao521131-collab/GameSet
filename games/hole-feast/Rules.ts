@@ -11,7 +11,10 @@ export const MATCH_SECONDS = 120;
 export const COUNTDOWN_SECONDS = 2.4;
 /** 开局后这么多秒内黑洞之间不能互吃 */
 export const SAFE_SECONDS = 5;
-/** 开局后这么多秒内 AI 不追玩家。AI 是围着玩家出生的，得给人留一点熟悉操作的时间 */
+/**
+ * 开局后这么多秒内玩家不会被吃：AI 不追它，路过也吞不掉它。
+ * AI 是围着玩家出生的，刚上手的人总在出生广场附近打转，得给一段熟悉操作的时间。
+ */
 export const PLAYER_GRACE_SECONDS = 12;
 /** 被吃的 AI 多少秒后重生，重生后多少秒不能被吃 */
 export const RESPAWN_SECONDS = 5;
@@ -145,6 +148,9 @@ export const BOT_AI = {
   /** 多久想一次（秒）= thinkBase + (1 - 技术) × thinkPerSkill */
   thinkBase: 0.4,
   thinkPerSkill: 0.35,
+  /** AI 连着追玩家最多追这么久，然后歇一会儿再追（追别的 AI 不限）。玩家跑不过大黑洞，不限时的话被盯上就跑不掉 */
+  huntSeconds: 2.5,
+  huntRest: 6,
   /** 找吃的时看多远：街上的东西 / 楼（米） */
   foodRange: 38,
   buildingRange: 60,

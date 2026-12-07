@@ -167,7 +167,8 @@ export class HoleFeast implements GameModule {
       holes: this.holes,
       food: (hole, lastX, lastZ, skip) => this.bestFood(hole, lastX, lastZ, skip),
       blocked: (hole, x, z) => this.buildings.blocked(hole, x, z),
-      canHunt: (hole) => hole !== this.player || this.timeLeft <= MATCH_SECONDS - PLAYER_GRACE_SECONDS,
+      canHunt: (hole) => hole !== this.player || !this.playerShielded(),
+      isPlayer: (hole) => hole === this.player,
     };
 
     this.resetMatch();
@@ -395,12 +396,21 @@ export class HoleFeast implements GameModule {
     hole.z = Math.sign(hole.z) * b * scale;
   }
 
+  /**
+   * 开局头几秒玩家还不会被吃。AI 是围着玩家出生的，刚上手的人总在出生广场附近打转，
+   * 不保护的话不是被追死，而是被去吃同一批小件的 AI 路过顺手吞掉。
+   */
+  private playerShielded(): boolean {
+    return this.timeLeft > MATCH_SECONDS - PLAYER_GRACE_SECONDS;
+  }
+
   /** 黑洞吃黑洞：够大、离得够近、双方都不在保护期 */
   private resolveHoles(): void {
     for (const eater of this.holes) {
       if (!eater.hunting) continue;
       for (const prey of this.holes) {
         if (prey === eater || !prey.hunting) continue;
+        if (prey === this.player && this.playerShielded()) continue;
         if (eater.radius < prey.radius * HOLE_EAT_RATIO) continue;
         const distance = Math.hypot(eater.x - prey.x, eater.z - prey.z);
         if (distance < eater.radius * HOLE_EAT_OVERLAP) {

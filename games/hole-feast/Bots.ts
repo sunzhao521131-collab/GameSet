@@ -8,7 +8,8 @@ import { BOT_AI, HOLE_EAT_RATIO, type BotProfile } from './Rules';
  *
  * 每隔零点几秒想一次「想去哪」：
  * 1. 有能吃我的黑洞靠近 → 跑（「谨慎」越高，跑得越早）
- * 2. 有我能吃的黑洞靠近 → 按「攻击性」追
+ * 2. 有我能吃的黑洞靠近 → 按「攻击性」追。追玩家最多连着追两三秒，然后歇一会儿再追：
+ *    大黑洞比小玩家跑得快，一直追的话被盯上就跑不掉
  * 3. 不然就找吃的：在附近挑一个「分高、离得近、吞得动」的目标走过去；附近没吃的就随机游走
  *
  * 想去的方向不一定走得通，所以每一帧都先探一下前面：快顶上吞不动的楼、或者快下海了，就往左右偏一偏。
@@ -38,6 +39,8 @@ export interface BotWorld {
   blocked(hole: Hole, x: number, z: number): boolean;
   /** 现在能不能追这个黑洞（开局头几秒不追玩家） */
   canHunt(hole: Hole): boolean;
+  /** 这个黑洞是不是玩家 */
+  isPlayer(hole: Hole): boolean;
   /** 场上所有黑洞 */
   readonly holes: readonly Hole[];
 }
@@ -52,6 +55,8 @@ const GIVE_UP_SECONDS = 1.5;
 const SKIP_SECONDS = 8;
 /** 同时最多记几个放下的位置 */
 const SKIP_COUNT = 4;
+/** 两轮追玩家之间隔不到这么久，就算同一阵追击（秒） */
+const HUNT_BREAK = 1.5;
 
 /** 一会儿再说的吃的 */
 interface Skipped {
@@ -84,6 +89,10 @@ interface Bot {
   aimFor: number;
   aimDistance: number;
   chasing: boolean;
+  /** 这一阵追玩家累计追了多久；已经多久没追了（隔久了这一阵才算完）；追累了还要歇多久（追别的 AI 不算） */
+  huntFor: number;
+  huntIdle: number;
+  huntRest: number;
   /** 追不上、先放一放的吃的在哪 */
   skipped: Skipped[];
   /** 上次绕楼是往左还是往右（1 或 -1）：一直绕同一边，免得在楼两边来回摇摆 */
@@ -114,6 +123,9 @@ export class Bots {
         aimFor: 0,
         aimDistance: 0,
         chasing: false,
+        huntFor: 0,
+        huntIdle: 0,
+        huntRest: 0,
         skipped: [],
         side: Math.random() < 0.5 ? 1 : -1,
       });
@@ -135,6 +147,9 @@ export class Bots {
       bot.wanderIn = 0;
       bot.aimFor = 0;
       bot.chasing = false;
+      bot.huntFor = 0;
+      bot.huntIdle = 0;
+      bot.huntRest = 0;
       bot.skipped = [];
     });
   }
@@ -144,6 +159,7 @@ export class Bots {
       if (bot.respawnIn > 0 || bot.hole.dying) continue;
       bot.thinkIn -= dt;
       if (bot.wanderIn > 0) bot.wanderIn -= dt;
+      bot.huntRest = Math.max(0, bot.huntRest - dt);
       if (bot.thinkIn <= 0) {
         const interval = BOT_AI.thinkBase + (1 - bot.profile.skill) * BOT_AI.thinkPerSkill;
         bot.thinkIn = interval;
@@ -208,6 +224,7 @@ export class Bots {
     let huntX = 0;
     let huntZ = 0;
     let hunting = false;
+    let huntIsPlayer = false;
     let nearestPrey = Infinity;
 
     for (const other of world.holes) {
@@ -235,6 +252,7 @@ export class Bots {
         huntX = -dx / distance;
         huntZ = -dz / distance;
         hunting = true;
+        huntIsPlayer = world.isPlayer(other);
       }
     }
 
@@ -245,7 +263,22 @@ export class Bots {
       dirX = fleeX;
       dirZ = fleeZ;
     } else {
-      if (hunting && Math.random() < profile.aggression) {
+      // 追别的 AI 不限时；追玩家最多追一小阵，追累了歇一会儿再追
+      const hunt = hunting && Math.random() < profile.aggression && (!huntIsPlayer || bot.huntRest <= 0);
+      // 每一轮都按攻击性重新决定追不追，所以是追追停停的：停得不久就算同一阵
+      if (huntIsPlayer && bot.huntFor > 0) {
+        bot.huntIdle += interval;
+        if (bot.huntIdle >= HUNT_BREAK) bot.huntFor = 0;
+      }
+      if (hunt && huntIsPlayer) {
+        bot.huntFor += interval;
+        bot.huntIdle = 0;
+        if (bot.huntFor >= BOT_AI.huntSeconds) {
+          bot.huntFor = 0;
+          bot.huntRest = BOT_AI.huntRest;
+        }
+      }
+      if (hunt) {
         dirX = huntX;
         dirZ = huntZ;
       } else {
