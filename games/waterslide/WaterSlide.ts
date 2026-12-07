@@ -1,66 +1,114 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createStat, type Stat } from '@/Overlay';
 import type { GameContext, GameModule } from '@/mountGame';
 import { Sfx } from './Sfx';
-import { TRACK_HALF_WIDTH, WATER_SURFACE, Track } from './Track';
+import { createTrackFrame, Track, type JumpZone, type ShortcutZone, type TrackFrame } from './Track';
+import { SEA_LEVEL, Scenery } from './Scenery';
+import { PATH_STEP, RAMP_LENGTH, type Kicker } from './Path';
+import { RIDE_LIFT, RIM_HEIGHT, RIM_X, surfaceHeight, surfaceSlope } from './Profile';
+import {
+  AIR_GRAVITY,
+  landingVelocity,
+  predictLanding,
+  rimLaunchVelocity,
+  stepFlight,
+  type AirState,
+  type AirTarget,
+} from './Flight';
 
 const RACERS = 4;
-const BASE_SPEED = 25.5;
-const JUMP_SPEED = 34;
-const AIR_TIME = 0.9;
-/** 冲出滑道后的腾空时间：留足左右调整、尝试落回滑道的时间 */
-const EDGE_AIR_TIME = 2.2;
-/** 冲出滑道后的前冲速度，略低于主动跳跃 */
-const EDGE_AIR_SPEED = 30;
-/** 滑道内 / 滑道外分界（lane 单位） */
-const EDGE_LANE = 1.06;
-/** 落回滑道的判定宽度，比飞出阈值略宽一点，手感更宽容 */
-const LANDING_LANE = 1.16;
-/** 腾空时允许离开滑道中心的最大横向距离 */
-const AIR_LANE_LIMIT = 2.6;
-const FALL_TIME = 1.1;
-const FALL_SPEED = 12;
-/** 浮圈中心离滑道基准线的高度：正好让浮圈下半截浸在水里 */
-const RIDE_HEIGHT = 0.12;
-/** 横向 -1 到 1 对应的实际半宽，给浮圈留出贴墙的空间 */
-const RIDE_LANE_SCALE = TRACK_HALF_WIDTH - 0.85;
+/** 贴着滑道时的巡航速度 */
+const BASE_SPEED = 26;
+/** 起跳后的冲刺速度 */
+const JUMP_SPEED = 30;
+/** 起跳加速持续的秒数 */
+const BOOST_TIME = 2.2;
+/** 断道起跳的保底速度：低于它飞不过缺口 */
+const KICKER_SPEED = 27.5;
+/** 贴着滑道跳跃时的起跳速度（沿滑道法线，米/秒） */
+const HOP_UP = 7.5;
+/** 在环口起跳区起跳、直接飞过螺旋环时的向上速度 */
+const LOOP_JUMP_UP = 7;
+/** 贴地横向：满舵推力、阻尼、碗壁把人往中心拉的力度 */
+const LATERAL_THRUST = 22;
+const LATERAL_DRAG = 2.4;
+const WALL_GRAVITY = 16;
+/** 拖动多少像素算死区、拖到多少像素满舵 */
+const DRAG_DEADZONE = 10;
+const DRAG_FULL = 70;
+/** 落水后在水面扑腾多久再回到滑道 */
+const SPLASH_TIME = 1.1;
+/** 腾空超过这么久还看不到落点，就认定落不回去了 */
+const MAX_AIR_TIME = 2.6;
+/** 抄近道一次的加分 */
+const SHORTCUT_BONUS = 300;
 const MODEL_FILES = ['racer_cow', 'racer_pig', 'racer_rabbit', 'racer_dog'] as const;
+
+/** ride 贴着滑道；hop 是贴着滑道轨迹的小跳；fly 是真实抛物线飞行；splash 是落水后等着回到滑道 */
+type RacerMode = 'ride' | 'hop' | 'fly' | 'splash';
 
 interface Racer {
   readonly model: THREE.Group;
   readonly wake: THREE.Mesh;
   readonly shadow: THREE.Mesh;
   readonly isPlayer: boolean;
+  readonly air: AirState;
+  readonly target: AirTarget;
+  /** AI 每个螺旋环去抄近道的概率 */
+  readonly skill: number;
+  /** AI 自己的巡航速度偏移 */
+  readonly pace: number;
   readonly phase: number;
-  /** 0 到 1 的赛道进度 */
-  u: number;
-  /** 横向位置，-1 到 1 在滑道内 */
-  lane: number;
-  laneVelocity: number;
-  laneTarget: number;
+  mode: RacerMode;
+  /** 里程（米） */
+  s: number;
+  /** 横向位置（米，正数在左侧） */
+  x: number;
+  vx: number;
   speed: number;
-  /** 剩余腾空时间 */
-  air: number;
-  /** 本次腾空的持续时间，用来计算高度弧线 */
-  airMax: number;
-  /** 是否是从滑道边缘飞出去的腾空 */
-  offEdge: boolean;
-  /** 剩余落水时间 */
-  falling: number;
+  /** 小跳时离地的高度和竖直速度 */
+  hopY: number;
+  hopVy: number;
+  /** 跳跃加速剩余时间 */
+  boost: number;
+  /** 起飞点的里程：落水以后回到这里 */
+  launchS: number;
+  /** 这次飞行是不是从抄近道区飞出去的 */
+  shortcut: boolean;
+  /** 落水后在水面扑腾的时间 */
+  splashTimer: number;
+  /** 冲过终点后继续冲出滑道尽头的距离 */
+  coast: number;
+  coastSplash: boolean;
   bumpCooldown: number;
+  /** 刚被撞开的倒计时：这段时间里被撞出滑道算撞飞 */
+  bumpedTimer: number;
+  bumpedBy: Racer | null;
+  knockCounted: boolean;
   aiTimer: number;
+  laneTarget: number;
+  /** AI 计划好的抄近道起飞点 */
+  plan: { launchS: number; outer: number } | null;
+  /** AI 已经对第几个螺旋环做过决定（-1 表示还没开始） */
+  planLoop: number;
   finished: boolean;
-  /** 冲线的名次，1 最早 */
   finishPlace: number;
   rank: number;
+  shortcuts: number;
 }
 
-/** 水滑道竞速：四位动物选手从高处一路滑下，转向、跳跃抄近路、撞开对手，争第一 */
+/**
+ * 水滑道竞速：四位动物选手从高空一路盘旋滑进海岛，转向、跳跃、撞开对手，争第一。
+ *
+ * 滑道是「曲折下降」的：三处螺旋环、两处断道。从沿口冲出去或者在环口起跳，会飞过整段弯道、
+ * 落到更靠下的滑道上——这就是抄近道。腾空用的是真实抛物线（Flight.ts），落点和离线模拟完全一致。
+ */
 export class WaterSlide implements GameModule {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 700);
-  readonly outro = 1.2;
+  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1800);
+  readonly outro = 1.4;
 
   private readonly ctx: GameContext;
   private readonly track = new Track();
@@ -75,16 +123,14 @@ export class WaterSlide implements GameModule {
   private readonly timeStat: Stat = createStat('用时');
   private readonly speedStat: Stat = createStat('速度');
   private readonly progressFill: HTMLElement;
-  /** 触屏转向用相对拖动，避免按住屏幕边缘就满舵 */
-  private readonly coarsePointer = window.matchMedia('(pointer: coarse)').matches;
   private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.0);
+  private readonly sunOffset = new THREE.Vector3(-26, 46, 18);
   private readonly disposables: { dispose(): void }[] = [];
 
-  private palmTemplate: THREE.Object3D | null = null;
+  private scenery: Scenery | null = null;
   private archTemplate: THREE.Object3D | null = null;
-  private sky: THREE.Mesh | null = null;
-  private sunGlow: THREE.Sprite | null = null;
-  private readonly sunGlowOffset = new THREE.Vector3(-170, 62, -300);
+  private reticle: THREE.Mesh | null = null;
+  private reticleBeam: THREE.Mesh | null = null;
 
   private splashPoints: THREE.Points | null = null;
   private splashPositions: Float32Array | null = null;
@@ -94,22 +140,40 @@ export class WaterSlide implements GameModule {
 
   private elapsed = 0;
   private pointerWasDown = false;
-  private touchAnchorX = 0;
+  private anchorX = 0;
   private lastRank = 1;
   private overtakeCooldown = 0;
   private calloutCooldown = 0;
   private knockouts = 0;
   private slideTimer = 1.5;
+  private hintLoop = 0;
   private finalScore = 0;
   private finishCount = 0;
   private ended = false;
+  /** 玩家这次飞行按当前转向能不能落回滑道 */
+  private predicted = false;
 
-  private readonly lookAt = new THREE.Vector3();
+  private readonly frame = createTrackFrame();
+  private readonly aiFrame = createTrackFrame();
+  private readonly reticleFrame = createTrackFrame();
+  private readonly cameraFrame = createTrackFrame();
+  private readonly launchFrame = createTrackFrame();
+  private readonly predictScratch: AirState = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, time: 0, fromIndex: 0, gravity: 1 };
+  private readonly predictedTarget: AirTarget = { index: -1, lat: 0, surfaceY: 0, width: 1, nearIndex: -1, nearLat: 0 };
+  private readonly landing = { forward: 0, lateral: 0 };
+  private readonly launchVelocity = { vx: 0, vy: 0, vz: 0 };
+  /** 镜头朝向（水平）和竖直方向，逐帧平滑 */
+  private readonly forward = new THREE.Vector3(0, 0, -1);
+  private readonly forwardGoal = new THREE.Vector3(0, 0, -1);
+  private readonly camUp = new THREE.Vector3(0, 1, 0);
+  private readonly camUpGoal = new THREE.Vector3(0, 1, 0);
+  private readonly worldUp = new THREE.Vector3(0, 1, 0);
   private readonly cameraGoal = new THREE.Vector3();
-  private readonly racerPosition = new THREE.Vector3();
+  private readonly lookAt = new THREE.Vector3();
+  private readonly groundSide = new THREE.Vector3();
+  private readonly groundNormal = new THREE.Vector3();
   private readonly basis = new THREE.Matrix4();
   private readonly wakeBasis = new THREE.Matrix4();
-  private readonly sunOffset = new THREE.Vector3(-26, 46, 18);
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
@@ -134,7 +198,7 @@ export class WaterSlide implements GameModule {
     ctx.hud.append(progress);
 
     // 触屏上给一个常驻的局内操作提示，避免玩家忘了怎么转向
-    if (this.coarsePointer) {
+    if (window.matchMedia('(pointer: coarse)').matches) {
       this.touchHint.className = 'ws-touch-hint';
       this.touchHint.setAttribute('aria-hidden', 'true');
       const steer = document.createElement('span');
@@ -148,13 +212,13 @@ export class WaterSlide implements GameModule {
       steer.append(left, ' 按住屏幕左右拖动转向 ', right);
       const jump = document.createElement('span');
       jump.className = 'ws-touch-hint-jump';
-      jump.textContent = '点上方跳跃 ▲ · 飞出后反向拖动救回';
+      jump.textContent = '点上方跳跃 · 冲出滑道后拖回滑道 = 抄近道';
       this.touchHint.append(steer, jump);
       ctx.hud.append(this.touchHint);
     }
 
     this.scene.background = new THREE.Color(0x9fe8ff);
-    this.scene.fog = new THREE.Fog(0xbdefff, 120, 430);
+    this.scene.fog = new THREE.Fog(0xc9eeff, 240, 1150);
     this.scene.add(
       new THREE.HemisphereLight(0xe6f8ff, 0x3d7f9c, 1.2),
       this.sun,
@@ -163,17 +227,15 @@ export class WaterSlide implements GameModule {
     );
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.camera.left = -32;
-    this.sun.shadow.camera.right = 32;
-    this.sun.shadow.camera.top = 32;
-    this.sun.shadow.camera.bottom = -32;
+    this.sun.shadow.camera.left = -34;
+    this.sun.shadow.camera.right = 34;
+    this.sun.shadow.camera.top = 34;
+    this.sun.shadow.camera.bottom = -34;
     this.sun.shadow.camera.near = 1;
-    this.sun.shadow.camera.far = 130;
+    this.sun.shadow.camera.far = 150;
     this.sun.shadow.bias = -0.0005;
 
-    this.buildSky();
-    this.buildSunGlow();
-    this.buildClouds();
+    this.buildReticle();
     this.buildSplash();
     ctx.on('resize', () => {
       this.camera.fov = this.camera.aspect < 1 ? 78 : 62;
@@ -185,9 +247,8 @@ export class WaterSlide implements GameModule {
   async load(): Promise<void> {
     const loader = new GLTFLoader();
     const modelUrls = MODEL_FILES.map((name) => new URL(`./models/out/${name}.glb`, import.meta.url).href);
-    const [cow, pig, rabbit, dog, palm, arch] = await Promise.all([
+    const [cow, pig, rabbit, dog, arch] = await Promise.all([
       ...modelUrls.map((url) => loader.loadAsync(url)),
-      loader.loadAsync(new URL('./models/out/palm.glb', import.meta.url).href),
       loader.loadAsync(new URL('./models/out/finish_arch.glb', import.meta.url).href),
     ]);
 
@@ -206,24 +267,22 @@ export class WaterSlide implements GameModule {
     const shadowMaterial = new THREE.MeshBasicMaterial({
       map: shadowTexture,
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.3,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
     this.disposables.push(wakeGeometry, wakeTexture, wakeMaterial, shadowGeometry, shadowTexture, shadowMaterial);
 
     const models = [cow.scene, pig.scene, rabbit.scene, dog.scene];
+    const skills = [0, 0.6, 0.4, 0.25];
+    const paces = [0, 0.5, -0.2, -0.8];
     for (let i = 0; i < RACERS; i++) {
       const model = models[i];
-      model.traverse((object) => {
-        if (!(object instanceof THREE.Mesh)) return;
-        object.castShadow = true;
-        object.receiveShadow = true;
-      });
+      mergeStaticModel(model);
       model.scale.setScalar(i === 0 ? 1.16 : 1.06);
       if (i === 0) addPlayerMarker(model);
       const wake = new THREE.Mesh(wakeGeometry, wakeMaterial);
-      wake.renderOrder = 1;
+      wake.renderOrder = 2;
       this.scene.add(wake);
       const shadow = new THREE.Mesh(shadowGeometry, shadowMaterial);
       shadow.renderOrder = 2;
@@ -233,30 +292,45 @@ export class WaterSlide implements GameModule {
         wake,
         shadow,
         isPlayer: i === 0,
+        air: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, time: 0, fromIndex: 0, gravity: 1 },
+        target: { index: -1, lat: 0, surfaceY: 0, width: 1, nearIndex: -1, nearLat: 0 },
+        skill: skills[i],
+        pace: paces[i],
         phase: i * 1.7,
-        u: 0,
-        lane: 0,
-        laneVelocity: 0,
-        laneTarget: 0,
+        mode: 'ride',
+        s: 0,
+        x: 0,
+        vx: 0,
         speed: BASE_SPEED,
-        air: 0,
-        airMax: 0,
-        offEdge: false,
-        falling: 0,
+        hopY: 0,
+        hopVy: 0,
+        boost: 0,
+        launchS: 0,
+        shortcut: false,
+        splashTimer: 0,
+        coast: 0,
+        coastSplash: false,
         bumpCooldown: 0,
+        bumpedTimer: 0,
+        bumpedBy: null,
+        knockCounted: false,
         aiTimer: 1 + i * 0.4,
+        laneTarget: 0,
+        plan: null,
+        planLoop: -1,
         finished: false,
         finishPlace: 0,
         rank: i + 1,
+        shortcuts: 0,
       });
       this.scene.add(model);
     }
 
-    this.palmTemplate = palm.scene;
     this.archTemplate = arch.scene;
-    this.buildIslands();
-    this.buildTrackDecor();
-    this.buildFinishArch();
+    this.camera.fov = this.camera.aspect < 1 ? 78 : 62;
+    this.camera.updateProjectionMatrix();
+    this.scenery = new Scenery(this.track.path, this.track.finishDistance, arch.scene);
+    this.scene.add(this.scenery.group);
     this.resetRacers();
     this.snapCamera();
   }
@@ -273,8 +347,8 @@ export class WaterSlide implements GameModule {
     this.calloutCooldown = 0;
     this.knockouts = 0;
     this.slideTimer = 1.5;
+    this.hintLoop = 0;
     this.pointerWasDown = false;
-    this.touchAnchorX = 0;
     this.snapCamera();
     this.sfx.startAmbient();
     this.sfx.play('launch', 0.7);
@@ -287,13 +361,12 @@ export class WaterSlide implements GameModule {
     this.touchHint.classList.remove('is-visible');
     this.airHint.classList.remove('is-visible');
     this.sfx.pauseAmbient();
-    if (this.coarsePointer) {
-      // 共享外壳的暂停面板会写「按 P / Esc 暂停」；触屏上等面板渲染完再隐藏这句
-      queueMicrotask(() => {
-        const hint = document.querySelector<HTMLElement>('.gs-modal p');
-        if (hint) hint.hidden = true;
-      });
-    }
+    // 共享外壳的暂停面板会写「按 P / Esc 暂停」；触屏上等面板渲染完再隐藏这句
+    queueMicrotask(() => {
+      if (!window.matchMedia('(pointer: coarse)').matches) return;
+      const hint = document.querySelector<HTMLElement>('.gs-modal p');
+      if (hint) hint.hidden = true;
+    });
   }
 
   onResume(): void {
@@ -304,6 +377,8 @@ export class WaterSlide implements GameModule {
   onEnd(): void {
     this.touchHint.classList.remove('is-visible');
     this.airHint.classList.remove('is-visible');
+    if (this.reticle) this.reticle.visible = false;
+    if (this.reticleBeam) this.reticleBeam.visible = false;
     this.sfx.stopAmbient();
     this.sfx.play('finish', 0.9);
   }
@@ -314,33 +389,53 @@ export class WaterSlide implements GameModule {
     this.calloutCooldown = Math.max(0, this.calloutCooldown - dt);
     this.slideTimer -= dt;
     const player = this.racers[0];
-    if (this.slideTimer <= 0 && player.air <= 0 && player.falling <= 0 && !this.ended) {
+    if (this.slideTimer <= 0 && player.mode === 'ride' && !this.ended) {
       this.slideTimer = 2.4;
       this.sfx.play('slide', 0.28);
     }
 
-    const pointer = this.ctx.input.pointer;
-    const pointerPressed = pointer.down && !this.pointerWasDown;
-    // 触屏从按下的位置开始计算拖动量；鼠标仍然可以按住屏幕左右侧直接转向
-    if (pointerPressed) this.touchAnchorX = pointer.x;
-    const steer = this.readSteering();
-    if (pointerPressed && pointer.y < -0.25) this.jump(player);
+    const { input } = this.ctx;
+    const pointer = input.pointer;
+    const pressed = pointer.down && !this.pointerWasDown;
+    if (pressed) {
+      this.anchorX = pointer.px;
+      // 触屏：手指按在上半屏就是跳
+      if (pointer.y < -0.2) this.jump(player);
+    }
     this.pointerWasDown = pointer.down;
-    if (this.ctx.input.pressed('Space') || this.ctx.input.pressed('ArrowUp')) this.jump(player);
+    const steer = this.readSteering();
+    if (input.pressed('Space') || input.pressed('ArrowUp') || input.pressed('KeyW')) this.jump(player);
 
     for (const racer of this.racers) {
-      if (racer.finished) continue;
-      if (!racer.isPlayer) this.updateAI(racer, dt);
-      this.advance(racer, dt, racer.isPlayer ? steer : racer.laneTarget - racer.lane);
-      this.placeRacer(racer);
+      if (racer.mode === 'splash') {
+        racer.splashTimer -= dt;
+        racer.model.position.y -= 2.2 * dt;
+        racer.model.visible = false;
+        if (racer.splashTimer <= 0) this.respawn(racer);
+        continue;
+      }
+      if (!racer.isPlayer && !racer.finished) this.updateAI(racer, dt);
+      const control = racer.finished ? 0 : racer.isPlayer ? steer : racer.mode === 'fly' ? 0 : this.botSteer(racer);
+      this.advance(racer, dt, control);
+      this.placeRacer(racer, time);
     }
+    this.updateZoneHint();
 
     if (!this.ended) this.resolveBumps();
     this.updateRanks();
     this.track.animate(dt);
+    this.scenery?.animate(dt);
     this.updateSplash(dt);
     this.spawnSpray(dt);
     this.updateSun(player);
+
+    // 落点预测：按玩家此刻的转向，这次飞行落在哪里
+    if (player.mode === 'fly' && !player.finished) {
+      this.predicted = predictLanding(this.track.path, player.air, steer, this.predictedTarget, this.predictScratch);
+    } else {
+      this.predicted = false;
+    }
+    this.updateReticle(time);
     this.updateCamera(dt);
     this.updateHud();
   }
@@ -348,220 +443,477 @@ export class WaterSlide implements GameModule {
   dispose(): void {
     this.sfx.dispose();
     this.track.dispose();
+    this.scenery?.dispose();
     for (const item of this.disposables) item.dispose();
     for (const racer of this.racers) disposeTree(racer.model);
-    for (const root of [this.palmTemplate, this.archTemplate]) {
-      if (root) disposeTree(root);
-    }
+    if (this.archTemplate) disposeTree(this.archTemplate);
   }
 
   /** 重置选手到起跑线，每局开始和重开都会调用 */
   private resetRacers(): void {
-    const startLanes = [0, -0.55, 0.4, 0.85];
+    const startLanes = [0, -1.6, 1.5, 2.8];
     for (let i = 0; i < this.racers.length; i++) {
       const racer = this.racers[i];
-      racer.u = 0.004;
-      racer.lane = startLanes[i];
-      racer.laneVelocity = 0;
-      racer.laneTarget = racer.lane;
+      racer.mode = 'ride';
+      racer.s = 3;
+      racer.x = startLanes[i];
+      racer.laneTarget = racer.x;
+      racer.vx = 0;
       racer.speed = BASE_SPEED;
-      racer.air = 0;
-      racer.airMax = 0;
-      racer.offEdge = false;
-      racer.falling = 0;
+      racer.hopY = 0;
+      racer.hopVy = 0;
+      racer.boost = 0;
+      racer.launchS = racer.s;
+      racer.shortcut = false;
+      racer.splashTimer = 0;
+      racer.coast = 0;
+      racer.coastSplash = false;
       racer.bumpCooldown = 0;
+      racer.bumpedTimer = 0;
+      racer.bumpedBy = null;
+      racer.knockCounted = false;
       racer.aiTimer = 1 + i * 0.4;
+      racer.plan = null;
+      racer.planLoop = -1;
       racer.finished = false;
       racer.finishPlace = 0;
       racer.rank = i + 1;
-      this.placeRacer(racer);
+      racer.shortcuts = 0;
+      racer.model.visible = true;
+      this.placeRacer(racer, 0);
     }
     this.updateRanks();
     this.updateHud();
   }
 
+  /** 指针：从按下的位置算拖动量，往左拖就是向左转；键盘：← → 或 A D */
   private readSteering(): number {
     const { input } = this.ctx;
-    // lane 的正方向是滑道左侧（frame.side），输入的正方向是屏幕右侧，所以整体取反
-    if (input.pointer.down) {
-      if (this.coarsePointer) {
-        return THREE.MathUtils.clamp((this.touchAnchorX - input.pointer.x) * 2.6, -1, 1);
-      }
-      return THREE.MathUtils.clamp(-input.pointer.x * 1.5, -1, 1);
-    }
-    return -input.axisX();
+    if (!input.pointer.down) return -input.axisX();
+    const drag = this.anchorX - input.pointer.px;
+    const amount = Math.max(0, Math.abs(drag) - DRAG_DEADZONE) / (DRAG_FULL - DRAG_DEADZONE);
+    return Math.sign(drag) * Math.min(1, amount);
   }
 
-  /** AI 简单但不太笨：会换道、偶尔跳跃，速度有小幅起伏 */
-  private updateAI(racer: Racer, dt: number): void {
-    racer.aiTimer -= dt;
-    if (racer.aiTimer <= 0) {
-      racer.aiTimer = 1.3 + Math.random() * 1.7;
-      racer.laneTarget = THREE.MathUtils.clamp((Math.random() * 2 - 1) * 0.62, -0.62, 0.62);
-      if (Math.random() < 0.24) this.jump(racer);
-    }
-  }
-
+  /** 跳跃：冲刺一小段；在环口起跳区按跳跃，直接飞过整个螺旋环 */
   private jump(racer: Racer): void {
-    if (racer.air > 0 || racer.falling > 0 || racer.finished) return;
-    racer.air = AIR_TIME;
-    racer.airMax = AIR_TIME;
-    racer.offEdge = false;
+    if (racer.mode !== 'ride' || racer.finished) return;
     racer.speed = Math.max(racer.speed, JUMP_SPEED);
+    racer.boost = BOOST_TIME;
+    const zone = this.track.jumpZones.find((item) => racer.s >= item.from && racer.s <= item.to);
+    if (zone) {
+      this.launchOverLoop(racer, zone);
+    } else {
+      racer.mode = 'hop';
+      racer.hopY = 0;
+      racer.hopVy = HOP_UP;
+    }
     this.burst(racer, 16);
     if (racer.isPlayer) this.sfx.play('jump', 0.75);
   }
 
-  /** 从滑道边缘冲出去：进入较长的腾空，玩家可以在空中转向尝试落回滑道 */
-  private takeOff(racer: Racer): void {
-    if (racer.air > 0 || racer.falling > 0 || racer.finished) return;
-    racer.air = EDGE_AIR_TIME;
-    racer.airMax = EDGE_AIR_TIME;
-    racer.offEdge = true;
-    racer.speed = Math.max(racer.speed, EDGE_AIR_SPEED);
-    racer.laneVelocity *= 0.3;
+  private advance(racer: Racer, dt: number, steer: number): void {
+    racer.bumpCooldown = Math.max(0, racer.bumpCooldown - dt);
+    racer.bumpedTimer = Math.max(0, racer.bumpedTimer - dt);
+    racer.boost = Math.max(0, racer.boost - dt);
+    if (racer.mode === 'ride') this.ride(racer, dt, steer);
+    else if (racer.mode === 'hop') this.hopStep(racer, dt, steer);
+    else if (racer.mode === 'fly') this.flyStep(racer, dt, steer);
+  }
+
+  /** 贴着滑道：前进、横向受力、冲上沿口、断道起跳 */
+  private ride(racer: Racer, dt: number, steer: number): void {
+    const frame = this.track.frameAt(racer.s, this.frame);
+    racer.speed += (this.targetSpeed(racer) - racer.speed) * Math.min(1, dt * 1.6);
+    // 碗壁越陡越把人往中心拉
+    const slope = surfaceSlope(racer.x / frame.width);
+    const pull = WALL_GRAVITY * Math.sin(slope) * Math.cos(slope) * Math.sign(racer.x);
+    racer.vx += (steer * LATERAL_THRUST - LATERAL_DRAG * racer.vx - pull) * dt;
+    racer.x += racer.vx * dt;
+    // 贴着墙沿继续往外滑就冲出去了
+    if (Math.abs(racer.x) >= RIM_X * frame.width) {
+      this.launchFromRim(racer, frame);
+      return;
+    }
+    this.moveAlong(racer, dt);
+  }
+
+  /** 小跳：沿着滑道的轨迹腾空，弯道上也能落回原处 */
+  private hopStep(racer: Racer, dt: number, steer: number): void {
+    const frame = this.track.frameAt(racer.s, this.frame);
+    racer.speed += (this.targetSpeed(racer) - racer.speed) * Math.min(1, dt * 1.6);
+    racer.vx += (steer * LATERAL_THRUST - LATERAL_DRAG * racer.vx) * dt;
+    racer.x += racer.vx * dt;
+    racer.hopVy -= AIR_GRAVITY * dt;
+    racer.hopY += racer.hopVy * dt;
+    if (Math.abs(racer.x) >= RIM_X * frame.width) {
+      this.launchFromHop(racer, frame);
+      return;
+    }
+    if (!this.moveAlong(racer, dt)) return;
+    if (racer.hopY <= 0) {
+      racer.hopY = 0;
+      racer.mode = 'ride';
+      this.burst(racer, 10);
+      if (racer.isPlayer) this.sfx.play('splash', 0.4);
+    }
+  }
+
+  /** 沿滑道前进；越过断道或终点线时做相应处理。返回 false 表示这一帧已经切换到别的状态 */
+  private moveAlong(racer: Racer, dt: number): boolean {
+    const before = racer.s;
+    racer.s += racer.speed * dt;
+    const kicker = this.track.path.kickerCrossed(before, racer.s);
+    if (kicker) {
+      this.launchKicker(racer, kicker);
+      return false;
+    }
+    if (!racer.finished && racer.s >= this.track.finishDistance) this.finish(racer);
+    // 冲过终点以后继续往前滑；到滑道尽头就冲进泻湖
+    const end = this.track.path.length - 0.5;
+    if (racer.s >= end) {
+      racer.s = end;
+      racer.coast += racer.speed * dt;
+      racer.speed = Math.max(0, racer.speed - 16 * dt);
+    }
+    return true;
+  }
+
+  /** 真实飞行：抛物线 + 落点搜索；落到海面就算落水 */
+  private flyStep(racer: Racer, dt: number, steer: number): void {
+    const path = this.track.path;
+    if (stepFlight(path, racer.air, steer, dt, racer.target) === 'landed') {
+      this.land(racer);
+      return;
+    }
+    // 空中的进度按最近的前方采样算，排名和进度条才跟得上
+    const near = racer.target.nearIndex;
+    if (near >= 0) racer.s = Math.max(racer.s, near * PATH_STEP);
+    const air = racer.air;
+    if (air.time > MAX_AIR_TIME) {
+      // 这么久还落不到滑道上，后面基本也没戏了：加大重力让下坠快点结束
+      const willLand = racer.isPlayer
+        ? this.predicted || predictLanding(path, air, 0, this.predictedTarget, this.predictScratch)
+        : predictLanding(path, air, 0, racer.target, this.predictScratch);
+      if (!willLand) air.gravity = 4;
+    }
+    if (air.y <= SEA_LEVEL + 0.25 || air.time > 7) this.splash(racer);
+  }
+
+  /** 从沿口冲出去：真实的抛物线飞行 */
+  private launchFromRim(racer: Racer, frame: TrackFrame): void {
+    const sign = Math.sign(racer.x) || 1;
+    racer.x = sign * RIM_X * frame.width;
+    racer.launchS = racer.s;
+    racer.shortcut = this.inShortcutZone(racer.s, sign) !== undefined;
+    racer.mode = 'fly';
+    rimLaunchVelocity(
+      frame.tangent.x,
+      frame.tangent.y,
+      frame.tangent.z,
+      frame.side.x,
+      frame.side.z,
+      sign,
+      racer.speed,
+      racer.vx,
+      this.launchVelocity,
+    );
+    this.startFlight(
+      racer,
+      frame.point.x + frame.bankSide.x * racer.x + frame.bankUp.x * (RIM_HEIGHT + 0.3),
+      frame.point.y + frame.bankSide.y * racer.x + frame.bankUp.y * (RIM_HEIGHT + 0.3),
+      frame.point.z + frame.bankSide.z * racer.x + frame.bankUp.z * (RIM_HEIGHT + 0.3),
+    );
     this.burst(racer, 18);
     if (racer.isPlayer) {
       this.sfx.play('jump', 0.75);
-      this.showCallout('飞出滑道！', 'pink', true);
+      this.showCallout(racer.shortcut ? '抄近道！' : '飞出滑道！', racer.shortcut ? 'gold' : 'pink', true);
+    }
+    this.countKnockout(racer);
+  }
+
+  /** 小跳途中冲出沿口：带着现有的高度和速度转成真实飞行 */
+  private launchFromHop(racer: Racer, frame: TrackFrame): void {
+    const sign = Math.sign(racer.x) || 1;
+    racer.x = sign * RIM_X * frame.width;
+    racer.launchS = racer.s;
+    racer.shortcut = this.inShortcutZone(racer.s, sign) !== undefined;
+    racer.mode = 'fly';
+    racer.hopY = 0;
+    const height = surfaceHeight(sign * RIM_X) + RIDE_LIFT + racer.hopY;
+    this.launchVelocity.vx = frame.tangent.x * racer.speed + frame.side.x * racer.vx;
+    this.launchVelocity.vy = frame.tangent.y * racer.speed + racer.hopVy;
+    this.launchVelocity.vz = frame.tangent.z * racer.speed + frame.side.z * racer.vx;
+    this.startFlight(
+      racer,
+      frame.point.x + frame.bankSide.x * racer.x + frame.bankUp.x * height,
+      frame.point.y + frame.bankSide.y * racer.x + frame.bankUp.y * height,
+      frame.point.z + frame.bankSide.z * racer.x + frame.bankUp.z * height,
+    );
+    if (racer.isPlayer) this.sfx.play('jump', 0.75);
+    this.countKnockout(racer);
+  }
+
+  /** 在环口起跳区起跳：直接飞过整个螺旋环，落点只认出口直道 */
+  private launchOverLoop(racer: Racer, zone: JumpZone): void {
+    const path = this.track.path;
+    const frame = this.track.frameAt(racer.s, this.frame);
+    racer.launchS = racer.s;
+    racer.shortcut = true;
+    racer.mode = 'fly';
+    const height = surfaceHeight(racer.x / frame.width) + RIDE_LIFT;
+    // 沿出口直道的朝向起飞：环是 360°，入口直道和出口直道同向，横向偏移全程不变。
+    // 用脚下的切线会因为高斯平滑的残余曲率偏几度，飞到两百米外就偏出落回区了。
+    const guide = this.track.frameAt(path.pools[zone.loopIndex].from + 20, this.launchFrame);
+    const horizontal = Math.hypot(guide.tangent.x, guide.tangent.z) || 1;
+    this.launchVelocity.vx = (guide.tangent.x / horizontal) * racer.speed;
+    this.launchVelocity.vy = guide.tangent.y * racer.speed + LOOP_JUMP_UP;
+    this.launchVelocity.vz = (guide.tangent.z / horizontal) * racer.speed;
+    this.startFlight(
+      racer,
+      frame.point.x + frame.bankSide.x * racer.x + frame.bankUp.x * height,
+      frame.point.y + frame.bankSide.y * racer.x + frame.bankUp.y * height,
+      frame.point.z + frame.bankSide.z * racer.x + frame.bankUp.z * height,
+      Math.round(path.pools[zone.loopIndex].from / PATH_STEP),
+    );
+    if (racer.isPlayer) {
+      this.sfx.play('jump', 0.8);
+      this.showCallout('飞过螺旋环！', 'gold', true);
     }
   }
 
-  /** 推进一位选手：前进、横移、起跳 / 落水 */
-  private advance(racer: Racer, dt: number, steer: number): void {
-    racer.bumpCooldown = Math.max(0, racer.bumpCooldown - dt);
-    // 腾空时给更强一点的横向控制，方便从滑道外拉回来
-    const steerAccel = racer.offEdge ? 4.0 : 2.6;
-    racer.laneVelocity +=
-      (THREE.MathUtils.clamp(steer, -1, 1) * steerAccel - racer.laneVelocity) * Math.min(1, dt * 8);
-
-    if (racer.falling > 0) {
-      // 落水后速度掉下来，同时慢慢漂回滑道中间，过一会儿复位
-      racer.falling -= dt;
-      racer.speed += (BASE_SPEED * 0.55 - racer.speed) * Math.min(1, dt * 1.6);
-      racer.laneVelocity *= 0.82;
-      racer.lane *= Math.pow(0.22, dt);
-      if (racer.falling <= 0) {
-        racer.lane = THREE.MathUtils.clamp(racer.lane, -0.82, 0.82);
-        racer.speed = BASE_SPEED * 0.8;
-        if (racer.isPlayer) this.sfx.play('splash', 0.5);
-      }
-    } else if (racer.air > 0) {
-      // 腾空：主动跳跃或从边缘飞出去，都允许在空中继续转向
-      racer.air -= dt;
-      const airSpeed = racer.offEdge ? EDGE_AIR_SPEED : JUMP_SPEED;
-      racer.speed += (airSpeed - racer.speed) * Math.min(1, dt * 6);
-      racer.lane += racer.laneVelocity * dt * (racer.offEdge ? 1.1 : 1.35);
-      racer.lane = THREE.MathUtils.clamp(racer.lane, -AIR_LANE_LIMIT, AIR_LANE_LIMIT);
-      if (racer.air <= 0) {
-        if (Math.abs(racer.lane) <= LANDING_LANE) {
-          racer.lane = THREE.MathUtils.clamp(racer.lane, -1.12, 1.12);
-          if (racer.offEdge) {
-            racer.speed = Math.min(racer.speed, BASE_SPEED * 0.92);
-            if (racer.isPlayer) this.showCallout('回到滑道！', 'blue', true);
-          }
-          if (racer.isPlayer) this.sfx.play('splash', 0.5);
-          this.burst(racer, racer.offEdge ? 16 : 10);
-        } else {
-          this.fall(racer);
-        }
-        racer.offEdge = false;
-        racer.airMax = 0;
-      }
-    } else {
-      const target = racer.isPlayer
-        ? BASE_SPEED + Math.sin(this.elapsed * 0.8 + racer.phase) * 0.8
-        : BASE_SPEED + Math.sin(this.elapsed * 0.7 + racer.phase) * 1.6 + (racer.phase - 2.5) * 0.5;
-      racer.speed += (target - racer.speed) * Math.min(1, dt * 2.4);
-      // 急转弯会稍微减速
-      racer.speed -= Math.abs(racer.laneVelocity) * dt * 0.35;
-      racer.lane = THREE.MathUtils.clamp(racer.lane + racer.laneVelocity * dt, -1.16, 1.16);
-      if (Math.abs(racer.lane) >= 1.16) {
-        racer.lane = Math.sign(racer.lane) * 1.16;
-        racer.laneVelocity = 0;
-      }
-      // 贴着墙沿继续往外滑就会飞出去；腾空后还有机会转向落回滑道
-      if (Math.abs(racer.lane) > EDGE_LANE) this.takeOff(racer);
-    }
-
-    racer.u += (racer.speed * dt) / this.track.length;
-    if (racer.u >= 1) {
-      racer.u = 1;
-      racer.finished = true;
-      racer.finishPlace = ++this.finishCount;
-      if (racer.isPlayer && !this.ended) {
-        this.ended = true;
-        this.burst(racer, 26);
-        this.showCallout(
-          racer.finishPlace === 1 ? '冠军！' : `第 ${racer.finishPlace} 名`,
-          racer.finishPlace === 1 ? 'gold' : 'blue',
-          true,
-        );
-        this.finalScore = Math.max(
-          Math.floor(this.progressScore(racer)),
-          (RACERS - racer.finishPlace) * 1200 +
-            Math.max(0, 3000 - Math.floor(this.elapsed * 25)) +
-            this.knockouts * 250,
-        );
-        this.ctx.setScore(this.finalScore);
-        this.ctx.end();
-      }
-    } else if (racer.isPlayer) {
-      this.ctx.setScore(Math.floor(this.progressScore(racer)));
+  /** 断道起跳：所有人都自动飞出去，速度有保底 */
+  private launchKicker(racer: Racer, kicker: Kicker): void {
+    racer.s = kicker.launch;
+    racer.mode = 'fly';
+    racer.hopY = 0;
+    racer.shortcut = false;
+    racer.speed = Math.max(racer.speed, KICKER_SPEED);
+    // 落水回到跳台前面，重新冲一次
+    racer.launchS = kicker.launch - RAMP_LENGTH - 4;
+    const frame = this.track.frameAt(kicker.launch, this.frame);
+    const lateral = THREE.MathUtils.clamp(racer.x, -3.2, 3.2);
+    racer.x = lateral;
+    const height = surfaceHeight(lateral / frame.width) + RIDE_LIFT;
+    this.launchVelocity.vx = kicker.tx * racer.speed;
+    this.launchVelocity.vy = kicker.ty * racer.speed;
+    this.launchVelocity.vz = kicker.tz * racer.speed;
+    this.startFlight(
+      racer,
+      frame.point.x + frame.bankSide.x * lateral + frame.bankUp.x * height,
+      frame.point.y + frame.bankSide.y * lateral + frame.bankUp.y * height,
+      frame.point.z + frame.bankSide.z * lateral + frame.bankUp.z * height,
+    );
+    this.burst(racer, 20);
+    if (racer.isPlayer) {
+      this.sfx.play('jump', 0.85);
+      this.showCallout('飞跃！', 'blue', true);
     }
   }
 
-  private fall(racer: Racer, fromBump = false): void {
-    if (racer.falling > 0) return;
-    racer.falling = FALL_TIME;
-    racer.air = 0;
-    racer.airMax = 0;
-    racer.offEdge = false;
-    racer.speed = FALL_SPEED;
-    racer.lane = THREE.MathUtils.clamp(racer.lane, -1.14, 1.14);
-    this.burst(racer, 22);
+  private startFlight(racer: Racer, x: number, y: number, z: number, fromIndex?: number): void {
+    const air = racer.air;
+    air.x = x;
+    air.y = y;
+    air.z = z;
+    air.vx = this.launchVelocity.vx;
+    air.vy = this.launchVelocity.vy;
+    air.vz = this.launchVelocity.vz;
+    air.time = 0;
+    air.gravity = 1;
+    const path = this.track.path;
+    air.fromIndex = fromIndex ?? Math.min(path.count - 1, Math.round(racer.s / PATH_STEP) + 4);
+    racer.target.index = -1;
+    racer.target.nearIndex = Math.round(racer.s / PATH_STEP);
+  }
+
+  /** 落回滑道：沿着落点继续往下滑 */
+  private land(racer: Racer): void {
+    const path = this.track.path;
+    const target = racer.target;
+    const index = target.index;
+    // 采样点是一米一个的，沿切线再细算一下，落地时不会突然跳一下
+    const base = index * 3;
+    const along =
+      (racer.air.x - path.positions[base]) * path.tangents[base] +
+      (racer.air.y - path.positions[base + 1]) * path.tangents[base + 1] +
+      (racer.air.z - path.positions[base + 2]) * path.tangents[base + 2];
+    racer.s = index * PATH_STEP + THREE.MathUtils.clamp(along, -0.6, 0.6);
+    racer.x = target.lat * target.width;
+    landingVelocity(path, index, racer.air, this.landing);
+    racer.speed = THREE.MathUtils.clamp(this.landing.forward, BASE_SPEED * 0.8, BASE_SPEED * 1.25);
+    racer.vx = THREE.MathUtils.clamp(this.landing.lateral / Math.max(0.5, Math.cos(path.banks[index])), -6, 6);
+    racer.mode = 'ride';
+    racer.hopY = 0;
+    this.burst(racer, 20);
+    if (racer.isPlayer) {
+      this.sfx.play('splash', 0.55);
+      if (racer.shortcut) {
+        racer.shortcuts++;
+        this.sfx.play('overtake', 0.6);
+        this.showCallout(`抄近道！ +${SHORTCUT_BONUS}`, 'gold', true);
+      } else {
+        this.showCallout('回到滑道！', 'blue', true);
+      }
+    } else if (racer.shortcut) {
+      racer.shortcuts++;
+    }
+  }
+
+  /** 落水：从起飞点重新回到滑道 */
+  private splash(racer: Racer): void {
+    racer.mode = 'splash';
+    racer.splashTimer = SPLASH_TIME;
+    racer.hopY = 0;
+    racer.plan = null;
+    racer.wake.visible = false;
+    racer.shadow.visible = false;
+    const air = racer.air;
+    this.spawnSplash(air.x, SEA_LEVEL + 0.1, air.z, 0, 7, 0, 34);
     if (racer.isPlayer) {
       this.sfx.play('splash', 0.9);
-      if (!fromBump) this.showCallout('落水！', 'pink');
+      this.showCallout('落水！回到滑道', 'pink', true);
     }
+    this.countKnockout(racer);
+  }
+
+  private respawn(racer: Racer): void {
+    racer.mode = 'ride';
+    racer.s = racer.launchS;
+    racer.x = 0;
+    racer.vx = 0;
+    racer.speed = BASE_SPEED * 0.75;
+    racer.boost = 0;
+    this.placeRacer(racer, this.elapsed);
+    if (racer.isPlayer) this.snapCamera();
+  }
+
+  private finish(racer: Racer): void {
+    racer.finished = true;
+    racer.finishPlace = ++this.finishCount;
+    racer.hopY = 0;
+    if (!racer.isPlayer || this.ended) return;
+    this.ended = true;
+    this.burst(racer, 26);
+    this.showCallout(racer.finishPlace === 1 ? '冠军！' : `第 ${racer.finishPlace} 名`, racer.finishPlace === 1 ? 'gold' : 'blue', true);
+    this.finalScore = Math.max(
+      Math.floor(this.progressScore(racer)),
+      (RACERS - racer.finishPlace) * 1200 +
+        Math.max(0, 3000 - Math.floor(this.elapsed * 25)) +
+        this.knockouts * 250 +
+        racer.shortcuts * SHORTCUT_BONUS,
+    );
+    this.ctx.setScore(this.finalScore);
+    this.ctx.end();
+  }
+
+  /** 被别人撞出滑道算撞飞 */
+  private countKnockout(racer: Racer): void {
+    if (racer.bumpedTimer <= 0 || racer.knockCounted) return;
+    racer.knockCounted = true;
+    const winner = racer.bumpedBy;
+    if (winner?.isPlayer) {
+      this.knockouts++;
+      this.pulseKo();
+      this.showCallout(`撞飞 ×${this.knockouts}`, 'gold');
+    } else if (racer.isPlayer) {
+      this.showCallout('被撞飞！', 'pink');
+    }
+  }
+
+  /** 这段里程、这一侧沿口，是不是某个螺旋环的抄近道区 */
+  private inShortcutZone(s: number, side: number): ShortcutZone | undefined {
+    return this.track.shortcutZones.find((zone) => s >= zone.from && s <= zone.to && zone.outer === side);
+  }
+
+  /** 巡航速度：跳跃加速时更高；AI 各有自己的节奏，离玩家太远时稍微等等或追一追 */
+  private targetSpeed(racer: Racer): number {
+    let target = BASE_SPEED;
+    if (racer.boost > 0) target += (JUMP_SPEED - BASE_SPEED) * Math.min(1, racer.boost / 1.2);
+    if (racer.isPlayer) {
+      target += Math.sin(this.elapsed * 0.8) * 0.4;
+    } else {
+      target += racer.pace + THREE.MathUtils.clamp((this.racers[0].s - racer.s) * 0.02, -1.8, 2.4);
+    }
+    return target;
+  }
+
+  /** AI：换道、偶尔跳跃；快到螺旋环时按本事决定要不要从外沿抄近道 */
+  private updateAI(racer: Racer, dt: number): void {
+    const path = this.track.path;
+    for (let i = racer.planLoop + 1; i < path.loopStarts.length; i++) {
+      const start = path.loopStarts[i];
+      if (racer.s < start - 100) break;
+      racer.planLoop = i;
+      if (Math.random() >= racer.skill) continue;
+      // 先站到外侧，起飞前按固定节奏满舵冲上沿口：从环前 12 米起飞，落点大致在环前 19–9 米起步，
+      // 正好在抄近道区里（模拟验证过这里一定落到出口直道）
+      racer.plan = { launchS: start - 12, outer: this.track.shortcutZones[i].outer };
+      racer.laneTarget = this.track.shortcutZones[i].outer * 2;
+    }
+
+    racer.aiTimer -= dt;
+    if (racer.aiTimer > 0 || racer.mode !== 'ride') return;
+    racer.aiTimer = 1.3 + Math.random() * 1.7;
+    racer.laneTarget = (Math.random() * 2 - 1) * 2.4;
+    if (racer.plan) return;
+    // 环口和断道附近不乱跳：那里要么会触发抄近道，要么马上要自动起跳
+    const nearLoop = path.loopStarts.some((start) => racer.s > start - 110 && racer.s < start + 8);
+    const nearKicker = path.kickers.some((kicker) => racer.s > kicker.launch - 60 && racer.s < kicker.launch + kicker.gap + 10);
+    if (!nearLoop && !nearKicker && Math.random() < 0.24) this.jump(racer);
+  }
+
+  /** AI 的横向转向：朝目标位置开环控制；有抄近道计划时瞄准外侧沿口 */
+  private botSteer(racer: Racer): number {
+    const frame = this.track.frameAt(racer.s, this.aiFrame);
+    let goal = racer.laneTarget;
+    if (racer.plan) {
+      const remain = racer.plan.launchS - racer.s;
+      if (remain <= -3) racer.plan = null;
+      // 提前 26 米开始往沿口打舵。瞄准沿口外 3 米，让推力一直加到冲过沿口，而不是在沿口前刹住
+      else if (remain < 26) goal = racer.plan.outer * (RIM_X * frame.width + 3);
+    }
+    return THREE.MathUtils.clamp((goal - racer.x) * 1.1 - racer.vx * 0.3, -1, 1);
+  }
+
+  /** 快到螺旋环时告诉玩家这里可以抄近道 */
+  private updateZoneHint(): void {
+    const player = this.racers[0];
+    const starts = this.track.path.loopStarts;
+    if (this.hintLoop >= starts.length || player.s < starts[this.hintLoop] - 95 || this.ended) return;
+    const outer = this.track.shortcutZones[this.hintLoop].outer > 0 ? '左' : '右';
+    this.hintLoop++;
+    this.showCallout(`抄近道：起跳，或冲上${outer}沿！`, 'blue');
   }
 
   /** 撞到一起时，横向速度更大的一方把对方挤开 */
   private resolveBumps(): void {
-    const uWindow = 2.8 / this.track.length;
     for (let i = 0; i < this.racers.length; i++) {
       for (let j = i + 1; j < this.racers.length; j++) {
         const a = this.racers[i];
         const b = this.racers[j];
-        if (a.finished || b.finished || a.falling > 0 || b.falling > 0) continue;
-        if (Math.abs(a.u - b.u) > uWindow || Math.abs(a.lane - b.lane) > 0.4) continue;
+        if (a.finished || b.finished || a.mode === 'fly' || a.mode === 'splash' || b.mode === 'fly' || b.mode === 'splash') continue;
+        if ((a.mode === 'hop') !== (b.mode === 'hop')) continue;
+        if (Math.abs(a.s - b.s) > 2.8 || Math.abs(a.x - b.x) > 1.5) continue;
         if (a.bumpCooldown > 0 || b.bumpCooldown > 0) continue;
 
-        const aPush = Math.abs(a.laneVelocity) + (a.air > 0 ? 2 : 0) + (a.isPlayer ? 0.6 : 0);
-        const bPush = Math.abs(b.laneVelocity) + (b.air > 0 ? 2 : 0) + (b.isPlayer ? 0.6 : 0);
+        const aPush = Math.abs(a.vx) + (a.mode === 'hop' ? 2 : 0) + (a.isPlayer ? 0.6 : 0);
+        const bPush = Math.abs(b.vx) + (b.mode === 'hop' ? 2 : 0) + (b.isPlayer ? 0.6 : 0);
         const winner = aPush >= bPush ? a : b;
         const loser = winner === a ? b : a;
-        const direction = Math.sign(loser.lane - winner.lane) || (Math.random() < 0.5 ? -1 : 1);
+        const direction = Math.sign(loser.x - winner.x) || (Math.random() < 0.5 ? -1 : 1);
 
         winner.bumpCooldown = 0.45;
         loser.bumpCooldown = 0.8;
-        loser.laneVelocity += direction * 2.9;
+        loser.bumpedTimer = 1.2;
+        loser.bumpedBy = winner;
+        loser.knockCounted = false;
+        loser.vx += direction * 3.2;
         loser.speed *= 0.86;
         this.burst(winner, 6);
         this.burst(loser, 10);
-        const knockedOut = Math.abs(loser.lane) > 1.0;
-        if (knockedOut) this.fall(loser, true);
-        if (winner.isPlayer) {
-          if (knockedOut) {
-            this.knockouts++;
-            this.pulseKo();
-            this.showCallout(`撞飞 ×${this.knockouts}`, 'gold');
-          } else {
-            this.showCallout('碰撞！', 'blue');
-          }
-        } else if (loser.isPlayer) {
-          this.showCallout(knockedOut ? '被撞飞！' : '被撞开！', 'pink');
-        }
+        if (winner.isPlayer) this.showCallout('碰撞！', 'blue');
+        else if (loser.isPlayer) this.showCallout('被撞开！', 'pink');
         if (winner.isPlayer || loser.isPlayer) this.sfx.play('bump', 0.8);
       }
     }
@@ -572,7 +924,7 @@ export class WaterSlide implements GameModule {
       if (a.finished && b.finished) return a.finishPlace - b.finishPlace;
       if (a.finished) return -1;
       if (b.finished) return 1;
-      return b.u - a.u;
+      return b.s - a.s;
     });
     for (let i = 0; i < sorted.length; i++) sorted[i].rank = i + 1;
     const playerRank = this.racers[0].rank;
@@ -584,7 +936,7 @@ export class WaterSlide implements GameModule {
     this.lastRank = playerRank;
   }
 
-  /** 画面中央的大字反馈，像原版里的 SLIDE / BATTLE 提示 */
+  /** 画面中央的大字反馈 */
   private showCallout(text: string, tone: 'gold' | 'pink' | 'blue', force = false): void {
     if (!force && this.calloutCooldown > 0) return;
     this.calloutCooldown = 0.8;
@@ -597,103 +949,218 @@ export class WaterSlide implements GameModule {
   }
 
   private progressScore(racer: Racer): number {
-    return racer.u * 1000 + (RACERS - racer.rank) * 120;
+    return (racer.s / this.track.path.length) * 1000 + (RACERS - racer.rank) * 120 + racer.shortcuts * SHORTCUT_BONUS;
   }
 
-  /** 把选手模型摆到滑道上，并让它沿滑道方向倾斜 */
-  private placeRacer(racer: Racer): void {
-    const frame = this.track.frameAt(Math.max(0, racer.u));
-    let height = RIDE_HEIGHT;
-    if (racer.air > 0) {
-      const p = 1 - racer.air / Math.max(0.001, racer.airMax);
-      height += Math.sin(THREE.MathUtils.clamp(p, 0, 1) * Math.PI) * (racer.offEdge ? 3.6 : 3.1);
-    } else if (racer.falling > 0) {
-      const p = 1 - racer.falling / FALL_TIME;
-      height -= Math.sin(p * Math.PI) * 3.4;
-    } else {
-      height += Math.sin(this.elapsed * 5.5 + racer.phase) * 0.035;
+  /**
+   * 把选手摆到滑道上。
+   * 关键是贴面：碗底和急墙是弧面，浮圈要顺着「脚下这一点的坡角」侧倾、中心沿法线抬起，
+   * 外缘才不会插进两侧的墙里（以前是固定高度平放，一往边上走就穿模）。
+   */
+  private placeRacer(racer: Racer, time: number): void {
+    const player = this.racers[0];
+    // 追尾镜头里，卡在玩家和镜头之间的对手会糊在镜头前，直接藏起来
+    const behind = !racer.isPlayer && player.s - racer.s > 2 && player.s - racer.s < 17;
+
+    if (racer.mode === 'fly') {
+      const air = racer.air;
+      racer.model.visible = !behind;
+      racer.model.position.set(air.x, air.y, air.z);
+      // 朝飞行方向，鼻子跟着竖直速度起伏
+      const horizontal = Math.hypot(air.vx, air.vz);
+      const pitch = -Math.atan2(air.vy, Math.max(0.001, horizontal)) * 0.55;
+      racer.model.rotation.set(pitch, Math.atan2(air.vx, air.vz), 0, 'YXZ');
+      racer.wake.visible = false;
+      racer.shadow.visible = false;
+      return;
     }
 
-    this.racerPosition
-      .copy(frame.point)
-      .addScaledVector(frame.side, THREE.MathUtils.clamp(racer.lane, -AIR_LANE_LIMIT, AIR_LANE_LIMIT) * RIDE_LANE_SCALE)
-      .addScaledVector(frame.up, height);
-    racer.model.position.copy(this.racerPosition);
+    const frame = this.track.frameAt(racer.s, this.frame);
+    const normalized = racer.x / frame.width;
+    const hopping = racer.mode === 'hop';
+    // 小跳离地以后不再贴面，逐渐转平
+    const contact = hopping ? Math.max(0, 1 - racer.hopY / 0.6) : 1;
+    const tilt = surfaceSlope(normalized) * Math.sign(normalized) * contact;
+    // 坡面法线朝中心歪，侧向沿着坡面往上
+    const cos = Math.cos(tilt);
+    const sin = Math.sin(tilt);
+    this.groundNormal.copy(frame.bankUp).multiplyScalar(cos).addScaledVector(frame.bankSide, -sin);
+    this.groundSide.copy(frame.bankSide).multiplyScalar(cos).addScaledVector(frame.bankUp, sin);
+    const surface = surfaceHeight(normalized);
+    const bob = hopping ? 0 : Math.sin(time * 5.5 + racer.phase) * 0.03;
+    const height = surface + RIDE_LIFT + bob + racer.hopY;
 
-    // Forma 导出的模型是 Y 朝上、+Z 朝前；滑道的三个方向正好组成一组右手基
-    this.basis.makeBasis(frame.side, frame.up, frame.tangent);
+    racer.model.position
+      .copy(frame.point)
+      .addScaledVector(frame.bankSide, racer.x)
+      .addScaledVector(frame.bankUp, height);
+    // 终点之后冲出滑道尽头，栽进泻湖
+    if (racer.coast > 0) {
+      racer.model.position.addScaledVector(frame.tangent, racer.coast);
+      racer.model.position.y -= racer.coast * racer.coast * 0.035;
+      if (!racer.coastSplash && racer.coast > 2.2) {
+        racer.coastSplash = true;
+        this.spawnSplash(racer.model.position.x, SEA_LEVEL + 0.2, racer.model.position.z, 0, 6, 0, 24);
+        if (racer.isPlayer) this.sfx.play('splash', 0.8);
+      }
+    }
+    // Forma 导出的模型是 Y 朝上、+Z 朝前；(侧向, 法线, 前进方向) 正好是一组右手基
+    this.basis.makeBasis(this.groundSide, this.groundNormal, frame.tangent);
     racer.model.quaternion.setFromRotationMatrix(this.basis);
-    // 转向时稍微侧倾，跳跃时抬头，落水时低头
-    racer.model.rotateZ(-racer.laneVelocity * 0.06);
-    racer.model.rotateX(racer.air > 0 ? (racer.offEdge ? -0.25 : -0.12) : racer.falling > 0 ? 0.35 : 0);
+    // 转向时朝外侧压（像惯性），小跳时抬头
+    racer.model.rotateZ(-racer.vx * 0.045);
+    racer.model.rotateX(hopping ? -0.14 * contact : 0);
+    racer.model.visible = !behind && racer.coast < 14;
 
     racer.wake.position
-      .copy(this.racerPosition)
-      .addScaledVector(frame.up, -0.04)
-      .addScaledVector(frame.tangent, -0.4);
-    this.wakeBasis.makeBasis(frame.side, frame.tangent, frame.up);
+      .copy(frame.point)
+      .addScaledVector(frame.bankSide, racer.x)
+      .addScaledVector(frame.bankUp, surface + 0.05 + racer.hopY);
+    this.wakeBasis.makeBasis(frame.tangent, this.groundSide, this.groundNormal);
     racer.wake.quaternion.setFromRotationMatrix(this.wakeBasis);
-    // 追尾镜头里，落在玩家身后太远的对手会贴在镜头前，直接藏起来
-    const player = this.racers[0];
-    const behind = !racer.isPlayer && racer.u < player.u - 0.004;
-    const falling = racer.falling > 0;
-    const flyingOffEdge = racer.offEdge && racer.air > 0;
-    racer.model.visible = !behind && !falling;
-    racer.wake.visible = !behind && !falling && !flyingOffEdge && !racer.finished;
-    racer.wake.scale.setScalar(racer.air > 0 ? 0.55 : 1.18);
+    racer.wake.visible = !behind && racer.coast < 0.6;
+    racer.wake.scale.setScalar(hopping ? 0.7 + 0.5 * contact : 1.18);
 
     racer.shadow.position
       .copy(frame.point)
-      .addScaledVector(frame.side, THREE.MathUtils.clamp(racer.lane, -1.14, 1.14) * RIDE_LANE_SCALE)
-      .addScaledVector(frame.up, WATER_SURFACE + 0.01);
+      .addScaledVector(frame.bankSide, racer.x)
+      .addScaledVector(frame.bankUp, surface + 0.045);
+    this.wakeBasis.makeBasis(frame.tangent, this.groundSide, this.groundNormal);
     racer.shadow.quaternion.setFromRotationMatrix(this.wakeBasis);
-    racer.shadow.visible = !behind && !falling && !racer.finished;
-    const shadowScale = racer.air > 0 ? 1.05 : 1.45;
-    racer.shadow.scale.setScalar(shadowScale);
+    racer.shadow.visible = !behind && racer.coast < 0.6;
+    racer.shadow.scale.setScalar(hopping ? 1.05 : 1.45);
   }
 
-  /** 追尾镜头：始终在玩家身后几米，跳跃时抬高一点 */
+  /** 落点光圈和光柱：这次飞行按当前转向会落到的位置；落不回滑道时隐藏 */
+  private buildReticle(): void {
+    const geometry = new THREE.RingGeometry(2, 2.8, 40);
+    const material = new THREE.MeshBasicMaterial({
+      color: 0x6dff9a,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    this.disposables.push(geometry, material);
+    const reticle = new THREE.Mesh(geometry, material);
+    reticle.renderOrder = 3;
+    reticle.visible = false;
+    this.reticle = reticle;
+    this.scene.add(reticle);
+
+    // 光柱：飞到一百多米外时，光圈只有几个像素，有一束光才看得出落点在哪
+    const beamGeometry = new THREE.CylinderGeometry(0.35, 1, 9, 10, 1, true);
+    const beamMaterial = new THREE.MeshBasicMaterial({
+      color: 0x8dffc0,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    this.disposables.push(beamGeometry, beamMaterial);
+    const beam = new THREE.Mesh(beamGeometry, beamMaterial);
+    beam.renderOrder = 3;
+    beam.visible = false;
+    this.reticleBeam = beam;
+    this.scene.add(beam);
+  }
+
+  private updateReticle(time: number): void {
+    const reticle = this.reticle;
+    const beam = this.reticleBeam;
+    if (!reticle || !beam) return;
+    if (!this.predicted || this.ended) {
+      reticle.visible = false;
+      beam.visible = false;
+      return;
+    }
+    const target = this.predictedTarget;
+    const frame = this.track.frameAt(target.index * PATH_STEP, this.reticleFrame);
+    const lateral = target.lat * target.width;
+    const surface = surfaceHeight(target.lat);
+    const point = reticle.position
+      .copy(frame.point)
+      .addScaledVector(frame.bankSide, lateral)
+      .addScaledVector(frame.bankUp, surface + 0.14);
+    this.basis.makeBasis(frame.tangent, frame.bankSide, frame.bankUp);
+    reticle.quaternion.setFromRotationMatrix(this.basis);
+    reticle.scale.setScalar(1 + Math.sin(time * 9) * 0.1);
+    reticle.visible = true;
+    beam.position.copy(point).addScaledVector(frame.bankUp, 4.6);
+    beam.quaternion.copy(reticle.quaternion);
+    beam.rotateX(Math.PI / 2);
+    beam.visible = true;
+  }
+
+  /** 追尾镜头：贴着滑道时朝滑道前方，腾空时朝飞行方向并拉远，好看到下面的落点 */
   private updateCamera(dt: number): void {
     const player = this.racers[0];
-    const frame = this.track.frameAt(player.u);
-    const airBoost = player.air > 0 ? 1.4 : 0;
+    const flying = player.mode === 'fly';
+    const focus = player.model.position;
     const portrait = this.camera.aspect < 1;
-    const distance = portrait ? 8.6 : 9.8;
-    const height = portrait ? 4.4 : 4.9;
-    this.cameraGoal
-      .copy(frame.point)
-      .addScaledVector(frame.side, player.lane * RIDE_LANE_SCALE)
-      .addScaledVector(frame.tangent, -distance)
-      .addScaledVector(frame.up, height + airBoost);
-    this.camera.position.lerp(this.cameraGoal, 1 - Math.exp(-dt * 6.5));
+    if (flying) {
+      const horizontal = Math.hypot(player.air.vx, player.air.vz) || 1;
+      this.forwardGoal.set(player.air.vx / horizontal, 0, player.air.vz / horizontal);
+      this.camUpGoal.copy(this.worldUp);
+      const distance = portrait ? 15 : 17;
+      this.cameraGoal.copy(focus).addScaledVector(this.forwardGoal, -distance);
+      this.cameraGoal.y = focus.y + (portrait ? 6.5 : 7.5);
+    } else {
+      this.track.frameAt(player.s, this.frame);
+      this.forwardGoal.set(this.frame.tangent.x, 0, this.frame.tangent.z).normalize();
+      // 镜头跟着滑道稍微侧倾：外侧高、内侧低，能感觉到压弯
+      this.camUpGoal.copy(this.worldUp).multiplyScalar(0.7).addScaledVector(this.frame.bankUp, 0.3).normalize();
+      // 镜头挂在身后十几米那段滑道的正上方：再怎么大倾角、急的弯，它都在碗的上方，
+      // 不会被外墙挡在镜头和选手之间（挂在切线延长线上就会）。
+      const height = portrait ? 5.8 : 6.4;
+      this.track.frameAt(Math.max(0, player.s - (portrait ? 10.5 : 12)), this.cameraFrame);
+      this.cameraGoal
+        .copy(this.cameraFrame.point)
+        .addScaledVector(this.cameraFrame.bankSide, THREE.MathUtils.clamp(player.x * 0.5, -2.2, 2.2))
+        .addScaledVector(this.worldUp, height * 0.45)
+        .addScaledVector(this.cameraFrame.bankUp, height * 0.55);
+    }
+    this.forward.lerp(this.forwardGoal, 1 - Math.exp(-dt * (flying ? 2.6 : 7)));
+    this.forward.y = 0;
+    this.forward.normalize();
+    this.camUp.lerp(this.camUpGoal, 1 - Math.exp(-dt * 4)).normalize();
 
-    this.lookAt
-      .copy(frame.point)
-      .addScaledVector(frame.side, player.lane * RIDE_LANE_SCALE * 0.4)
-      .addScaledVector(frame.tangent, 7.5)
-      .addScaledVector(frame.up, (portrait ? 1.4 : 1.8) + airBoost * 0.4);
+    this.camera.position.lerp(this.cameraGoal, 1 - Math.exp(-dt * (flying ? 6 : 9)));
+    if (flying) {
+      // 竖直方向跟得更紧，下坠时选手不会跑出画面
+      this.camera.position.y += (this.cameraGoal.y - this.camera.position.y) * (1 - Math.exp(-dt * 4));
+    }
+
+    this.lookAt.copy(focus).addScaledVector(this.forward, portrait ? 10 : 12);
+    this.lookAt.y += flying ? -2.5 : 1.6;
+    this.camera.up.copy(this.camUp);
     this.camera.lookAt(this.lookAt);
-    if (this.sky) this.sky.position.copy(this.camera.position);
-    if (this.sunGlow) this.sunGlow.position.copy(this.camera.position).add(this.sunGlowOffset);
+    this.scenery?.follow(this.camera.position);
   }
 
   private snapCamera(): void {
     const player = this.racers[0];
-    const frame = this.track.frameAt(player.u);
     const portrait = this.camera.aspect < 1;
+    this.track.frameAt(player.s, this.frame);
+    this.forward.set(this.frame.tangent.x, 0, this.frame.tangent.z).normalize();
+    this.forwardGoal.copy(this.forward);
+    this.camUp.copy(this.worldUp).multiplyScalar(0.7).addScaledVector(this.frame.bankUp, 0.3).normalize();
+    this.camUpGoal.copy(this.camUp);
+    const height = portrait ? 5.8 : 6.4;
+    this.track.frameAt(Math.max(0, player.s - (portrait ? 10.5 : 12)), this.cameraFrame);
     this.camera.position
-      .copy(frame.point)
-      .addScaledVector(frame.side, player.lane * RIDE_LANE_SCALE)
-      .addScaledVector(frame.tangent, portrait ? -8.6 : -9.8)
-      .addScaledVector(frame.up, portrait ? 4.4 : 4.9);
-    this.lookAt
-      .copy(frame.point)
-      .addScaledVector(frame.side, player.lane * RIDE_LANE_SCALE * 0.4)
-      .addScaledVector(frame.tangent, 7.5)
-      .addScaledVector(frame.up, portrait ? 1.4 : 1.8);
+      .copy(this.cameraFrame.point)
+      .addScaledVector(this.cameraFrame.bankSide, THREE.MathUtils.clamp(player.x * 0.5, -2.2, 2.2))
+      .addScaledVector(this.worldUp, height * 0.45)
+      .addScaledVector(this.cameraFrame.bankUp, height * 0.55);
+    this.lookAt.copy(player.model.position).addScaledVector(this.forward, portrait ? 10 : 12);
+    this.lookAt.y += 1.6;
+    this.camera.up.copy(this.camUp);
     this.camera.lookAt(this.lookAt);
-    if (this.sky) this.sky.position.copy(this.camera.position);
-    if (this.sunGlow) this.sunGlow.position.copy(this.camera.position).add(this.sunGlowOffset);
+    this.scenery?.follow(this.camera.position);
   }
 
   private updateHud(): void {
@@ -701,16 +1168,28 @@ export class WaterSlide implements GameModule {
     this.rankValue.textContent = ordinal(player.rank);
     this.koValue.textContent = `KO ×${this.knockouts}`;
     this.timeStat.set(`${this.elapsed.toFixed(1)}s`);
-    this.speedStat.set(`${player.speed.toFixed(1)} m/s`);
-    this.progressFill.style.width = `${Math.max(0, Math.min(100, player.u * 100)).toFixed(1)}%`;
+    // 飞行时速度显示实际水平速度，不再停在起跳那一瞬间
+    const speed =
+      player.mode === 'fly' ? Math.hypot(player.air.vx, player.air.vz) : player.speed;
+    this.speedStat.set(`${speed.toFixed(1)} m/s`);
+    const progress = Math.max(0, Math.min(1, player.s / this.track.finishDistance));
+    this.progressFill.style.width = `${(progress * 100).toFixed(1)}%`;
 
-    // 飞出滑道时直接告诉玩家往哪边拉回来
-    const flying = player.offEdge && player.air > 0;
+    // 飞行中直接告诉玩家能不能落回、往哪边拉
+    const flying = player.mode === 'fly' && !player.finished;
     this.airHint.classList.toggle('is-visible', flying);
-    if (flying) {
-      const arrow = player.lane > 0 ? '→' : '←';
-      const action = this.coarsePointer ? '拖动' : '转向';
-      this.airHint.textContent = `${arrow} 向滑道方向${action}，落回滑道`;
+    if (!flying) return;
+    if (this.predicted) {
+      this.airHint.dataset.tone = 'ok';
+      this.airHint.textContent = player.shortcut ? '抄近道！落点在前方滑道' : '稳了！马上落回滑道';
+    } else if (player.air.time > MAX_AIR_TIME) {
+      this.airHint.dataset.tone = 'lost';
+      this.airHint.textContent = '落不回滑道了…';
+    } else {
+      this.airHint.dataset.tone = 'warn';
+      const arrow = player.target.nearLat < 0 ? '←' : '→';
+      const action = window.matchMedia('(pointer: coarse)').matches ? '拖动' : '转向';
+      this.airHint.textContent = `${arrow} 往滑道方向${action}！`;
     }
   }
 
@@ -727,280 +1206,9 @@ export class WaterSlide implements GameModule {
     this.sun.target.position.copy(focus);
   }
 
-  /** 渐变天空球，跟着相机走，永远不会穿帮 */
-  private buildSky(): void {
-    const texture = makeSkyTexture();
-    const geometry = new THREE.SphereGeometry(420, 32, 18);
-    const material = new THREE.MeshBasicMaterial({
-      map: texture,
-      side: THREE.BackSide,
-      fog: false,
-      depthWrite: false,
-    });
-    const sky = new THREE.Mesh(geometry, material);
-    sky.renderOrder = -1;
-    this.sky = sky;
-    this.scene.add(sky);
-    this.disposables.push(texture, geometry, material);
-  }
-
-  /** 天空里的太阳光晕，让画面有一个暖色的光源 */
-  private buildSunGlow(): void {
-    const texture = makeSunTexture();
-    const material = new THREE.SpriteMaterial({
-      map: texture,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false,
-      opacity: 0.62,
-    });
-    const glow = new THREE.Sprite(material);
-    glow.scale.setScalar(130);
-    this.sunGlow = glow;
-    this.scene.add(glow);
-    this.disposables.push(texture, material);
-  }
-
-  /** 大朵大朵的云，部分在滑道下方，像漂浮在云海之上 */
-  private buildClouds(): void {
-    const geometry = new THREE.SphereGeometry(1, 10, 7);
-    const material = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 1,
-      metalness: 0,
-      emissive: 0xcaf3ff,
-      emissiveIntensity: 0.12,
-    });
-    this.disposables.push(geometry, material);
-
-    for (let i = 0; i < 60; i++) {
-      const t = (i + 0.3) / 60;
-      const frame = this.track.frameAt(t);
-      const cloud = new THREE.Group();
-      const puffs = 3;
-      for (let j = 0; j < puffs; j++) {
-        const puff = new THREE.Mesh(geometry, material);
-        const scale = 3 + ((i * 7 + j * 13) % 7);
-        puff.position.set(j * 3.6 - puffs * 1.6, Math.sin(j * 1.7) * 0.9, Math.cos(j * 2.1) * 1.4);
-        puff.scale.set(scale, scale * 0.48, scale * 0.7);
-        cloud.add(puff);
-      }
-      const side = i % 2 === 0 ? 1 : -1;
-      const high = i % 5 === 0;
-      const offset = high ? 55 + ((i * 17) % 55) : 24 + ((i * 17) % 48);
-      cloud.position
-        .copy(frame.point)
-        .addScaledVector(frame.side, side * offset)
-        .addScaledVector(frame.up, high ? 12 + (i % 3) * 9 : -12 - ((i * 11) % 30))
-        .addScaledVector(frame.tangent, -24 + ((i * 13) % 48));
-      this.scene.add(cloud);
-    }
-  }
-
-  /** 天空浮岛：沙地、岩石底座、椰子树、遮阳伞和沙滩球 */
-  private buildIslands(): void {
-    if (!this.palmTemplate) return;
-    const sand = new THREE.MeshStandardMaterial({ color: 0xf4d79b, roughness: 0.95, metalness: 0 });
-    const rock = new THREE.MeshStandardMaterial({ color: 0xb97c4d, roughness: 1, metalness: 0 });
-    const grass = new THREE.MeshStandardMaterial({ color: 0x63c76f, roughness: 0.9, metalness: 0 });
-    const pool = new THREE.MeshStandardMaterial({
-      color: 0x45d6f5,
-      roughness: 0.16,
-      metalness: 0.1,
-      emissive: 0x1a8fc4,
-      emissiveIntensity: 0.25,
-    });
-    const umbrellaColors = [0xff5d73, 0x2d6cdf, 0xffd23f, 0x22c55e].map(
-      (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0 }),
-    );
-    const ballColors = [0xff5d73, 0xffd23f, 0x22c55e, 0xa855f7].map(
-      (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0 }),
-    );
-    const boulderGeometry = new THREE.DodecahedronGeometry(1, 0);
-    const bushGeometry = new THREE.SphereGeometry(1, 9, 7);
-    const ballGeometry = new THREE.SphereGeometry(0.7, 12, 8);
-    const poleGeometry = new THREE.CylinderGeometry(0.07, 0.07, 3.2, 8);
-    const canopyGeometry = new THREE.ConeGeometry(2.4, 0.9, 10);
-    const buoyGeometry = new THREE.TorusGeometry(0.9, 0.18, 8, 16);
-    const buoyMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0 });
-    this.disposables.push(
-      sand,
-      rock,
-      grass,
-      pool,
-      ...umbrellaColors,
-      ...ballColors,
-      boulderGeometry,
-      bushGeometry,
-      ballGeometry,
-      poleGeometry,
-      canopyGeometry,
-      buoyGeometry,
-      buoyMaterial,
-    );
-
-    for (let i = 0; i < 14; i++) {
-      const t = 0.05 + i * 0.065;
-      const frame = this.track.frameAt(t);
-      const radius = 11 + ((i * 7) % 8);
-      const island = new THREE.Group();
-      const side = i % 2 === 0 ? 1 : -1;
-      const offset = radius + 7 + (i % 3) * 4;
-      island.position
-        .copy(frame.point)
-        .addScaledVector(frame.side, side * offset)
-        .addScaledVector(frame.up, -8 - (i % 4) * 5)
-        .addScaledVector(frame.tangent, -14 + (i % 4) * 9);
-
-      const topGeometry = new THREE.CylinderGeometry(radius, radius * 0.94, 1.5, 14);
-      const top = new THREE.Mesh(topGeometry, sand);
-      top.position.y = -0.75;
-      island.add(top);
-      this.disposables.push(topGeometry);
-
-      const domeGeometry = new THREE.SphereGeometry(radius * 0.99, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-      const dome = new THREE.Mesh(domeGeometry, sand);
-      dome.scale.y = 0.13;
-      island.add(dome);
-      this.disposables.push(domeGeometry);
-
-      const rockHeight = 10 + (i % 4) * 4;
-      const rockGeometry = new THREE.CylinderGeometry(radius * 0.93, radius * 0.2, rockHeight, 10, 2);
-      const base = new THREE.Mesh(rockGeometry, rock);
-      base.position.y = -0.75 - rockHeight / 2;
-      island.add(base);
-      this.disposables.push(rockGeometry);
-
-      for (let j = 0; j < 2; j++) {
-        const boulder = new THREE.Mesh(boulderGeometry, rock);
-        const angle = (j / 2) * Math.PI * 2 + i;
-        boulder.position.set(Math.cos(angle) * radius * 0.62, -1.6 - (j % 2) * 2.2, Math.sin(angle) * radius * 0.62);
-        boulder.scale.set(2 + (j % 2), 2.6 + (j % 3), 2.1);
-        boulder.rotation.set(i + j, i * 0.7, j);
-        island.add(boulder);
-      }
-
-      for (let j = 0; j < 3; j++) {
-        const bush = new THREE.Mesh(bushGeometry, grass);
-        const angle = (j / 3) * Math.PI * 2 + i * 0.8;
-        bush.position.set(Math.cos(angle) * radius * 0.62, 0.25, Math.sin(angle) * radius * 0.62);
-        bush.scale.set(1.8 + (j % 2), 1.1, 1.6 + (j % 3));
-        island.add(bush);
-      }
-
-      if (i % 2 === 0) {
-        const poolGeometry = new THREE.CylinderGeometry(radius * 0.16, radius * 0.16, 0.14, 16);
-        const water = new THREE.Mesh(poolGeometry, pool);
-        water.position.set(radius * 0.28, 0.08, -radius * 0.18);
-        island.add(water);
-        this.disposables.push(poolGeometry);
-      }
-
-      const palms = 2 + (i % 2);
-      for (let j = 0; j < palms; j++) {
-        const palm = this.palmTemplate.clone(true);
-        const scale = 0.75 + ((i + j) % 4) * 0.13;
-        const angle = (j / palms) * Math.PI * 2 + i * 1.3;
-        palm.position.set(
-          Math.cos(angle) * radius * 0.55,
-          1.7 * scale,
-          Math.sin(angle) * radius * 0.55,
-        );
-        palm.rotation.y = (i * 2.3 + j * 1.7) % (Math.PI * 2);
-        palm.scale.setScalar(scale);
-        palm.traverse((object) => {
-          if (object instanceof THREE.Mesh) object.castShadow = true;
-        });
-        island.add(palm);
-      }
-
-      const umbrellaCount = 1;
-      for (let j = 0; j < umbrellaCount; j++) {
-        const angle = (j / umbrellaCount) * Math.PI * 2 + i * 2.1;
-        const x = Math.cos(angle) * radius * 0.3;
-        const z = Math.sin(angle) * radius * 0.3;
-        const pole = new THREE.Mesh(poleGeometry, buoyMaterial);
-        pole.position.set(x, 1.6, z);
-        island.add(pole);
-        const canopy = new THREE.Mesh(canopyGeometry, umbrellaColors[(i + j) % umbrellaColors.length]);
-        canopy.position.set(x, 3.25, z);
-        canopy.rotation.y = i + j;
-        island.add(canopy);
-      }
-
-      for (let j = 0; j < 1; j++) {
-        const ball = new THREE.Mesh(ballGeometry, ballColors[(i + j) % ballColors.length]);
-        const angle = (j / 1) * Math.PI * 2 + i * 1.7;
-        ball.position.set(Math.cos(angle) * radius * 0.42, 0.7, Math.sin(angle) * radius * 0.42);
-        island.add(ball);
-      }
-
-      const buoy = new THREE.Mesh(buoyGeometry, buoyMaterial);
-      buoy.position.set(-radius * 0.2, 0.22, radius * 0.25);
-      buoy.rotation.x = Math.PI / 2;
-      buoy.rotation.z = i * 0.8;
-      island.add(buoy);
-
-      this.scene.add(island);
-    }
-  }
-
-  /** 滑道边上的漂浮救生圈 */
-  private buildTrackDecor(): void {
-    const ringGeometry = new THREE.TorusGeometry(0.78, 0.2, 8, 16);
-    this.disposables.push(ringGeometry);
-    const ringMaterials = [0xff5d8f, 0xffd23f, 0x22c55e, 0xa855f7].map(
-      (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.05 }),
-    );
-    this.disposables.push(...ringMaterials);
-
-    for (let i = 0; i < 26; i++) {
-      const t = 0.06 + (i / 26) * 0.88;
-      const frame = this.track.frameAt(t);
-      const side = i % 2 === 0 ? 1 : -1;
-      const ring = new THREE.Mesh(ringGeometry, ringMaterials[i % ringMaterials.length]);
-      ring.position
-        .copy(frame.point)
-        .addScaledVector(frame.side, side * (TRACK_HALF_WIDTH + 4.6))
-        .addScaledVector(frame.up, 2.3 + (i % 3) * 0.35);
-      const basis = new THREE.Matrix4().makeBasis(frame.tangent, frame.up, frame.side);
-      ring.quaternion.setFromRotationMatrix(basis);
-      ring.rotateX(i * 0.4);
-      this.scene.add(ring);
-    }
-
-  }
-
-  private buildFinishArch(): void {
-    if (!this.archTemplate) return;
-    const arch = this.archTemplate.clone(true);
-    const frame = this.track.endFrame;
-    arch.position.copy(frame.point).addScaledVector(frame.up, WATER_SURFACE);
-    this.basis.makeBasis(frame.side, frame.up, frame.tangent);
-    arch.quaternion.setFromRotationMatrix(this.basis);
-    arch.traverse((object) => {
-      if (object instanceof THREE.Mesh) object.castShadow = true;
-    });
-    this.scene.add(arch);
-
-    const bannerTexture = makeBannerTexture('FINISH');
-    const bannerGeometry = new THREE.PlaneGeometry(8.6, 1.5);
-    const bannerMaterial = new THREE.MeshBasicMaterial({
-      map: bannerTexture,
-      side: THREE.DoubleSide,
-      transparent: true,
-    });
-    const banner = new THREE.Mesh(bannerGeometry, bannerMaterial);
-    banner.position.copy(frame.point).addScaledVector(frame.up, 4.0).addScaledVector(frame.tangent, -0.35);
-    banner.quaternion.setFromRotationMatrix(this.basis);
-    this.scene.add(banner);
-    this.disposables.push(bannerTexture, bannerGeometry, bannerMaterial);
-  }
-
   /** 水花粒子：每次跳跃、落水、碰撞都会炸开一小簇 */
   private buildSplash(): void {
-    const count = 280;
+    const count = 320;
     this.splashPositions = new Float32Array(count * 3);
     this.splashVelocities = new Float32Array(count * 3);
     this.splashLife = new Float32Array(count);
@@ -1012,7 +1220,7 @@ export class WaterSlide implements GameModule {
     geometry.setAttribute('position', attribute);
     const texture = makeParticleTexture();
     const material = new THREE.PointsMaterial({
-      size: 0.42,
+      size: 0.46,
       map: texture,
       transparent: true,
       opacity: 0.92,
@@ -1028,15 +1236,7 @@ export class WaterSlide implements GameModule {
     this.disposables.push(geometry, material, texture);
   }
 
-  private spawnSplash(
-    x: number,
-    y: number,
-    z: number,
-    vx: number,
-    vy: number,
-    vz: number,
-    count: number,
-  ): void {
+  private spawnSplash(x: number, y: number, z: number, vx: number, vy: number, vz: number, count: number): void {
     if (!this.splashPositions || !this.splashVelocities || !this.splashLife) return;
     const total = this.splashLife.length;
     for (let n = 0; n < count; n++) {
@@ -1053,25 +1253,26 @@ export class WaterSlide implements GameModule {
   }
 
   private burst(racer: Racer, count: number): void {
-    const frame = this.track.frameAt(Math.max(0, racer.u));
     const position = racer.model.position;
     const lateral = (Math.random() - 0.5) * 2.5;
+    this.track.frameAt(racer.s, this.frame);
     this.spawnSplash(
       position.x,
       position.y,
       position.z,
-      frame.side.x * lateral + frame.tangent.x * -1.4,
+      this.frame.side.x * lateral - this.frame.tangent.x * 1.4,
       2.2,
-      frame.side.z * lateral + frame.tangent.z * -1.4,
+      this.frame.side.z * lateral - this.frame.tangent.z * 1.4,
       count,
     );
   }
 
+  /** 贴着滑道滑行时，身后不断带起一点水花 */
   private spawnSpray(dt: number): void {
     for (const racer of this.racers) {
-      if (racer.falling > 0 || racer.finished) continue;
+      if (racer.mode !== 'ride' || !racer.model.visible) continue;
       if (Math.random() > dt * 17) continue;
-      const frame = this.track.frameAt(Math.max(0, racer.u));
+      this.track.frameAt(racer.s, this.frame);
       const position = racer.model.position;
       const lateral = (Math.random() - 0.5) * 3;
       const backward = 1.5 + Math.random() * 2.2;
@@ -1079,9 +1280,9 @@ export class WaterSlide implements GameModule {
         position.x,
         position.y - 0.1,
         position.z,
-        frame.side.x * lateral + frame.tangent.x * -backward,
+        this.frame.side.x * lateral - this.frame.tangent.x * backward,
         1.2 + Math.random() * 1.8,
-        frame.side.z * lateral + frame.tangent.z * -backward,
+        this.frame.side.z * lateral - this.frame.tangent.z * backward,
         1,
       );
     }
@@ -1105,8 +1306,7 @@ export class WaterSlide implements GameModule {
       positions[p + 1] += velocities[p + 1] * dt;
       positions[p + 2] += velocities[p + 2] * dt;
     }
-    const attribute = this.splashPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
-    attribute.needsUpdate = true;
+    (this.splashPoints.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }
 
   private clearSplash(): void {
@@ -1126,49 +1326,6 @@ function ordinal(rank: number): string {
   if (rank === 2) return '2ND';
   if (rank === 3) return '3RD';
   return '4TH';
-}
-
-/** 渐变天空：上方深一点的蓝，靠近地平线变成浅青和奶油色 */
-function makeSkyTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 32;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const gradient = ctx.createLinearGradient(0, 0, 0, 256);
-    gradient.addColorStop(0, '#1e8fe0');
-    gradient.addColorStop(0.42, '#5fc8ff');
-    gradient.addColorStop(0.72, '#a8ecff');
-    gradient.addColorStop(1, '#ffe9c8');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 32, 256);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  return texture;
-}
-
-/** 太阳光晕的贴图 */
-function makeSunTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const gradient = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-    gradient.addColorStop(0, 'rgba(255,255,235,0.95)');
-    gradient.addColorStop(0.2, 'rgba(255,244,190,0.7)');
-    gradient.addColorStop(0.55, 'rgba(255,224,140,0.22)');
-    gradient.addColorStop(1, 'rgba(255,220,140,0)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
 }
 
 /** 圆形的白色水花贴图 */
@@ -1242,33 +1399,37 @@ function makeWakeTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-/** 起点 / 终点横幅：蓝底、金色描边字 */
-function makeBannerTexture(text: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 104;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const gradient = ctx.createLinearGradient(0, 0, 0, 104);
-    gradient.addColorStop(0, '#2d6cdf');
-    gradient.addColorStop(1, '#173a8a');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 512, 104);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(4, 4, 504, 96);
-    ctx.font = '900 62px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = '#8a4b00';
-    ctx.strokeText(text, 256, 54);
-    ctx.fillStyle = '#ffd23f';
-    ctx.fillText(text, 256, 54);
+/**
+ * 选手模型是静止的，但每个部件各是一个网格（一只动物 30 个左右）。按材质把网格合并，
+ * 一只动物只剩十几次绘制。
+ */
+function mergeStaticModel(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  const rootInverse = root.matrixWorld.clone().invert();
+  const groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const originals: THREE.BufferGeometry[] = [];
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || Array.isArray(object.material)) return;
+    let geometry = object.geometry.clone();
+    if (geometry.index) geometry = geometry.toNonIndexed();
+    geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(rootInverse, object.matrixWorld));
+    const bucket = groups.get(object.material);
+    if (bucket) bucket.push(geometry);
+    else groups.set(object.material, [geometry]);
+    originals.push(object.geometry);
+  });
+  root.clear();
+  for (const [material, geometries] of groups) {
+    const merged = geometries.length === 1 ? geometries[0] : mergeGeometries(geometries, false);
+    const parts = merged ? [merged] : geometries;
+    for (const part of parts) {
+      const mesh = new THREE.Mesh(part, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+    }
   }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  for (const geometry of originals) geometry.dispose();
 }
 
 /** 玩家头顶的小金箭头，避免在人群里找不到自己 */
