@@ -131,6 +131,8 @@ export class HoleFeast implements GameModule {
   private eatSoundAt = 0;
   private popPoints = 0;
   private popCount = 0;
+  /** 手里攒着的飘分已经等了多久（秒） */
+  private popWait = 0;
   /** 浮尘的发放进度：攒够 1 个放一粒 */
   private moteCarry = 0;
   private reportedScore = -1;
@@ -251,6 +253,7 @@ export class HoleFeast implements GameModule {
     this.shake = 0;
     this.popPoints = 0;
     this.popCount = 0;
+    this.popWait = 0;
     this.reportedScore = -1;
     this.shownLevel = 1;
     this.pointerWasDown = false;
@@ -602,7 +605,7 @@ export class HoleFeast implements GameModule {
     this.world.update(time, this.camera, this.player.x, this.player.z, horizontal);
     this.buildings.updateFade(this.player, height, horizontal);
     this.writeHoles();
-    this.presentHud();
+    this.presentHud(dt);
   }
 
   private snapCamera(): void {
@@ -665,7 +668,7 @@ export class HoleFeast implements GameModule {
     };
   }
 
-  private presentHud(): void {
+  private presentHud(dt = 0): void {
     const width = this.ctx.size.width;
     const height = this.ctx.size.height;
     // 画面大小变了，顶上的界面块跟着换位置（窄屏还会把排行榜换成一行名次），重量一次
@@ -683,8 +686,9 @@ export class HoleFeast implements GameModule {
       const unlock = LEVELS[this.player.level - 1]?.unlocks ?? '';
       this.hud.callout(`LV ${this.player.level}`, unlock ? `现在可以吞：${unlock}` : '', 'gold');
       this.sfx.play('levelUp');
-      // 一圈金光冲出去，镜头视野猛地张开一点
+      // 一圈金光冲出去、溅一蓬金色的光点，镜头视野猛地张开一点
       this.shockwaves.spawn(this.player.x, this.player.z, LEVEL_COLOR, this.player.radius * 1.1, this.player.radius * 3.6, 0.9, 1.6);
+      this.particles.burst(this.player.x, this.player.z, LEVEL_COLOR, this.player.radius, Math.round(this.limits.particles * 0.09), true);
       this.fovKick = 1;
       this.hud.flash(true);
     }
@@ -696,12 +700,16 @@ export class HoleFeast implements GameModule {
       this.ctx.setScore(score);
     }
 
-    // 飘分：这一帧吞到的合在一起飘一次
+    // 飘分：小东西攒 0.18 秒一起飘一次（连着吞一串时不会满屏叠字），楼这样的大分数马上飘
     if (this.popPoints > 0 && this.phase === 'playing') {
-      const where = this.project(this.player.x, 0.5, this.player.z - this.player.radius * 1.6);
-      this.hud.pop(where.x, where.y, `+${this.popPoints}${this.popCount > 1 ? ` ×${this.popCount}` : ''}`, this.popPoints >= 40);
-      this.popPoints = 0;
-      this.popCount = 0;
+      this.popWait += dt;
+      if (this.popPoints >= 40 || this.popWait >= 0.18) {
+        const where = this.project(this.player.x, 0.5, this.player.z - this.player.radius * 1.6);
+        this.hud.pop(where.x, where.y, `+${this.popPoints}${this.popCount > 1 ? ` ×${this.popCount}` : ''}`, this.popPoints >= 40);
+        this.popPoints = 0;
+        this.popCount = 0;
+        this.popWait = 0;
+      }
     }
 
     // 预警：有吃得动我的黑洞在附近。先算它，名牌好给它让位

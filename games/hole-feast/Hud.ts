@@ -185,6 +185,9 @@ export class Hud {
       .map((node) => node.getBoundingClientRect())
       .filter((rect) => rect.width > 0 && rect.height > 0)
       .map((rect) => ({ left: rect.left - origin.left, right: rect.right - origin.left, top: rect.top - origin.top, bottom: rect.bottom - origin.top }));
+    // 外壳的页面标题在正上方，不在这层里，按固定范围让开
+    const width = this.layer.clientWidth;
+    this.topBoxes.push({ left: width / 2 - 80, right: width / 2 + 80, top: 0, bottom: 54 });
   }
 
   /** 一块名牌（下沿中点在 x、y，宽 half 的两倍、高 24）会不会压到顶上的界面块 */
