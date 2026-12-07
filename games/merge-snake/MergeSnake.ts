@@ -37,16 +37,23 @@ import {
   LAVA_WARN_SECONDS,
   LAVA_WAVES,
   MAGNET,
+  MAZE_BOT_TIERS,
+  MAZE_BOTS,
   MAZE_CELLS,
   MAZE_EXIT_HEAD,
+  MAZE_HUNT_RANGE,
   MODES,
-  PLAYER_SHIELD_SECONDS,
   PLAYER_SPEED,
   PLAYER_TURN_RATE,
   SPRINT,
+  SUDDEN_RANGE,
+  SUDDEN_SECONDS,
   WIN_TOTAL,
   botNames,
   clamp,
+  GRACE_END_RANGE,
+  GRACE_EXTEND_SECONDS,
+  graceSeconds,
   randomBetween,
   valueColor,
   type Mode,
@@ -61,11 +68,22 @@ const WIN_SECONDS = 2.2;
 /** 死亡收尾多久 */
 const DEATH_SECONDS = 1.6;
 /** 镜头俯角 */
-const CAMERA_PITCH = THREE.MathUtils.degToRad(62);
+const CAMERA_PITCH = THREE.MathUtils.degToRad(56);
 /** 镜头在焦点后上方的方向 */
 const CAMERA_DIRECTION = new THREE.Vector3(0, Math.sin(CAMERA_PITCH), Math.cos(CAMERA_PITCH));
 /** 视线中心往蛇头前方挪这么多，前方多留一点视野 */
 const LOOK_AHEAD = 4;
+/** 太阳相对视线中心的位置：左后上方，压得不太高，方块的侧面亮、影子也拉得出来 */
+const SUN_OFFSET = new THREE.Vector3(-13, 19, 12);
+/** 影子覆盖视线中心周围这么大一块（半宽，单位） */
+const SHADOW_SPREAD = 38;
+/** 眨眼多久一次、每次闭多久；吐舌头多久一次、伸出来缩回去多久 */
+const BLINK_EVERY = 3.6;
+const BLINK_SECONDS = 0.14;
+const TONGUE_EVERY = 4.1;
+const TONGUE_SECONDS = 0.5;
+/** 舌头缩着的时候的长度（不能是 0，缩放为 0 的矩阵没法求逆） */
+const TONGUE_HIDDEN = 0.001;
 /** 画面横向能看到多少个单位：横屏、竖屏各一个（再乘上随蛇头变大的倍数） */
 const VIEW_WIDTH = { landscape: 34, portrait: 17 };
 /** 熔岩模式要多看一点，才知道熔岩从哪边来 */
@@ -130,8 +148,17 @@ export class MergeSnake implements GameModule {
   private readonly player: Snake;
   private readonly bots: Snake[] = [];
   private readonly brains: BotBrain[] = [];
+  /** 这一局场上有几条机器人（迷宫里比别的模式少），排在前面的这么多条才上场 */
+  private botCount = BOT_COUNT;
   /** 每条机器人死后还要等几秒重生；活着的时候不倒数 */
   private readonly respawnIn: number[] = [];
+  /** 上一帧每条机器人的蛇头值：蛇头刚变大的那一下要认出来（见 guardSuddenThreats） */
+  private readonly lastHeads: number[] = [];
+  private lastPlayerHead = 2;
+  /** 开局保护期还剩几秒（按对局时间走） */
+  private protection = 0;
+  /** 这一刻是不是还在开局保护期里：护盾亮着，机器人不追玩家、离玩家远远的（见 updateProtection） */
+  private protecting = false;
   private readonly all: Snake[];
   /** 磁铁送到的方块 */
   private readonly deliveries: Delivery[] = [];
@@ -147,6 +174,13 @@ export class MergeSnake implements GameModule {
   private shield!: THREE.Mesh;
   private crown: THREE.Object3D | null = null;
   private shownHead = -1;
+  /** 蛇头上的眼睛（代码做的替身和模型都一样记着，眨眼的时候把它们压扁） */
+  private readonly eyes: THREE.Object3D[] = [];
+  private tongue!: THREE.Group;
+  private outlineMaterial!: THREE.MeshBasicMaterial;
+  private shieldMaterial!: THREE.ShaderMaterial;
+  /** 太阳：跟着镜头看的那一块走，影子才一直有 */
+  private readonly sun: THREE.DirectionalLight;
 
   /** 这一局玩的模式 */
   private mode: Mode = 'endless';
@@ -186,12 +220,28 @@ export class MergeSnake implements GameModule {
     this.layer = el('div', 'ms-layer');
     ctx.canvas.after(this.layer);
 
-    this.scene.background = new THREE.Color(0x0e2a33);
-    // 灯光别太亮：外壳用的是 ACES 色调映射，太亮的话颜色会被冲成一片粉彩
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9fd8cc, 1.0));
-    const sun = new THREE.DirectionalLight(0xffffff, 0.9);
-    sun.position.set(-6, 18, 10);
-    this.scene.add(sun);
+    this.scene.background = new THREE.Color(0x0c2b28);
+    // 灯光别太亮：外壳用的是 ACES 色调映射，太亮的话颜色会被冲成一片粉彩，所以总亮度压着给，靠明暗拉出立体感。
+    // 天光是偏蓝的白、地面反上来的光是暖一点的橄榄绿（侧面别发灰发冷）；一盏暖色的太阳从左后上方照下来，方块、蛇和墙都有影子
+    this.scene.add(new THREE.HemisphereLight(0xdff4ff, 0x86b46a, 0.6));
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.0);
+    sun.position.copy(SUN_OFFSET);
+    sun.castShadow = true;
+    const detail = matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
+    sun.shadow.mapSize.set(detail, detail);
+    const spread = SHADOW_SPREAD;
+    sun.shadow.camera.left = -spread;
+    sun.shadow.camera.right = spread;
+    sun.shadow.camera.top = spread;
+    sun.shadow.camera.bottom = -spread;
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 120;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.05;
+    // 外壳的影子类型是默认的 PCF；半径调大一点，边缘软一些（2.5 是 PCF 下不出现明显条带的量级）
+    sun.shadow.radius = 2.5;
+    this.sun = sun;
+    this.scene.add(sun, sun.target);
 
     const atlas = createNumberAtlas(VALUES);
     this.blocks = new Blocks(atlas);
@@ -217,6 +267,7 @@ export class MergeSnake implements GameModule {
     );
     this.all = [this.player, ...this.bots];
     this.respawnIn.length = BOT_COUNT;
+    this.lastHeads.length = BOT_COUNT;
     for (const snake of this.all) this.scene.add(snake.view);
 
     this.buildPlayerHead();
@@ -232,7 +283,8 @@ export class MergeSnake implements GameModule {
       if (this.phase === 'choosing') this.frameCamera(1, true);
     });
 
-    // 开始画面的背景：摆好一局的起始局面，镜头拉远看着整块场地
+    // 开始画面的背景：按上次玩的模式摆好一局的起始局面（出生点也按那个模式找），镜头拉远看着整块场地
+    this.mode = this.lastMode;
     this.stage(this.lastMode);
     this.setupRound();
     this.draw();
@@ -249,6 +301,9 @@ export class MergeSnake implements GameModule {
       ]);
       this.applyHeadModel(head.scene);
       this.crown = crown.scene;
+      this.crown.traverse((node) => {
+        if (node instanceof THREE.Mesh) node.castShadow = true;
+      });
       this.scene.add(this.crown);
       this.draw();
     } catch (error) {
@@ -288,6 +343,7 @@ export class MergeSnake implements GameModule {
     }
     this.elapsed += dt;
     const playing = this.phase === 'playing';
+    if (playing) this.updateProtection(dt);
 
     this.controls.update(this.ctx.input, this.player.position, this.camera);
     this.player.desired = playing && this.controls.hasDesired ? this.controls.desired : null;
@@ -295,10 +351,9 @@ export class MergeSnake implements GameModule {
 
     // 机器人先拿主意，再一起走
     this.bots.forEach((bot, i) => {
-      if (bot.alive) this.brains[i].update(dt, bot, this.all, this.arena, this.elapsed);
+      if (bot.alive) this.brains[i].update(dt, bot, this.all, this.arena);
     });
     for (const snake of this.all) snake.update(dt);
-    for (const snake of this.all) this.arena.collideWalls(snake);
 
     for (const snake of this.all) {
       if (!snake.alive) continue;
@@ -306,12 +361,15 @@ export class MergeSnake implements GameModule {
       const value = this.arena.touchHead(snake, playing || !snake.isPlayer);
       if (value > 0) this.onEat(snake, value);
     }
+    // 吃不下的方块会把蛇头推开，推完了再从墙里推出来：不然贴着墙被方块一顶，蛇头就扎进墙里一帧
+    for (const snake of this.all) this.arena.collideWalls(snake);
     if (this.mode === 'maze') {
       for (const snake of this.all) if (snake.alive && snake.magnet > 0) this.arena.pullCubes(snake);
       this.arena.drainDeliveries(this.deliveries);
       for (const item of this.deliveries) this.onEat(item.snake, item.value);
       this.touchProps();
     }
+    this.guardSuddenThreats();
     this.resolveFights();
     if (this.mode === 'lava') this.updateLava(dt);
     else this.respawnBots(dt);
@@ -444,29 +502,41 @@ export class MergeSnake implements GameModule {
   /** 摆好一局的起始局面：玩家在中心带护盾，机器人按四档体型散在中段 */
   private setupRound(): void {
     this.arena.reset(ORIGIN);
-    this.player.spawn(ORIGIN, Math.PI, 2, PLAYER_SHIELD_SECONDS);
+    this.player.spawn(ORIGIN, Math.PI, 2, graceSeconds(this.mode));
 
+    const maze = this.mode === 'maze';
+    this.botCount = maze ? MAZE_BOTS : BOT_COUNT;
     const totals: number[] = [];
-    for (const tier of BOT_TIERS) {
+    for (const tier of maze ? MAZE_BOT_TIERS : BOT_TIERS) {
       for (let i = 0; i < tier.count; i++) totals.push(Math.round(randomBetween(tier.total[0], tier.total[1])));
     }
     // 每局洗一次，谁大谁小不一样
     totals.sort(() => Math.random() - 0.5);
     this.bots.forEach((bot, i) => {
+      // 这一局轮不到的机器人留在场下
+      if (i >= this.botCount) {
+        bot.die();
+        this.respawnIn[i] = 0;
+        return;
+      }
       const total = totals[i];
       // 越大的蛇出生得离玩家越远
       const large = total >= BOT_LARGE_TOTAL;
       const medium = total >= BOT_MEDIUM_TOTAL;
       const ring = large ? BOT_SPAWN_RING.large : medium ? BOT_SPAWN_RING.medium : BOT_SPAWN_RING.small;
       // 迷宫里的出生点身后要留得开蛇身，所以统一朝南出发
-      const angle = this.mode === 'maze' ? 0 : Math.random() * Math.PI * 2;
+      const angle = maze ? 0 : Math.random() * Math.PI * 2;
       bot.spawn(this.findSpawn(large || medium ? 20 : 14, ring), angle, total, 0);
       const brain = new BotBrain();
       // 每条蛇对熔岩的警觉程度不一样，才有蛇会被烧到
       brain.caution = randomBetween(LAVA_CAUTION_RANGE.min, LAVA_CAUTION_RANGE.max);
+      if (maze) brain.huntRange = MAZE_HUNT_RANGE;
       this.brains[i] = brain;
       this.respawnIn[i] = 0;
+      this.lastHeads[i] = bot.head;
     });
+    this.lastPlayerHead = this.player.head;
+    this.protection = graceSeconds(this.mode);
   }
 
   private startMusic(): void {
@@ -480,6 +550,46 @@ export class MergeSnake implements GameModule {
     snake.gain(value);
     this.fx.burst(snake.position, valueColor(snake.head), 4, 4);
     if (snake.isPlayer) this.sfx.playEat();
+  }
+
+  /**
+   * 开局保护期：前 graceSeconds(mode) 秒一定是保护期。到点的时候要是还有能吃玩家的蛇在 GRACE_END_RANGE 以内，
+   * 就等它走开再结束（最多再等 GRACE_EXTEND_SECONDS）——大蛇会一直等在保护圈边上，护盾一没就扑上来。
+   * 保护期里护盾亮着；每条机器人的脑子每帧从这里拿结论（protecting）
+   */
+  private updateProtection(dt: number): void {
+    this.protection = Math.max(0, this.protection - dt);
+    const player = this.player;
+    const waiting =
+      this.protection <= 0 &&
+      this.elapsed < graceSeconds(this.mode) + GRACE_EXTEND_SECONDS &&
+      this.bots.some(
+        (bot) => bot.alive && bot.head > player.head && bot.position.distanceToSquared(player.position) < GRACE_END_RANGE * GRACE_END_RANGE,
+      );
+    this.protecting = this.protection > 0 || waiting;
+    if (this.protecting) player.shield = Math.max(player.shield, 0.1);
+    for (const brain of this.brains) if (brain) brain.protecting = this.protecting;
+  }
+
+  /**
+   * 上一帧还吃不了玩家、这一帧突然能吃了的机器人，正好贴在玩家身边：给玩家一下护盾（SUDDEN_SECONDS）。
+   * 多半是和自己一样大的蛇吃了一个方块就变大，下一帧就把玩家吃了，玩家没有任何征兆；
+   * 玩家被咬尾、蛇头变小了以后身边原来一样大的蛇，也算这种情况。
+   * 护盾期间它追不了玩家，只能按"不许贴脸起手"先让开
+   */
+  private guardSuddenThreats(): void {
+    const player = this.player;
+    const wasPlayerHead = this.lastPlayerHead;
+    this.lastPlayerHead = player.head;
+    this.bots.forEach((bot, i) => {
+      const before = this.lastHeads[i];
+      this.lastHeads[i] = bot.head;
+      // 上一帧就吃得下玩家，或者现在也吃不下：都不用管
+      if (!bot.alive || before > wasPlayerHead || bot.head <= player.head) return;
+      if (Math.hypot(bot.position.x - player.position.x, bot.position.z - player.position.z) > SUDDEN_RANGE) return;
+      player.shield = Math.max(player.shield, SUDDEN_SECONDS);
+      if (this.phase === 'playing') this.hud.toast(`好险！${bot.name} 刚变得能吃你，没来得及咬`, 'bad');
+    });
   }
 
   /** 蛇和蛇：蛇头值大的一方，蛇头碰到对方的蛇头就整条吃掉，碰到蛇身就咬掉那一段尾巴 */
@@ -542,7 +652,8 @@ export class MergeSnake implements GameModule {
 
   private respawnBots(dt: number): void {
     this.bots.forEach((bot, i) => {
-      if (bot.alive) return;
+      // 这一局轮不到的机器人不补位
+      if (bot.alive || i >= this.botCount) return;
       this.respawnIn[i] -= dt;
       if (this.respawnIn[i] > 0) return;
       // 开局一阵子之后，重生的机器人可以带着大一点的体型回来
@@ -596,7 +707,13 @@ export class MergeSnake implements GameModule {
     }
     if (this.phase === 'playing' && this.props.gate.open) {
       const gate = this.maze.gate;
-      if (Math.hypot(gate.x - player.position.x, gate.z - player.position.z) < player.headSide * 0.5 + 0.9) {
+      // 门是一条 3 格宽的带子（axis 是墙不动的那个坐标）：蛇头碰到门的任何一处都算。
+      // 只量到门中心的距离的话，贴着门边上会没反应
+      const across = gate.axis === 'z' ? player.position.z - gate.z : player.position.x - gate.x;
+      const along = gate.axis === 'z' ? player.position.x - gate.x : player.position.z - gate.z;
+      // 超出门两端的距离（门两端各让出半个蛇头）
+      const beyond = Math.max(0, Math.abs(along) - 1.5 - player.headSide * 0.5);
+      if (Math.hypot(across, beyond) < player.headSide * 0.5 + 0.9) {
         this.reportScore();
         this.winRound('exit');
       }
@@ -775,12 +892,12 @@ export class MergeSnake implements GameModule {
     const add = this.blocks.add.bind(this.blocks);
     const tint = this.tint;
     this.blocks.begin();
-    this.arena.writeBlocks(add);
-    for (const snake of this.all) snake.writeBlocks(add, tint, valueColor);
-    // 机器人的蛇头就是一个方块，和蛇身一样走实例
+    this.arena.writeBlocks(add, this.elapsed);
+    for (const snake of this.all) snake.writeBlocks(add, tint, valueColor, this.elapsed);
+    // 机器人的蛇头就是一个方块，和蛇身一样走实例；走起来也一点一点往上拱
     for (const bot of this.bots) {
       if (bot.alive) {
-        add(bot.position.x, bot.position.z, bot.headSide * bot.headScale, tint.setHex(valueColor(bot.head)), bot.head);
+        add(bot.position.x, bot.position.z, bot.headSide * bot.headScale, tint.setHex(valueColor(bot.head)), bot.head, bot.hop);
       }
     }
     this.blocks.end();
@@ -789,7 +906,7 @@ export class MergeSnake implements GameModule {
     this.bots.forEach((bot, i) => {
       if (!bot.alive) return;
       const side = bot.headSide * bot.headScale;
-      this.overlays.addEyes(bot.position.x, bot.position.z, side, bot.angle);
+      this.overlays.addEyes(bot.position.x, bot.position.z, side, bot.angle, bot.hop);
       if (bot.head > this.player.head) this.overlays.addRing(bot.position.x, bot.position.z, side);
       // 名字飘在蛇头靠里（离镜头远）的那半边上方，才不会压住头顶的数字
       this.overlays.addLabel(bot.position.x, side + 0.35, bot.position.z - side * 0.6, i);
@@ -810,10 +927,13 @@ export class MergeSnake implements GameModule {
     this.ring.position.set(player.position.x, 0.05, player.position.z);
     this.ring.rotation.y = player.angle;
     this.ring.scale.setScalar(side);
-    this.headNumber.position.set(player.position.x, side + 0.03, player.position.z);
+    // 数字跟着蛇头一起拱，不然蛇头往上跳的时候就把它盖住了
+    this.headNumber.position.set(player.position.x, side + player.hop + 0.03, player.position.z);
     this.shield.scale.setScalar(1 + Math.sin(this.elapsed * 9) * 0.04);
+    this.shieldMaterial.uniforms.uTime.value = this.elapsed;
     this.headShell.color.setHex(valueColor(player.head));
     if (this.shownHead !== player.head) this.setHeadNumber(player.head);
+    this.animateFace();
   }
 
   /** 皇冠戴在排第一的那条蛇头上 */
@@ -823,7 +943,7 @@ export class MergeSnake implements GameModule {
     for (const snake of this.all) if (snake.alive && (!leader || snake.total > leader.total)) leader = snake;
     this.crown.visible = leader !== null;
     if (!leader) return;
-    const top = leader.headSide * leader.headScale;
+    const top = leader.headSide * leader.headScale + leader.hop;
     // 浮在头顶上转，轻轻上下晃
     this.crown.position.set(leader.position.x, top + 0.12 + Math.sin(this.elapsed * 3) * 0.06, leader.position.z);
     this.crown.rotation.y = this.elapsed * 2.2;
@@ -875,6 +995,9 @@ export class MergeSnake implements GameModule {
       this.focus.lerp(this.scratch, 1 - Math.exp(-dt * 7));
     }
     this.camera.position.copy(this.focus).addScaledVector(CAMERA_DIRECTION, distance);
+    // 太阳跟着视线中心走：影子只算镜头看得到的这一块，才够清楚
+    this.sun.target.position.copy(this.focus);
+    this.sun.position.copy(this.focus).add(SUN_OFFSET);
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt / DEATH_SECONDS);
       const amount = this.shake * this.shake * 0.5;
@@ -945,11 +1068,7 @@ export class MergeSnake implements GameModule {
       // 熔岩开始动之后，离安全区圆心远了就指一下
       const center = lava.safeCenter;
       const away = Math.hypot(center.x - player.position.x, center.y - player.position.z);
-      if (player.alive && lava.time >= LAVA_WAVES[0].from - LAVA_WARN_SECONDS && away > 9) {
-        this.aimArrow(center.x, center.y, false);
-      } else {
-        this.hud.hideArrow();
-      }
+      this.aimArrow(player.alive && lava.time >= LAVA_WAVES[0].from - LAVA_WARN_SECONDS && away > 9 ? center.x : null, center.y, false);
       return;
     }
 
@@ -957,20 +1076,57 @@ export class MergeSnake implements GameModule {
     if (this.mode === 'maze') {
       if (this.props.gate.open) {
         this.hud.setGoal('出口已开启，跟着箭头走', 'go');
-        if (player.alive) this.aimArrow(this.maze.gate.x, this.maze.gate.z, true);
-        else this.hud.hideArrow();
+        this.aimArrow(player.alive ? this.maze.gate.x : null, this.maze.gate.z, true);
       } else {
         this.hud.setGoal(`出口：蛇头 ${player.head} / ${MAZE_EXIT_HEAD}`);
-        this.hud.hideArrow();
+        this.aimArrow(null, 0, false);
       }
     } else {
       this.hud.setGoal('合到 2048 赢');
-      this.hud.hideArrow();
+      this.aimArrow(null, 0, false);
     }
   }
 
-  /** 在屏幕边缘放一个箭头指向世界坐标 (x, z)；目标已经在画面里就不放 */
-  private aimArrow(x: number, z: number, exit: boolean): void {
+  /**
+   * 屏幕边缘的箭头指哪儿：有能吃玩家的蛇在画面外朝玩家追过来，就先指它（红色）——
+   * 竖屏看不了多远，从背后追来的根本看不见。没有的话指模式自己的目标 (x, z)，x 为 null 就收起
+   */
+  private aimArrow(x: number | null, z: number, exit: boolean): void {
+    const hunter = this.offscreenHunter();
+    if (hunter) {
+      this.placeArrow(hunter.position.x, hunter.position.z, false, true);
+      return;
+    }
+    if (x === null) {
+      this.hud.hideArrow();
+      return;
+    }
+    this.placeArrow(x, z, exit, false);
+  }
+
+  /** 正在追玩家、而且不在画面里的机器人里，离玩家最近的那一条 */
+  private offscreenHunter(): Snake | null {
+    const player = this.player;
+    let hunter: Snake | null = null;
+    let nearest = Number.POSITIVE_INFINITY;
+    if (!player.alive) return hunter;
+    // 镜头这一帧刚挪过，先把矩阵更新了再往屏幕上投影（平时是渲染的时候更新的）
+    this.camera.updateMatrixWorld();
+    this.bots.forEach((bot, i) => {
+      if (!bot.alive || this.brains[i].hunting !== player) return;
+      this.point.set(bot.position.x, 1, bot.position.z).project(this.camera);
+      if (this.point.z < 1 && Math.abs(this.point.x) < 0.88 && Math.abs(this.point.y) < 0.88) return;
+      const distance = bot.position.distanceToSquared(player.position);
+      if (distance < nearest) {
+        nearest = distance;
+        hunter = bot;
+      }
+    });
+    return hunter;
+  }
+
+  /** 在屏幕边缘放一个箭头指向世界坐标 (x, z)；目标已经在画面里就不放。danger 为 true 是红色（指追玩家的蛇） */
+  private placeArrow(x: number, z: number, exit: boolean, danger: boolean): void {
     // 相机坐标系里的方向：z 大于 0 说明在身后，这时按反方向指
     this.point.set(x, 1, z).applyMatrix4(this.camera.matrixWorldInverse);
     let dx = this.point.x;
@@ -995,37 +1151,34 @@ export class MergeSnake implements GameModule {
     const reachX = Math.abs(dx) > 1e-6 ? (centerX - ARROW_MARGIN.x) / Math.abs(dx) : Number.POSITIVE_INFINITY;
     const reachY = Math.abs(dy) > 1e-6 ? (dy < 0 ? centerY - ARROW_MARGIN.top : centerY - ARROW_MARGIN.bottom) / Math.abs(dy) : Number.POSITIVE_INFINITY;
     const reach = Math.max(0, Math.min(reachX, reachY));
-    this.hud.setArrow(centerX + dx * reach, centerY + dy * reach, Math.atan2(dy, dx), exit);
+    this.hud.setArrow(centerX + dx * reach, centerY + dy * reach, Math.atan2(dy, dx), exit, danger);
   }
 
   // ---------- 玩家的蛇头 ----------
 
-  /** 代码做的方块蛇头：模型没加载时的替身；护盾、白环、数字也在这里建 */
+  /** 代码做的方块蛇头：模型没加载时的替身；护盾、白环、数字、舌头也在这里建 */
   private buildPlayerHead(): void {
+    this.outlineMaterial = new THREE.MeshBasicMaterial({ color: 0x10312f, side: THREE.BackSide });
     this.headShell = new THREE.MeshStandardMaterial({ color: 0x4fd1a5, roughness: 0.42 });
     const cube = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 3, 0.16), this.headShell);
+    cube.name = 'shell';
+    cube.castShadow = true;
     this.player.view.add(cube);
+    this.addOutline(cube);
     this.fallbackHead.push(cube);
-    for (const offset of [-0.3, 0.3]) {
-      const white = new THREE.Mesh(
-        new THREE.SphereGeometry(0.09, 10, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
-      );
-      white.position.set(offset, 0.5, 0.3);
-      const black = new THREE.Mesh(
-        new THREE.SphereGeometry(0.046, 8, 6),
-        new THREE.MeshBasicMaterial({ color: 0x1b2a3a, toneMapped: false }),
-      );
-      black.position.set(offset, 0.57, 0.3);
-      this.player.view.add(white, black);
-      this.fallbackHead.push(white, black);
-    }
+    this.fallbackHead.push(...this.buildFallbackEyes());
 
-    this.shield = new THREE.Mesh(
-      new THREE.SphereGeometry(0.66, 20, 14),
-      new THREE.MeshBasicMaterial({ color: 0x7fe7ff, transparent: true, opacity: 0.22, depthWrite: false }),
-    );
+    this.shieldMaterial = new THREE.ShaderMaterial({
+      vertexShader: SHIELD_VERTEX,
+      fragmentShader: SHIELD_FRAGMENT,
+      uniforms: { uColor: { value: new THREE.Color(0x8feaff) }, uTime: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+    });
+    this.shield = new THREE.Mesh(new THREE.SphereGeometry(0.7, 28, 18), this.shieldMaterial);
     this.player.view.add(this.shield);
+    this.buildTongue();
+    this.player.view.add(this.tongue);
 
     // 头顶的数字：单独一块四边形，始终正对画面上方，不跟着蛇头转
     this.headNumber = new THREE.Mesh(
@@ -1051,22 +1204,161 @@ export class MergeSnake implements GameModule {
     this.scene.add(this.ring);
   }
 
-  /** 换上 Forma 做的蛇头模型：只换方块那一块，护盾、白环、数字照旧；代码做的替身释放掉 */
+  /**
+   * 按 mesh 的几何中心做两层小组（还没挂到树上）：外面那层 outer 的原点在网格正中间、带着 mesh 原来的摆法，
+   * 里面那层 inner 只是往回挪了半个中心。把 mesh 放进 inner 并清掉它自己的摆法，位置就和原来一模一样，
+   * 但以后要整体放大、压扁，动 outer 就行，网格不会跑偏。
+   * 形状是模型里直接画在顶点上的（网格自己不挪不动），所以要这么对一下。factor 是 outer 额外放大的倍数。
+   */
+  private frameAt(mesh: THREE.Mesh, factor: number): { outer: THREE.Group; inner: THREE.Group } {
+    mesh.geometry.computeBoundingSphere();
+    const center = mesh.geometry.boundingSphere?.center ?? new THREE.Vector3();
+    const outer = new THREE.Group();
+    outer.position.copy(center).applyQuaternion(mesh.quaternion).multiply(mesh.scale).add(mesh.position);
+    outer.quaternion.copy(mesh.quaternion);
+    outer.scale.copy(mesh.scale).multiplyScalar(factor);
+    const inner = new THREE.Group();
+    inner.position.copy(center).negate();
+    outer.add(inner);
+    return { outer, inner };
+  }
+
+  /**
+   * 把 mesh 装进以它的几何中心为原点的小组里（挂回原来的位置），返回外面那层：眨眼要压扁眼睛就动它。
+   * 形状是模型里直接画在顶点上的（网格自己不挪不动），直接压扁网格会把眼睛挤到蛇头中间去。
+   */
+  private centerOn(mesh: THREE.Mesh): THREE.Group {
+    const parent = mesh.parent;
+    if (!parent) throw new Error('这个网格还没挂到树上');
+    const { outer, inner } = this.frameAt(mesh, 1);
+    inner.add(mesh);
+    mesh.position.set(0, 0, 0);
+    mesh.quaternion.identity();
+    mesh.scale.set(1, 1, 1);
+    parent.add(outer);
+    return outer;
+  }
+
+  /**
+   * 描边：和本体同一个几何体，稍微放大一点、只画背面，露出来的就是四周一圈深色的边。
+   * 本体留在原处不动，描边自己挂一组：形状是直接画在顶点上的（网格自己不挪不动），所以按几何中心对一下再放大。
+   */
+  private addOutline(mesh: THREE.Mesh): void {
+    const parent = mesh.parent;
+    if (!parent) return;
+    const { outer, inner } = this.frameAt(mesh, 1.075);
+    inner.add(new THREE.Mesh(mesh.geometry, this.outlineMaterial));
+    parent.add(outer);
+  }
+
+  /** 替身蛇头的眼睛：鼓在头顶前缘的一对，记进 eyes 好眨眼 */
+  private buildFallbackEyes(): THREE.Mesh[] {
+    const made: THREE.Mesh[] = [];
+    for (const offset of [-0.3, 0.3]) {
+      const white = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));
+      white.position.set(offset, 0.48, 0.3);
+      const black = new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), new THREE.MeshStandardMaterial({ color: 0x1b2a3a, roughness: 0.25 }));
+      black.position.set(offset * 1.05, 0.06, 0.1);
+      // 眼珠挂在眼白下面：眼白一压扁，眼珠跟着没
+      white.add(black);
+      this.player.view.add(white);
+      white.userData.baseY = 1;
+      this.eyes.push(white);
+      made.push(white, black);
+    }
+    return made;
+  }
+
+  /** 舌头：从蛇头前下沿伸出来的一条，前端分叉；平时缩着（长度几乎是 0） */
+  private buildTongue(): void {
+    this.tongue = new THREE.Group();
+    const material = new THREE.MeshStandardMaterial({ color: 0xff4d6d, roughness: 0.4 });
+    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.3), material);
+    stem.position.z = 0.15;
+    this.tongue.add(stem);
+    const tipGeometry = new THREE.BoxGeometry(0.05, 0.03, 0.18);
+    for (const sign of [-1, 1]) {
+      const tip = new THREE.Mesh(tipGeometry, material);
+      tip.position.set(sign * 0.06, 0, 0.36);
+      tip.rotation.y = sign * 0.5;
+      this.tongue.add(tip);
+    }
+    this.tongue.position.set(0, -0.34, 0.49);
+    this.tongue.scale.z = TONGUE_HIDDEN;
+  }
+
+  /**
+   * 换上 Forma 做的蛇头模型：只换方块那一块，护盾、白环、数字照旧；代码做的替身释放掉。
+   * 模型里叫 eye / pupil / glint 的那几个球记下来眨眼用，shell 外面加一圈描边。
+   */
   private applyHeadModel(model: THREE.Object3D): void {
     const shield = this.shield;
     this.player.view.clear();
     for (const node of this.fallbackHead) disposeTree(node);
     this.fallbackHead.length = 0;
+    this.eyes.length = 0;
     model.position.y = -0.5;
-    this.player.view.add(model, shield);
-    const shell = model.getObjectByName('shell');
-    if (shell instanceof THREE.Mesh) {
+    // 先记下再改挂法：边遍历边挪节点会乱
+    const parts: THREE.Mesh[] = [];
+    model.traverse((node) => {
+      if (node instanceof THREE.Mesh) parts.push(node);
+    });
+    let shell: THREE.Mesh | null = null;
+    for (const part of parts) {
+      part.castShadow = true;
+      if (part.name === 'shell') shell = part;
+      if (!EYE_PARTS.test(part.name)) continue;
+      const pivot = this.centerOn(part);
+      pivot.userData.baseY = pivot.scale.y;
+      this.eyes.push(pivot);
+    }
+    this.player.view.add(model, shield, this.tongue);
+    if (shell) {
       const material = (shell.material as THREE.Material).clone() as THREE.MeshStandardMaterial;
       shell.material = material;
       this.headShell = material;
+      this.addOutline(shell);
     }
   }
+
+  /** 眨眼和吐舌头：按对局时间走，不用另外记状态 */
+  private animateFace(): void {
+    const blink = this.elapsed % BLINK_EVERY < BLINK_SECONDS;
+    for (const eye of this.eyes) eye.scale.y = (eye.userData.baseY as number) * (blink ? 0.14 : 1);
+    const flick = (this.elapsed + 1.3) % TONGUE_EVERY;
+    this.tongue.scale.z = flick < TONGUE_SECONDS ? Math.max(TONGUE_HIDDEN, Math.sin((flick / TONGUE_SECONDS) * Math.PI)) : TONGUE_HIDDEN;
+  }
 }
+
+/** 蛇头模型里哪些零件是眼睛（眨眼的时候一起压扁） */
+const EYE_PARTS = /^(eye|pupil|glint)_[lr]$/;
+
+/** 护盾泡泡：一层薄薄的球皮，边上厚中间薄，带着慢慢转的亮纹。不像蒙一层蓝色那样把蛇头罩暗 */
+const SHIELD_VERTEX = /* glsl */ `
+  varying vec3 vNormal;
+  varying vec3 vView;
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vNormal = normalize(normalMatrix * normal);
+    vView = -mv.xyz;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+const SHIELD_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uTime;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  void main() {
+    float facing = abs(dot(normalize(vNormal), normalize(vView)));
+    float rim = pow(1.0 - facing, 2.2);
+    float band = 0.5 + 0.5 * sin(vView.y * 11.0 - uTime * 2.4 + atan(vView.z, vView.x) * 2.0);
+    float alpha = 0.04 + rim * 0.62 + band * 0.07;
+    gl_FragColor = vec4(uColor * (0.85 + band * 0.6), alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
 
 /** 释放一个物体树下所有网格的几何体和材质 */
 function disposeTree(root: THREE.Object3D): void {

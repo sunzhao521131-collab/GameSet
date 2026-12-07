@@ -19,9 +19,17 @@ const GROW_SECONDS = 0.22;
 const POP_SECONDS = 0.26;
 /** 合并时方块最大弹到多大 */
 const POP_SCALE = 0.38;
+/** 蛇身的摆动：波往蛇尾传得多快、相邻两块差多少相位、摆多宽（乘以方块边长）；往上拱多高 */
+const WAVE_SPEED = 7;
+const WAVE_STEP = 0.9;
+const WAVE_SWAY = 0.17;
+const WAVE_HOP = 0.07;
+const HOP_STEP = 1.3;
+/** 拐弯时身子往里侧倾多少（弧度，乘以转向的快慢 0–1） */
+const LEAN = 0.22;
 
 /** 往共用的 Blocks 里加一个方块的办法，见 Blocks.add */
-export type AddBlock = (x: number, z: number, size: number, color: THREE.Color, value: number) => void;
+export type AddBlock = (x: number, z: number, size: number, color: THREE.Color, value: number, lift?: number, yaw?: number) => void;
 
 export interface BodyBlock {
   value: number;
@@ -74,6 +82,16 @@ export class Snake {
    * 由 Arena.collideWalls 每帧在蛇走完之后写，下一帧转向时用，用完就清掉。
    */
   wall: { nx: number; nz: number; sign: number } | null = null;
+  /** 上一次贴墙时贴的哪面、往哪边滑：正对着一面墙时分不出该往哪边，就沿着同一个方向接着滑（离开墙就清掉） */
+  slide: { nx: number; nz: number; sign: number } | null = null;
+  /** 这一刻真的在走动多少（1 = 全速，0 = 被挡住不动）：蛇身摆不摆、拱不拱看它 */
+  motion = 1;
+  /** 蛇头这一刻往上拱了多少（摆机器人的蛇头方块用） */
+  hop = 0;
+  private clock = 0;
+  private lean = 0;
+  private lastX = 0;
+  private lastZ = 0;
   alive = true;
   kills = 0;
   /** 蛇头这个组：模型放在里面，位置、朝向、大小由蛇来定 */
@@ -134,6 +152,10 @@ export class Snake {
     this.shield = shield;
     this.magnet = 0;
     this.wall = null;
+    this.slide = null;
+    this.lean = 0;
+    this.lastX = position.x;
+    this.lastZ = position.z;
     this.alive = true;
     this.kills = 0;
     this.headPop = 0;
@@ -168,9 +190,18 @@ export class Snake {
     this.events.length = 0;
     this.shield = Math.max(0, this.shield - dt);
     this.magnet = Math.max(0, this.magnet - dt);
+    this.clock += dt;
     const wall = this.wall;
     // 这次贴墙的信息只用一帧；还贴着的话 Arena.collideWalls 这一帧走完会再写
     this.wall = null;
+
+    // 机器人越大越慢，玩家速度不变：被大蛇追的时候跑得掉
+    const base = this.isPlayer ? this.speed : this.speed * botSpeedFactor(this.head);
+    // 上一帧实际挪了多远（算上被墙推回来的）：和全速比一下，就是"真的在走"多少
+    const moved = Math.hypot(this.position.x - this.lastX, this.position.z - this.lastZ) / Math.max(dt, 1e-4);
+    this.motion += (THREE.MathUtils.clamp(moved / base, 0, 1) - this.motion) * (1 - Math.exp(-dt * 10));
+    this.lastX = this.position.x;
+    this.lastZ = this.position.z;
 
     // 冲刺：体力用光之后要回到 SPRINT.unlock 才能再按出来
     const canSprint = this.sprinting ? this.stamina > 0 : this.stamina >= SPRINT.unlock;
@@ -205,12 +236,17 @@ export class Snake {
     }
     if (heading !== null) {
       const difference = wrapAngle(heading - this.angle);
-      this.angle += THREE.MathUtils.clamp(difference, -this.turnRate * dt, this.turnRate * dt);
+      const capacity = this.turnRate * dt;
+      const turn = THREE.MathUtils.clamp(difference, -capacity, capacity);
+      this.angle += turn;
       this.direction.set(Math.sin(this.angle), Math.cos(this.angle));
+      // 拐得越急，身子往里侧倾得越多；回正的时候慢慢立回来
+      const steering = capacity > 1e-6 ? turn / capacity : 0;
+      this.lean += (steering * LEAN - this.lean) * (1 - Math.exp(-dt * 8));
+    } else {
+      this.lean *= Math.exp(-dt * 8);
     }
 
-    // 机器人越大越慢，玩家速度不变：被大蛇追的时候跑得掉
-    const base = this.isPlayer ? this.speed : this.speed * botSpeedFactor(this.head);
     const velocity = base * (this.sprinting ? SPRINT.speed : 1);
     this.position.x += this.direction.x * velocity * dt;
     this.position.z += this.direction.y * velocity * dt;
@@ -279,13 +315,28 @@ export class Snake {
     return length;
   }
 
-  /** 把蛇身方块写进共用的 Blocks */
-  writeBlocks(add: AddBlock, color: THREE.Color, colorOf: (value: number) => number): void {
+  /**
+   * 把蛇身方块写进共用的 Blocks。蛇身不是一串死方块：一边走一边左右轻轻摆（波从蛇头往蛇尾传），
+   * 每一块又一点一点往上拱，像在爬；被墙挡住走不动的时候就不摆了。time 是对局时间。
+   */
+  writeBlocks(add: AddBlock, color: THREE.Color, colorOf: (value: number) => number, time = 0): void {
     if (!this.alive) return;
-    for (const block of this.body) {
+    for (let k = 0; k < this.body.length; k++) {
+      const block = this.body[k];
       const bump = 1 + Math.sin(block.pop * Math.PI) * POP_SCALE;
       const size = block.size * block.grow * bump;
-      if (size > 0.001) add(block.position.x, block.position.z, size, color.setHex(colorOf(block.value)), block.value);
+      if (size <= 0.001) continue;
+      // 波往蛇尾传：越靠后的块相位越落后
+      const wave = Math.sin(time * WAVE_SPEED - k * WAVE_STEP) * WAVE_SWAY * size * this.motion;
+      const hop = Math.abs(Math.sin(time * WAVE_SPEED * 0.5 - k * HOP_STEP)) * WAVE_HOP * this.motion;
+      // 摆的方向垂直于"这一块 → 它前面那一块"，第一块看蛇头
+      const ahead = k === 0 ? this.position : this.body[k - 1].position;
+      const dx = ahead.x - block.position.x;
+      const dz = ahead.z - block.position.z;
+      const length = Math.hypot(dx, dz);
+      const sideX = length > 1e-4 ? -dz / length : 0;
+      const sideZ = length > 1e-4 ? dx / length : 0;
+      add(block.position.x + sideX * wave, block.position.z + sideZ * wave, size, color.setHex(colorOf(block.value)), block.value, hop);
     }
   }
 
@@ -293,11 +344,12 @@ export class Snake {
     return k === 0 ? this.headSide : this.body[k - 1].size;
   }
 
-  /** 把蛇头组摆到位置上：大小随蛇头值变，合并时弹一下 */
+  /** 把蛇头组摆到位置上：大小随蛇头值变，合并时弹一下；走的时候一点一点往上拱，拐弯的时候身子往里侧倾 */
   private placeView(): void {
     const side = this.headSide * this.headScale;
-    this.view.position.set(this.position.x, side / 2, this.position.z);
-    this.view.rotation.set(0, this.angle, 0);
+    this.hop = Math.abs(Math.sin(this.clock * WAVE_SPEED * 0.5)) * WAVE_HOP * this.motion;
+    this.view.position.set(this.position.x, side / 2 + this.hop, this.position.z);
+    this.view.rotation.set(0, this.angle, -this.lean);
     this.view.scale.setScalar(side);
   }
 

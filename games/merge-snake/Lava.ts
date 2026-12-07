@@ -15,7 +15,7 @@ const VERTEX_SHADER = /* glsl */ `
 
 /**
  * 一整块圆盘，片元离"安全区圆心"的距离减去"安全区半径 × (1 − 波纹)"就是它超出安全区多远：
- * 小于 0 的丢掉（露出岛面），0–1.6 是烧灼边，再往外是两层滚动的岩浆花纹。
+ * 小于 0 的丢掉（露出岛面），0–1.8 是岸边烧灼的一圈，再往外是三层滚动的岩浆花纹，越远越暗。
  */
 const FRAGMENT_SHADER = /* glsl */ `
   uniform vec2 uCenter;
@@ -34,15 +34,24 @@ const FRAGMENT_SHADER = /* glsl */ `
     float beyond = dist - edge;
     if (beyond < 0.0) discard;
 
+    // 两层慢慢流动的大花纹 + 一层细的岩浆缝
     vec2 p = vXz * 0.5;
-    float n1 = sin(p.x + uTime * 0.35 + sin(p.y * 1.3 + uTime * 0.2)) * cos(p.y * 0.9 - uTime * 0.28);
-    float n2 = sin((p.x - p.y) * 0.7 - uTime * 0.5 + 2.0 * sin(p.x * 0.4 + p.y * 0.3 + uTime * 0.15));
-    float m = n1 * 0.5 + n2 * 0.5;
+    float t = uTime;
+    float n1 = sin(p.x + t * 0.35 + sin(p.y * 1.3 + t * 0.2)) * cos(p.y * 0.9 - t * 0.28);
+    float n2 = sin((p.x - p.y) * 0.7 - t * 0.5 + 2.0 * sin(p.x * 0.4 + p.y * 0.3 + t * 0.15));
+    vec2 q = vXz * 1.6;
+    float n3 = sin(q.x * 1.1 + t * 0.6 + sin(q.y * 0.9 - t * 0.4)) * sin(q.y * 1.2 - t * 0.5 + sin(q.x * 0.8 + t * 0.3));
+    float m = n1 * 0.42 + n2 * 0.38 + n3 * 0.2;
 
-    vec3 color = mix(vec3(0.42, 0.05, 0.02), vec3(1.0, 0.36, 0.05), smoothstep(-0.55, 0.45, m));
-    color = mix(color, vec3(1.0, 0.78, 0.22), smoothstep(0.72, 0.95, m));
-    float rim = 1.0 - smoothstep(0.0, 1.6, beyond);
-    color = mix(color, vec3(1.0, 0.86, 0.4), rim);
+    // 暗红的地壳 → 橙红的岩浆 → 黄亮的最热处（比 1 还亮，经色调映射后发白光）
+    vec3 color = mix(vec3(0.34, 0.03, 0.01), vec3(1.2, 0.36, 0.03), smoothstep(-0.5, 0.35, m));
+    color = mix(color, vec3(1.7, 1.1, 0.26), smoothstep(0.55, 0.9, m));
+    color += vec3(0.9, 0.7, 0.25) * smoothstep(0.84, 1.0, m);
+    // 离岸越远越暗一点，看着更深
+    color *= mix(1.0, 0.7, smoothstep(4.0, 46.0, beyond));
+    // 岸边烧灼的一圈最亮
+    float rim = 1.0 - smoothstep(0.0, 1.8, beyond);
+    color = mix(color, vec3(1.8, 1.4, 0.7), rim);
     gl_FragColor = vec4(color, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

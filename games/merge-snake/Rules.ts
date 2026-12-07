@@ -19,13 +19,16 @@ export const BOT_TURN_RATE = 3.2;
 /** 冲刺：速度倍率、体力能用几秒、耗尽后要回到多少才能再用、每秒回多少 */
 export const SPRINT = { speed: 1.65, seconds: 3, unlock: 0.3, recharge: 1 / 5.5 } as const;
 
-/** 出生护盾的秒数 */
-export const PLAYER_SHIELD_SECONDS = 3;
+/**
+ * 开局保护期：这么多秒内机器人不追玩家，也离玩家远远的，玩家的出生护盾正好盖满这段时间（见 graceSeconds）。
+ * 只靠"机器人不追"挡不住路过的大蛇：保护期里被贴脸碾死的比保护期结束后还多；护盾到期时它们也已经被推开了
+ */
+export const HUNT_GRACE_SECONDS = 6;
 export const BOT_SHIELD_SECONDS = 2;
 /** 机器人被吃掉后隔几秒重生 */
 export const BOT_RESPAWN_SECONDS = 4;
-/** 开局这么多秒内机器人不追玩家 */
-export const HUNT_GRACE_SECONDS = 6;
+/** 开局保护期里，能吃掉玩家的蛇不和玩家靠得比这更近（绕着走） */
+export const GRACE_KEEP_OUT = 10;
 /**
  * 机器人越跑越慢：按蛇头值算的速度倍率。玩家的速度不变，所以被大蛇追的时候直线跑得掉
  * （大蛇头的击杀半径有 1.7 个单位，要是它又和你一样快，就躲不开了）
@@ -42,6 +45,18 @@ export const CUBE_TARGET = 170;
 /** 方块不够时每秒最多补几个 */
 export const CUBE_REFILL_PER_SECOND = 8;
 export const BOT_COUNT = 11;
+/**
+ * 迷宫里只放这么多条机器人。迷宫能走的格子只有圆场的三分之一多，11 条挤在一起，
+ * 开局保护期一结束玩家身边就围着两三条大蛇（自动驾驶头几局有一半在 20 秒内被吃）
+ */
+export const MAZE_BOTS = 7;
+/** 迷宫里机器人的开局体型：大蛇照样有，中个头的少两条 */
+export const MAZE_BOT_TIERS = [
+  { count: 2, total: [2, 14] },
+  { count: 2, total: [16, 62] },
+  { count: 2, total: [64, 254] },
+  { count: 1, total: [256, 510] },
+] as const;
 
 /** 相邻两个方块的中心距是两者边长之和的多少倍 */
 const BLOCK_GAP = 0.56;
@@ -74,7 +89,7 @@ export const hitRadius = (size: number): number => size * 0.5;
 
 /** 各个数值的颜色，下标是 log2(数值) - 1。越大越"热" */
 export const VALUE_COLORS = [
-  0x4fd1a5, 0x4aa8ff, 0x8b6cf6, 0xe35bd0, 0xff6b7a, 0xff9a3d, 0xf5c542, 0xa8d93a, 0x2ec4b6, 0x5b6cff, 0xfff1b8,
+  0x3fe3a4, 0x3ea6ff, 0x9068ff, 0xea55d6, 0xff5f73, 0xff9a2e, 0xffd23a, 0xa6e22e, 0x22cfc0, 0x5d6bff, 0xfff3b0,
 ] as const;
 
 export function valueColor(value: number): number {
@@ -150,10 +165,38 @@ export const BOT_LARGE_TOTAL = 64;
 
 /** 机器人的决策间隔（秒），每条在这个范围里随机取一个 */
 export const BOT_THINK_RANGE = { min: 0.35, max: 0.7 } as const;
-/** 逃跑：能吃自己的蛇头离这么近并且朝着自己就跑 */
-export const BOT_FLEE_RANGE = 9;
+/**
+ * 逃跑：能吃自己的蛇头离这么近并且朝着自己就跑。
+ * 一开始是 9：大蛇冲刺起来一秒能蹿 9 个多单位，进了 9 才反应基本来不及，得给它留出转身的时间
+ */
+export const BOT_FLEE_RANGE = 12;
 /** 狩猎：能吃的蛇的蛇头离这么近就追 */
 export const BOT_HUNT_RANGE = 8;
+/** 迷宫里的狩猎范围：墙多，逃跑要绕路，大蛇别追得那么远 */
+export const MAZE_HUNT_RANGE = 6;
+/** 迷宫里的开局保护期：地盘小、墙多，转个身就撞墙，给玩家多一点时间先长起来 */
+export const MAZE_GRACE_SECONDS = 10;
+/** 这个模式的开局保护期有多长：护盾盖满它，机器人这段时间里不追玩家、离玩家远远的 */
+export const graceSeconds = (mode: Mode): number => (mode === 'maze' ? MAZE_GRACE_SECONDS : HUNT_GRACE_SECONDS);
+/**
+ * 保护期到点的时候，还有能吃玩家的蛇在这么近：保护期先不结束，等它走开。
+ * 不然大蛇一直等在保护圈边上，护盾一没就扑上来（代打的数据里，迷宫一半的局死在保护期结束后的两秒之内）
+ */
+export const GRACE_END_RANGE = 8;
+/** 但最多再等这么多秒，免得玩家躲在保护里不出来 */
+export const GRACE_EXTEND_SECONDS = 6;
+/**
+ * 追玩家不许贴脸起手：离玩家不到这么远的大蛇先让开，拉开到这个距离之外才开始追。
+ * 不然保护期一结束，正好路过的大蛇零点几秒就把玩家吃了，玩家什么都来不及看
+ */
+export const BOT_HUNT_NEAR = 5;
+/**
+ * 和玩家一样大的蛇，吃一个方块就变得比玩家大。它要是正好贴在玩家身边，下一帧就把玩家吃了，什么都来不及看。
+ * 所以蛇头刚变得能吃玩家的机器人，离玩家不到 SUDDEN_RANGE 时，给玩家 SUDDEN_SECONDS 的护盾，
+ * 这条蛇也按"不许贴脸起手"先让开
+ */
+export const SUDDEN_RANGE = 7;
+export const SUDDEN_SECONDS = 1.5;
 /** 觅食：在这么远以内挑方块 */
 export const BOT_SEEK_RANGE = 22;
 

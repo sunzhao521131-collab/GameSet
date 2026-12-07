@@ -37,6 +37,12 @@ export class Maze {
   readonly cells = new Uint8Array(SIZE);
   /** 所有能走的格子（不含出口），随机挑出生点、放方块用 */
   readonly free: number[] = [];
+  /**
+   * 每个挡人的格子所在的两条墙：同一行里连着的墙格是一条横墙，同一列里连着的是一条竖墙。
+   * runX[格子 × 2] / runX[格子 × 2 + 1] 是横墙从第几格到第几格，runZ 是竖墙的。碰撞按整条墙算，见 Arena.collideWalls。
+   */
+  readonly runX = new Int32Array(SIZE * 2);
+  readonly runZ = new Int32Array(SIZE * 2);
   gate: GateSpot = { axis: 'x', fixed: 0, middle: 0, x: 0, z: 0 };
 
   // 广度优先搜索用的数组：都只分配一次
@@ -125,6 +131,40 @@ export class Maze {
 
     this.free.length = 0;
     for (let i = 0; i < SIZE; i++) if (this.cells[i] === EMPTY) this.free.push(i);
+
+    // 横墙和竖墙的长度
+    for (let cz = 0; cz < MAZE_CELLS; cz++) {
+      let start = -1;
+      for (let cx = 0; cx <= MAZE_CELLS; cx++) {
+        const solid = cx < MAZE_CELLS && this.blocked(cx, cz);
+        if (solid) {
+          if (start < 0) start = cx;
+          continue;
+        }
+        if (start < 0) continue;
+        for (let i = start; i < cx; i++) {
+          this.runX[this.index(i, cz) * 2] = start;
+          this.runX[this.index(i, cz) * 2 + 1] = cx - 1;
+        }
+        start = -1;
+      }
+    }
+    for (let cx = 0; cx < MAZE_CELLS; cx++) {
+      let start = -1;
+      for (let cz = 0; cz <= MAZE_CELLS; cz++) {
+        const solid = cz < MAZE_CELLS && this.blocked(cx, cz);
+        if (solid) {
+          if (start < 0) start = cz;
+          continue;
+        }
+        if (start < 0) continue;
+        for (let i = start; i < cz; i++) {
+          this.runZ[this.index(cx, i) * 2] = start;
+          this.runZ[this.index(cx, i) * 2 + 1] = cz - 1;
+        }
+        start = -1;
+      }
+    }
   }
 
   /** 这个格子是不是挡人的（墙，或者还没开的出口） */
@@ -188,12 +228,19 @@ export class Maze {
       out.set(tx, tz);
       return;
     }
-    // 目标那一格只知道深度，不知道是谁指向它的：按深度倒着找回去
+    // 剩下的路不超过 3 格：直接去目标点。返回起点自己的格心的话，蛇到了格心附近就没有方向了
+    // （去出口的最后三格会停在门口进不去）
+    if (depth[target] <= WAYPOINT_STEPS) {
+      out.set(tx, tz);
+      return;
+    }
+    // 目标那一格只知道深度，不知道是谁指向它的：按深度倒着找回去，一直退到离起点第 3 格的那一格
+    // （第一版写成了 depth - 3，退到的是离目标 3 格的地方：路一长，蛇就隔着好几堵墙直奔远处那个点，
+    //   全靠撞墙滑行才绕得过去）
     let cx = target % MAZE_CELLS;
     let cz = Math.floor(target / MAZE_CELLS);
-    const wanted = Math.max(0, depth[target] - WAYPOINT_STEPS);
     let steps = depth[target];
-    while (steps > wanted) {
+    while (steps > WAYPOINT_STEPS) {
       let moved = false;
       for (let side = 0; side < 4 && !moved; side++) {
         const nx = cx + (side === 0 ? 1 : side === 1 ? -1 : 0);

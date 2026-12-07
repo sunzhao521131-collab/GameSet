@@ -514,7 +514,7 @@
   transition: opacity 0.15s linear;
 }
 
-/* ---------- 屏幕边缘的指向箭头：金色指安全区，绿色指出口 ---------- */
+/* ---------- 屏幕边缘的指向箭头：金色指安全区，绿色指出口，红色指画面外追过来的蛇 ---------- */
 
 .ms-arrow {
   position: absolute;
@@ -556,6 +556,15 @@
 
 .ms-arrow.is-exit::after {
   border-left-color: #0e7a63;
+}
+
+/* 红色：画面外有能吃掉你的蛇正追过来 */
+.ms-arrow.is-danger::before {
+  border-left-color: #ff5a6a;
+}
+
+.ms-arrow.is-danger::after {
+  border-left-color: #8a0f1c;
 }
 
 @keyframes ms-arrow {

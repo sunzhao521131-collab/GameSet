@@ -1,30 +1,60 @@
-# 玩家的蛇头：圆角方块 + 一对鼓在头顶前缘的眼睛 + 眼里的一点高光。
+# 玩家的蛇头：圆滚滚的方块 + 一对鼓在头顶前缘的大眼睛 + 一张笑脸（浅色的下巴、笑纹、腮红、鼻孔）。
 # 蛇头边长 = 1，底面在 z=0，正面朝 -Y（导出后正面是 +Z）。
 # 名叫 shell 的部件在游戏里按数值换色（MergeSnake.applyHeadModel），其它部件颜色固定。
+# 眼睛、眼珠、高光的名字要匹配 MergeSnake 的 EYE_PARTS（eye / pupil / glint + _l / _r）：眨眼的时候一起压扁。
 
 shell = box(1, 1, 1, z0=0)
-  | bevel(all, 0.17, segs=3)
+  | bevel(all, 0.2, segs=4)
   | mat("shell", color=hex("#4fd1a5"), roughness=0.42, metallic=0.0)
 
+# 下巴：正面下半块浅色的圆鼓包（蛙蛇那种浅色肚皮），只鼓出来一点
+chin = sphere(0.3, segs=20)
+  | scale(1.05, 0.16, 0.72)
+  | move(0, -0.5, 0.3)
+  | mat("chin", color=hex("#eafff3"), roughness=0.5, metallic=0.0)
+
 # 眼白：大半个埋在壳里，露出头顶一截
-eye_l = sphere(0.145, segs=16)
-  | move(-0.235, -0.3, 0.94)
+eye_l = sphere(0.165, segs=20)
+  | move(-0.245, -0.31, 0.9)
   | mat("eye_white", color=hex("#ffffff"), roughness=0.3, metallic=0.0)
-eye_r = sphere(0.145, segs=16)
-  | move(0.235, -0.3, 0.94)
+eye_r = sphere(0.165, segs=20)
+  | move(0.245, -0.31, 0.9)
   | mat("eye_white", color=hex("#ffffff"), roughness=0.3, metallic=0.0)
 
 # 眼珠：偏头顶、略靠前。镜头在蛇头后上方，放在正前面的话朝前走时看不见
-pupil_l = sphere(0.075, segs=12)
-  | move(-0.235, -0.35, 1.02)
+pupil_l = sphere(0.09, segs=14)
+  | move(-0.25, -0.4, 0.97)
   | mat("pupil", color=hex("#1b2a3a"), roughness=0.25, metallic=0.0)
-pupil_r = sphere(0.075, segs=12)
-  | move(0.235, -0.35, 1.02)
+pupil_r = sphere(0.09, segs=14)
+  | move(0.25, -0.4, 0.97)
   | mat("pupil", color=hex("#1b2a3a"), roughness=0.25, metallic=0.0)
 
-glint_l = sphere(0.024, segs=8)
-  | move(-0.265, -0.37, 1.07)
+# 高光：都在眼珠偏左上的一侧（太阳从左边照过来）
+glint_l = sphere(0.04, segs=10)
+  | move(-0.29, -0.45, 1.0)
   | mat("glint", color=hex("#ffffff"), roughness=0.1, metallic=0.0)
-glint_r = sphere(0.024, segs=8)
-  | move(0.205, -0.37, 1.07)
+glint_r = sphere(0.04, segs=10)
+  | move(0.21, -0.45, 1.0)
   | mat("glint", color=hex("#ffffff"), roughness=0.1, metallic=0.0)
+
+# 笑纹：正面上一条弯弯的细管（两端往上翘）
+mouth = arc_tube(center=(0, -0.5, 0.66), rx=0.13, rz=0.11, start=-150, end=-30, r=0.022)
+  | mat("mouth", color=hex("#1b2a3a"), roughness=0.4, metallic=0.0)
+
+# 腮红：笑纹两边两片薄薄的粉
+blush_l = sphere(0.075, segs=14)
+  | scale(1.2, 0.25, 0.75)
+  | move(-0.275, -0.5, 0.56)
+  | mat("blush", color=hex("#ff8fa3"), roughness=0.6, metallic=0.0)
+blush_r = sphere(0.075, segs=14)
+  | scale(1.2, 0.25, 0.75)
+  | move(0.275, -0.5, 0.56)
+  | mat("blush", color=hex("#ff8fa3"), roughness=0.6, metallic=0.0)
+
+# 鼻孔：正面靠上两个小点
+nostril_l = sphere(0.018, segs=8)
+  | move(-0.05, -0.5, 0.84)
+  | mat("mouth", color=hex("#1b2a3a"), roughness=0.4, metallic=0.0)
+nostril_r = sphere(0.018, segs=8)
+  | move(0.05, -0.5, 0.84)
+  | mat("mouth", color=hex("#1b2a3a"), roughness=0.4, metallic=0.0)

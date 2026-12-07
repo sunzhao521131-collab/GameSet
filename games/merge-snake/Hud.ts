@@ -108,15 +108,16 @@ export class Hud {
 
   /**
    * 屏幕边缘的箭头：x、y 是箭头在画布里的位置（CSS 像素），angle 是它指的方向（弧度，0 朝右，顺时针）。
-   * exit 为 true 是绿色的箭头（指出口），否则是金色的（指熔岩模式的安全区）。
+   * exit 为 true 是绿色的箭头（指出口），danger 为 true 是红色的（指画面外追过来的蛇），否则是金色的（指熔岩模式的安全区）
    */
-  setArrow(x: number, y: number, angle: number, exit: boolean): void {
+  setArrow(x: number, y: number, angle: number, exit: boolean, danger = false): void {
     const style = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px) rotate(${angle.toFixed(2)}rad)`;
     if (style !== this.shownArrow) {
       this.shownArrow = style;
       this.arrow.style.transform = style;
     }
     this.arrow.classList.toggle('is-exit', exit);
+    this.arrow.classList.toggle('is-danger', danger);
     this.arrow.hidden = false;
   }
 
