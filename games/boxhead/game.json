@@ -3,5 +3,15 @@
   "description": "俯视角僵尸生存射击：捡起场地里的十种武器，顶住一波波僵尸，支持单人和本地双人。",
   "thumbnail": "thumbnail.webp",
   "tags": ["射击", "生存", "双人"],
-  "order": 30
+  "order": 30,
+  "shell": "custom",
+  "controls": "手机左侧摇杆移动，右侧按钮攻击，底部武器栏或 ◀ ▶ 切换武器；电脑 WASD 移动转向，空格攻击，1-0 选武器，Q/E 轮换，Esc 暂停。",
+  "smoke": {
+    "startSelector": ".button--primary",
+    "startSteps": [
+      "click:.level-card",
+      "wait:300",
+      "click:[data-action=\"start-tutorial\"]"
+    ]
+  }
 }

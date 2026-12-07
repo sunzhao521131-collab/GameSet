@@ -260,3 +260,20 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   .level-desc { display: none; }
 }
 @media (max-width: 600px) { .panel { padding: 14px; } .menu-actions { gap: 6px; margin-top: 10px; } .button { min-height: 36px; padding: 6px 12px; } }
+
+/* 刘海屏 / 横屏圆角安全区 */
+.hud-score { top: calc(0.5% + env(safe-area-inset-top)); left: calc(2% + env(safe-area-inset-left)); }
+.hud-wave { top: calc(2% + env(safe-area-inset-top)); right: calc(2% + env(safe-area-inset-right)); }
+.mobile-pause { top: calc(2.5% + env(safe-area-inset-top)); right: calc(2.5% + env(safe-area-inset-right)); }
+.mobile-stick { left: max(16px, calc(3% + env(safe-area-inset-left))); bottom: max(16px, calc(3% + env(safe-area-inset-bottom))); }
+.mobile-actions { right: max(16px, calc(3% + env(safe-area-inset-right))); bottom: max(16px, calc(3% + env(safe-area-inset-bottom))); }
+.overlay:not(.overlay--levels) {
+  padding: calc(4% + env(safe-area-inset-top)) calc(4% + env(safe-area-inset-right))
+    calc(4% + env(safe-area-inset-bottom)) calc(4% + env(safe-area-inset-left));
+}
+.level-select {
+  padding-top: calc(2.4% + env(safe-area-inset-top));
+  padding-right: calc(4% + env(safe-area-inset-right));
+  padding-bottom: calc(1.6% + env(safe-area-inset-bottom));
+  padding-left: calc(4% + env(safe-area-inset-left));
+}

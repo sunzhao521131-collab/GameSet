@@ -31,10 +31,10 @@ npm run smoke -- <id> --build
 
 | 门禁 | 自动检查 |
 | --- | --- |
-| G0 准备 | 目录、`game.json` 可解析、`title`/`description`、`id` 命名、`order` 冲突、`index.html` 的 `#app`/`lang`/`./main.ts`、`main.ts` 调用 `mountGame`、缩略图存在且接近 16:9 |
+| G0 准备 | 目录、`game.json` 可解析、`title`/`description`、`id` 命名、`order` 冲突、`index.html` 的 `#app`/`lang`/`./main.ts`、`main.ts` 调用 `mountGame`（或 `game.json` 声明 `shell: "custom"`）、缩略图存在且接近 16:9 |
 | G1 分析 | `REVIEW.md` 有原版链接、访问日期、截图索引；`--local` 时还要求 `analysis/ANALYSIS.md` 有链接和日期 |
 | G2 策划 | `DESIGN.md` 有原版、核心循环/规则、手机、验收、资产、非目标、数值；没有模板占位符 |
-| G3 切片 | 游戏代码有 `update()`；有 `onStart()` 只警告 |
+| G3 切片 | 游戏代码有 `update()`；有 `onStart()` 只警告；自定义外壳则检查 `startGame()` / `new Game()` 重置入口 |
 | G4 内容 | `controls` 含手机操作、`viewport-fit=cover`、触屏/指针输入、safe-area、音频文件存在、循环音格式与 Safari 兜底、GLB 合法且不过大、资源路径不以 `/` 开头 |
 | G5 发布 | `dist/games/<id>/index.html` 存在；smoke 报告存在且通过（缺失只 warning；报告只校验日期，不校验是否对应最新代码） |
 
@@ -103,6 +103,17 @@ SITE_REPO=GameSet npm run smoke -- dodge --build --site-repo GameSet
 4. 每个视口：等开始按钮出现 → 等它可点 → 截图 `start.jpg` → 点开始 → 等 2.5 秒 → 截图 `playing.jpg`。
 5. 收集 console 报错、未捕获异常、HTTP ≥ 400、加载失败。
 6. 报告写到 `games/<id>/analysis/smoke/report.json`，截图在同目录。报告只证明这次构建；代码改动后旧报告不能复用。
+
+自定义外壳：`game.json` 写 `"shell": "custom"` 后，G0 不再要求 `mountGame`；smoke 默认仍找 `.gs-primary`，自定义外壳可以在 `game.json` 里加：
+
+```json
+"smoke": {
+  "startSelector": ".button--primary",
+  "startSteps": ["click:.level-card", "wait:300", "click:[data-action=\"start-tutorial\"]"]
+}
+```
+
+`startSelector` 是开始按钮，`startSteps` 是点开始后的额外步骤（`click:` / `wait:` 等，语法同 `browser-shot.mjs`）。`boxhead` 是当前唯一的自定义外壳示例。
 
 视口：
 

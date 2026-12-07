@@ -17,6 +17,7 @@
 
 - 游戏实现 `GameModule`（见 `shared/mountGame.ts`）：`scene`、`camera`、`update(dt, time)`，可选 `onStart/onPause/onResume/onEnd/dispose/outro`。
 - 开始/暂停/结束/重开面板、HUD 容器、最高分、画布尺寸自适应都由外壳处理；不要自己再实现一套。
+- 例外：`game.json` 写 `"shell": "custom"` 的游戏（如 `boxhead`）可以自管面板/HUD/最高分；`check:game` 会跳过 `mountGame` / `onStart` 检查，但 G1/G2/G4/G5 仍要过，smoke 用 `game.json` 的 `smoke.startSelector` / `smoke.startSteps` 进入游戏。
 - 资源用 `new URL('./x.glb', import.meta.url).href`；Vite 会自动处理 hash 和子路径。
 - 路径别名 `@/` 指向 `shared/`（`tsconfig.json` 和 `vite.config.ts` 都配了）。
 - `games/<id>/index.html` 是入口；Vite 自动发现，新增游戏不需要改配置。

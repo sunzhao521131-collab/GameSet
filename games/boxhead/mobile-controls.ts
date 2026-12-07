@@ -6,7 +6,9 @@ export function isTouchDevice(): boolean {
   const override = new URLSearchParams(window.location.search).get('touch');
   if (override === '1') return true;
   if (override === '0') return false;
-  return window.matchMedia?.('(pointer: coarse)').matches === true || navigator.maxTouchPoints > 0;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+  if (typeof coarse === 'boolean') return coarse;
+  return navigator.maxTouchPoints > 0;
 }
 
 export interface MobileControls {

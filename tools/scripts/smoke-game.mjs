@@ -62,9 +62,22 @@ async function waitForServer(url, timeoutMs = 20000) {
   return false;
 }
 
-function runBrowserShot({ root, url, outDir, viewport, angle, chrome, timeout }) {
+function runBrowserShot({ root, url, outDir, viewport, angle, chrome, timeout, gameDir }) {
   mkdirSync(outDir, { recursive: true });
   const reportFile = join(outDir, 'browser.json');
+  // 自定义外壳（game.json 的 shell: "custom"）可以指定开始按钮和点击后的步骤；
+  // 默认仍然等共享外壳的 .gs-primary。
+  let smokeConfig = {};
+  try {
+    const meta = JSON.parse(readFileSync(join(gameDir, 'game.json'), 'utf8'));
+    smokeConfig = meta?.smoke ?? {};
+  } catch {
+    smokeConfig = {};
+  }
+  const startSelector = typeof smokeConfig.startSelector === 'string' ? smokeConfig.startSelector : '.gs-primary';
+  const startSteps = Array.isArray(smokeConfig.startSteps)
+    ? smokeConfig.startSteps.filter((step) => typeof step === 'string')
+    : [];
   const args = [
     join(root, 'tools', 'scripts', 'browser-shot.mjs'),
     '--url',
@@ -79,13 +92,14 @@ function runBrowserShot({ root, url, outDir, viewport, angle, chrome, timeout })
     reportFile,
     // 先等开始按钮出现（异步加载的游戏可能晚一点），再等它变成可点
     '--wait',
-    "document.querySelector('.gs-primary') !== null",
+    `document.querySelector(${JSON.stringify(startSelector)}) !== null`,
     '--step',
-    'waitfor:document.querySelector(".gs-primary") && !document.querySelector(".gs-primary").disabled',
+    `waitfor:document.querySelector(${JSON.stringify(startSelector)}) && !document.querySelector(${JSON.stringify(startSelector)}).disabled`,
     '--step',
     'shot:start',
     '--step',
-    'click:.gs-primary',
+    `click:${startSelector}`,
+    ...startSteps.flatMap((step) => ['--step', step]),
     '--step',
     'wait:2500',
     '--step',
@@ -221,6 +235,7 @@ async function main() {
         angle: flagValue(args, '--angle'),
         chrome: flagValue(args, '--chrome'),
         timeout: Number(flagValue(args, '--timeout') ?? 180000),
+        gameDir,
       });
       reports.push(report);
       console.log(report.ok ? '通过' : `失败${report.timedOut ? '（超时）' : ''}`);

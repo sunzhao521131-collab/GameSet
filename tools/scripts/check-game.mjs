@@ -85,6 +85,7 @@ export function checkGame(id, options = {}) {
     if (!html.includes('name="viewport"')) fail('G0', 'index.html 缺少 viewport meta');
   }
   if (!isFile(mainFile)) fail('G0', '缺少 main.ts');
+  else if (meta?.shell === 'custom') pass('G0', 'main.ts 使用自定义外壳（game.json shell: custom）');
   else if (readText(mainFile).includes('mountGame')) pass('G0', 'main.ts 调用了 mountGame');
   else fail('G0', 'main.ts 没有调用 mountGame');
 
@@ -205,7 +206,10 @@ export function checkGame(id, options = {}) {
   const source = sourceFiles.map((file) => readText(file)).join('\n');
   if (/update\s*\(/.test(source)) pass('G3', '游戏实现了 update()');
   else fail('G3', '没有找到 update()，可能还不是可玩的游戏模块');
-  if (/onStart\s*\(/.test(source)) pass('G3', '游戏实现了 onStart()');
+  if (meta?.shell === 'custom') {
+    if (/startGame\s*\(|new Game\s*\(/.test(source)) pass('G3', '自定义外壳通过 startGame()/new Game() 重置状态');
+    else warn('G3', '自定义外壳没有明显的重置入口，确认重开会重置状态');
+  } else if (/onStart\s*\(/.test(source)) pass('G3', '游戏实现了 onStart()');
   else warn('G3', '没有找到 onStart()，重开时可能不会重置状态');
 
   // ---------- G4：手机、音频、模型、路径 ----------
