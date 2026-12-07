@@ -185,6 +185,7 @@ export class Hud {
     this.scoreText = '';
     this.levelText = '';
     this.banner.hidden = true;
+    this.timer.hidden = false;
     this.warn.hidden = true;
     this.stick.hidden = true;
     this.hideHint();
@@ -326,6 +327,8 @@ export class Hud {
     this.bannerText.textContent = text;
     this.banner.dataset.tone = tone;
     this.banner.hidden = false;
+    // 倒计时到这时候已经没用了，留着会和横幅抢位置（矮宽的画面上两个叠在一起）
+    this.timer.hidden = true;
     // 最后几秒的大号读数别压在横幅上
     this.calloutBox.classList.remove('is-show');
     this.warn.hidden = true;
