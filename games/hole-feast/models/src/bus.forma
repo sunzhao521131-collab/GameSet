@@ -1,0 +1,29 @@
+# 城市巴士：车头朝 -y。车身（body）跟实例颜色变。
+
+body = box(2.5, 9.2, 2.45, z0=0.55)
+  | bevel(vertical, 0.3, segs=2)
+  | mat("body", color=hex("#f08a3c"), roughness=0.4, metallic=0.15)
+
+windows = box(2.56, 7.0, 0.85, at=(0, 0.5, 2.1))
+  | mat("glass", color=hex("#2f5d73"), roughness=0.12, metallic=0.15)
+
+windshield = box(2.1, 0.06, 1.05, at=(0, -4.62, 2.05))
+  | mat("glass", color=hex("#2f5d73"), roughness=0.12, metallic=0.15)
+
+stripe = box(2.56, 8.9, 0.16, at=(0, 0, 1.2))
+  | mat("stripe", color=hex("#f7f3e8"), roughness=0.5, metallic=0.0)
+
+door = box(0.05, 1.1, 1.8, at=(1.26, -2.7, 1.5))
+  | mat("glass", color=hex("#2f5d73"), roughness=0.12, metallic=0.15)
+
+roof_unit = box(1.4, 2.2, 0.26, at=(0, 0.8, 3.13))
+  | mat("trim", color=hex("#d5d9de"), roughness=0.5, metallic=0.4)
+
+wheels = cyl(0.5, 0.3, segs=10, axis=x, at=[(1.1, -3.0, 0.5), (-1.1, -3.0, 0.5), (1.1, 2.6, 0.5), (-1.1, 2.6, 0.5)])
+  | mat("tyre", color=hex("#23262c"), roughness=0.9, metallic=0.0)
+
+head_lights = box(0.42, 0.06, 0.2, at=[(0.75, -4.62, 0.95), (-0.75, -4.62, 0.95)])
+  | mat("lamp", color=hex("#fff4cf"), roughness=0.2, metallic=0.0)
+
+bumpers = box(2.3, 0.1, 0.26, at=[(0, -4.62, 0.6), (0, 4.62, 0.6)])
+  | mat("trim", color=hex("#3a3f46"), roughness=0.6, metallic=0.2)

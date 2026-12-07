@@ -1,0 +1,13 @@
+# 花箱：石槽 + 土 + 一团灌木。灌木（leaf）跟实例颜色变。
+
+box_planter = box(1.2, 1.2, 0.6, z0=0)
+  | bevel(vertical, 0.06, segs=1)
+  | mat("stone", color=hex("#cfc6b4"), roughness=0.9, metallic=0.0)
+
+soil = box(1.04, 1.04, 0.04, at=(0, 0, 0.58))
+  | mat("soil", color=hex("#5a4632"), roughness=1.0, metallic=0.0)
+
+plant = sphere(0.62, segs=7)
+  | scale(1.2, 1.2, 0.75)
+  | move(0, 0, 0.95)
+  | mat("leaf", color=hex("#4fa84a"), roughness=0.9, metallic=0.0)

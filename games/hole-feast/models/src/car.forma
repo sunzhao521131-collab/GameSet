@@ -1,0 +1,28 @@
+# 小轿车：车头朝 -y。车漆（paint）跟实例颜色变。
+
+body = box(1.82, 4.5, 0.6, z0=0.3)
+  | bevel(vertical, 0.22, segs=2)
+  | mat("paint", color=hex("#e6453c"), roughness=0.32, metallic=0.35)
+
+cabin = box(1.6, 2.5, 0.58, z0=0.9)
+  | inset(top, 0.32, 0)
+  | mat("glass", color=hex("#2f5d73"), roughness=0.12, metallic=0.15)
+
+roof = box(1.0, 1.88, 0.07, z0=1.46)
+  | bevel(vertical, 0.2, segs=2)
+  | mat("paint", color=hex("#e6453c"), roughness=0.32, metallic=0.35)
+
+wheels = cyl(0.34, 0.26, segs=10, axis=x, at=[(0.84, -1.4, 0.34), (-0.84, -1.4, 0.34), (0.84, 1.4, 0.34), (-0.84, 1.4, 0.34)])
+  | mat("tyre", color=hex("#23262c"), roughness=0.9, metallic=0.0)
+
+head_lights = box(0.36, 0.06, 0.14, at=[(0.55, -2.26, 0.72), (-0.55, -2.26, 0.72)])
+  | mat("lamp", color=hex("#fff4cf"), roughness=0.2, metallic=0.0)
+
+tail_lights = box(0.36, 0.06, 0.14, at=[(0.55, 2.26, 0.72), (-0.55, 2.26, 0.72)])
+  | mat("tail", color=hex("#d8242c"), roughness=0.25, metallic=0.0)
+
+bumpers = box(1.7, 0.08, 0.16, at=[(0, -2.26, 0.4), (0, 2.26, 0.4)])
+  | mat("trim", color=hex("#3a3f46"), roughness=0.6, metallic=0.2)
+
+grille = box(0.7, 0.05, 0.14, at=(0, -2.27, 0.68))
+  | mat("trim", color=hex("#3a3f46"), roughness=0.6, metallic=0.2)

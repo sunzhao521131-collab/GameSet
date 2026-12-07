@@ -1,0 +1,21 @@
+# 阔叶大树：矮树干 + 四团树冠。树冠（leaf）跟实例颜色变。
+
+trunk = cone(0.32, 0.2, 2.8, segs=8, z0=0)
+  | mat("trunk", color=hex("#7a5638"), roughness=0.95, metallic=0.0)
+
+canopy_a = sphere(2.0, segs=9)
+  | scale(1, 1, 0.88)
+  | move(0, 0, 4.2)
+  | mat("leaf", color=hex("#4fa84a"), roughness=0.9, metallic=0.0)
+
+canopy_b = sphere(1.35, segs=8)
+  | move(1.15, 0.35, 3.45)
+  | mat("leaf", color=hex("#4fa84a"), roughness=0.9, metallic=0.0)
+
+canopy_c = sphere(1.25, segs=8)
+  | move(-1.05, -0.5, 3.6)
+  | mat("leaf", color=hex("#4fa84a"), roughness=0.9, metallic=0.0)
+
+canopy_d = sphere(1.15, segs=7)
+  | move(0.2, 0.2, 5.6)
+  | mat("leaf", color=hex("#4fa84a"), roughness=0.9, metallic=0.0)

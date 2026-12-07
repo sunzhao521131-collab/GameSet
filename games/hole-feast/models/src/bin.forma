@@ -1,0 +1,10 @@
+# 垃圾桶：桶身（paint）跟实例颜色变。
+
+body = cyl(0.3, 0.85, segs=12, z0=0)
+  | mat("paint", color=hex("#3d6b4f"), roughness=0.7, metallic=0.1)
+
+rim = cyl(0.33, 0.07, segs=12, z0=0.82)
+  | mat("trim", color=hex("#2c2f33"), roughness=0.5, metallic=0.4)
+
+band = cyl(0.31, 0.05, segs=12, z0=0.4)
+  | mat("trim", color=hex("#2c2f33"), roughness=0.5, metallic=0.4)

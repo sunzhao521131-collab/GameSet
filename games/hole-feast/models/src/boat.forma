@@ -1,0 +1,17 @@
+# 小快艇：船头朝 -y。船壳（paint）跟实例颜色变。
+
+hull = extrude2d([(0, -2.4), (0.7, -1.2), (0.9, 0.8), (0.78, 2.1), (-0.78, 2.1), (-0.9, 0.8), (-0.7, -1.2)], 0.2, 0.95)
+  | mat("paint", color=hex("#f2f2ee"), roughness=0.4, metallic=0.15)
+
+deck = extrude2d([(0, -2.2), (0.62, -1.1), (0.8, 0.8), (0.7, 1.95), (-0.7, 1.95), (-0.8, 0.8), (-0.62, -1.1)], 0.95, 1.02)
+  | mat("deck", color=hex("#d9c7a0"), roughness=0.8, metallic=0.0)
+
+cabin = box(1.2, 1.1, 0.62, at=(0, 0.55, 1.33))
+  | mat("cabin", color=hex("#f7f3e8"), roughness=0.5, metallic=0.0)
+
+windshield = box(1.0, 0.05, 0.34, at=(0, 0.0, 1.46))
+  | rot(-18, 0, 0)
+  | mat("glass", color=hex("#2f5d73"), roughness=0.1, metallic=0.2)
+
+stripe = box(0.04, 2.6, 0.12, at=[(0.885, -0.2, 0.75), (-0.885, -0.2, 0.75)])
+  | mat("trim", color=hex("#35435a"), roughness=0.5, metallic=0.0)

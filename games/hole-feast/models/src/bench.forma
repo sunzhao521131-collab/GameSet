@@ -1,0 +1,19 @@
+# 公园长椅：坐面朝 -y。木条（paint）跟实例颜色变。
+
+legs = box(0.08, 0.5, 0.42, at=[(-0.8, 0, 0.21), (0.8, 0, 0.21)])
+  | mat("frame", color=hex("#3d444d"), roughness=0.5, metallic=0.5)
+
+seat_a = box(1.8, 0.13, 0.05, at=(0, -0.15, 0.44))
+  | mat("paint", color=hex("#b98a5b"), roughness=0.8, metallic=0.0)
+seat_b = box(1.8, 0.13, 0.05, at=(0, 0.01, 0.44))
+  | mat("paint", color=hex("#b98a5b"), roughness=0.8, metallic=0.0)
+seat_c = box(1.8, 0.13, 0.05, at=(0, 0.17, 0.44))
+  | mat("paint", color=hex("#b98a5b"), roughness=0.8, metallic=0.0)
+
+back_posts = box(0.08, 0.06, 0.5, at=[(-0.8, 0.25, 0.68), (0.8, 0.25, 0.68)])
+  | mat("frame", color=hex("#3d444d"), roughness=0.5, metallic=0.5)
+
+back_a = box(1.8, 0.05, 0.13, at=(0, 0.25, 0.68))
+  | mat("paint", color=hex("#b98a5b"), roughness=0.8, metallic=0.0)
+back_b = box(1.8, 0.05, 0.13, at=(0, 0.25, 0.87))
+  | mat("paint", color=hex("#b98a5b"), roughness=0.8, metallic=0.0)

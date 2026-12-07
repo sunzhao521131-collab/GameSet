@@ -1,0 +1,14 @@
+# 遮阳伞：伞面（canopy）跟实例颜色变。
+
+base = cyl(0.3, 0.08, segs=8, z0=0)
+  | mat("trim", color=hex("#d5d9de"), roughness=0.6, metallic=0.2)
+
+pole = cyl(0.035, 2.3, segs=6, z0=0)
+  | mat("trim", color=hex("#d5d9de"), roughness=0.4, metallic=0.6)
+
+canopy = cone(1.38, 0.05, 0.52, segs=8, z0=1.8)
+  | mat("canopy", color=hex("#ff6b6b"), roughness=0.75, metallic=0.0)
+
+finial = sphere(0.055, segs=5)
+  | move(0, 0, 2.36)
+  | mat("trim", color=hex("#d5d9de"), roughness=0.4, metallic=0.6)

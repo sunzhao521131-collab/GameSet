@@ -1,0 +1,25 @@
+# 售货亭：柜口朝 -y，前面挑出一块条纹雨篷。亭身（body）和雨篷条纹（roof）跟实例颜色变。
+
+body = box(2.6, 2.2, 2.3, z0=0)
+  | bevel(vertical, 0.08, segs=1)
+  | mat("body", color=hex("#e85d4a"), roughness=0.6, metallic=0.0)
+
+window = box(1.8, 0.05, 0.85, at=(0, -1.11, 1.55))
+  | mat("glass", color=hex("#243640"), roughness=0.15, metallic=0.2)
+
+counter = box(2.4, 0.36, 0.1, at=(0, -1.18, 1.0))
+  | mat("wood", color=hex("#b98a5b"), roughness=0.8, metallic=0.0)
+
+roof_slab = box(2.9, 2.5, 0.1, z0=2.3)
+  | mat("trim", color=hex("#f4f1e8"), roughness=0.6, metallic=0.0)
+
+sign = box(2.4, 0.12, 0.42, at=(0, -1.16, 2.1))
+  | mat("trim", color=hex("#f4f1e8"), roughness=0.6, metallic=0.0)
+
+awning_a = box(0.5, 1.2, 0.08, at=[(-1.25 + i * 1.0, -1.45, 2.5) for i in range(3)])
+  | rot(14, 0, 0)
+  | mat("roof", color=hex("#e85d4a"), roughness=0.7, metallic=0.0)
+
+awning_b = box(0.5, 1.2, 0.08, at=[(-0.75 + i * 1.0, -1.45, 2.5) for i in range(3)])
+  | rot(14, 0, 0)
+  | mat("trim", color=hex("#f7f3e8"), roughness=0.7, metallic=0.0)

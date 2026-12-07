@@ -1,0 +1,37 @@
+# 行人：大头小身子的小人，正面朝 -y。上衣（shirt）跟实例颜色变。
+
+leg_l = box(0.14, 0.15, 0.62, at=(-0.09, 0, 0.39))
+  | mat("pants", color=hex("#35435a"), roughness=0.85, metallic=0.0)
+leg_r = box(0.14, 0.15, 0.62, at=(0.09, 0, 0.39))
+  | mat("pants", color=hex("#35435a"), roughness=0.85, metallic=0.0)
+
+shoe_l = box(0.15, 0.25, 0.09, at=(-0.09, -0.04, 0.045))
+  | mat("shoe", color=hex("#f4f1e8"), roughness=0.7, metallic=0.0)
+shoe_r = box(0.15, 0.25, 0.09, at=(0.09, -0.04, 0.045))
+  | mat("shoe", color=hex("#f4f1e8"), roughness=0.7, metallic=0.0)
+
+torso = box(0.42, 0.25, 0.52, z0=0.68)
+  | mat("shirt", color=hex("#e85d4a"), roughness=0.8, metallic=0.0)
+
+arm_l = box(0.09, 0.11, 0.46, at=(-0.265, 0, 0.94))
+  | rot(0, 7, 0)
+  | mat("shirt", color=hex("#e85d4a"), roughness=0.8, metallic=0.0)
+arm_r = box(0.09, 0.11, 0.46, at=(0.265, 0, 0.94))
+  | rot(0, -7, 0)
+  | mat("shirt", color=hex("#e85d4a"), roughness=0.8, metallic=0.0)
+
+hand_l = box(0.09, 0.11, 0.1, at=(-0.295, 0, 0.69))
+  | mat("skin", color=hex("#f0c49b"), roughness=0.75, metallic=0.0)
+hand_r = box(0.09, 0.11, 0.1, at=(0.295, 0, 0.69))
+  | mat("skin", color=hex("#f0c49b"), roughness=0.75, metallic=0.0)
+
+head = sphere(0.165, segs=8)
+  | scale(1, 0.95, 1.05)
+  | move(0, 0, 1.4)
+  | mat("skin", color=hex("#f0c49b"), roughness=0.75, metallic=0.0)
+
+hair = sphere(0.175, segs=8)
+  | scale(1, 0.97, 1.02)
+  | move(0, 0.012, 1.425)
+  | cut(box(0.6, 0.6, 0.5, at=(0, -0.5, 1.26)))
+  | mat("hair", color=hex("#4a3020"), roughness=0.9, metallic=0.0)

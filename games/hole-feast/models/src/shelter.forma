@@ -1,0 +1,23 @@
+# 公交站：敞开的一面朝 -y。顶棚（roof）跟实例颜色变。
+
+posts = cyl(0.07, 2.6, segs=8, z0=0, at=[(-1.75, -0.75, 1.3), (1.75, -0.75, 1.3), (-1.75, 0.75, 1.3), (1.75, 0.75, 1.3)])
+  | mat("steel", color=hex("#aab0b8"), roughness=0.35, metallic=0.7)
+
+roof = box(3.9, 2.1, 0.1, at=(0, 0, 2.66))
+  | bevel(vertical, 0.1, segs=1)
+  | mat("roof", color=hex("#4a5160"), roughness=0.5, metallic=0.2)
+
+back = box(3.44, 0.05, 1.8, at=(0, 0.75, 1.45))
+  | mat("glass", color=hex("#8fd0ea"), roughness=0.12, metallic=0.15)
+
+side_l = box(0.05, 1.44, 1.8, at=(-1.75, 0, 1.45))
+  | mat("glass", color=hex("#8fd0ea"), roughness=0.12, metallic=0.15)
+
+side_r = box(0.05, 1.44, 1.8, at=(1.75, 0, 1.45))
+  | mat("glass", color=hex("#8fd0ea"), roughness=0.12, metallic=0.15)
+
+bench = box(3.0, 0.42, 0.07, at=(0, 0.42, 0.5))
+  | mat("wood", color=hex("#b98a5b"), roughness=0.8, metallic=0.0)
+
+bench_legs = box(0.08, 0.36, 0.46, at=[(-1.2, 0.42, 0.23), (1.2, 0.42, 0.23)])
+  | mat("steel", color=hex("#aab0b8"), roughness=0.35, metallic=0.7)

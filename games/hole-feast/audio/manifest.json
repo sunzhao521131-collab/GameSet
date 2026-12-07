@@ -1,0 +1,154 @@
+{
+ "theme": null,
+ "format": "ogg",
+ "formats": [
+  "ogg",
+  "mp3"
+ ],
+ "sounds": [
+  {
+   "name": "eat-small",
+   "file": "eat-small.ogg",
+   "files": [
+    "eat-small.ogg",
+    "eat-small.mp3"
+   ],
+   "sound": "pro_pop_in/deep",
+   "dur_s": 0.176,
+   "lufs_max": -23.0,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "eat-mid",
+   "file": "eat-mid.ogg",
+   "files": [
+    "eat-mid.ogg",
+    "eat-mid.mp3"
+   ],
+   "sound": "hit/drop",
+   "dur_s": 0.235,
+   "lufs_max": -21.1,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 2,
+    "recording": "recording 1 of 2"
+   }
+  },
+  {
+   "name": "eat-big",
+   "file": "eat-big.ogg",
+   "files": [
+    "eat-big.ogg",
+    "eat-big.mp3"
+   ],
+   "sound": "pro_impact/deep",
+   "dur_s": 1.302,
+   "lufs_max": -17.6,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "level-up",
+   "file": "level-up.ogg",
+   "files": [
+    "level-up.ogg",
+    "level-up.mp3"
+   ],
+   "sound": "level_up/fanfare",
+   "dur_s": 2.599,
+   "lufs_max": -15.3,
+   "loop": false,
+   "ok": true,
+   "pitch": "G5"
+  },
+  {
+   "name": "eat-hole",
+   "file": "eat-hole.ogg",
+   "files": [
+    "eat-hole.ogg",
+    "eat-hole.mp3"
+   ],
+   "sound": "whoosh_big/reverse",
+   "dur_s": 1.452,
+   "lufs_max": -18.8,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "eaten",
+   "file": "eaten.ogg",
+   "files": [
+    "eaten.ogg",
+    "eaten.mp3"
+   ],
+   "sound": "fall/sub",
+   "dur_s": 1.668,
+   "lufs_max": -21.4,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 4,
+    "of": 4,
+    "recording": "recording 4 of 4"
+   }
+  },
+  {
+   "name": "finish",
+   "file": "finish.ogg",
+   "files": [
+    "finish.ogg",
+    "finish.mp3"
+   ],
+   "sound": "win/fanfare",
+   "dur_s": 2.902,
+   "lufs_max": -15.3,
+   "loop": false,
+   "ok": true,
+   "pitch": "C5"
+  },
+  {
+   "name": "tick",
+   "file": "tick.ogg",
+   "files": [
+    "tick.ogg",
+    "tick.mp3"
+   ],
+   "sound": "countdown/beep",
+   "dur_s": 0.219,
+   "lufs_max": -17.5,
+   "loop": false,
+   "ok": true,
+   "pitch": "A5"
+  },
+  {
+   "name": "go",
+   "file": "go.ogg",
+   "files": [
+    "go.ogg",
+    "go.mp3"
+   ],
+   "sound": "countdown/go",
+   "dur_s": 0.765,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "E6"
+  },
+  {
+   "name": "ambient",
+   "file": "ambient.ogg",
+   "files": [
+    "ambient.ogg",
+    "ambient.flac"
+   ],
+   "sound": "city/distant",
+   "dur_s": 20.0,
+   "lufs_max": -30.0,
+   "loop": true,
+   "ok": true
+  }
+ ]
+}

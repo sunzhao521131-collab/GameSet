@@ -1,0 +1,14 @@
+# 灌木：三团挤在一起的绿球。叶子（leaf）跟实例颜色变。
+
+bush_a = sphere(0.7, segs=7)
+  | scale(1.15, 1, 0.85)
+  | move(0, 0, 0.58)
+  | mat("leaf", color=hex("#4fa84a"), roughness=0.9, metallic=0.0)
+
+bush_b = sphere(0.5, segs=6)
+  | move(0.55, 0.15, 0.42)
+  | mat("leaf", color=hex("#4fa84a"), roughness=0.9, metallic=0.0)
+
+bush_c = sphere(0.48, segs=6)
+  | move(-0.5, -0.12, 0.4)
+  | mat("leaf", color=hex("#4fa84a"), roughness=0.9, metallic=0.0)

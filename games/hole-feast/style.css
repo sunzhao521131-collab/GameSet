@@ -1,0 +1,725 @@
+/* 黑洞吞城的界面。整层铺满、不接收指针事件，所以拖动永远落在画布上。 */
+
+.hf-layer {
+  --hf-top: calc(68px + env(safe-area-inset-top));
+  --hf-side: calc(16px + env(safe-area-inset-left));
+  --hf-right: calc(16px + env(safe-area-inset-right));
+  --hf-bottom: calc(22px + env(safe-area-inset-bottom));
+
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  color: #fff;
+  font-family: var(--gs-font);
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.hf-layer[hidden],
+.hf-layer [hidden] {
+  display: none !important;
+}
+
+/* 暂停时压暗 */
+.hf-layer.is-dim {
+  opacity: 0.35;
+}
+
+/* 结束面板出来之后只留排行榜：名次要盖在外壳的结束面板上面让人看见 */
+.hf-layer.is-over .hf-score,
+.hf-layer.is-over .hf-timer,
+.hf-layer.is-over .hf-tags,
+.hf-layer.is-over .hf-hint,
+.hf-layer.is-over .hf-callout,
+.hf-layer.is-over .hf-banner,
+.hf-layer.is-over .hf-warn,
+.hf-layer.is-over .hf-stick,
+.hf-layer.is-over .hf-pop {
+  display: none;
+}
+
+/* ------------------------------------------------------------ 左上：分数 + 等级 */
+
+.hf-score {
+  position: absolute;
+  top: var(--hf-top);
+  left: var(--hf-side);
+}
+
+.hf-score small {
+  display: block;
+  color: #ffe9c4;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+}
+
+.hf-score b {
+  display: block;
+  font-size: 34px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  text-shadow:
+    0 2px 0 rgba(40, 20, 70, 0.55),
+    0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.hf-level {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.hf-level-track {
+  position: relative;
+  width: 132px;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(20, 12, 40, 0.55);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+
+.hf-level-track i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #c9a4ff, #a66bff 60%, #ff9be0);
+  transition: width 0.18s ease-out;
+}
+
+.hf-level-track i.is-full {
+  background: linear-gradient(90deg, #ffd76a, #ff9be0);
+}
+
+.hf-level span {
+  padding: 2px 8px;
+  border-radius: 8px;
+  color: #f1e6ff;
+  background: rgba(24, 14, 46, 0.62);
+}
+
+/* ------------------------------------------------------------ 正上：倒计时 */
+
+.hf-timer {
+  position: absolute;
+  top: calc(var(--hf-top) - 4px);
+  left: 50%;
+  min-width: 104px;
+  padding: 4px 16px 6px;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(28, 38, 84, 0.92), rgba(14, 20, 52, 0.92));
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.35),
+    inset 0 2px 0 rgba(255, 255, 255, 0.25);
+  font-size: 26px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  transform: translateX(-50%);
+}
+
+.hf-timer.is-low {
+  color: #ffd6dc;
+  border-color: #ff8a9c;
+  background: linear-gradient(180deg, rgba(150, 30, 50, 0.95), rgba(92, 14, 34, 0.95));
+  animation: hf-pulse 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes hf-pulse {
+  from {
+    transform: translateX(-50%) scale(1);
+  }
+  to {
+    transform: translateX(-50%) scale(1.08);
+  }
+}
+
+/* ------------------------------------------------------------ 右上：排行榜（窄屏换成一行名次） */
+
+.hf-board {
+  position: absolute;
+  top: var(--hf-top);
+  right: var(--hf-right);
+  display: grid;
+  gap: 2px;
+  width: 176px;
+  margin: 0;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(18, 12, 36, 0.8);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+  list-style: none;
+}
+
+.hf-board li {
+  display: grid;
+  grid-template-columns: 12px 8px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.hf-board li b {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.hf-board li i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 6px var(--c);
+}
+
+.hf-board li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.hf-board li em {
+  font-size: 12px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.hf-board li.is-player {
+  background: rgba(166, 107, 255, 0.42);
+  box-shadow: inset 0 0 0 1px rgba(216, 190, 255, 0.7);
+}
+
+.hf-board li.is-first b {
+  color: #ffd76a;
+}
+
+.hf-board li.is-first span::before {
+  content: '★ ';
+  color: #ffd76a;
+  font-size: 10px;
+}
+
+.hf-board li.is-out {
+  opacity: 0.45;
+}
+
+.hf-rank {
+  position: absolute;
+  top: var(--hf-top);
+  right: var(--hf-right);
+  display: none;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(18, 12, 36, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  font-size: 15px;
+  font-weight: 900;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.hf-rank.is-leading {
+  color: #ffd76a;
+  box-shadow: inset 0 0 0 1px rgba(255, 215, 106, 0.7);
+}
+
+/* ------------------------------------------------------------ 名牌 */
+
+.hf-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 99px;
+  background: rgba(16, 10, 32, 0.66);
+  box-shadow:
+    inset 0 0 0 1.5px var(--c),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.hf-tag b {
+  color: var(--c);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hf-tag span {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+.hf-tag.is-player {
+  background: rgba(40, 22, 72, 0.8);
+}
+
+/* ------------------------------------------------------------ 危险预警 */
+
+.hf-warn {
+  --angle: 0rad;
+
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.hf-warn-inner {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  transform: translate(-50%, -50%);
+}
+
+.hf-warn-arrow {
+  color: #ff4d6d;
+  font-size: 30px;
+  line-height: 1;
+  text-shadow:
+    0 0 12px rgba(255, 60, 100, 0.9),
+    0 2px 0 rgba(80, 0, 20, 0.6);
+  transform: rotate(calc(var(--angle) + 1.5708rad));
+  animation: hf-blink 0.5s ease-in-out infinite alternate;
+}
+
+.hf-warn-text {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(120, 10, 36, 0.82);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+@keyframes hf-blink {
+  from {
+    opacity: 0.55;
+    transform: rotate(calc(var(--angle) + 1.5708rad)) scale(1);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(calc(var(--angle) + 1.5708rad)) scale(1.18);
+  }
+}
+
+/* ------------------------------------------------------------ 虚拟摇杆 */
+
+.hf-stick {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+.hf-stick::before {
+  content: '';
+  position: absolute;
+  left: -56px;
+  top: -56px;
+  width: 112px;
+  height: 112px;
+  border: 3px solid rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+  background: rgba(24, 16, 48, 0.2);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+
+.hf-stick i {
+  position: absolute;
+  left: -23px;
+  top: -23px;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #d9ccff 70%);
+  box-shadow:
+    0 0 0 3px rgba(166, 107, 255, 0.75),
+    0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+/* ------------------------------------------------------------ 开局提示 */
+
+.hf-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--hf-bottom) + 34px);
+  padding: 10px 18px;
+  border-radius: 14px;
+  background: rgba(18, 12, 36, 0.7);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    0 6px 18px rgba(0, 0, 0, 0.3);
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+  animation: hf-float 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes hf-float {
+  from {
+    transform: translate(-50%, 0);
+  }
+  to {
+    transform: translate(-50%, -6px);
+  }
+}
+
+/* ------------------------------------------------------------ 画面中央的大字 */
+
+.hf-callout {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+}
+
+.hf-callout b {
+  display: block;
+  color: #ffd76a;
+  font-size: 76px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 8px #3a1f63;
+  text-shadow:
+    0 8px 0 rgba(58, 31, 99, 0.6),
+    0 0 30px rgba(255, 215, 106, 0.65);
+}
+
+.hf-callout small {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 4px 14px;
+  border-radius: 99px;
+  background: rgba(40, 22, 72, 0.86);
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.hf-callout[data-tone='violet'] b {
+  color: #e9d6ff;
+  text-shadow:
+    0 8px 0 rgba(58, 31, 99, 0.6),
+    0 0 30px rgba(190, 150, 255, 0.75);
+}
+
+.hf-callout[data-tone='time'] b {
+  color: #fff;
+  font-size: 96px;
+  -webkit-text-stroke-color: #b3243f;
+  text-shadow:
+    0 8px 0 rgba(120, 10, 40, 0.6),
+    0 0 30px rgba(255, 90, 120, 0.7);
+}
+
+.hf-callout.is-show {
+  animation: hf-callout 0.95s ease-out both;
+}
+
+@keyframes hf-callout {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+  26% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  74% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -62%) scale(1.06);
+  }
+}
+
+/* ------------------------------------------------------------ 收尾横幅 */
+
+.hf-banner {
+  position: absolute;
+  left: 50%;
+  top: 16%;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 16px 36px 18px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(46, 26, 84, 0.95), rgba(24, 14, 46, 0.95));
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.85),
+    0 14px 40px rgba(0, 0, 0, 0.45),
+    inset 0 3px 0 rgba(255, 255, 255, 0.28);
+  transform: translateX(-50%);
+  animation: hf-banner 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.hf-banner small {
+  color: #ffe3b8;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.hf-banner b {
+  color: #ffd76a;
+  font-size: 54px;
+  font-weight: 900;
+  line-height: 1.05;
+  text-shadow: 0 4px 0 rgba(120, 70, 0, 0.55);
+}
+
+.hf-banner span {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.hf-banner[data-tone='danger'] b {
+  color: #ff8fa3;
+  text-shadow: 0 4px 0 rgba(110, 10, 36, 0.6);
+}
+
+.hf-banner[data-tone='violet'] b {
+  color: #e9d6ff;
+}
+
+@keyframes hf-banner {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+/* ------------------------------------------------------------ 飘分 */
+
+.hf-pop {
+  --x: 0px;
+  --y: 0px;
+
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 900;
+  opacity: 0;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 4px #3a1f63;
+  text-shadow: 0 2px 0 rgba(58, 31, 99, 0.6);
+  white-space: nowrap;
+}
+
+.hf-pop.is-big {
+  color: #ffd76a;
+  font-size: 30px;
+}
+
+.hf-pop.is-run {
+  animation: hf-pop 0.9s ease-out both;
+}
+
+@keyframes hf-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--x), var(--y), 0) translate(-50%, -100%) scale(0.6);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(var(--x), var(--y), 0) translate(-50%, -100%) scale(1.15);
+  }
+  30% {
+    transform: translate3d(var(--x), var(--y), 0) translate(-50%, -100%) scale(1);
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--x), calc(var(--y) - 64px), 0) translate(-50%, -100%) scale(1.04);
+  }
+}
+
+/* ------------------------------------------------------------ 窄屏（手机竖屏） */
+
+@media (max-width: 540px) {
+  .hf-board {
+    display: none;
+  }
+
+  .hf-rank {
+    display: block;
+  }
+
+  .hf-score b {
+    font-size: 24px;
+  }
+
+  .hf-level-track {
+    width: 92px;
+  }
+
+  .hf-timer {
+    min-width: 84px;
+    padding: 3px 12px 5px;
+    font-size: 20px;
+  }
+
+  .hf-tag {
+    padding: 1px 7px;
+    font-size: 11px;
+  }
+
+  /* 窄屏上名牌只留等级；玩家自己那个不用标 */
+  .hf-tag span,
+  .hf-tag.is-player {
+    display: none;
+  }
+
+  .hf-tag[hidden] {
+    display: none !important;
+  }
+
+  .hf-callout b {
+    font-size: 54px;
+    -webkit-text-stroke-width: 6px;
+  }
+
+  .hf-callout[data-tone='time'] b {
+    font-size: 70px;
+  }
+
+  .hf-callout small {
+    font-size: 14px;
+  }
+
+  .hf-banner {
+    padding: 12px 24px 14px;
+  }
+
+  .hf-banner b {
+    font-size: 40px;
+  }
+
+  .hf-banner small,
+  .hf-banner span {
+    font-size: 14px;
+  }
+
+  .hf-hint {
+    max-width: 78vw;
+    font-size: 14px;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .hf-pop {
+    font-size: 17px;
+  }
+
+  .hf-pop.is-big {
+    font-size: 24px;
+  }
+}
+
+/* ------------------------------------------------------------ 矮屏（手机横屏 844×390） */
+
+@media (max-height: 480px) {
+  .hf-layer {
+    --hf-top: calc(60px + env(safe-area-inset-top));
+    --hf-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .hf-board li {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .hf-score b {
+    font-size: 24px;
+  }
+
+  .hf-level {
+    margin-top: 3px;
+  }
+
+  .hf-timer {
+    font-size: 20px;
+  }
+
+  .hf-callout {
+    top: 36%;
+  }
+
+  .hf-callout b {
+    font-size: 56px;
+    -webkit-text-stroke-width: 6px;
+  }
+
+  .hf-callout[data-tone='time'] b {
+    font-size: 68px;
+  }
+
+  .hf-callout small,
+  .hf-banner small,
+  .hf-banner span {
+    font-size: 13px;
+  }
+
+  .hf-banner {
+    top: 15%;
+    padding: 10px 28px 12px;
+  }
+
+  .hf-banner b {
+    font-size: 38px;
+  }
+
+  .hf-hint {
+    bottom: calc(var(--hf-bottom) + 8px);
+    padding: 8px 14px;
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hf-layer * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

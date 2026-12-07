@@ -1,0 +1,8 @@
+# 护柱：柱身（paint）跟实例颜色变。
+
+body = cyl(0.09, 0.8, segs=8, z0=0)
+  | mat("paint", color=hex("#9aa0a6"), roughness=0.45, metallic=0.5)
+
+cap = sphere(0.095, segs=6)
+  | move(0, 0, 0.8)
+  | mat("paint", color=hex("#9aa0a6"), roughness=0.45, metallic=0.5)

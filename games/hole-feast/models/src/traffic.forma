@@ -1,0 +1,23 @@
+# 红绿灯：三盏灯朝 -y（镜头这一面）。
+
+base = cyl(0.2, 0.3, segs=8, z0=0)
+  | mat("pole", color=hex("#3d444d"), roughness=0.5, metallic=0.4)
+
+pole = cyl(0.08, 3.3, segs=6, z0=0.2)
+  | mat("pole", color=hex("#3d444d"), roughness=0.5, metallic=0.4)
+
+head = box(0.4, 0.28, 1.05, at=(0, 0, 3.55))
+  | bevel(vertical, 0.06, segs=1)
+  | mat("pole", color=hex("#3d444d"), roughness=0.5, metallic=0.4)
+
+red = cyl(0.11, 0.06, segs=8, axis=y)
+  | move(0, -0.15, 3.9)
+  | mat("red", color=hex("#e03a3a"), roughness=0.3, metallic=0.0)
+
+yellow = cyl(0.11, 0.06, segs=8, axis=y)
+  | move(0, -0.15, 3.55)
+  | mat("yellow", color=hex("#f2b531"), roughness=0.3, metallic=0.0)
+
+green = cyl(0.11, 0.06, segs=8, axis=y)
+  | move(0, -0.15, 3.2)
+  | mat("green", color=hex("#43b02a"), roughness=0.3, metallic=0.0)

@@ -1,0 +1,13 @@
+# 行道小树：细树干 + 两团树冠。树冠（leaf）跟实例颜色变。
+
+trunk = cone(0.15, 0.11, 1.7, segs=7, z0=0)
+  | mat("trunk", color=hex("#8a6242"), roughness=0.95, metallic=0.0)
+
+canopy_a = sphere(1.05, segs=8)
+  | scale(1, 1, 0.92)
+  | move(0, 0, 2.55)
+  | mat("leaf", color=hex("#6cc25a"), roughness=0.9, metallic=0.0)
+
+canopy_b = sphere(0.7, segs=7)
+  | move(0.45, 0.2, 3.3)
+  | mat("leaf", color=hex("#6cc25a"), roughness=0.9, metallic=0.0)

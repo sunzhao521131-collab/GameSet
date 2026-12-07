@@ -1,0 +1,23 @@
+# 喷泉：石砌水池 + 中柱 + 上面的水钵，两层水面。
+
+basin = pipe(2.3, 2.0, 0.6, segs=24, z0=0)
+  | mat("stone", color=hex("#e6d9c0"), roughness=0.9, metallic=0.0)
+
+floor = cyl(2.02, 0.12, segs=24, z0=0)
+  | mat("stone", color=hex("#d9c49c"), roughness=0.9, metallic=0.0)
+
+water = cyl(2.0, 0.03, segs=24, z0=0.46)
+  | mat("water", color=hex("#58d6d0"), roughness=0.08, metallic=0.2)
+
+pedestal = cyl(0.35, 1.0, segs=12, z0=0.5)
+  | mat("stone", color=hex("#e6d9c0"), roughness=0.9, metallic=0.0)
+
+bowl = cone(0.45, 0.98, 0.3, segs=16, z0=1.5)
+  | mat("stone", color=hex("#e6d9c0"), roughness=0.9, metallic=0.0)
+
+bowl_water = cyl(0.86, 0.03, segs=16, z0=1.78)
+  | mat("water", color=hex("#58d6d0"), roughness=0.08, metallic=0.2)
+
+finial = sphere(0.2, segs=10)
+  | move(0, 0, 1.9)
+  | mat("stone", color=hex("#e6d9c0"), roughness=0.9, metallic=0.0)

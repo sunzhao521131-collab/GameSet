@@ -1,0 +1,15 @@
+{
+  "format": "ogg,mp3",
+  "sounds": [
+    { "name": "eat-small", "sound": "pro_pop_in/deep", "n": 1 },
+    { "name": "eat-mid", "sound": "hit/drop", "n": 1 },
+    { "name": "eat-big", "sound": "pro_impact/deep", "n": 1 },
+    { "name": "level-up", "sound": "level_up/fanfare", "n": 1 },
+    { "name": "eat-hole", "sound": "whoosh_big/reverse", "n": 1 },
+    { "name": "eaten", "sound": "fall/sub", "n": 1 },
+    { "name": "finish", "sound": "win/fanfare", "n": 1 },
+    { "name": "tick", "want": "a short dry electronic countdown beep", "n": 1 },
+    { "name": "go", "sound": "countdown/go", "n": 1 },
+    { "name": "ambient", "sound": "city/distant", "loop": true }
+  ]
+}

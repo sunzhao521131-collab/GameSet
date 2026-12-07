@@ -1,0 +1,15 @@
+# 邮筒：信箱（paint）跟实例颜色变，投信口朝 -y。
+
+post = box(0.09, 0.09, 0.9, z0=0)
+  | mat("trim", color=hex("#3d444d"), roughness=0.5, metallic=0.4)
+
+body = box(0.52, 0.42, 0.4, z0=0.9)
+  | mat("paint", color=hex("#3a7bd5"), roughness=0.45, metallic=0.2)
+
+top = cyl(0.26, 0.52, segs=12, axis=x)
+  | move(0, 0, 1.3)
+  | scale(1, 0.81, 1)
+  | mat("paint", color=hex("#3a7bd5"), roughness=0.45, metallic=0.2)
+
+slot = box(0.34, 0.03, 0.05, at=(0, -0.215, 1.15))
+  | mat("trim", color=hex("#1c1f24"), roughness=0.6, metallic=0.2)
