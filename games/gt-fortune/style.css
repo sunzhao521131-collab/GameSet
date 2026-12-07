@@ -1,0 +1,852 @@
+/* 超跑发财记：跑酷 HUD + 车库面板。整层默认不拦截指针，只有按钮和卡片可点。 */
+
+.gt-ui {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  color: #fff;
+  font-family: var(--gs-font);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gt-ui [hidden] {
+  display: none !important;
+}
+
+.gt-ui button {
+  font-family: inherit;
+}
+
+/* ---------- 跑酷 HUD ---------- */
+
+.gt-run {
+  position: absolute;
+  inset: 0;
+}
+
+.gt-run-top {
+  position: absolute;
+  top: calc(62px + env(safe-area-inset-top));
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gt-level {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 86px;
+}
+
+.gt-level b {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+
+.gt-level span {
+  color: #e8d8c8;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+}
+
+.gt-bar {
+  flex: 1;
+  height: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 99px;
+  background: rgba(20, 12, 28, 0.62);
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+.gt-bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ffd45c, #ff9d5c 55%, #ff5d5d);
+  transition: width 0.08s linear;
+}
+
+.gt-cash {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 76px;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 212, 92, 0.4);
+  border-radius: 10px;
+  background: rgba(20, 12, 28, 0.66);
+  backdrop-filter: blur(6px);
+}
+
+.gt-cash small {
+  color: #e2cfae;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+}
+
+.gt-cash b {
+  color: #ffe6a0;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.gt-bounty {
+  position: absolute;
+  left: 50%;
+  top: calc(108px + env(safe-area-inset-top));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 18px;
+  border: 1px solid rgba(255, 212, 92, 0.5);
+  border-radius: 14px;
+  background: rgba(24, 14, 38, 0.84);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 212, 92, 0.08) inset;
+  white-space: nowrap;
+}
+
+.gt-bounty small {
+  color: #c9b8d8;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+
+.gt-bounty b {
+  font-size: 28px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 12px rgba(255, 180, 80, 0.35);
+}
+
+.gt-bounty span {
+  color: #ffd45c;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.gt-preview {
+  position: absolute;
+  left: 50%;
+  top: calc(166px + env(safe-area-inset-top));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.gt-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  border: 1px solid;
+  border-radius: 10px;
+  background: rgba(16, 10, 24, 0.82);
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(6px);
+}
+
+.gt-chip.gt-good {
+  border-color: rgba(61, 220, 151, 0.75);
+  color: #b8ffd9;
+}
+
+.gt-chip.gt-bad {
+  border-color: rgba(255, 107, 93, 0.75);
+  color: #ffc7c0;
+}
+
+.gt-chip-side {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.gt-chip b {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.gt-chip span {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.92;
+}
+
+.gt-pops {
+  position: absolute;
+  left: 50%;
+  bottom: 34%;
+  width: 0;
+  height: 0;
+}
+
+.gt-pop {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  padding: 5px 12px;
+  border: 1px solid;
+  border-radius: 999px;
+  background: rgba(14, 9, 22, 0.82);
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.gt-pop.gt-good {
+  border-color: rgba(61, 220, 151, 0.7);
+  color: #b8ffd9;
+}
+
+.gt-pop.gt-bad {
+  border-color: rgba(255, 107, 93, 0.7);
+  color: #ffc7c0;
+}
+
+.gt-pop.gt-cash {
+  border-color: rgba(255, 212, 92, 0.8);
+  color: #ffe6a0;
+}
+
+/* ---------- 终点横幅 ---------- */
+
+.gt-finish {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: start center;
+  padding-top: 17vh;
+}
+
+.gt-finish-card {
+  padding: 16px 30px 18px;
+  border: 1px solid rgba(255, 212, 92, 0.55);
+  border-radius: 20px;
+  background: rgba(20, 12, 30, 0.86);
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+  animation: gt-rise 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  backdrop-filter: blur(8px);
+}
+
+.gt-finish-card small {
+  color: #c9b8d8;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.gt-finish-card b {
+  display: block;
+  margin: 2px 0 4px;
+  color: #ffe6a0;
+  font-size: 44px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 22px rgba(255, 180, 80, 0.45);
+}
+
+.gt-finish-card span {
+  color: #e6d6c6;
+  font-size: 12px;
+}
+
+/* ---------- 车库 ---------- */
+
+.gt-garage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 12px calc(10px + env(safe-area-inset-bottom));
+}
+
+.gt-garage-card {
+  width: min(960px, 100%);
+  max-height: min(56vh, 560px);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px 18px calc(12px + env(safe-area-inset-bottom));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 20px;
+  background: rgba(16, 10, 26, 0.93);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.gt-garage-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gt-garage-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.gt-garage-title b {
+  font-size: 22px;
+  letter-spacing: 0.02em;
+}
+
+.gt-garage-title span {
+  color: #c9b8d8;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.gt-garage-money {
+  display: flex;
+  gap: 18px;
+}
+
+.gt-garage-money span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: #b8a8c8;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+.gt-garage-money b {
+  color: #ffd45c;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.gt-prize {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 212, 92, 0.5);
+  border-radius: 13px;
+  background: linear-gradient(90deg, rgba(255, 212, 92, 0.16), rgba(255, 138, 92, 0.08));
+}
+
+.gt-prize-info {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gt-prize-info small {
+  color: #e2cfae;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+
+.gt-prize-info b {
+  color: #ffe6a0;
+  font-size: 19px;
+}
+
+.gt-prize-info span {
+  color: #e8d8b0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gt-prize-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.gt-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.gt-keep {
+  border-color: rgba(61, 220, 151, 0.7);
+  background: rgba(61, 220, 151, 0.16);
+  color: #c8ffe4;
+}
+
+.gt-sell {
+  border-color: rgba(255, 177, 32, 0.75);
+  background: rgba(255, 177, 32, 0.16);
+  color: #ffe6b0;
+}
+
+.gt-btn:hover {
+  filter: brightness(1.15);
+}
+
+.gt-cars {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 212, 92, 0.5) transparent;
+}
+
+.gt-car {
+  flex: 0 0 92px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  padding: 7px 10px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.gt-car:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+
+.gt-car.gt-owned:hover {
+  border-color: rgba(255, 212, 92, 0.45);
+}
+
+.gt-car.gt-selected {
+  border-color: #ffd45c;
+  background: linear-gradient(180deg, rgba(255, 212, 92, 0.22), rgba(255, 212, 92, 0.05));
+  box-shadow: 0 0 0 1px rgba(255, 212, 92, 0.35) inset;
+}
+
+.gt-car-tier {
+  color: #ffd45c;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.gt-car b {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.gt-car-price {
+  color: #b8a8c8;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gt-car.gt-owned .gt-car-price {
+  color: #8fe8b8;
+}
+
+.gt-garage-mid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.gt-car-info {
+  min-width: 0;
+}
+
+.gt-car-name {
+  font-size: 18px;
+}
+
+.gt-car-stats {
+  margin-left: 8px;
+  color: #c9b8d8;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gt-car-blurb {
+  margin: 2px 0 0;
+  color: #a898b8;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.gt-ups {
+  display: flex;
+  gap: 8px;
+}
+
+.gt-up {
+  min-width: 94px;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  cursor: pointer;
+}
+
+.gt-up:hover:not(:disabled) {
+  border-color: rgba(255, 212, 92, 0.5);
+}
+
+.gt-up.gt-poor {
+  opacity: 0.6;
+}
+
+.gt-up.gt-maxed {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.gt-up-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.gt-up-pips {
+  display: flex;
+  gap: 3px;
+}
+
+.gt-up-pips i {
+  width: 10px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.gt-up-pips i.on {
+  background: #ffd45c;
+}
+
+.gt-up-cost {
+  color: #ffd9a0;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gt-garage-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 6px;
+  background: linear-gradient(180deg, rgba(16, 10, 26, 0) 0%, rgba(16, 10, 26, 0.96) 40%);
+}
+
+.gt-level-info {
+  color: #c9b8d8;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+}
+
+.gt-go {
+  min-width: 180px;
+  min-height: 50px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #ffd45c, #ff8a3d);
+  color: #2a1400;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(255, 150, 60, 0.35);
+}
+
+.gt-go:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.gt-go:disabled {
+  background: rgba(255, 255, 255, 0.1);
+  color: #a898b8;
+  box-shadow: none;
+  cursor: default;
+}
+
+.gt-toast {
+  position: absolute;
+  left: 50%;
+  top: 21%;
+  transform: translateX(-50%);
+  padding: 7px 15px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(20, 12, 30, 0.86);
+  color: #ffe6a0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  animation: gt-fade 0.2s ease-out both;
+}
+
+@keyframes gt-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes gt-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---------- 竖屏 ---------- */
+
+@media (max-width: 560px) {
+  .gt-run-top {
+    top: calc(58px + env(safe-area-inset-top));
+    left: 12px;
+    right: 12px;
+    gap: 8px;
+  }
+
+  .gt-level {
+    min-width: 70px;
+  }
+
+  .gt-level b {
+    font-size: 13px;
+  }
+
+  .gt-cash {
+    min-width: 66px;
+    padding: 4px 8px;
+  }
+
+  .gt-cash b {
+    font-size: 15px;
+  }
+
+  .gt-bounty {
+    top: calc(102px + env(safe-area-inset-top));
+    padding: 6px 14px;
+    gap: 8px;
+  }
+
+  .gt-bounty b {
+    font-size: 24px;
+  }
+
+  .gt-finish-card b {
+    font-size: 36px;
+  }
+
+  .gt-finish-card {
+    padding: 14px 22px;
+  }
+
+  .gt-garage {
+    padding: 0 8px calc(6px + env(safe-area-inset-bottom));
+  }
+
+  .gt-garage-card {
+    max-height: 62vh;
+    gap: 7px;
+    padding: 11px 12px calc(10px + env(safe-area-inset-bottom));
+    border-radius: 16px;
+  }
+
+  .gt-garage-title b {
+    font-size: 18px;
+  }
+
+  .gt-garage-money {
+    gap: 12px;
+  }
+
+  .gt-garage-money b {
+    font-size: 15px;
+  }
+
+  .gt-car {
+    flex-basis: 82px;
+  }
+
+  .gt-garage-mid {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+
+  .gt-car-blurb {
+    display: none;
+  }
+
+  .gt-ups {
+    width: 100%;
+  }
+
+  .gt-up {
+    flex: 1;
+    min-width: 0;
+    min-height: 46px;
+  }
+
+  .gt-go {
+    min-width: 132px;
+    min-height: 48px;
+    font-size: 16px;
+    padding: 0 20px;
+  }
+
+  .gt-level-info {
+    font-size: 11px;
+  }
+
+  .gt-preview {
+    top: calc(156px + env(safe-area-inset-top));
+    gap: 6px;
+  }
+
+  .gt-pops {
+    bottom: 36%;
+  }
+
+  .gt-chip {
+    padding: 4px 8px 4px 4px;
+    gap: 5px;
+  }
+
+  .gt-chip-side {
+    width: 20px;
+    height: 20px;
+    font-size: 10px;
+  }
+
+  .gt-chip b {
+    font-size: 13px;
+  }
+
+  .gt-chip span {
+    font-size: 11px;
+  }
+}
+
+/* ---------- 手机横屏：车库靠右，车留在左边 ---------- */
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .gt-garage {
+    align-items: stretch;
+    justify-content: flex-end;
+    padding: 50px calc(6px + env(safe-area-inset-right)) 6px 6px;
+  }
+
+  .gt-garage-card {
+    width: min(54vw, 500px);
+    max-height: none;
+    height: 100%;
+    overflow-y: auto;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    border-radius: 16px;
+    gap: 7px;
+  }
+
+  .gt-garage-mid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .gt-car-blurb {
+    display: none;
+  }
+
+  .gt-car {
+    flex-basis: 78px;
+    padding: 6px 8px;
+  }
+
+  .gt-up {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+  }
+
+  .gt-go {
+    min-width: 120px;
+    min-height: 44px;
+    font-size: 15px;
+  }
+
+  .gt-run-top {
+    top: calc(56px + env(safe-area-inset-top));
+  }
+
+  .gt-bounty {
+    top: calc(100px + env(safe-area-inset-top));
+    left: 10px;
+    transform: none;
+    padding: 5px 10px;
+    gap: 7px;
+  }
+
+  .gt-bounty b {
+    font-size: 22px;
+  }
+
+  .gt-preview {
+    top: calc(100px + env(safe-area-inset-top));
+    left: auto;
+    right: 10px;
+    transform: none;
+    gap: 6px;
+  }
+}

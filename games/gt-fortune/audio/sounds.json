@@ -1,0 +1,13 @@
+{
+  "format": "ogg,flac",
+  "sounds": [
+    { "name": "engine", "sound": "engine/chip", "loop": true, "n": 1 },
+    { "name": "gate-good", "sound": "checkpoint/chime", "n": 1 },
+    { "name": "gate-bad", "sound": "error/fall", "n": 1 },
+    { "name": "pickup", "sound": "coin/bright", "n": 1 },
+    { "name": "crash", "sound": "impact/car", "n": 1 },
+    { "name": "evolve", "sound": "gem/sparkle", "n": 1 },
+    { "name": "finish", "sound": "win/fanfare", "n": 1 },
+    { "name": "click", "sound": "click/soft", "n": 1 }
+  ]
+}

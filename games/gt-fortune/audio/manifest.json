@@ -1,0 +1,124 @@
+{
+ "theme": null,
+ "format": "ogg",
+ "formats": [
+  "ogg",
+  "flac"
+ ],
+ "sounds": [
+  {
+   "name": "engine",
+   "file": "engine.ogg",
+   "files": [
+    "engine.ogg",
+    "engine.flac"
+   ],
+   "sound": "engine/chip",
+   "dur_s": 1.451,
+   "lufs_max": -30.0,
+   "loop": true,
+   "ok": true
+  },
+  {
+   "name": "gate-good",
+   "file": "gate-good.ogg",
+   "files": [
+    "gate-good.ogg",
+    "gate-good.flac"
+   ],
+   "sound": "checkpoint/chime",
+   "dur_s": 2.835,
+   "lufs_max": -14.4,
+   "loop": false,
+   "ok": true,
+   "pitch": "D5"
+  },
+  {
+   "name": "gate-bad",
+   "file": "gate-bad.ogg",
+   "files": [
+    "gate-bad.ogg",
+    "gate-bad.flac"
+   ],
+   "sound": "error/fall",
+   "dur_s": 0.523,
+   "lufs_max": -14.3,
+   "loop": false,
+   "ok": true,
+   "pitch": "A3"
+  },
+  {
+   "name": "pickup",
+   "file": "pickup.ogg",
+   "files": [
+    "pickup.ogg",
+    "pickup.flac"
+   ],
+   "sound": "coin/bright",
+   "dur_s": 0.691,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "B5"
+  },
+  {
+   "name": "crash",
+   "file": "crash.ogg",
+   "files": [
+    "crash.ogg",
+    "crash.flac"
+   ],
+   "sound": "impact/car",
+   "dur_s": 0.526,
+   "lufs_max": -20.6,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 2,
+    "recording": "recording 1 of 2"
+   }
+  },
+  {
+   "name": "evolve",
+   "file": "evolve.ogg",
+   "files": [
+    "evolve.ogg",
+    "evolve.flac"
+   ],
+   "sound": "gem/sparkle",
+   "dur_s": 1.012,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "E6"
+  },
+  {
+   "name": "finish",
+   "file": "finish.ogg",
+   "files": [
+    "finish.ogg",
+    "finish.flac"
+   ],
+   "sound": "win/fanfare",
+   "dur_s": 2.902,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "C5"
+  },
+  {
+   "name": "click",
+   "file": "click.ogg",
+   "files": [
+    "click.ogg",
+    "click.flac"
+   ],
+   "sound": "click/soft",
+   "dur_s": 0.094,
+   "lufs_max": -19.2,
+   "loop": false,
+   "ok": true
+  }
+ ]
+}
