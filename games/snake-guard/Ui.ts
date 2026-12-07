@@ -66,7 +66,7 @@ export interface SkillPanelOptions {
 /** 卡片飞过去要多久，和 style.css 里的 sv-card-fly 一致 */
 const FLY_TIME = 380;
 
-const MUTE_KEY = 'gameset:snakeVsHuman:muted';
+const MUTE_KEY = 'gameset:snake-guard:muted';
 
 export class Ui {
   private readonly hpFill: HTMLElement;

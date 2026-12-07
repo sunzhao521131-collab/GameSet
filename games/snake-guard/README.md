@@ -1,4 +1,4 @@
-# 巨蛇来袭（snakeVsHuman）
+# 巨蛇来袭（snake-guard）
 
 站在圆台正中，枪口跟着指针，一直自动开火。一条由数字节段串成的巨蛇沿着赛道从画面外爬过来，节段上的数字就是血量，打空一节就少一节。攒够技能能量会停下来三选一；圆台上的环充满以后放一圈冲击波。蛇头爬到圆台旁就开咬，生命见底这一局结束；把蛇身全部打光就过关，下一关更长、更硬、更快。
 
@@ -8,7 +8,7 @@
 
 ```sh
 npm run dev
-# 打开 /games/snakeVsHuman/
+# 打开 /games/snake-guard/
 ```
 
 手机上按住屏幕拖动就是瞄准；桌面上移动鼠标。卡片直接点，或者按 `1` `2` `3`；`R` 换一批，`M` 开关音效。
@@ -60,7 +60,7 @@ npm run dev
 地址后面加 `?bot=1`，机器人会替玩家瞄准、挑卡，一直打到守不住为止：
 
 ```text
-/games/snakeVsHuman/?bot=1&speed=24&picks=greedy
+/games/snake-guard/?bot=1&speed=24&picks=greedy
 ```
 
 | 参数 | 含义 |

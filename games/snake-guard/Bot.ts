@@ -4,7 +4,7 @@ import { cardValue, type PlayerStats, type SkillCard } from './Skills';
  * 自动试玩的机器人：替玩家瞄准、替玩家挑卡，用来跑平衡和做回归测试。
  *
  * 地址后面加上 ?bot=1 就会让它上场，例如：
- *   /games/snakeVsHuman/?bot=1&speed=20&picks=greedy
+ *   /games/snake-guard/?bot=1&speed=20&picks=greedy
  * speed 是游戏快进的倍数；picks 是挑卡的方式：greedy 每张都挑最好的，smart 六成挑最好的，random 乱挑；
  * delay 是技能面板出来以后它想多久再挑（毫秒），想给面板截图就把它调大。
  * 每过一关（或者守不住的时候）它会往控制台打一行 [sv] 开头的报告，里面有这一关的用时、命中率和冲击波占的伤害。

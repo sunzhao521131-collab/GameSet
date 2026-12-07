@@ -1,7 +1,7 @@
-# snakeVsHuman 原版复核包
+# snake-guard 原版复核包
 
 > 这个文件**提交进仓库**，只放文字，不放原版截图。
-> 原始截图放 `games/snakeVsHuman/analysis/playtest/`（不提交），这里用文件名索引。
+> 原始截图放 `games/snake-guard/analysis/playtest/`（不提交），这里用文件名索引。
 > 目的：让用户 / 另一个会话不用重新玩原版，也能复核我们的判断。完整分析见 `analysis/ANALYSIS.md`。
 
 ## 原版链接
@@ -49,7 +49,7 @@
   - 技能跨关保留，一局从头攒到尾（原版未能确认）。
   - 冲击波改成扫过整个画面的一圈波，每 10 秒一次，只占玩家总伤害的一两成。
   - 加了原版没有的两样：上一关被蛇咬过的玩家，下一关的蛇会软一点；回环赛道会贴着圆台绕四分之三圈。
-- 我们的原创内容：代码（`games/snakeVsHuman/*.ts`）、模型（`models/src/*.forma`，Forma 参数化建模）、音效（`Sfx.ts` 用 Web Audio 现场合成，没有音频文件）、文案、UI、赛道数据（`Track.ts`）。
+- 我们的原创内容：代码（`games/snake-guard/*.ts`）、模型（`models/src/*.forma`，Forma 参数化建模）、音效（`Sfx.ts` 用 Web Audio 现场合成，没有音频文件）、文案、UI、赛道数据（`Track.ts`）。
 
 ## 待复核 / 待确认
 

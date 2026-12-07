@@ -9,8 +9,8 @@ import { buildTrack, layoutById, TrackPath, type Layout } from '../../Track';
  * 把 out/ 里由 Forma 导出的模型在 three.js 里摆出来，看它们在游戏引擎里的实际效果：
  * 「场景」按游戏机位摆一个第一关的场地，「素材」把模型排成一排，随便转着看。
  *
- * 启动：npm run dev，然后打开 /games/snakeVsHuman/models/viewer/
- * 改了 src/*.forma 之后先 node games/snakeVsHuman/models/build.mjs，再刷新这个页面。
+ * 启动：npm run dev，然后打开 /games/snake-guard/models/viewer/
+ * 改了 src/*.forma 之后先 node games/snake-guard/models/build.mjs，再刷新这个页面。
  */
 
 /** out/ 里的模型，和 src/*.forma 一一对应 */

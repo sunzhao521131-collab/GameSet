@@ -681,7 +681,7 @@ https://<用户名>.github.io/<仓库名>/games/<id>/
 - `games/dodge/`：最小游戏模板。
 - `games/waterslide/`：Forma + Earshot + 异步加载示例。
 - `games/neon-rush/`：Forma + Earshot + 异步加载示例。
-- `games/snakeVsHuman/analysis/README.md`：craft-anything 用法（本机资料，不提交）。
+- `games/snake-guard/analysis/README.md`：craft-anything 用法（本机资料，不提交）。
 - `docs/tools/checks.md`：检查命令、自动/人工边界、已知限制。
 - `tools/scripts/*.mjs`：检查、脚手架、smoke、交接脚本。
 - `.github/workflows/deploy.yml`：Pages 发布流程。

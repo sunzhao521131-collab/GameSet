@@ -1,6 +1,6 @@
-# snakeVsHuman / models — 3D 模型
+# snake-guard / models — 3D 模型
 
-第一款游戏 *巨蛇来袭*（`games/snakeVsHuman`）的全部 3D 模型，用 [Forma](https://github.com/wrong-nebula/forma)（npm 包 `forma-3d`）的建模语言写成参数化脚本，编译成 three.js 能直接加载的 `.glb`。
+第一款游戏 *巨蛇来袭*（`games/snake-guard`）的全部 3D 模型，用 [Forma](https://github.com/wrong-nebula/forma)（npm 包 `forma-3d`）的建模语言写成参数化脚本，编译成 three.js 能直接加载的 `.glb`。
 
 ![预览页里的场景](screenshots/stage.jpg)
 
@@ -24,12 +24,12 @@
 
 ```sh
 # 1) 改完 src/*.forma 或 shapes.mjs 之后重新编译（需要 Forma：npm i -g forma-3d，实测 0.4.4）
-node games/snakeVsHuman/models/build.mjs              # 全部
-node games/snakeVsHuman/models/build.mjs --only tree  # 只编译一个
+node games/snake-guard/models/build.mjs              # 全部
+node games/snake-guard/models/build.mjs --only tree  # 只编译一个
 
 # 2) 在 three.js 里看实际效果
 npm run dev
-# 打开 /games/snakeVsHuman/models/viewer/
+# 打开 /games/snake-guard/models/viewer/
 ```
 
 预览页有两个标签：「场景」按游戏机位摆了场地和第一种赛道，「素材」把模型摆成两排。鼠标左键拖动旋转、滚轮缩放、右键平移。地址里可以用 `?cam=x,y,z&look=x,y,z&fov=50` 指定「场景」的初始机位。
@@ -125,10 +125,10 @@ scene.add(arena, buildTrack(layoutById('spiral').points, { top: 0xf6e27a, edge: 
 ```sh
 # 把蛇的三个模型的轴测图拼成一张
 powershell -File tools/scripts/sheet.ps1 -Out sheet.png -View iso \
-  -Inputs "games/snakeVsHuman/models/out/preview/snake-head.png;games/snakeVsHuman/models/out/preview/snake-segment.png"
+  -Inputs "games/snake-guard/models/out/preview/snake-head.png;games/snake-guard/models/out/preview/snake-segment.png"
 
 # 给预览页截图（开发服务器要先跑起来）
-node tools/scripts/browser-shot.mjs --url http://localhost:5173/games/snakeVsHuman/models/viewer/ \
+node tools/scripts/browser-shot.mjs --url http://localhost:5173/games/snake-guard/models/viewer/ \
   --out shots --step "shot:stage" --step "click:[data-mode=shelf]" --step "shot:shelf"
 ```
 

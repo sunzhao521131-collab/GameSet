@@ -1,4 +1,4 @@
-# 巨蛇来袭（snakeVsHuman）策划实施方案
+# 巨蛇来袭（snake-guard）策划实施方案
 
 > 这个文件提交进仓库，是开发合同。
 > 原版链接、截图索引等复核材料放在同目录的 `REVIEW.md`；原始截图只留在 `analysis/`。
@@ -13,7 +13,7 @@
 - 目标单局时长：每关 30–50 秒。机器人实测（各跑一局到几局，波动有两三关）：乱挑卡的守到第 4–5 关，六成挑最好的第 6–11 关，每张都挑最好的第 9–12 关。真人的瞄准不如机器人稳，第一次玩多半在前几关结束。
 - 目标平台：**桌面 + 手机触屏**（手机是发布门槛，不是可选项）
 - 源码可见性：公开（当前仓库为公开仓库，按方式 A 发布）
-- 发布方式：A 同仓库 Pages（线上：<https://sunzhao521131-collab.github.io/GameSet/games/snakeVsHuman/>）
+- 发布方式：A 同仓库 Pages（线上：<https://sunzhao521131-collab.github.io/GameSet/games/snake-guard/>）
 
 ## 2. 范围与非目标
 
@@ -138,7 +138,7 @@
 ## 14. 验证记录
 
 - 2026-12-07：全仓 `npm run typecheck` 通过；`SITE_REPO=GameSet npm run build` 通过；`check:dist` 通过。
-- 2026-12-07：`npm run smoke -- snakeVsHuman` 桌面 1280×720、手机竖屏 390×844、横屏 844×390 全部通过，无 console 报错 / 404。
+- 2026-12-07：`npm run smoke -- snake-guard` 桌面 1280×720、手机竖屏 390×844、横屏 844×390 全部通过，无 console 报错 / 404。
 - 2026-12-07：`check:game --gate G5 --local` 通过；唯一警告是 `id` 含大写（发布前决定是否改名）。
 - 2026-12-07：本地预览开始第 1 关，自动开火、得分增长、HUD 正常，控制台无报错；未完整打完一局。
 - 未验证：手机竖屏完整打完一局、真机触控与音频、Safari、低端机帧率。

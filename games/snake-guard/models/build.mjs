@@ -3,10 +3,10 @@
 // 并给每个模型出一张四视图预览（out/preview/<名字>.png）。
 //
 // 用法：
-//   node games/snakeVsHuman/models/build.mjs               构建 src/ 下的全部模型
-//   node games/snakeVsHuman/models/build.mjs --only tree  只构建 src/tree.forma
-//   node games/snakeVsHuman/models/build.mjs --size 2048  预览图边长（默认 1024）
-//   node games/snakeVsHuman/models/build.mjs --list       只列出模型，不构建
+//   node games/snake-guard/models/build.mjs               构建 src/ 下的全部模型
+//   node games/snake-guard/models/build.mjs --only tree  只构建 src/tree.forma
+//   node games/snake-guard/models/build.mjs --size 2048  预览图边长（默认 1024）
+//   node games/snake-guard/models/build.mjs --list       只列出模型，不构建
 //
 // 需要 Forma（npm 包 forma-3d）：先用项目 node_modules 里的，没有就用全局安装的。
 // 游戏运行时只读 out/ 里的产物，不需要 Forma。
