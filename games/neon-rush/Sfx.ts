@@ -1,7 +1,7 @@
 type SoundName = 'countdown' | 'boost' | 'hit' | 'pickup' | 'shield' | 'overtake' | 'finish';
 
 /** 音效由 tools/earshot 生成，放在 audio/ 下，构建时会被 Vite 复制成带哈希的资源 */
-const urls: Record<SoundName | 'engine', string> = {
+const urls: Record<SoundName | 'engine' | 'engineFlac', string> = {
   countdown: new URL('./audio/countdown.mp3', import.meta.url).href,
   boost: new URL('./audio/boost.mp3', import.meta.url).href,
   hit: new URL('./audio/hit.mp3', import.meta.url).href,
@@ -10,6 +10,8 @@ const urls: Record<SoundName | 'engine', string> = {
   overtake: new URL('./audio/overtake.mp3', import.meta.url).href,
   finish: new URL('./audio/finish.mp3', import.meta.url).href,
   engine: new URL('./audio/engine.ogg', import.meta.url).href,
+  /** Safari 不支持 Ogg Vorbis，用 FLAC 兜底；循环接缝比 mp3 干净 */
+  engineFlac: new URL('./audio/engine.flac', import.meta.url).href,
 };
 
 /** 很薄的一层音效封装：一次性的音效直接 new Audio，引擎声单独保持一个循环实例 */
@@ -24,7 +26,8 @@ export class Sfx {
 
   startAmbient(): void {
     if (!this.ambient) {
-      this.ambient = new Audio(urls.engine);
+      const supportsOgg = new Audio().canPlayType('audio/ogg; codecs="vorbis"') !== '';
+      this.ambient = new Audio(supportsOgg ? urls.engine : urls.engineFlac);
       this.ambient.loop = true;
       this.ambient.volume = 0.12;
     }

@@ -173,3 +173,33 @@
   pointer-events: none;
   background: radial-gradient(circle at 50% 50%, rgba(255, 45, 120, 0) 42%, rgba(255, 45, 120, 0.62) 100%);
 }
+
+/* 刘海屏 / 横屏圆角安全区；只覆盖本游戏页面，不改共享外壳 */
+#app .gs-topbar {
+  padding-top: calc(12px + env(safe-area-inset-top));
+  padding-right: calc(16px + env(safe-area-inset-right));
+  padding-left: calc(16px + env(safe-area-inset-left));
+}
+
+#app .gs-hud {
+  top: calc(76px + env(safe-area-inset-top));
+  left: calc(16px + env(safe-area-inset-left));
+  right: calc(16px + env(safe-area-inset-right));
+}
+
+#app .gs-modal {
+  padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+}
+
+.nr-nitro {
+  right: calc(18px + env(safe-area-inset-right));
+  bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 540px) {
+  .nr-nitro {
+    right: calc(14px + env(safe-area-inset-right));
+    bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+}
