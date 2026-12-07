@@ -13,8 +13,8 @@
 | `dodge` | 模板 / G0 | — | `main` | <https://sunzhao521131-collab.github.io/GameSet/games/dodge/> | 新游戏模板；不要求 DESIGN/REVIEW；safe-area 待补；smoke 2026-12-07 通过 |
 | `waterslide` | G5 已发布 | — | `main`（`7cb31aa`） | <https://sunzhao521131-collab.github.io/GameSet/games/waterslide/> | 1191 m 滑道 + 空中救回；2026-12-07 smoke 三视口通过；真机/Safari 音频待测 |
 | `neon-rush` | G5 已发布（真机待测） | — | `main`（`e51b8ca`） | <https://sunzhao521131-collab.github.io/GameSet/games/neon-rush/> | DESIGN/REVIEW 已补；Safari 引擎声 FLAC 兜底；order 25；2026-12-07 smoke 通过；真机/Safari 待测 |
-| `snakeVsHuman` | G5 已发布（id 大小写警告） | — | `main`（`9e377bb`） | <https://sunzhao521131-collab.github.io/GameSet/games/snakeVsHuman/> | 2026-12-07 smoke 通过；手机完整一局、真机未验；id 含大写，发布前未改，后续改名需保留旧链接 |
-| `boxhead` | G2/G3 WIP（合规待整改） | 另一个会话 | `main`（`cccb9f6`） | <https://sunzhao521131-collab.github.io/GameSet/games/boxhead/> | 分析文档含反编译来源和本地路径、标题使用原作品牌；`main.ts` 未走 `mountGame`；缺根 DESIGN/REVIEW、`controls`、safe-area、smoke；线上为旧构建 |
+| `snake-guard` | G5 已发布（待部署） | — | `main`（`fded56e`） | <https://sunzhao521131-collab.github.io/GameSet/games/snake-guard/> | id 已改全小写；旧链接 `/games/snakeVsHuman/` 跳转到新地址；2026-12-07 smoke 通过；手机完整一局、真机未验 |
+| `boxhead` | G5（自定义外壳，合规保持现状） | — | `main`（`821895e`） | <https://sunzhao521131-collab.github.io/GameSet/games/boxhead/> | 根 DESIGN/REVIEW、`controls`、safe-area、smoke 已补；`shell: custom` 跳过 mountGame；三视口 smoke 通过；桌面/手机触控 UI 已区分；真机未验 |
 | `merge-snake` | G5 已发布（新模式待实玩验收） | — | `main`（`d910a02`） | <https://sunzhao521131-collab.github.io/GameSet/games/merge-snake/> | 三模式已接线；2026-12-07 smoke 通过；三模式均可启动、无报错；第 11 节 8 组新模式验收未勾选 |
 | `hole-feast` | G5 已发布（完整验收待补） | — | `main`（`2139def`） | <https://sunzhao521131-collab.github.io/GameSet/games/hole-feast/> | 缩略图已补；2026-12-07 smoke 通过；开局 HUD/计时/7 个 AI 正常；第 11 节完整一局/等级/AI/音频验收未勾选 |
 
@@ -27,12 +27,12 @@
 
 | id | 门禁 | DESIGN | REVIEW | 手机 | controls | 缩略图 | smoke | 失败 | 警告 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| boxhead | — | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | 5 | 3 |
+| boxhead | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
 | dodge | G0 | ✗ | ✗ | ✓ | ✓ | ✓ | ✓ | 2 | 2 |
 | hole-feast | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
 | merge-snake | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
 | neon-rush | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
-| snakeVsHuman | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
+| snake-guard | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
 | waterslide | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
 
 <!-- AUTO:END -->
@@ -50,10 +50,9 @@
 
 ## 当前优先级建议
 
-1. 提交自动化层：`AGENTS.md`、`docs/`、`tools/scripts/`、`package.json`、`.github/workflows/deploy.yml`；提交前先跑 `npm run check`。
-2. 提交 `neon-rush` 的 3 个文件与 DESIGN/REVIEW；`waterslide` 已提交，补一次线上复验。
-3. `snakeVsHuman`：先决定 id 是否改全小写，再提交；发布前补手机竖屏完整一局。
-4. `merge-snake` / `hole-feast`：实玩新模式/完整一局并勾选第 11 节验收，再提交发布；smoke 只证明能加载。
-5. 修 `boxhead`：先处理反编译来源/本地路径/原作品牌，再补根 DESIGN/REVIEW、`controls`、safe-area、smoke，并决定 `mountGame` 适配或例外。
-6. 真机验证：iOS Safari + Android Chrome，重点触控、音频策略、循环音残留、帧率。
-7. 源码可见性已统一为公开方式 A；要私有源码再迁移 B/C 并同步文档。
+1. 自动化层、`neon-rush`、`waterslide`、`merge-snake`、`hole-feast`、`snake-guard`、`boxhead` 已入库；本次推送后复验线上新旧地址。
+2. `snake-guard`：id 已改全小写，旧链接跳转已验证；提交后复验线上新旧地址。
+3. `boxhead`：门禁已补齐（自定义外壳、controls、safe-area、根文档、smoke）；合规按用户决定保持现状。
+4. `merge-snake` / `hole-feast`：实玩新模式/完整一局并勾选第 11 节验收；smoke 只证明能加载。
+5. 真机验证：iOS Safari + Android Chrome，重点触控、音频策略、循环音残留、帧率。
+6. 源码可见性已统一为公开方式 A；要私有源码再迁移 B/C 并同步文档。

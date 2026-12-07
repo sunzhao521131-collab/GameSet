@@ -53,7 +53,7 @@ npm run dev
 │   ├── hole-feast/         黑洞吞城：操控黑洞吞噬海岛小城
 │   ├── merge-snake/        翻倍贪吃蛇：数字方块合成，无尽 / 熔岩 / 迷宫三模式
 │   ├── neon-rush/          霓虹狂飙：赛博朋克都市竞速
-│   ├── snakeVsHuman/       巨蛇来袭：圆台守门射击，技能三选一
+│   ├── snake-guard/       巨蛇来袭：圆台守门射击，技能三选一
 │   └── waterslide/         水滑道竞速：四种动物骑手在天空滑道上竞速
 ├── docs/                   开发流程、模板、工具说明与状态板
 ├── public/                 网站图标和 .nojekyll
@@ -79,7 +79,7 @@ npm run dev
 
 ### 现有游戏
 
-线上站点：<https://sunzhao521131-collab.github.io/GameSet/>。`dodge`、`waterslide`、`neon-rush`、`boxhead`、`snakeVsHuman`、`merge-snake`、`hole-feast` 均已发布。线上是已部署版本，不一定包含当前工作区的改动。
+线上站点：<https://sunzhao521131-collab.github.io/GameSet/>。`dodge`、`waterslide`、`neon-rush`、`boxhead`、`snake-guard`、`merge-snake`、`hole-feast` 均已发布。线上是已部署版本，不一定包含当前工作区的改动。旧链接 `/games/snakeVsHuman/` 会自动跳转到 `/games/snake-guard/`。
 
 - **方块躲避**：左右移动躲开迎面滚来的方块，坚持越久分越高。
 - **水滑道竞速**：奶牛、小猪、兔子、小狗四种动物骑手坐在浮圈里，从天空中的蓝白半管滑道一路冲下。← → / A D 转向，空格跳跃抄近路；撞到一起会把对方挤下滑道，贴着墙沿滑太久还会翻出去。手机版按住屏幕左右拖动转向，点屏幕上半部分跳跃。名次、用时、速度和 KO 数都会显示在 HUD 上。
@@ -210,7 +210,7 @@ tools/scripts/earshot-run.sh make "water splash" --sound splash/big -o games/wat
 
 发布后要用无痕窗口打开具体游戏链接复验，并更新 `docs/ROADMAP.md` 的线上链接和提交号。
 
-当前仓库是公开仓库，按方式 A 运行，源码会随仓库公开；线上已有 `dodge`、`waterslide`、`neon-rush`、`boxhead`、`snakeVsHuman`、`merge-snake`、`hole-feast` 的构建。只想公开游戏、不公开源码时，按方式 B/C 迁移：
+当前仓库是公开仓库，按方式 A 运行，源码会随仓库公开；线上已有 `dodge`、`waterslide`、`neon-rush`、`boxhead`、`snake-guard`、`merge-snake`、`hole-feast` 的构建。只想公开游戏、不公开源码时，按方式 B/C 迁移：
 
 - 源码放私有仓库，用私有仓库的 Pages（是否可用取决于 GitHub 计划）；或
 - 私有仓库构建后，只把 `dist/` 发布到一个公开的部署仓库（如 `GameSet-play`），源码保持私有。
