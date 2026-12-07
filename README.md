@@ -50,7 +50,10 @@ npm run dev
 ├── games/
 │   ├── boxhead/            BoxHead 僵尸生存：俯视角射击，支持单人和本地双人
 │   ├── dodge/              示例游戏「方块躲避」，也是新游戏的模板
+│   ├── hole-feast/         黑洞吞城：操控黑洞吞噬海岛小城
+│   ├── merge-snake/        翻倍贪吃蛇：数字方块合成，无尽 / 熔岩 / 迷宫三模式
 │   ├── neon-rush/          霓虹狂飙：赛博朋克都市竞速
+│   ├── snakeVsHuman/       巨蛇来袭：圆台守门射击，技能三选一
 │   └── waterslide/         水滑道竞速：四种动物骑手在天空滑道上竞速
 ├── docs/                   开发流程、模板、工具说明与状态板
 ├── public/                 网站图标和 .nojekyll
@@ -76,12 +79,15 @@ npm run dev
 
 ### 现有游戏
 
-线上站点：<https://sunzhao521131-collab.github.io/GameSet/>。`dodge`、`waterslide`、`neon-rush`、`boxhead` 已有线上构建；`snakeVsHuman`、`merge-snake`、`hole-feast` 尚未发布。线上是已部署版本，不一定包含当前工作区的改动。
+线上站点：<https://sunzhao521131-collab.github.io/GameSet/>。`dodge`、`waterslide`、`neon-rush`、`boxhead`、`snakeVsHuman`、`merge-snake`、`hole-feast` 均已发布。线上是已部署版本，不一定包含当前工作区的改动。
 
 - **方块躲避**：左右移动躲开迎面滚来的方块，坚持越久分越高。
 - **水滑道竞速**：奶牛、小猪、兔子、小狗四种动物骑手坐在浮圈里，从天空中的蓝白半管滑道一路冲下。← → / A D 转向，空格跳跃抄近路；撞到一起会把对方挤下滑道，贴着墙沿滑太久还会翻出去。手机版按住屏幕左右拖动转向，点屏幕上半部分跳跃。名次、用时、速度和 KO 数都会显示在 HUD 上。
 - **霓虹狂飙**：赛博朋克都市竞速，闪避铁锤、尖刺和涡轮，踩加速带抢名次，放氮气冲刺挑战终点 Boss。手机按住屏幕拖动转向、按住加速，点 HUD 上的氮气按钮。
 - **BoxHead 僵尸生存**：俯视角僵尸生存射击，捡起场地里的十种武器，顶住一波波僵尸，支持单人和本地双人。
+- **巨蛇来袭**：站在圆台上朝巨蛇自动开火，把蛇身上的数字一个个打到零；捡技能卡滚火力，放冲击波清场。手机按住屏幕拖动瞄准。
+- **翻倍贪吃蛇**：吃数字方块让贪吃蛇翻倍长大，相同数字两两合成；无尽、熔岩、迷宫三种模式。手机按住屏幕拖动转向，按住左下角冲刺。
+- **黑洞吞城**：操控黑洞吞掉整座海岛小城，从行人、汽车一路吞到摩天楼；两分钟里和七个对手比谁吞得多。手机按住屏幕拖动。
 
 ### game.json
 
@@ -204,7 +210,7 @@ tools/scripts/earshot-run.sh make "water splash" --sound splash/big -o games/wat
 
 发布后要用无痕窗口打开具体游戏链接复验，并更新 `docs/ROADMAP.md` 的线上链接和提交号。
 
-当前仓库是公开仓库，按方式 A 运行，源码会随仓库公开；线上已有 `dodge`、`waterslide`、`neon-rush`、`boxhead` 的构建。只想公开游戏、不公开源码时，按方式 B/C 迁移：
+当前仓库是公开仓库，按方式 A 运行，源码会随仓库公开；线上已有 `dodge`、`waterslide`、`neon-rush`、`boxhead`、`snakeVsHuman`、`merge-snake`、`hole-feast` 的构建。只想公开游戏、不公开源码时，按方式 B/C 迁移：
 
 - 源码放私有仓库，用私有仓库的 Pages（是否可用取决于 GitHub 计划）；或
 - 私有仓库构建后，只把 `dist/` 发布到一个公开的部署仓库（如 `GameSet-play`），源码保持私有。
