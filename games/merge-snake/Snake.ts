@@ -135,6 +135,11 @@ export class Snake {
     return this.chain.length;
   }
 
+  /** 这一刻往里侧倾了多少（弧度）：拐弯的时候玩家的眼珠也往那边看 */
+  get leanAngle(): number {
+    return this.lean;
+  }
+
   /** 蛇头这一刻的显示大小相对边长的倍数：合并时会弹一下 */
   get headScale(): number {
     return 1 + Math.sin(this.headPop * Math.PI) * POP_SCALE;

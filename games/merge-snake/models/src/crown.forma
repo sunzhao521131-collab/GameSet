@@ -1,26 +1,36 @@
 # 排第一的蛇戴的皇冠：金色的箍、五个尖、正面一颗红宝石。
 # 宽约 1，底面在 z=0，高约 0.64（导出后 Y 朝上）。游戏里会把它转起来。
+# smooth(60)：并顶点 + 平滑法线（Forma 默认是平面着色），尖和箍的侧面才是圆的；箍上下的棱（90°）还保持锐利。
+# 金色要亮，靠的是环境贴图（MergeSnake 给这些材质贴 envMap）：金属材质没有环境反射就是一块闷黄。
 
-band = pipe(0.5, 0.36, 0.3, segs=24, z0=0)
-  | mat("gold", color=hex("#f5c542"), roughness=0.3, metallic=0.55)
+band = pipe(0.5, 0.36, 0.3, segs=32, z0=0)
+  | smooth(60)
+  | mat("gold", color=hex("#ffcf4a"), roughness=0.2, metallic=0.85)
 
 # 五个尖，间隔 72°，第一个在正面
-spike_0 = cone(0.1, 0.0, 0.34, segs=8, z0=0.3)
+spike_0 = cone(0.11, 0.0, 0.36, segs=12, z0=0.3)
   | move(0, -0.43, 0)
-  | mat("gold", color=hex("#f5c542"), roughness=0.3, metallic=0.55)
-spike_1 = cone(0.1, 0.0, 0.34, segs=8, z0=0.3)
+  | smooth(60)
+  | mat("gold", color=hex("#ffcf4a"), roughness=0.2, metallic=0.85)
+spike_1 = cone(0.11, 0.0, 0.36, segs=12, z0=0.3)
   | move(0.41, -0.13, 0)
-  | mat("gold", color=hex("#f5c542"), roughness=0.3, metallic=0.55)
-spike_2 = cone(0.1, 0.0, 0.34, segs=8, z0=0.3)
+  | smooth(60)
+  | mat("gold", color=hex("#ffcf4a"), roughness=0.2, metallic=0.85)
+spike_2 = cone(0.11, 0.0, 0.36, segs=12, z0=0.3)
   | move(0.25, 0.35, 0)
-  | mat("gold", color=hex("#f5c542"), roughness=0.3, metallic=0.55)
-spike_3 = cone(0.1, 0.0, 0.34, segs=8, z0=0.3)
+  | smooth(60)
+  | mat("gold", color=hex("#ffcf4a"), roughness=0.2, metallic=0.85)
+spike_3 = cone(0.11, 0.0, 0.36, segs=12, z0=0.3)
   | move(-0.25, 0.35, 0)
-  | mat("gold", color=hex("#f5c542"), roughness=0.3, metallic=0.55)
-spike_4 = cone(0.1, 0.0, 0.34, segs=8, z0=0.3)
+  | smooth(60)
+  | mat("gold", color=hex("#ffcf4a"), roughness=0.2, metallic=0.85)
+spike_4 = cone(0.11, 0.0, 0.36, segs=12, z0=0.3)
   | move(-0.41, -0.13, 0)
-  | mat("gold", color=hex("#f5c542"), roughness=0.3, metallic=0.55)
+  | smooth(60)
+  | mat("gold", color=hex("#ffcf4a"), roughness=0.2, metallic=0.85)
 
-gem = sphere(0.085, segs=12)
-  | move(0, -0.49, 0.15)
-  | mat("gem", color=hex("#ff4d5e"), roughness=0.15, metallic=0.1)
+# 宝石：圆的，表面越光滑环境里的亮块越清楚
+gem = sphere(0.095, segs=14)
+  | move(0, -0.47, 0.16)
+  | smooth(60)
+  | mat("gem", color=hex("#ff4d5e"), roughness=0.08, metallic=0.0)

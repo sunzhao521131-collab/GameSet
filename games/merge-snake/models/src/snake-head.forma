@@ -1,60 +1,116 @@
-# 玩家的蛇头：圆滚滚的方块 + 一对鼓在头顶前缘的大眼睛 + 一张笑脸（浅色的下巴、笑纹、腮红、鼻孔）。
-# 蛇头边长 = 1，底面在 z=0，正面朝 -Y（导出后正面是 +Z）。
+# 玩家的蛇头：圆滚滚、胖乎乎的软糖方块 + 一对鼓在头顶前缘的大眼睛（眼珠很大，带两颗白色高光）
+# + 浅色的口鼻、张嘴笑（里面一条舌头）、腮红、鼻孔。
+# 蛇头宽约 1.04、高约 1，底面在 z=0，正面朝 -Y（导出后正面是 +Z）。
 # 名叫 shell 的部件在游戏里按数值换色（MergeSnake.applyHeadModel），其它部件颜色固定。
-# 眼睛、眼珠、高光的名字要匹配 MergeSnake 的 EYE_PARTS（eye / pupil / glint + _l / _r）：眨眼的时候一起压扁。
+# eye / pupil / glint + _l / _r 是眼睛（MergeSnake 的 EYE_PARTS）：眨眼的时候眼白沿着"眼睛的朝向"压扁，
+# 眼珠和高光藏起来；lid 是闭眼的那条线，睁眼的时候藏在眼睛里，眼睛一压扁就露出来。
+# 眼珠朝上偏前 24°：镜头在蛇头后上方 56°，这样不管蛇头朝哪边，镜头都看得到眼珠。
+#
+# 每个部件都过一遍 smooth(60)：Forma 默认导出的是平面着色（一个面一条法线），球看着像多面体；
+# smooth(60) 把位置相同的顶点并回去，夹角不到 60° 的相邻面共用一条平滑法线。所以球的 segs 不要低于 8。
+#
+# 壳子是"切角的方块 + 两级细分"。这一版 Forma 的 bevel(segs=) 不起作用，光靠倒角只是切了角的方块；
+# 细分之后边角才是圆的。下面的位置是按 analysis/tools/forma-surface.mjs 量出来的表面定的（游戏本地坐标：y 朝上、z 朝前）：
+#   顶面中心 (0, 0.996, 0)，x = 0.27 处顶面 0.961；x = 0.27 处 45° 的坡 (0.27, 0.874, 0.374)；
+#   正面在 |x| < 0.2、y 0.30–0.60 这一块基本是平的（z ≈ 0.49–0.507）。
+# 换成这里的坐标是 (x, -z, y)。
 
-shell = box(1, 1, 1, z0=0)
-  | bevel(all, 0.2, segs=4)
-  | mat("shell", color=hex("#4fd1a5"), roughness=0.42, metallic=0.0)
+shell = box(1.04, 1.0, 0.98, z0=0)
+  | bevel(all, 0.22)
+  | subsurf(levels=2)
+  | scale(1.045, 1.045, 1.045)
+  | align_z0(0)
+  | smooth(60)
+  | mat("shell", color=hex("#4fd1a5"), roughness=0.22, metallic=0.0)
 
-# 下巴：正面下半块浅色的圆鼓包（蛙蛇那种浅色肚皮），只鼓出来一点
-chin = sphere(0.3, segs=20)
-  | scale(1.05, 0.16, 0.72)
-  | move(0, -0.5, 0.3)
-  | mat("chin", color=hex("#eafff3"), roughness=0.5, metallic=0.0)
+# 眼白：球心落在头顶前坡上（再往外抬 0.02），大半个球露在外面，从头顶和正面都看得到
+eye_l = sphere(0.19, segs=22)
+  | move(-0.2745, -0.385, 0.890)
+  | smooth(60)
+  | mat("eye_white", color=hex("#ffffff"), roughness=0.06, metallic=0.0)
+eye_r = sphere(0.19, segs=22)
+  | move(0.2745, -0.385, 0.890)
+  | smooth(60)
+  | mat("eye_white", color=hex("#ffffff"), roughness=0.06, metallic=0.0)
 
-# 眼白：大半个埋在壳里，露出头顶一截
-eye_l = sphere(0.165, segs=20)
-  | move(-0.245, -0.31, 0.9)
-  | mat("eye_white", color=hex("#ffffff"), roughness=0.3, metallic=0.0)
-eye_r = sphere(0.165, segs=20)
-  | move(0.245, -0.31, 0.9)
-  | mat("eye_white", color=hex("#ffffff"), roughness=0.3, metallic=0.0)
+# 眼珠：贴着眼白表面的深色球冠，直径是眼睛的六成，朝上偏前 24°
+pupil_l = sphere(0.14, segs=16)
+  | move(-0.2745, -0.4135, 0.954)
+  | smooth(60)
+  | mat("pupil", color=hex("#1b2a3a"), roughness=0.05, metallic=0.0)
+pupil_r = sphere(0.14, segs=16)
+  | move(0.2745, -0.4135, 0.954)
+  | smooth(60)
+  | mat("pupil", color=hex("#1b2a3a"), roughness=0.05, metallic=0.0)
 
-# 眼珠：偏头顶、略靠前。镜头在蛇头后上方，放在正前面的话朝前走时看不见
-pupil_l = sphere(0.09, segs=14)
-  | move(-0.25, -0.4, 0.97)
-  | mat("pupil", color=hex("#1b2a3a"), roughness=0.25, metallic=0.0)
-pupil_r = sphere(0.09, segs=14)
-  | move(0.25, -0.4, 0.97)
-  | mat("pupil", color=hex("#1b2a3a"), roughness=0.25, metallic=0.0)
-
-# 高光：都在眼珠偏左上的一侧（太阳从左边照过来）
-glint_l = sphere(0.04, segs=10)
-  | move(-0.29, -0.45, 1.0)
+# 高光：都偏蛇头左侧（+X）和上方，太阳从那一边照过来。一大一小，像星星眼
+glint_l = sphere(0.05, segs=10)
+  | move(-0.2149, -0.4408, 1.0881)
+  | smooth(60)
   | mat("glint", color=hex("#ffffff"), roughness=0.1, metallic=0.0)
-glint_r = sphere(0.04, segs=10)
-  | move(0.21, -0.45, 1.0)
+glint_r = sphere(0.05, segs=10)
+  | move(0.3341, -0.4408, 1.0881)
+  | smooth(60)
+  | mat("glint", color=hex("#ffffff"), roughness=0.1, metallic=0.0)
+glint2_l = sphere(0.026, segs=8)
+  | move(-0.3371, -0.4928, 1.0578)
+  | smooth(60)
+  | mat("glint", color=hex("#ffffff"), roughness=0.1, metallic=0.0)
+glint2_r = sphere(0.026, segs=8)
+  | move(0.2119, -0.4928, 1.0578)
+  | smooth(60)
   | mat("glint", color=hex("#ffffff"), roughness=0.1, metallic=0.0)
 
-# 笑纹：正面上一条弯弯的细管（两端往上翘）
-mouth = arc_tube(center=(0, -0.5, 0.66), rx=0.13, rz=0.11, start=-150, end=-30, r=0.022)
+# 闭眼线：贴着前坡的一条弯弯的细管（两端往上翘），压扁的眼白刚好露出它。
+# 眼睛的朝向是"朝上偏前 36.9°"，闭眼线就躺在这个方向的平面里（先绕 X 转过去，再挪到眼睛中心外 0.03）
+lid_l = arc_tube(center=(0, 0, 0), rx=0.15, rz=0.045, start=200, end=340, r=0.02)
+  | rot(-53.13, 0, 0)
+  | move(-0.2745, -0.403, 0.914)
+  | smooth(60)
+  | mat("mouth", color=hex("#1b2a3a"), roughness=0.4, metallic=0.0)
+lid_r = arc_tube(center=(0, 0, 0), rx=0.15, rz=0.045, start=200, end=340, r=0.02)
+  | rot(-53.13, 0, 0)
+  | move(0.2745, -0.403, 0.914)
+  | smooth(60)
   | mat("mouth", color=hex("#1b2a3a"), roughness=0.4, metallic=0.0)
 
-# 腮红：笑纹两边两片薄薄的粉
-blush_l = sphere(0.075, segs=14)
-  | scale(1.2, 0.25, 0.75)
-  | move(-0.275, -0.5, 0.56)
-  | mat("blush", color=hex("#ff8fa3"), roughness=0.6, metallic=0.0)
-blush_r = sphere(0.075, segs=14)
-  | scale(1.2, 0.25, 0.75)
-  | move(0.275, -0.5, 0.56)
-  | mat("blush", color=hex("#ff8fa3"), roughness=0.6, metallic=0.0)
+# 口鼻：正面下半块浅色的圆鼓包（蛙蛇那种浅色肚皮），只鼓出来 0.025
+muzzle = sphere(1, segs=18)
+  | scale(0.19, 0.025, 0.15)
+  | move(0, -0.504, 0.42)
+  | smooth(60)
+  | mat("muzzle", color=hex("#eafff3"), roughness=0.3, metallic=0.0)
 
-# 鼻孔：正面靠上两个小点
-nostril_l = sphere(0.018, segs=8)
-  | move(-0.05, -0.5, 0.84)
+# 张嘴笑：口鼻中间一个深色的椭圆嘴（比口鼻多鼓出来 0.02，不然会被口鼻盖住），里面下半截是舌头
+mouth = sphere(1, segs=16)
+  | scale(0.135, 0.045, 0.082)
+  | move(0, -0.509, 0.42)
+  | smooth(60)
   | mat("mouth", color=hex("#1b2a3a"), roughness=0.4, metallic=0.0)
-nostril_r = sphere(0.018, segs=8)
-  | move(0.05, -0.5, 0.84)
+tongue = sphere(1, segs=12)
+  | scale(0.085, 0.03, 0.04)
+  | move(0, -0.535, 0.39)
+  | smooth(60)
+  | mat("tongue", color=hex("#ff7a9a"), roughness=0.25, metallic=0.0)
+
+# 腮红：口鼻两边两团薄薄的粉，内侧压在口鼻底下（游戏里把边缘渐隐，见 MergeSnake 的 softBlush）
+blush_l = sphere(1, segs=14)
+  | scale(0.08, 0.016, 0.05)
+  | move(-0.235, -0.485, 0.43)
+  | smooth(60)
+  | mat("blush", color=hex("#ff6f94"), roughness=0.8, metallic=0.0)
+blush_r = sphere(1, segs=14)
+  | scale(0.08, 0.016, 0.05)
+  | move(0.235, -0.485, 0.43)
+  | smooth(60)
+  | mat("blush", color=hex("#ff6f94"), roughness=0.8, metallic=0.0)
+
+# 鼻孔：口鼻靠上两个小点（比口鼻多鼓出来一点）
+nostril_l = sphere(0.013, segs=8)
+  | move(-0.035, -0.522, 0.535)
+  | smooth(60)
+  | mat("mouth", color=hex("#1b2a3a"), roughness=0.4, metallic=0.0)
+nostril_r = sphere(0.013, segs=8)
+  | move(0.035, -0.522, 0.535)
+  | smooth(60)
   | mat("mouth", color=hex("#1b2a3a"), roughness=0.4, metallic=0.0)

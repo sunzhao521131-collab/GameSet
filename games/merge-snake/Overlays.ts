@@ -20,6 +20,8 @@ export class Overlays {
 
   private readonly whites: THREE.InstancedMesh;
   private readonly pupils: THREE.InstancedMesh;
+  /** 眼珠上的高光：一小点白，眼睛才有神 */
+  private readonly glints: THREE.InstancedMesh;
   /** 脸上的两团腮红 */
   private readonly blushes: THREE.InstancedMesh;
   private readonly rings: THREE.InstancedMesh;
@@ -39,8 +41,10 @@ export class Overlays {
   constructor() {
     const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     const pupilMaterial = new THREE.MeshBasicMaterial({ color: 0x1b2a3a, toneMapped: false });
-    this.whites = new THREE.InstancedMesh(new THREE.SphereGeometry(0.09, 10, 8), eyeMaterial, MAX_SNAKES * 2);
-    this.pupils = new THREE.InstancedMesh(new THREE.SphereGeometry(0.046, 8, 6), pupilMaterial, MAX_SNAKES * 2);
+    // 眼珠占眼白的六成，再加上一点高光：眼珠大显得小、显得乖
+    this.whites = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 10, 8), eyeMaterial, MAX_SNAKES * 2);
+    this.pupils = new THREE.InstancedMesh(new THREE.SphereGeometry(0.058, 8, 6), pupilMaterial, MAX_SNAKES * 2);
+    this.glints = new THREE.InstancedMesh(new THREE.SphereGeometry(0.02, 6, 5), eyeMaterial, MAX_SNAKES * 2);
     const blushMaterial = new THREE.MeshBasicMaterial({ color: 0xff8aa0, toneMapped: false });
     this.blushes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), blushMaterial, MAX_SNAKES * 2);
 
@@ -65,7 +69,7 @@ export class Overlays {
     useCellUv(labelMaterial);
     this.labels = new THREE.InstancedMesh(labelGeometry, labelMaterial, MAX_SNAKES);
 
-    for (const mesh of [this.whites, this.pupils, this.blushes, this.rings, this.labels]) {
+    for (const mesh of [this.whites, this.pupils, this.glints, this.blushes, this.rings, this.labels]) {
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
@@ -101,8 +105,9 @@ export class Overlays {
   }
 
   /**
-   * 机器人蛇头的脸：两只眼睛贴在顶面靠前的地方，两团腮红贴在正面下半。
+   * 机器人蛇头的脸：两只眼睛贴在顶面靠前的两边，两团腮红贴在正面下半。
    * 方块本体走 Blocks；这里只知道蛇头的位置、边长、朝向，和这一刻往上拱了多高（lift）。
+   * 眼睛贴着前缘放：再靠中间的话会压到头顶的数字上（数字大的蛇尤甚）。
    */
   addEyes(x: number, z: number, side: number, angle: number, lift: number): void {
     if (this.eyes >= MAX_SNAKES) return;
@@ -111,7 +116,7 @@ export class Overlays {
     // 本地坐标：脸朝 +Z，两只眼睛一左一右靠前
     for (const offset of [-0.3, 0.3]) {
       const localX = offset * side;
-      const localZ = 0.3 * side;
+      const localZ = 0.36 * side;
       const worldX = x + localX * cos + localZ * sin;
       const worldZ = z - localX * sin + localZ * cos;
       this.scale.setScalar(side);
@@ -121,6 +126,12 @@ export class Overlays {
       this.position.y = side + lift + 0.07 * side;
       this.matrix.compose(this.position, this.flat, this.scale);
       this.pupils.setMatrixAt(this.eyes, this.matrix);
+      // 高光：眼珠上偏向画面左上（太阳那一边）的一点
+      this.position.x -= 0.022 * side;
+      this.position.y += 0.04 * side;
+      this.position.z -= 0.022 * side;
+      this.matrix.compose(this.position, this.flat, this.scale);
+      this.glints.setMatrixAt(this.eyes, this.matrix);
 
       // 腮红：贴在正面（+Z 那一面）靠下的两片薄椭圆
       const blushX = offset * 0.92 * side;
@@ -151,7 +162,7 @@ export class Overlays {
 
   /** @param pitch 镜头俯角（弧度），名字要正对着镜头；labelScale 让名字在屏幕上保持差不多大 */
   end(pitch: number, labelScale: number): void {
-    this.whites.count = this.pupils.count = this.blushes.count = this.eyes;
+    this.whites.count = this.pupils.count = this.glints.count = this.blushes.count = this.eyes;
     this.rings.count = this.ringCount;
 
     // 平面默认竖着朝 +Z，绕 X 转下去一点就正对镜头
@@ -166,12 +177,14 @@ export class Overlays {
     }
     this.labels.count = this.labelSlots.length / 4;
 
-    for (const mesh of [this.whites, this.pupils, this.blushes, this.rings, this.labels]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.whites, this.pupils, this.glints, this.blushes, this.rings, this.labels]) {
+      mesh.instanceMatrix.needsUpdate = true;
+    }
     this.labelCells.needsUpdate = true;
   }
 
   dispose(): void {
-    for (const mesh of [this.whites, this.pupils, this.blushes, this.rings, this.labels]) {
+    for (const mesh of [this.whites, this.pupils, this.glints, this.blushes, this.rings, this.labels]) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
     }

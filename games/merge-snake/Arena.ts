@@ -14,6 +14,7 @@ import {
   valueColor,
 } from './Rules';
 import { cellOf, worldOf, type Maze } from './Maze';
+import { addGloss } from './Gloss';
 import type { Props } from './Props';
 import type { Mode } from './Rules';
 import type { AddBlock, Snake } from './Snake';
@@ -146,13 +147,14 @@ export class Arena {
     this.rim.rotation.x = -Math.PI / 2;
     this.disposables.push(rimMaterial, this.rim.geometry);
 
-    // 场地边上一圈发光的围栏，暖白色
+    // 场地边上一圈发光的围栏，暖白色；表面光滑，有一道亮亮的反光
     const wallMaterial = new THREE.MeshStandardMaterial({
       color: 0xfff2cc,
       emissive: 0xffc85c,
       emissiveIntensity: 0.55,
-      roughness: 0.35,
+      roughness: 0.2,
     });
+    addGloss(wallMaterial);
     this.wall = new THREE.Mesh(new THREE.TorusGeometry(ARENA_RADIUS + 2.75, 0.45, 10, 140), wallMaterial);
     this.wall.rotation.x = Math.PI / 2;
     this.wall.position.y = 0.3;
@@ -164,13 +166,13 @@ export class Arena {
     this.outside.position.y = -0.08;
     this.disposables.push(outsideMaterial, this.outside.geometry);
 
-    // 迷宫的墙：连成排的墙格合并成一个长方块。奶油色的玩具砖：顶面更白，根上压暗一点
+    // 迷宫的墙：连成排的墙格合并成一个长方块。奶油色的玩具砖：顶面更白，根上压暗一点；上过蜡似的有一点反光
     const wallTop = new THREE.Color(WALL_TOP);
     const wallBoxMaterial = new THREE.MeshStandardMaterial({
       color: WALL_SIDE,
       emissive: 0xffd9a0,
       emissiveIntensity: 0.16,
-      roughness: 0.7,
+      roughness: 0.45,
     });
     wallBoxMaterial.onBeforeCompile = (shader) => {
       shader.vertexShader = `varying vec3 vLocal;\nvarying vec3 vLocalNormal;\n${shader.vertexShader.replace(
@@ -184,6 +186,7 @@ export class Arena {
         diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(-0.5, 0.25, vLocal.y));`,
       )}`;
     };
+    addGloss(wallBoxMaterial, { strength: 0.8 });
     this.walls = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), wallBoxMaterial, MAX_WALL_RUNS);
     this.walls.count = 0;
     this.walls.frustumCulled = false;

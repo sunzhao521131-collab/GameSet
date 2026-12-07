@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ATLAS_COLUMNS, CHEST_COUNT, MAGNET_COUNT, MAZE_EXIT_HEAD, MAZE_ROOM, MAZE_ROOMS, atlasCell } from './Rules';
 import { worldOf, type GateSpot } from './Maze';
+import { addGloss } from './Gloss';
 
 /** 箱盖掀开用多久 */
 const LID_SECONDS = 0.35;
@@ -44,8 +45,11 @@ export class Props {
   private readonly disposables: { dispose(): void }[] = [];
 
   constructor(atlas: THREE.Texture) {
-    const gold = this.track(new THREE.MeshStandardMaterial({ color: 0xf5c542, roughness: 0.4, metalness: 0.25 }));
-    const wood = this.track(new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.7 }));
+    // 金属和光滑的面上有一层反光（见 Gloss.addGloss）；木头只要一点哑光
+    const gold = this.track(new THREE.MeshStandardMaterial({ color: 0xf5c542, roughness: 0.22, metalness: 0.75 }));
+    addGloss(gold, { strength: 1.3 });
+    const wood = this.track(new THREE.MeshStandardMaterial({ color: 0x9a6230, roughness: 0.5 }));
+    addGloss(wood, { strength: 0.7 });
     const glow = this.track(new THREE.MeshStandardMaterial({ color: 0xfff1b8, emissive: 0xffc83d, emissiveIntensity: 1.1 }));
     const baseGeometry = this.track(new RoundedBoxGeometry(0.9, 0.5, 0.7, 2, 0.06));
     const lidGeometry = this.track(new RoundedBoxGeometry(0.9, 0.24, 0.7, 2, 0.06));
@@ -74,8 +78,10 @@ export class Props {
       this.chests.push({ x: 0, z: 0, open: false });
     }
 
-    const purple = this.track(new THREE.MeshStandardMaterial({ color: 0x8b6cf6, roughness: 0.35, emissive: 0x3a1f8a, emissiveIntensity: 0.5 }));
-    const tip = this.track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));
+    const purple = this.track(new THREE.MeshStandardMaterial({ color: 0x8b6cf6, roughness: 0.2, emissive: 0x3a1f8a, emissiveIntensity: 0.5 }));
+    addGloss(purple);
+    const tip = this.track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.18 }));
+    addGloss(tip);
     const legGeometry = this.track(new RoundedBoxGeometry(0.22, 0.7, 0.22, 2, 0.05));
     const barGeometry = this.track(new RoundedBoxGeometry(0.7, 0.22, 0.22, 2, 0.05));
     const tipGeometry = this.track(new THREE.BoxGeometry(0.24, 0.12, 0.24));
@@ -100,8 +106,9 @@ export class Props {
     const stone = this.track(new THREE.MeshStandardMaterial({ color: 0xd9d2c0, roughness: 0.85 }));
     // 两面都画：出口在东墙 / 南墙的时候，玩家只能看到门面的背面
     this.door = this.track(
-      new THREE.MeshStandardMaterial({ color: 0x2b4a5c, roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: 0x2b4a5c, roughness: 0.25, metalness: 0.1, side: THREE.DoubleSide }),
     );
+    addGloss(this.door, { strength: 0.8 });
     this.beam = this.track(
       new THREE.MeshBasicMaterial({
         color: 0x7fe7c8,

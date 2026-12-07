@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ATLAS_COLUMNS, atlasCell } from './Rules';
+import { addGloss } from './Gloss';
 
 /** 一帧里最多要画多少个方块：地面方块 + 所有蛇身，留了余量 */
 const MAX_BLOCKS = 560;
@@ -52,33 +53,6 @@ const OUTLINE = 0x10312f;
 const OUTLINE_SCALE = 1.085;
 
 /**
- * 给方块本体加上"糖果"质感：底下压暗一点（像坐在地上）、顶面提亮（像打了蜡）、侧棱一圈亮边。
- * 都是按几何体自己的坐标和法线算的，实例怎么摆都不受影响。
- */
-function makeCandy(material: THREE.MeshStandardMaterial): void {
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = `varying vec3 vLocalPos;\nvarying vec3 vLocalNormal;\n${shader.vertexShader.replace(
-      '#include <beginnormal_vertex>',
-      '#include <beginnormal_vertex>\nvLocalPos = position;\nvLocalNormal = objectNormal;',
-    )}`;
-    shader.fragmentShader = `varying vec3 vLocalPos;\nvarying vec3 vLocalNormal;\n${shader.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        '#include <color_fragment>\ndiffuseColor.rgb *= mix(0.78, 1.0, smoothstep(-0.5, 0.15, vLocalPos.y));',
-      )
-      .replace(
-        '#include <opaque_fragment>',
-        [
-          'outgoingLight += diffuseColor.rgb * smoothstep(0.55, 0.95, vLocalNormal.y) * 0.24;',
-          'float rim = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 2.6);',
-          'outgoingLight += vec3(1.0, 1.0, 0.96) * rim * 0.26;',
-          '#include <opaque_fragment>',
-        ].join('\n'),
-      )}`;
-  };
-}
-
-/**
  * 让一个用图集的材质按每个实例自己的 aCell（格子编号）去图集里取那一格，
  * 而不是把整张图集铺到面上。几何体上要有一个叫 aCell 的 InstancedBufferAttribute。
  * 图集是 4×4，第 n 格在第 n % 4 列、第 n / 4 行；canvas 画的图贴上去是上下翻过来的
@@ -98,6 +72,7 @@ export function useCellUv(material: THREE.Material): void {
 /**
  * 所有方块（地面上的和蛇身上的）都画在同一组 InstancedMesh 里：
  * 圆角方块本体、一圈描线、顶面的数字、地上的假阴影，各一个。
+ * 方块本体的"糖果"质感见 Gloss.addGloss（底下压暗、顶面提亮、天光和太阳的反光）。
  * 每帧 begin() → 一路 add() → end()。
  */
 export class Blocks {
@@ -121,8 +96,9 @@ export class Blocks {
   constructor(atlas: THREE.Texture) {
     this.atlasTexture = atlas;
     const cubeGeometry = new RoundedBoxGeometry(1, 1, 1, 3, 0.16);
-    const cubeMaterial = new THREE.MeshStandardMaterial({ roughness: 0.34, metalness: 0 });
-    makeCandy(cubeMaterial);
+    // 粗糙度低，太阳的亮斑和天光的反光才清楚（反光见 Gloss.addGloss）
+    const cubeMaterial = new THREE.MeshStandardMaterial({ roughness: 0.16, metalness: 0 });
+    addGloss(cubeMaterial, { candy: 'position' });
     this.cubes = new THREE.InstancedMesh(cubeGeometry, cubeMaterial, MAX_BLOCKS);
     this.cubes.castShadow = true;
 
