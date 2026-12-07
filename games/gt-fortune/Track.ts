@@ -35,11 +35,11 @@ const ROAD_LENGTH = RUN_LENGTH + 300;
 const ROAD_WIDTH = ROAD_HALF * 2;
 const ROAD_CENTER_Z = -(ROAD_LENGTH / 2) + 30;
 
-/** 黄昏色板 */
-const SKY_TOP = '#221842';
-const SKY_MID = '#7c2f5e';
-const SKY_LOW = '#e2655f';
-const SKY_HORIZON = '#ffc48a';
+/** 赛博黄昏色板 */
+const SKY_TOP = '#100826';
+const SKY_MID = '#3f1454';
+const SKY_LOW = '#a62f6b';
+const SKY_HORIZON = '#ff7a55';
 const SAND = 0xc9825a;
 const SAND_DARK = 0xa35f42;
 
@@ -68,21 +68,28 @@ export class Track {
   private readonly gateLabelGeometry: THREE.PlaneGeometry;
   private readonly glowTexture: THREE.Texture;
   private readonly labelCache = new Map<string, THREE.MeshBasicMaterial>();
+  private readonly skyGroup = new THREE.Group();
+  private readonly auroras: THREE.Sprite[] = [];
+  private readonly beaconPositions: number[] = [];
+  private dust: THREE.Points | null = null;
+  private dustBase: Float32Array | null = null;
+  private dustPhase: Float32Array | null = null;
+  private scanTexture: THREE.Texture | null = null;
   private garageSpin = 0;
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
     scene.background = new THREE.Color(SKY_MID);
-    scene.fog = new THREE.Fog(0xffb98a, 240, 980);
+    scene.fog = new THREE.Fog(0xd06a72, 260, 1050);
 
     // ---------- 灯光 ----------
-    this.group.add(new THREE.HemisphereLight(0xffd6b0, 0x4a2a3a, 1.35));
-    scene.add(new THREE.AmbientLight(0xffffff, 0.24));
-    // 补光：从太阳的反方向压低阴影，让车漆、轮辐和侧裙在车尾视角也能看清
-    const fillLight = new THREE.DirectionalLight(0xffc9b8, 0.55);
+    this.group.add(new THREE.HemisphereLight(0xffb0c8, 0x351a3f, 1.25));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.22));
+    // 补光：冷紫反光压住阴影，暖色夕阳 + 冷色补光形成赛博对比
+    const fillLight = new THREE.DirectionalLight(0x8a7aff, 0.7);
     fillLight.position.set(-38, 30, -34);
     scene.add(fillLight);
-    this.sunLight = new THREE.DirectionalLight(0xffd2a0, 2.1);
+    this.sunLight = new THREE.DirectionalLight(0xffc890, 2.2);
     this.sunLight.position.set(40, 60, 40);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
@@ -97,29 +104,39 @@ export class Track {
 
     // ---------- 天空 ----------
     this.glowTexture = this.makeGlowTexture();
+    this.scanTexture = this.makeScanTexture();
+    this.group.add(this.skyGroup);
     const skyTexture = this.makeSkyTexture();
     const skyGeometry = new THREE.SphereGeometry(1400, 24, 14);
     const skyMaterial = new THREE.MeshBasicMaterial({ map: skyTexture, side: THREE.BackSide, fog: false });
     const sky = new THREE.Mesh(skyGeometry, skyMaterial);
     this.track(skyGeometry, skyMaterial);
-    this.group.add(sky);
+    this.skyGroup.add(sky);
 
     const sun = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: this.glowTexture, color: 0xffe6b0, transparent: true, opacity: 0.95, depthWrite: false, fog: false }),
+      new THREE.SpriteMaterial({
+        map: this.glowTexture,
+        color: 0xffcf8a, transparent: true, opacity: 0.38,
+        depthWrite: false,
+        fog: false,
+        blending: THREE.AdditiveBlending,
+      }),
     );
-    sun.scale.setScalar(220);
-    sun.position.set(160, 95, -1150);
-    this.group.add(sun);
+    sun.scale.setScalar(300);
+    sun.position.set(180, 92, -1248);
+    this.skyGroup.add(sun);
 
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 5; i++) {
       const cloud = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: this.glowTexture, color: 0xfff0e0, transparent: true, opacity: 0.26, depthWrite: false, fog: false }),
+        new THREE.SpriteMaterial({ map: this.glowTexture, color: 0xffb0b8, transparent: true, opacity: 0.16, depthWrite: false, fog: false }),
       );
       const side = i % 2 === 0 ? -1 : 1;
-      cloud.position.set(side * (90 + i * 26), 120 + (i % 3) * 26, -380 - i * 150);
-      cloud.scale.set(150 + i * 12, 42 + (i % 3) * 10, 1);
-      this.group.add(cloud);
+      cloud.position.set(side * (110 + i * 34), 130 + (i % 3) * 30, -420 - i * 170);
+      cloud.scale.set(170 + i * 16, 34 + (i % 3) * 9, 1);
+      this.skyGroup.add(cloud);
     }
+
+    this.buildSkyExtras();
 
     // ---------- 地面与公路 ----------
     const groundGeometry = new THREE.PlaneGeometry(900, ROAD_LENGTH + 900);
@@ -160,6 +177,7 @@ export class Track {
 
     // 远山、台地、仙人掌、棕榈、岩石、广告牌
     this.buildDesert();
+    this.buildNeonProps();
     this.buildBillboards();
 
     // ---------- 起点与终点的转盘 ----------
@@ -181,10 +199,12 @@ export class Track {
     for (let i = 0; i < 32; i++) {
       const filmMaterial = new THREE.MeshBasicMaterial({
         color: 0x3ddc97,
+        map: this.scanTexture,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.2,
         side: THREE.DoubleSide,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
       this.filmMaterials.push(filmMaterial);
       const frameMaterial = new THREE.MeshStandardMaterial({ color: 0x241c2e, metalness: 0.55, roughness: 0.4 });
@@ -309,6 +329,32 @@ export class Track {
     this.startTurntable.rotation.y = this.garageSpin;
     this.finishTurntable.rotation.y += dt * 0.3;
 
+    // 天空跟着玩家走，保证 1500 米全程都有落日和星空
+    this.skyGroup.position.z = -playerDistance;
+    if (this.scanTexture) this.scanTexture.offset.y = elapsed * 0.22;
+    for (let i = 0; i < this.auroras.length; i++) {
+      const aurora = this.auroras[i];
+      if (!aurora) continue;
+      const baseX = typeof aurora.userData.baseX === 'number' ? aurora.userData.baseX : 0;
+      aurora.position.x = baseX + Math.sin(elapsed * 0.25 + i * 1.7) * 36;
+      const material = aurora.material;
+      if (material instanceof THREE.SpriteMaterial) {
+        material.opacity = 0.18 + 0.07 * Math.sin(elapsed * 0.45 + i * 2.1);
+      }
+    }
+    if (this.dust && this.dustBase && this.dustPhase) {
+      const position = this.dust.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const array = position.array as Float32Array;
+      const base = this.dustBase;
+      const phase = this.dustPhase;
+      for (let i = 0; i < phase.length; i++) {
+        const p = phase[i] ?? 0;
+        array[i * 3] = (base[i * 3] ?? 0) + Math.sin(elapsed * 0.45 + p) * 1.3;
+        array[i * 3 + 1] = (base[i * 3 + 1] ?? 0) + Math.sin(elapsed * 0.7 + p * 1.3) * 0.9;
+      }
+      position.needsUpdate = true;
+    }
+
     for (const gate of this.gates) {
       if (!gate.active) continue;
       if (gate.group.position.z > -playerDistance + 8) {
@@ -427,6 +473,73 @@ export class Track {
     return texture;
   }
 
+  /** 合成波条纹落日 */
+  private makeSunTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 256, 256);
+      const gradient = ctx.createLinearGradient(0, 20, 0, 236);
+      gradient.addColorStop(0, '#fff2b0');
+      gradient.addColorStop(0.35, '#ffcf4a');
+      gradient.addColorStop(0.7, '#ff7a3a');
+      gradient.addColorStop(1, '#ff2f7a');
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(128, 128, 112, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'destination-out';
+      for (let y = 96; y < 236; y += 12) {
+        ctx.fillRect(0, y, 256, 2 + (y - 96) * 0.06);
+      }
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(texture);
+    return texture;
+  }
+
+  /** 中间亮、两边透明，用来铺霓虹光带 */
+  private makeStripTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 8;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const gradient = ctx.createLinearGradient(0, 0, 64, 0);
+      gradient.addColorStop(0, 'rgba(255,255,255,0)');
+      gradient.addColorStop(0.5, 'rgba(255,255,255,1)');
+      gradient.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 64, 8);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(texture);
+    return texture;
+  }
+
+  /** 全息门膜上的扫描线 */
+  private makeScanTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 8;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 8, 64);
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      for (let y = 2; y < 64; y += 8) ctx.fillRect(0, y, 8, 2);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(1, 3);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(texture);
+    return texture;
+  }
+
   private makeRoadTexture(): THREE.Texture {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
@@ -518,12 +631,221 @@ export class Track {
     return texture;
   }
 
+  /** 天空里的赛博元素：条纹落日、星空、环形行星、极光、地平线辉光 */
+  private buildSkyExtras(): void {
+    const sunGeometry = new THREE.PlaneGeometry(300, 300);
+    const sunMaterial = new THREE.MeshBasicMaterial({ map: this.makeSunTexture(), transparent: true, depthWrite: false, fog: false });
+    const sunDisc = new THREE.Mesh(sunGeometry, sunMaterial);
+    sunDisc.position.set(180, 78, -1238);
+    this.track(sunGeometry, sunMaterial);
+    this.skyGroup.add(sunDisc);
+
+    const starGeometry = new THREE.BufferGeometry();
+    const starCount = 280;
+    const starPositions = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+    const random = mulberry32(20270101);
+    for (let i = 0; i < starCount; i++) {
+      const angle = random() * Math.PI * 2;
+      const height = 160 + random() * 1020;
+      const radius = Math.sqrt(Math.max(0, 1250 * 1250 - height * height));
+      starPositions[i * 3] = Math.cos(angle) * radius;
+      starPositions[i * 3 + 1] = height;
+      starPositions[i * 3 + 2] = Math.sin(angle) * radius;
+      const warm = random() > 0.78;
+      starColors[i * 3] = warm ? 1 : 0.62;
+      starColors[i * 3 + 1] = warm ? 0.82 : 0.9;
+      starColors[i * 3 + 2] = 1;
+    }
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+    const starMaterial = new THREE.PointsMaterial({
+      size: 6,
+      map: this.glowTexture,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+      fog: false,
+    });
+    this.track(starGeometry, starMaterial);
+    this.skyGroup.add(new THREE.Points(starGeometry, starMaterial));
+
+    // 环形行星
+    const planetGeometry = new THREE.SphereGeometry(85, 32, 20);
+    const planetMaterial = new THREE.MeshBasicMaterial({ color: 0x5a3a80, fog: false });
+    const planet = new THREE.Mesh(planetGeometry, planetMaterial);
+    planet.position.set(-560, 360, -1150);
+    const ringGeometry = new THREE.RingGeometry(115, 178, 64);
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: 0xff7ab8,
+      transparent: true,
+      opacity: 0.5,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    });
+    const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+    ring.position.copy(planet.position);
+    ring.rotation.set(Math.PI / 2.35, 0, 0.32);
+    const planetGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: this.glowTexture, color: 0x8a6aff, transparent: true, opacity: 0.22, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
+    );
+    planetGlow.position.copy(planet.position);
+    planetGlow.scale.setScalar(360);
+    this.track(planetGeometry, planetMaterial);
+    this.track(ringGeometry, ringMaterial);
+    this.skyGroup.add(planet, ring, planetGlow);
+
+    // 极光带
+    const auroraColors = [0x57e6ff, 0xff5bb0, 0x9a6bff];
+    for (let i = 0; i < 3; i++) {
+      const aurora = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: this.glowTexture, color: auroraColors[i], transparent: true, opacity: 0.18, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
+      );
+      aurora.position.set(-650 + i * 520, 380 + i * 70, -1080 - i * 60);
+      aurora.scale.set(760 + i * 140, 80 + i * 20, 1);
+      aurora.userData.baseX = aurora.position.x;
+      this.auroras.push(aurora);
+      this.skyGroup.add(aurora);
+    }
+
+    const horizonGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: this.glowTexture, color: 0xff5a3a, transparent: true, opacity: 0.3, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
+    );
+    horizonGlow.position.set(0, 46, -1300);
+    horizonGlow.scale.set(2200, 400, 1);
+    this.skyGroup.add(horizonGlow);
+  }
+
+  /** 公路霓虹：发光路缘、路边全息塔、台地信标、浮尘 */
+  private buildNeonProps(): void {
+    const edgeGlowGeometry = new THREE.PlaneGeometry(0.8, ROAD_LENGTH);
+    const edgeGlowMaterial = new THREE.MeshBasicMaterial({
+      map: this.makeStripTexture(),
+      color: 0x4fe6ff,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const edgeLineGeometry = new THREE.BoxGeometry(0.055, 0.02, ROAD_LENGTH);
+    const edgeLineMaterial = new THREE.MeshBasicMaterial({ color: 0xc8fbff });
+    this.track(edgeGlowGeometry, edgeGlowMaterial);
+    this.track(edgeLineGeometry, edgeLineMaterial);
+    for (const side of [-1, 1]) {
+      const glow = new THREE.Mesh(edgeGlowGeometry, edgeGlowMaterial);
+      glow.rotation.x = -Math.PI / 2;
+      glow.position.set(side * 6.45, 0.045, ROAD_CENTER_Z);
+      this.group.add(glow);
+      const line = new THREE.Mesh(edgeLineGeometry, edgeLineMaterial);
+      line.position.set(side * 6.45, 0.03, ROAD_CENTER_Z);
+      this.group.add(line);
+    }
+
+    // 路边全息塔
+    const random = mulberry32(5150);
+    const towerCount = 18;
+    const poleGeometry = new THREE.CylinderGeometry(0.13, 0.26, 8, 6);
+    const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x2a2438, metalness: 0.7, roughness: 0.35 });
+    const bandGeometry = new THREE.CylinderGeometry(0.36, 0.36, 0.16, 14, 1, true);
+    const bandMaterial = new THREE.MeshBasicMaterial({ color: 0x63f0ff });
+    const bandMaterial2 = new THREE.MeshBasicMaterial({ color: 0xff5bb0 });
+    this.track(poleGeometry, poleMaterial);
+    this.track(bandGeometry, bandMaterial);
+    this.materials.push(bandMaterial2);
+    const poles = new THREE.InstancedMesh(poleGeometry, poleMaterial, towerCount);
+    const bands = new THREE.InstancedMesh(bandGeometry, bandMaterial, towerCount);
+    const bands2 = new THREE.InstancedMesh(bandGeometry, bandMaterial2, towerCount);
+    const dummy = new THREE.Object3D();
+    const pylonTops: number[] = [];
+    for (let i = 0; i < towerCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const x = side * (10.2 + random() * 2.6);
+      const z = 40 - i * 96;
+      const height = 7.4 + random() * 2.6;
+      dummy.position.set(x, height / 2, z);
+      dummy.scale.set(1, height / 8, 1);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      poles.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x, height * 0.72, z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      bands.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x, height * 0.5, z);
+      dummy.updateMatrix();
+      bands2.setMatrixAt(i, dummy.matrix);
+      pylonTops.push(x, height + 0.3, z);
+    }
+    poles.instanceMatrix.needsUpdate = true;
+    bands.instanceMatrix.needsUpdate = true;
+    bands2.instanceMatrix.needsUpdate = true;
+    this.group.add(poles, bands, bands2);
+
+    // 塔顶与台地信标：一次 Points 画完
+    const beaconGeometry = new THREE.BufferGeometry();
+    const beaconData = [...this.beaconPositions, ...pylonTops];
+    beaconGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(beaconData), 3));
+    const beaconMaterial = new THREE.PointsMaterial({
+      size: 5.5,
+      map: this.glowTexture,
+      color: 0x9ef7ff,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+      fog: false,
+    });
+    this.track(beaconGeometry, beaconMaterial);
+    this.group.add(new THREE.Points(beaconGeometry, beaconMaterial));
+
+    // 浮尘
+    const dustCount = 260;
+    const dustPositions = new Float32Array(dustCount * 3);
+    const dustBase = new Float32Array(dustCount * 3);
+    const dustPhase = new Float32Array(dustCount);
+    for (let i = 0; i < dustCount; i++) {
+      const side = random() > 0.5 ? -1 : 1;
+      const x = side * (7.5 + random() * 34);
+      const y = 0.4 + random() * 13;
+      const z = 40 - random() * (ROAD_LENGTH - 20);
+      dustPositions[i * 3] = x;
+      dustPositions[i * 3 + 1] = y;
+      dustPositions[i * 3 + 2] = z;
+      dustBase[i * 3] = x;
+      dustBase[i * 3 + 1] = y;
+      dustBase[i * 3 + 2] = z;
+      dustPhase[i] = random() * Math.PI * 2;
+    }
+    const dustGeometry = new THREE.BufferGeometry();
+    dustGeometry.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+    const dustMaterial = new THREE.PointsMaterial({
+      size: 0.34,
+      map: this.glowTexture,
+      color: 0xffd2a0,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+    });
+    this.track(dustGeometry, dustMaterial);
+    this.dust = new THREE.Points(dustGeometry, dustMaterial);
+    this.dustBase = dustBase;
+    this.dustPhase = dustPhase;
+    this.group.add(this.dust);
+  }
+
   private buildGuardrails(): void {
     const railGeometry = new THREE.BoxGeometry(0.26, 0.42, ROAD_LENGTH);
     const glowGeometry = new THREE.BoxGeometry(0.1, 0.08, ROAD_LENGTH);
     this.geometries.push(railGeometry, glowGeometry);
-    const railMaterial = new THREE.MeshStandardMaterial({ color: 0x4c4350, metalness: 0.5, roughness: 0.5 });
-    const glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffc46a });
+    const railMaterial = new THREE.MeshStandardMaterial({ color: 0x3c3448, metalness: 0.55, roughness: 0.45 });
+    const glowMaterial = new THREE.MeshBasicMaterial({ color: 0x6ff2ff });
     this.materials.push(railMaterial, glowMaterial);
     for (const side of [-1, 1]) {
       const rail = new THREE.Mesh(railGeometry, railMaterial);
@@ -535,7 +857,7 @@ export class Track {
       this.group.add(glow);
     }
     const postGeometry = new THREE.BoxGeometry(0.16, 1.05, 0.16);
-    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x352f3d, metalness: 0.5, roughness: 0.55 });
+    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x2c2838, metalness: 0.55, roughness: 0.5 });
     this.geometries.push(postGeometry);
     this.materials.push(postMaterial);
     const count = Math.floor(ROAD_LENGTH / 18);
@@ -573,6 +895,7 @@ export class Track {
       dummy.rotation.y = random() * Math.PI;
       dummy.updateMatrix();
       mesas.setMatrixAt(i, dummy.matrix);
+      this.beaconPositions.push(x, height + 1.2, z);
     }
     mesas.instanceMatrix.needsUpdate = true;
     this.group.add(mesas);
@@ -707,10 +1030,22 @@ export class Track {
       const texture = this.makeTextTexture(slogan.title, slogan.bg, slogan.fg, slogan.sub);
       const faceMaterial = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
       this.materials.push(panel.material as THREE.Material, faceMaterial);
+      const faceRotation = side === -1 ? Math.PI / 2 - 0.32 : -Math.PI / 2 + 0.32;
       const face = new THREE.Mesh(new THREE.PlaneGeometry(5.3, 2.55), faceMaterial);
       face.position.set(0, 5.2, 0.1);
-      face.rotation.y = side === -1 ? Math.PI / 2 - 0.32 : -Math.PI / 2 + 0.32;
-      group.add(post, panel, face);
+      face.rotation.y = faceRotation;
+      const borderGeometry = new THREE.PlaneGeometry(5.46, 2.7);
+      const borderMaterial = new THREE.MeshBasicMaterial({ color: index % 2 === 0 ? 0x4fe8ff : 0xff5bb0, side: THREE.DoubleSide });
+      const border = new THREE.Mesh(borderGeometry, borderMaterial);
+      border.rotation.y = faceRotation;
+      border.position.set(
+        Math.sin(faceRotation) * -0.012,
+        5.2,
+        0.1 + Math.cos(faceRotation) * -0.012,
+      );
+      this.geometries.push(borderGeometry);
+      this.materials.push(borderMaterial);
+      group.add(post, panel, border, face);
       group.position.set(side * 12.8, 0, 60 - index * 260);
       this.group.add(group);
     });
@@ -722,20 +1057,25 @@ export class Track {
     const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x2a2230, metalness: 0.5, roughness: 0.45 });
     const rimGeometry = new THREE.TorusGeometry(4.3, 0.07, 8, 64);
     const rimMaterial = new THREE.MeshBasicMaterial({ color: 0xffcf6a });
+    const haloGeometry = new THREE.TorusGeometry(4.78, 0.055, 8, 64);
+    const haloMaterial = new THREE.MeshBasicMaterial({ color: 0x63f0ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
     const discGeometry = new THREE.CylinderGeometry(3.7, 3.7, 0.06, 40);
     const discMaterial = new THREE.MeshStandardMaterial({ color: 0x3a2e3c, metalness: 0.4, roughness: 0.5 });
-    this.geometries.push(baseGeometry, rimGeometry, discGeometry);
-    this.materials.push(baseMaterial, rimMaterial, discMaterial);
+    this.geometries.push(baseGeometry, rimGeometry, haloGeometry, discGeometry);
+    this.materials.push(baseMaterial, rimMaterial, haloMaterial, discMaterial);
     const base = new THREE.Mesh(baseGeometry, baseMaterial);
     base.position.y = 0.16;
     base.receiveShadow = true;
     const rim = new THREE.Mesh(rimGeometry, rimMaterial);
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 0.32;
+    const halo = new THREE.Mesh(haloGeometry, haloMaterial);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 0.03;
     const disc = new THREE.Mesh(discGeometry, discMaterial);
     disc.position.y = 0.35;
     disc.receiveShadow = true;
-    group.add(base, rim, disc);
+    group.add(base, rim, halo, disc);
     group.position.set(0, 0, z);
     return group;
   }
@@ -751,13 +1091,18 @@ export class Track {
       transparent: true,
     });
     const labelGeometry = new THREE.PlaneGeometry(5.4, 2.7);
-    this.geometries.push(pillarGeometry, beamGeometry, labelGeometry);
-    this.materials.push(pillarMaterial, beamMaterial, labelMaterial);
+    const neonGeometry = new THREE.BoxGeometry(0.06, 7.2, 0.06);
+    const neonMaterial = new THREE.MeshBasicMaterial({ color: finish ? 0xffd45c : 0x66f0ff });
+    this.geometries.push(pillarGeometry, beamGeometry, labelGeometry, neonGeometry);
+    this.materials.push(pillarMaterial, beamMaterial, labelMaterial, neonMaterial);
     for (const side of [-1, 1]) {
       const pillar = new THREE.Mesh(pillarGeometry, pillarMaterial);
       pillar.position.set(side * 7.15, 3.7, 0);
       pillar.castShadow = true;
       group.add(pillar);
+      const neonStrip = new THREE.Mesh(neonGeometry, neonMaterial);
+      neonStrip.position.set(side * 6.86, 3.7, 0.29);
+      group.add(neonStrip);
     }
     const beam = new THREE.Mesh(beamGeometry, beamMaterial);
     beam.position.set(0, 7.6, 0);

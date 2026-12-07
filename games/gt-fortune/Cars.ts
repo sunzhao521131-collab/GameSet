@@ -112,6 +112,13 @@ export class CarFactory {
         } else if (name.includes('tail')) {
           material.emissive.setHex(0xff1a2a);
           material.emissiveIntensity = 0.7;
+        } else if (name.includes('glass')) {
+          material.metalness = 0.55;
+          material.roughness = 0.06;
+          material.envMapIntensity = 1.5;
+        } else if (name.includes('trim') || name.includes('steel')) {
+          material.envMapIntensity = 0.45;
+          material.roughness = Math.max(material.roughness, 0.45);
         }
       }
     });
@@ -145,21 +152,33 @@ export class CarFactory {
       const mapped = (source as THREE.Material[]).map((material) => {
         const materialName = material.name.toLowerCase();
         if (!materialName.includes('paint') && !materialName.includes('neon') && !materialName.includes('rim')) return material;
+        if (materialName.includes('paint')) {
+          const paint = new THREE.MeshPhysicalMaterial({
+            color: car.paint,
+            metalness: car.tier >= 4 ? 0.62 : 0.42,
+            roughness: car.tier >= 4 ? 0.24 : 0.38,
+            clearcoat: 0.9,
+            clearcoatRoughness: 0.08,
+            envMapIntensity: 1.2,
+          });
+          paint.name = 'paint';
+          this.ownedMaterials.add(paint);
+          return paint;
+        }
         const cloned = material.clone();
         this.ownedMaterials.add(cloned);
         if (cloned instanceof THREE.MeshStandardMaterial) {
-          if (materialName.includes('paint')) {
-            cloned.color.setHex(car.paint);
-            cloned.metalness = car.tier >= 4 ? 0.65 : 0.35;
-            cloned.roughness = car.tier >= 4 ? 0.24 : 0.42;
-          } else if (materialName.includes('rim')) {
+          if (materialName.includes('rim')) {
             cloned.color.setHex(car.accent);
-            cloned.metalness = 1;
-            cloned.roughness = 0.2;
-          } else {
-            cloned.color.setHex(car.accent);
+            cloned.metalness = 0.9;
+            cloned.roughness = 0.18;
             cloned.emissive.setHex(car.accent);
-            cloned.emissiveIntensity = 1.1;
+            cloned.emissiveIntensity = 0.12;
+          } else {
+            cloned.color.setHex(0x2ee6ff);
+            cloned.emissive.setHex(0x2ee6ff);
+            cloned.emissiveIntensity = 1.0;
+            cloned.toneMapped = false;
           }
         }
         return cloned;

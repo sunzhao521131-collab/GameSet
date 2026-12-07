@@ -187,8 +187,8 @@ wing_post_r = box(0.07, 0.12, 0.2, z0=0.82)
   | mat("trim", color=hex("#0b0b0f"), metallic=0.6, roughness=0.35)
 
 # 车轮：六辐轮毂
-def starpt(i=0, n=12, ro=0.255, ri=0.06) = ((ro + (ri-ro) * (0.5 - 0.5*cos(pi*i))) * cos(2*pi*i/n), (ro + (ri-ro) * (0.5 - 0.5*cos(pi*i))) * sin(2*pi*i/n))
-def star(n=12, ro=0.255, ri=0.06) = [starpt(i, n, ro, ri) for i in range(n)]
+def starpt(i=0, n=20, ro=0.255, ri=0.07) = ((ro + (ri-ro) * (0.5 - 0.5*cos(pi*i))) * cos(2*pi*i/n), (ro + (ri-ro) * (0.5 - 0.5*cos(pi*i))) * sin(2*pi*i/n))
+def star(n=20, ro=0.255, ri=0.07) = [starpt(i, n, ro, ri) for i in range(n)]
 
 wheel_fl = torus(0.32, 0.06, segs=22)
   | rot(0, 90, 0)
@@ -263,3 +263,82 @@ brake_rl = cyl(0.155, 0.025, segs=14, axis=x)
 brake_rr = cyl(0.155, 0.025, segs=14, axis=x)
   | move(0.8, -1.42, 0.38)
   | mat("steel", color=hex("#9aa4ad"), metallic=0.9, roughness=0.4)
+
+# 科技感：霓虹侧条、前后唇、尾翼边缘、轮圈光环、轮心灯、贯穿式日行灯和背鳍
+neon_side_l = box(0.035, 1.55, 0.03)
+  | move(-1.055, -0.2, 0.255)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+neon_side_r = box(0.035, 1.55, 0.03)
+  | move(1.055, -0.2, 0.255)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+neon_front_lip = box(1.45, 0.03, 0.022)
+  | move(0, 2.3, 0.195)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+neon_rear_lip = box(1.6, 0.03, 0.022)
+  | move(0, -2.29, 0.18)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+neon_wing_edge = box(2.1, 0.022, 0.016)
+  | move(0, -2.19, 1.005)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+neon_intake_l = box(0.02, 0.68, 0.02)
+  | move(-1.07, -0.7, 0.55)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+neon_intake_r = box(0.02, 0.68, 0.02)
+  | move(1.07, -0.7, 0.55)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+light_blade = box(1.4, 0.02, 0.015)
+  | move(0, 2.3, 0.59)
+  | mat("lamp", color=hex("#f0fdff"), metallic=0.0, roughness=0.14)
+
+# 背鳍
+dorsal_fin = box(0.04, 1.2, 0.26)
+  | bevel(all, 0.015, segs=1)
+  | move(0, -1.28, 0.98)
+  | mat("paint", color=hex("#111318"), metallic=0.75, roughness=0.18)
+
+fin_neon = box(0.045, 1.1, 0.02)
+  | move(0, -1.32, 1.115)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+glow_ring_fl = torus(0.31, 0.01, segs=20)
+  | rot(0, 90, 0)
+  | move(-1.06, 1.5, 0.38)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+glow_ring_fr = torus(0.31, 0.01, segs=20)
+  | rot(0, 90, 0)
+  | move(1.06, 1.5, 0.38)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+glow_ring_rl = torus(0.31, 0.01, segs=20)
+  | rot(0, 90, 0)
+  | move(-1.06, -1.42, 0.38)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+glow_ring_rr = torus(0.31, 0.01, segs=20)
+  | rot(0, 90, 0)
+  | move(1.06, -1.42, 0.38)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+glow_hub_fl = cyl(0.05, 0.016, segs=10, axis=x)
+  | move(-1.065, 1.5, 0.38)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+glow_hub_fr = cyl(0.05, 0.016, segs=10, axis=x)
+  | move(1.065, 1.5, 0.38)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+glow_hub_rl = cyl(0.05, 0.016, segs=10, axis=x)
+  | move(-1.065, -1.42, 0.38)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)
+
+glow_hub_rr = cyl(0.05, 0.016, segs=10, axis=x)
+  | move(1.065, -1.42, 0.38)
+  | mat("neon", color=hex("#ffb020"), metallic=0.0, roughness=0.35)

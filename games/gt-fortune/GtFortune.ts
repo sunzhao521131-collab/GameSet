@@ -71,6 +71,9 @@ export class GtFortune implements GameModule {
   private readonly ray = new THREE.Vector3();
   private readonly lookAt = new THREE.Vector3();
   private envTexture: THREE.Texture | null = null;
+  private readonly underglowTexture: THREE.Texture;
+  private readonly underglowMaterial: THREE.MeshBasicMaterial;
+  private readonly underglowGeometry: THREE.PlaneGeometry;
 
   private meta: Meta;
   private phase: Phase = 'garage';
@@ -102,6 +105,22 @@ export class GtFortune implements GameModule {
     this.track = new Track(this.scene);
     this.scene.add(this.carHolder);
     this.buildEnvironment();
+
+    this.underglowTexture = this.makeUnderglowTexture();
+    this.underglowGeometry = new THREE.PlaneGeometry(2.4, 4.6);
+    this.underglowMaterial = new THREE.MeshBasicMaterial({
+      map: this.underglowTexture,
+      color: 0x35e0ff,
+      transparent: true,
+      opacity: 0.32,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const underglow = new THREE.Mesh(this.underglowGeometry, this.underglowMaterial);
+    underglow.rotation.x = -Math.PI / 2;
+    underglow.position.y = 0.045;
+    underglow.renderOrder = 2;
+    this.carHolder.add(underglow);
 
     this.hud = new Hud(ctx.hud);
     this.hud.onPickCar = (id) => this.pickCar(id);
@@ -145,6 +164,25 @@ export class GtFortune implements GameModule {
     pmrem.dispose();
     skyGeometry.dispose();
     skyMaterial.dispose();
+  }
+
+  /** 车底光晕贴图 */
+  private makeUnderglowTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const gradient = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+      gradient.addColorStop(0, 'rgba(255,255,255,0.9)');
+      gradient.addColorStop(0.45, 'rgba(255,255,255,0.4)');
+      gradient.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
   }
 
   /** 加载车模；失败时使用代码几何替身，游戏照常能玩 */
@@ -232,6 +270,9 @@ export class GtFortune implements GameModule {
     this.carFactory.dispose();
     this.envTexture?.dispose();
     this.envTexture = null;
+    this.underglowTexture.dispose();
+    this.underglowMaterial.dispose();
+    this.underglowGeometry.dispose();
     this.scene.clear();
   }
 
