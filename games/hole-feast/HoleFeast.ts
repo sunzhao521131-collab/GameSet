@@ -416,14 +416,15 @@ export class HoleFeast implements GameModule {
     prey.startDying(eater);
     eater.addScore(prey.score * RIVAL_BONUS);
     eater.pulse = 1;
-    prey.score *= RESPAWN_SCORE_KEEP;
-    prey.level = levelForScore(prey.score);
     this.particles.burst(prey.x, prey.z, prey.color, prey.radius, this.limits.particles * 0.14, true);
     if (prey === this.player) {
+      // 玩家被吞这一局就结束了，分数原样留着去结算；扣分只给会重生的 AI
       this.shake = 1;
       this.endMatch('eaten', eater.name);
       return;
     }
+    prey.score *= RESPAWN_SCORE_KEEP;
+    prey.level = levelForScore(prey.score);
     const bot = this.bots.list.find((candidate) => candidate.hole === prey);
     if (bot) bot.respawnIn = RESPAWN_SECONDS;
     if (eater === this.player) {
