@@ -71,6 +71,8 @@ const WIN_SECONDS = 2.2;
 const DEATH_SECONDS = 1.6;
 /** 镜头俯角 */
 const CAMERA_PITCH = THREE.MathUtils.degToRad(56);
+/** 镜头在焦点后上方的方向（镜头不动：一直从场地的南边看，转的是画面里的蛇） */
+const CAMERA_DIRECTION = new THREE.Vector3(0, Math.sin(CAMERA_PITCH), Math.cos(CAMERA_PITCH));
 /** 视线中心往蛇头前方挪这么多，前方多留一点视野 */
 const LOOK_AHEAD = 4;
 /** 影子覆盖视线中心周围这么大一块（半宽，单位） */
@@ -99,8 +101,6 @@ const VIEW_WIDTH = { landscape: 30, portrait: 16 };
 const LAVA_VIEW_EXTRA = { landscape: 6, portrait: 3 };
 /** 开始画面和模式选择页：圆场把整块收进来，迷宫收那块方格 */
 const IDLE_VIEW_WIDTH = { circle: (ARENA_RADIUS + 5) * 2, maze: MAZE_CELLS + 10 };
-/** 镜头转到蛇头后面有多快：越大跟得越紧。原版转弯的时候画面是慢慢跟过去的 */
-const CAMERA_YAW_RATE = 3;
 const AMBIENT_VOLUME = 0.12;
 const LAVA_VOLUME = 0.3;
 const SPRINT_VOLUME = 0.34;
@@ -185,14 +185,14 @@ export class MergeSnake implements GameModule {
   private shield!: THREE.Mesh;
   private crown: THREE.Object3D | null = null;
   private shownHead = -1;
-  /** 镜头跟在哪个方向后面（弧度）：转弯的时候慢慢转到蛇头后面，画面跟着转，操作才有"开车"的手感 */
-  private camYaw = Math.PI;
   /** 眼睛（代码做的替身和模型都一样）：眨眼的时候把它们压扁 */
   private readonly eyeWhites: THREE.Object3D[] = [];
   /** 高光：眨眼的时候藏起来 */
   private readonly eyeInner: THREE.Group[] = [];
   /** 高光的原始位置：拐弯的时候一起往要拐的那边挪 */
   private readonly lookers: THREE.Group[] = [];
+  /** 脸（眼睛、高光、笑嘴、腮红）挂在蛇头里的一层小组上：镜头不动，脸绕蛇头转过去对着镜头 */
+  private faceGroup: THREE.Group | null = null;
   /** 眼睛上的高光：不受光的纯白，在阴影里也是亮的 */
   private readonly glintMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   private shellOutlineMaterial!: THREE.MeshBasicMaterial;
@@ -368,7 +368,7 @@ export class MergeSnake implements GameModule {
     const playing = this.phase === 'playing';
     if (playing) this.updateProtection(dt);
 
-    this.controls.update(this.ctx.input, this.player.position, this.camera, this.camYaw);
+    this.controls.update(this.ctx.input, this.player.position, this.camera);
     this.player.desired = playing && this.controls.hasDesired ? this.controls.desired : null;
     this.player.wantSprint = playing && this.controls.sprint;
 
@@ -530,7 +530,6 @@ export class MergeSnake implements GameModule {
     this.arena.reset(ORIGIN);
     this.player.spawn(ORIGIN, Math.PI, 2, graceSeconds(this.mode));
     // 刚出生镜头就站在蛇头后面，不要从上一局的方向甩过来
-    this.camYaw = this.player.angle;
 
     const maze = this.mode === 'maze';
     this.botCount = maze ? MAZE_BOTS : BOT_COUNT;
@@ -935,7 +934,7 @@ export class MergeSnake implements GameModule {
       if (!bot.alive) return;
       const side = bot.headSide * bot.headScale;
       // 机器人的脸也朝着镜头（和原版一样，脸始终对着玩家），不跟着它自己走的方向
-      this.overlays.addEyes(bot.position.x, bot.position.z, side, this.camYaw + Math.PI, bot.hop);
+      this.overlays.addEyes(bot.position.x, bot.position.z, side, 0, bot.hop);
       if (bot.head > this.player.head) this.overlays.addRing(bot.position.x, bot.position.z, side);
       // 名字飘在蛇头靠里（离镜头远）的那半边上方，才不会压住头顶的数字
       this.overlays.addLabel(bot.position.x, side + 0.35, bot.position.z - side * 0.6, i);
@@ -958,12 +957,15 @@ export class MergeSnake implements GameModule {
     this.ring.scale.setScalar(side);
     // 数字跟着蛇头一起拱，立在蛇头上面、正对镜头（躺平的话被俯视压扁，手机上才几个像素），
     // 并且浮在眼睛和高光的上面，不然蛇头往上跳或者眼睛鼓出来的时候就把它挡住了。
-    // 脸现在在蛇头后面对着镜头，所以数字往蛇头前面挪一点，别压在眼睛上；镜头转了多少，数字就转多少。
-    const back = side * NUMBER_BACK;
+    // 脸总是转到镜头这一边，所以数字往"离镜头远"的那一边挪一点，别压在眼睛上。
+    const awayX = player.position.x - this.camera.position.x;
+    const awayZ = player.position.z - this.camera.position.z;
+    const awayLength = Math.hypot(awayX, awayZ) || 1;
+    const back = (side * NUMBER_BACK) / awayLength;
     this.headNumber.position.set(
-      player.position.x + player.direction.x * back,
+      player.position.x + awayX * back,
       side * NUMBER_LIFT + player.hop,
-      player.position.z + player.direction.y * back,
+      player.position.z + awayZ * back,
     );
     this.headNumber.lookAt(this.camera.position);
     this.shield.scale.setScalar(1 + Math.sin(this.elapsed * 9) * 0.04);
@@ -1009,6 +1011,8 @@ export class MergeSnake implements GameModule {
   /**
    * 镜头跟着蛇头。画面横向能看到多宽是定死的，所以竖屏要把镜头抬得更远；蛇头越大镜头越远。
    * 镜头一直转到蛇头后面（转弯的时候慢慢转），蛇头就总是朝画面上方走——原版那种顺手的转向。
+   * 镜头不动：一直从场地的南边看下来，只跟着玩家平移，转弯的时候画面不转（转镜头容易晕）。
+   * 蛇头里的脸会自己转过来对着镜头（见 animateFace）。
    * @param overview 开始画面 / 模式选择页：拉远看整块场地
    */
   private frameCamera(dt: number, overview: boolean): void {
@@ -1024,13 +1028,8 @@ export class MergeSnake implements GameModule {
       : (landscape + extra) * zoom;
     const distance = width / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * aspect);
 
-    if (overview) {
-      // 场地全景还是从固定方向看过去
-      this.camYaw = Math.PI;
-      this.focus.set(0, 0, 0);
-    } else {
-      // 镜头方位角追上蛇头：指数平滑，转弯的这几帧画面会跟着转过去
-      this.camYaw += wrapAngle(this.player.angle - this.camYaw) * (1 - Math.exp(-dt * CAMERA_YAW_RATE));
+    if (overview) this.focus.set(0, 0, 0);
+    else {
       this.ahead.set(this.player.direction.x, 0, this.player.direction.y).multiplyScalar(LOOK_AHEAD * (portrait ? 1.5 : 1));
       this.scratch.copy(this.player.position).add(this.ahead);
       // 贴着墙的时候别把视线中心也带到墙外去，不然半个画面都是墙外的空地
@@ -1039,13 +1038,7 @@ export class MergeSnake implements GameModule {
       if (length > limit) this.scratch.multiplyScalar(limit / length);
       this.focus.lerp(this.scratch, 1 - Math.exp(-dt * 7));
     }
-    // 镜头站在焦点的"身后"：方位角和蛇头一致，抬高俯角那么多
-    const horizontal = Math.cos(CAMERA_PITCH) * distance;
-    this.camera.position.set(
-      this.focus.x - Math.sin(this.camYaw) * horizontal,
-      this.focus.y + Math.sin(CAMERA_PITCH) * distance,
-      this.focus.z - Math.cos(this.camYaw) * horizontal,
-    );
+    this.camera.position.copy(this.focus).addScaledVector(CAMERA_DIRECTION, distance);
     // 太阳跟着视线中心走：影子只算镜头看得到的这一块，才够清楚
     this.sun.target.position.copy(this.focus);
     this.sun.position.copy(this.focus).add(SUN_OFFSET);
@@ -1058,7 +1051,7 @@ export class MergeSnake implements GameModule {
     this.camera.lookAt(this.focus);
     this.camera.updateMatrixWorld();
     // 名字要正对镜头：镜头的方位角也传到叠加层
-    this.overlays.end(CAMERA_PITCH, distance / 30, this.camYaw);
+    this.overlays.end(CAMERA_PITCH, distance / 30);
   }
 
   /** 把这一局到过的最高总分报给外壳：最高分和结算面板用的就是它 */
@@ -1366,6 +1359,10 @@ export class MergeSnake implements GameModule {
     this.eyeInner.length = 0;
     this.lookers.length = 0;
     model.position.y = -0.5;
+    // 脸单独挂一层：镜头不动，脸绕蛇头的竖轴转过去对着镜头（像原版那样一直看着玩家）
+    const face = new THREE.Group();
+    model.add(face);
+    this.faceGroup = face;
     // 先记下再改挂法：边遍历边挪节点会乱
     const parts: THREE.Mesh[] = [];
     model.traverse((node) => {
@@ -1386,16 +1383,23 @@ export class MergeSnake implements GameModule {
         // 眼睛很光滑，反光的底子亮：全给的话深色眼睛会被天光映得发灰，只留一部分（星星高光另有一道白点）
         else addGloss(material, { strength: name.startsWith('eye_') ? 0.45 : 1 });
       }
-      if (!EYE_PARTS.test(name)) continue;
-      const { outer, frame } = this.centerOn(part, EYE_AXIS);
-      if (name.startsWith('eye_')) {
-        this.eyeWhites.push(outer);
-        this.outlineInside(frame, part, 1.07);
-      } else {
-        outer.userData.baseX = outer.position.x;
-        this.eyeInner.push(outer);
-        this.lookers.push(outer);
+      let facePart: THREE.Object3D | null = null;
+      if (EYE_PARTS.test(name)) {
+        const { outer, frame } = this.centerOn(part, EYE_AXIS);
+        facePart = outer;
+        if (name.startsWith('eye_')) {
+          this.eyeWhites.push(outer);
+          this.outlineInside(frame, part, 1.07);
+        } else {
+          outer.userData.baseX = outer.position.x;
+          this.eyeInner.push(outer);
+          this.lookers.push(outer);
+        }
+      } else if (name.startsWith('blush_') || name === 'smile') {
+        facePart = part;
       }
+      // 挪进脸那一层：小组挂在模型原点、还没有摆法，直接 add 位置和朝向都不变
+      if (facePart) face.add(facePart);
     }
     // 高光原来的材质（几颗高光共用一个）没人用了
     for (const material of replaced) material.dispose();
@@ -1452,6 +1456,13 @@ export class MergeSnake implements GameModule {
     // 拐弯的时候身子往里侧倾，高光也往要拐的那边挪；不拐了跟着回到中间
     const shift = this.player.leanAngle * LOOK_SHIFT;
     for (const looker of this.lookers) looker.position.x = (looker.userData.baseX as number) + shift;
+    // 脸绕蛇头的竖轴转到朝向镜头的那一边：镜头固定，蛇头却会转，脸自己补上这个角度。
+    // 这样不管往哪边走，看到的都是正脸（转弯的时候脸在脑袋上转过去，不会晕镜头）
+    if (this.faceGroup) {
+      const dx = this.camera.position.x - this.player.position.x;
+      const dz = this.camera.position.z - this.player.position.z;
+      this.faceGroup.rotation.y = wrapAngle(Math.atan2(dx, dz) - this.player.angle);
+    }
   }
 }
 

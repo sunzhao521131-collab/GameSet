@@ -63,11 +63,8 @@ export class Controls {
     this.sprintButton.addEventListener('contextmenu', (event) => event.preventDefault());
   }
 
-  /**
-   * @param head 蛇头的位置，鼠标转向时要知道光标相对蛇头在哪边
-   * @param yaw 镜头跟在哪个方向后面（弧度）。屏幕上"上"= 镜头的正前方，屏幕输入要按它换算成世界方向
-   */
-  update(input: Input, head: THREE.Vector3, camera: THREE.Camera, yaw: number): void {
+  /** @param head 蛇头的位置，鼠标转向时要知道光标相对蛇头在哪边 */
+  update(input: Input, head: THREE.Vector3, camera: THREE.Camera): void {
     const keyX = input.axisX();
     const keyY = input.axisY();
     const keying = keyX !== 0 || keyY !== 0;
@@ -75,21 +72,21 @@ export class Controls {
     if (keying) this.steering = 'keys';
 
     if (this.steering === 'touch') {
-      this.touch(input, yaw);
+      this.touch(input);
     } else {
       if (keying || this.steering === 'keys') {
         this.steering = 'keys';
         this.hasDesired = keying;
-        if (keying) this.aim(keyX, keyY, yaw);
+        if (keying) this.aim(keyX, keyY);
       } else {
         this.hasDesired = false;
-        // 蛇头投到屏幕上，光标相对它的方向就是要转的方向
+        // 蛇头投到屏幕上，光标相对它的方向就是要转的方向（镜头是固定的，屏幕右就是世界 +X、屏幕下就是 +Z）
         this.headPixel.copy(head).setY(head.y + 1).project(camera);
         const headX = (this.headPixel.x * 0.5 + 0.5) * this.canvas.clientWidth;
         const headY = (-this.headPixel.y * 0.5 + 0.5) * this.canvas.clientHeight;
         const dx = input.pointer.px - headX;
         const dy = input.pointer.py - headY;
-        if (Math.hypot(dx, dy) > MOUSE_DEAD_ZONE) this.aim(dx, dy, yaw);
+        if (Math.hypot(dx, dy) > MOUSE_DEAD_ZONE) this.aim(dx, dy);
       }
     }
 
@@ -103,25 +100,18 @@ export class Controls {
     this.wasDown = input.pointer.down;
   }
 
-  /**
-   * 屏幕方向的输入（dx 向右、dy 向下，像素）换成世界方向。
-   * 屏幕上"上"是镜头的正前方（yaw），"右"是镜头的右方（yaw - 90°）。
-   */
-  private aim(dx: number, dy: number, yaw: number): void {
-    const sin = Math.sin(yaw);
-    const cos = Math.cos(yaw);
-    const x = -dy * sin - dx * cos;
-    const z = -dy * cos + dx * sin;
-    const length = Math.hypot(x, z);
+  /** 屏幕方向的输入（dx 向右、dy 向下）就是世界方向（+X / +Z）：镜头固定从南边往下看 */
+  private aim(dx: number, dy: number): void {
+    const length = Math.hypot(dx, dy);
     if (length < 1e-6) {
       this.hasDesired = false;
       return;
     }
-    this.desired.set(x / length, z / length);
+    this.desired.set(dx / length, dy / length);
     this.hasDesired = true;
   }
 
-  private touch(input: Input, yaw: number): void {
+  private touch(input: Input): void {
     if (!input.pointer.down) {
       this.hasDesired = false;
       this.stickBase.hidden = true;
@@ -135,7 +125,7 @@ export class Controls {
     const dx = input.pointer.px - this.origin.x;
     const dy = input.pointer.py - this.origin.y;
     const length = Math.hypot(dx, dy);
-    if (length > DEAD_ZONE) this.aim(dx, dy, yaw);
+    if (length > DEAD_ZONE) this.aim(dx, dy);
     else this.hasDesired = false;
 
     this.stickBase.hidden = false;

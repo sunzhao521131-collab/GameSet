@@ -354,9 +354,7 @@ export class Snake {
     const side = this.headSide * this.headScale;
     this.hop = Math.abs(Math.sin(this.clock * WAVE_SPEED * 0.5)) * WAVE_HOP * this.motion;
     this.view.position.set(this.position.x, side / 2 + this.hop, this.position.z);
-    // 模型的脸画在本地 +Z，但镜头永远在蛇头后面：转 180°，脸就总是朝着镜头（和原版一样一直看着玩家）。
-    // 机器人的 view 是空的，转不转都一样
-    this.view.rotation.set(0, this.angle + Math.PI, -this.lean);
+    this.view.rotation.set(0, this.angle, -this.lean);
     this.view.scale.setScalar(side);
   }
 
