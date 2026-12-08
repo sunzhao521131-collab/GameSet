@@ -57,6 +57,7 @@ import {
   graceSeconds,
   randomBetween,
   valueColor,
+  wrapAngle,
   type Mode,
 } from './Rules';
 import { Sfx } from './Sfx';
@@ -70,40 +71,36 @@ const WIN_SECONDS = 2.2;
 const DEATH_SECONDS = 1.6;
 /** 镜头俯角 */
 const CAMERA_PITCH = THREE.MathUtils.degToRad(56);
-/** 镜头在焦点后上方的方向 */
-const CAMERA_DIRECTION = new THREE.Vector3(0, Math.sin(CAMERA_PITCH), Math.cos(CAMERA_PITCH));
 /** 视线中心往蛇头前方挪这么多，前方多留一点视野 */
 const LOOK_AHEAD = 4;
 /** 影子覆盖视线中心周围这么大一块（半宽，单位） */
 const SHADOW_SPREAD = 38;
-/** 眨眼多久一次、每次闭多久；吐舌头多久一次、伸出来缩回去多久 */
+/** 眨眼多久一次、每次闭多久 */
 const BLINK_EVERY = 3.6;
 const BLINK_SECONDS = 0.14;
-const TONGUE_EVERY = 4.1;
-const TONGUE_SECONDS = 0.5;
-/** 眨眼的时候眼白压到多扁 */
+/** 眨眼的时候眼睛压到多扁 */
 const BLINK_SQUASH = 0.12;
 /**
- * 眼睛的朝向（蛇头本地坐标：y 朝上、z 朝前）：朝上偏前 36.9°。眨眼时眼白沿着它压扁，
- * 压扁以后正好贴在头顶前坡上；模型里的闭眼线（lid_*）也躺在这个方向的平面里
+ * 眼睛的朝向（蛇头本地坐标：y 朝上、z 朝前）：朝上偏前 36.9°。眨眼时眼睛沿着它压扁，
+ * 压扁以后正好贴在头顶前坡上
  */
 const EYE_AXIS = new THREE.Vector3(0, 0.8, 0.6);
-/** 拐弯的时候眼珠往要拐的那边挪多少（乘以倾斜的程度） */
+/** 拐弯的时候高光往要拐的那边挪多少（乘以倾斜的程度） */
 const LOOK_SHIFT = 0.32;
 /** 头顶数字的底边离蛇头底面多高（蛇头边长为 1）。数字正对镜头立着，底边要让开鼓出来的眼睛和高光 */
 const NUMBER_LIFT = 1.17;
-/** 数字往蛇尾那边挪多少：眼睛在头顶靠前，居中的话正好压在眼睛上 */
+/** 数字往蛇头前面（离镜头远的那边）挪多少：脸在蛇头后面对着镜头，居中的话正好压在眼睛上 */
 const NUMBER_BACK = 0.15;
 /** 皇冠浮在蛇头顶上多高：玩家戴的时候要让开鼓出来的眼睛和立着的数字 */
 const CROWN_LIFT = { player: 0.5, bot: 0.12 };
-/** 舌头缩着的时候的长度（不能是 0，缩放为 0 的矩阵没法求逆） */
-const TONGUE_HIDDEN = 0.001;
-/** 画面横向能看到多少个单位：横屏、竖屏各一个（再乘上随蛇头变大的倍数） */
-const VIEW_WIDTH = { landscape: 34, portrait: 17 };
+/** 镜头横向能看到多少个单位：竖屏窄一点（再乘上随蛇头变大的倍数） */
+const VIEW_WIDTH = { landscape: 30, portrait: 16 };
 /** 熔岩模式要多看一点，才知道熔岩从哪边来 */
 const LAVA_VIEW_EXTRA = { landscape: 6, portrait: 3 };
 /** 开始画面和模式选择页：圆场把整块收进来，迷宫收那块方格 */
 const IDLE_VIEW_WIDTH = { circle: (ARENA_RADIUS + 5) * 2, maze: MAZE_CELLS + 10 };
+/** 镜头转到蛇头后面有多快：越大跟得越紧。原版转弯的时候画面是慢慢跟过去的 */
+const CAMERA_YAW_RATE = 3;
 const AMBIENT_VOLUME = 0.12;
 const LAVA_VOLUME = 0.3;
 const SPRINT_VOLUME = 0.34;
@@ -188,15 +185,17 @@ export class MergeSnake implements GameModule {
   private shield!: THREE.Mesh;
   private crown: THREE.Object3D | null = null;
   private shownHead = -1;
-  /** 眼白（代码做的替身和模型都一样）：眨眼的时候把它们压扁 */
+  /** 镜头跟在哪个方向后面（弧度）：转弯的时候慢慢转到蛇头后面，画面跟着转，操作才有"开车"的手感 */
+  private camYaw = Math.PI;
+  /** 眼睛（代码做的替身和模型都一样）：眨眼的时候把它们压扁 */
   private readonly eyeWhites: THREE.Object3D[] = [];
-  /** 眼珠和高光：眨眼的时候藏起来 */
+  /** 高光：眨眼的时候藏起来 */
   private readonly eyeInner: THREE.Group[] = [];
-  /** 眼珠和高光的原始位置：拐弯的时候一起往要拐的那边挪 */
+  /** 高光的原始位置：拐弯的时候一起往要拐的那边挪 */
   private readonly lookers: THREE.Group[] = [];
   /** 眼睛上的高光：不受光的纯白，在阴影里也是亮的 */
   private readonly glintMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-  private tongue!: THREE.Group;
+  private shellOutlineMaterial!: THREE.MeshBasicMaterial;
   private outlineMaterial!: THREE.MeshBasicMaterial;
   private shieldMaterial!: THREE.ShaderMaterial;
   /** 太阳：跟着镜头看的那一块走，影子才一直有 */
@@ -369,7 +368,7 @@ export class MergeSnake implements GameModule {
     const playing = this.phase === 'playing';
     if (playing) this.updateProtection(dt);
 
-    this.controls.update(this.ctx.input, this.player.position, this.camera);
+    this.controls.update(this.ctx.input, this.player.position, this.camera, this.camYaw);
     this.player.desired = playing && this.controls.hasDesired ? this.controls.desired : null;
     this.player.wantSprint = playing && this.controls.sprint;
 
@@ -444,6 +443,8 @@ export class MergeSnake implements GameModule {
     disposeTree(this.headNumber);
     if (this.crown) disposeTree(this.crown);
     this.glintMaterial.dispose();
+    this.outlineMaterial.dispose();
+    this.shellOutlineMaterial.dispose();
     for (const item of this.disposables) item.dispose();
     this.layer.remove();
   }
@@ -528,6 +529,8 @@ export class MergeSnake implements GameModule {
   private setupRound(): void {
     this.arena.reset(ORIGIN);
     this.player.spawn(ORIGIN, Math.PI, 2, graceSeconds(this.mode));
+    // 刚出生镜头就站在蛇头后面，不要从上一局的方向甩过来
+    this.camYaw = this.player.angle;
 
     const maze = this.mode === 'maze';
     this.botCount = maze ? MAZE_BOTS : BOT_COUNT;
@@ -931,7 +934,8 @@ export class MergeSnake implements GameModule {
     this.bots.forEach((bot, i) => {
       if (!bot.alive) return;
       const side = bot.headSide * bot.headScale;
-      this.overlays.addEyes(bot.position.x, bot.position.z, side, bot.angle, bot.hop);
+      // 机器人的脸也朝着镜头（和原版一样，脸始终对着玩家），不跟着它自己走的方向
+      this.overlays.addEyes(bot.position.x, bot.position.z, side, this.camYaw + Math.PI, bot.hop);
       if (bot.head > this.player.head) this.overlays.addRing(bot.position.x, bot.position.z, side);
       // 名字飘在蛇头靠里（离镜头远）的那半边上方，才不会压住头顶的数字
       this.overlays.addLabel(bot.position.x, side + 0.35, bot.position.z - side * 0.6, i);
@@ -954,16 +958,18 @@ export class MergeSnake implements GameModule {
     this.ring.scale.setScalar(side);
     // 数字跟着蛇头一起拱，立在蛇头上面、正对镜头（躺平的话被俯视压扁，手机上才几个像素），
     // 并且浮在眼睛和高光的上面，不然蛇头往上跳或者眼睛鼓出来的时候就把它挡住了。
-    // 再往蛇尾那边挪一点：眼睛在头顶靠前，居中的话蛇背对镜头时正好压在眼睛上
+    // 脸现在在蛇头后面对着镜头，所以数字往蛇头前面挪一点，别压在眼睛上；镜头转了多少，数字就转多少。
     const back = side * NUMBER_BACK;
     this.headNumber.position.set(
-      player.position.x - player.direction.x * back,
+      player.position.x + player.direction.x * back,
       side * NUMBER_LIFT + player.hop,
-      player.position.z - player.direction.y * back,
+      player.position.z + player.direction.y * back,
     );
+    this.headNumber.lookAt(this.camera.position);
     this.shield.scale.setScalar(1 + Math.sin(this.elapsed * 9) * 0.04);
     this.shieldMaterial.uniforms.uTime.value = this.elapsed;
     this.headShell.color.setHex(valueColor(player.head));
+    this.shellOutlineMaterial.color.setHex(valueColor(player.head)).multiplyScalar(0.5);
     if (this.shownHead !== player.head) this.setHeadNumber(player.head);
     this.animateFace();
   }
@@ -1002,6 +1008,7 @@ export class MergeSnake implements GameModule {
 
   /**
    * 镜头跟着蛇头。画面横向能看到多宽是定死的，所以竖屏要把镜头抬得更远；蛇头越大镜头越远。
+   * 镜头一直转到蛇头后面（转弯的时候慢慢转），蛇头就总是朝画面上方走——原版那种顺手的转向。
    * @param overview 开始画面 / 模式选择页：拉远看整块场地
    */
   private frameCamera(dt: number, overview: boolean): void {
@@ -1017,8 +1024,13 @@ export class MergeSnake implements GameModule {
       : (landscape + extra) * zoom;
     const distance = width / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * aspect);
 
-    if (overview) this.focus.set(0, 0, 0);
-    else {
+    if (overview) {
+      // 场地全景还是从固定方向看过去
+      this.camYaw = Math.PI;
+      this.focus.set(0, 0, 0);
+    } else {
+      // 镜头方位角追上蛇头：指数平滑，转弯的这几帧画面会跟着转过去
+      this.camYaw += wrapAngle(this.player.angle - this.camYaw) * (1 - Math.exp(-dt * CAMERA_YAW_RATE));
       this.ahead.set(this.player.direction.x, 0, this.player.direction.y).multiplyScalar(LOOK_AHEAD * (portrait ? 1.5 : 1));
       this.scratch.copy(this.player.position).add(this.ahead);
       // 贴着墙的时候别把视线中心也带到墙外去，不然半个画面都是墙外的空地
@@ -1027,7 +1039,13 @@ export class MergeSnake implements GameModule {
       if (length > limit) this.scratch.multiplyScalar(limit / length);
       this.focus.lerp(this.scratch, 1 - Math.exp(-dt * 7));
     }
-    this.camera.position.copy(this.focus).addScaledVector(CAMERA_DIRECTION, distance);
+    // 镜头站在焦点的"身后"：方位角和蛇头一致，抬高俯角那么多
+    const horizontal = Math.cos(CAMERA_PITCH) * distance;
+    this.camera.position.set(
+      this.focus.x - Math.sin(this.camYaw) * horizontal,
+      this.focus.y + Math.sin(CAMERA_PITCH) * distance,
+      this.focus.z - Math.cos(this.camYaw) * horizontal,
+    );
     // 太阳跟着视线中心走：影子只算镜头看得到的这一块，才够清楚
     this.sun.target.position.copy(this.focus);
     this.sun.position.copy(this.focus).add(SUN_OFFSET);
@@ -1039,7 +1057,8 @@ export class MergeSnake implements GameModule {
     }
     this.camera.lookAt(this.focus);
     this.camera.updateMatrixWorld();
-    this.overlays.end(CAMERA_PITCH, distance / 30);
+    // 名字要正对镜头：镜头的方位角也传到叠加层
+    this.overlays.end(CAMERA_PITCH, distance / 30, this.camYaw);
   }
 
   /** 把这一局到过的最高总分报给外壳：最高分和结算面板用的就是它 */
@@ -1189,16 +1208,18 @@ export class MergeSnake implements GameModule {
 
   // ---------- 玩家的蛇头 ----------
 
-  /** 代码做的方块蛇头：模型没加载时的替身；护盾、白环、数字、舌头也在这里建 */
+  /** 代码做的方块蛇头：模型没加载时的替身；护盾、白环、数字也在这里建 */
   private buildPlayerHead(): void {
+    // 眼睛的描边用深色（眼睛本来就很深）；壳子的描边跟着数值换色（drawPlayer 里更新），和方块一样是"自己的深色"
     this.outlineMaterial = new THREE.MeshBasicMaterial({ color: 0x10312f, side: THREE.BackSide });
+    this.shellOutlineMaterial = new THREE.MeshBasicMaterial({ color: 0x10312f, side: THREE.BackSide });
     this.headShell = new THREE.MeshStandardMaterial({ color: 0x4fd1a5, roughness: 0.22 });
     addGloss(this.headShell, { candy: 'normal' });
     const cube = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 3, 0.16), this.headShell);
     cube.name = 'shell';
     cube.castShadow = true;
     this.player.view.add(cube);
-    this.addOutline(cube);
+    this.addOutline(cube, this.shellOutlineMaterial);
     this.fallbackHead.push(cube);
     this.fallbackHead.push(...this.buildFallbackEyes());
 
@@ -1211,8 +1232,6 @@ export class MergeSnake implements GameModule {
     });
     this.shield = new THREE.Mesh(new THREE.SphereGeometry(0.7, 28, 18), this.shieldMaterial);
     this.player.view.add(this.shield);
-    this.buildTongue();
-    this.player.view.add(this.tongue);
 
     // 头顶的数字：单独一块四边形，正对镜头立着，不跟着蛇头转。
     // 不测深度、最后画：它是玩家最该看清的东西，戴着皇冠（皇冠浮在头顶）或者贴着墙的时候也不能被挡住
@@ -1226,7 +1245,6 @@ export class MergeSnake implements GameModule {
         toneMapped: false,
       }),
     );
-    this.headNumber.rotation.x = -CAMERA_PITCH;
     this.headNumber.renderOrder = 20;
     this.scene.add(this.headNumber);
 
@@ -1293,11 +1311,11 @@ export class MergeSnake implements GameModule {
    * 描边：和本体同一个几何体，稍微放大一点、只画背面，露出来的就是四周一圈深色的边。
    * 本体留在原处不动，描边自己挂一组：形状是直接画在顶点上的（网格自己不挪不动），所以按几何中心对一下再放大。
    */
-  private addOutline(mesh: THREE.Mesh): void {
+  private addOutline(mesh: THREE.Mesh, material: THREE.MeshBasicMaterial = this.outlineMaterial): void {
     const parent = mesh.parent;
     if (!parent) return;
     const { outer, inner } = this.frameAt(mesh, 1.075);
-    inner.add(new THREE.Mesh(mesh.geometry, this.outlineMaterial));
+    inner.add(new THREE.Mesh(mesh.geometry, material));
     parent.add(outer);
   }
 
@@ -1311,61 +1329,33 @@ export class MergeSnake implements GameModule {
     frame.add(outer);
   }
 
-  /** 替身蛇头的眼睛：鼓在头顶前缘的一对，记进 eyeWhites 好眨眼 */
+  /** 替身蛇头的眼睛：鼓在头顶前缘的一对深色豆豆眼 + 白高光，记进 eyeWhites 好眨眼 */
   private buildFallbackEyes(): THREE.Mesh[] {
     const made: THREE.Mesh[] = [];
-    const whiteMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.06,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.2,
-    });
-    addGloss(whiteMaterial);
-    const pupilMaterial = new THREE.MeshStandardMaterial({ color: 0x1b2a3a, roughness: 0.05 });
-    addGloss(pupilMaterial);
+    const eyeMaterial = new THREE.MeshStandardMaterial({ color: 0x1e2a3d, roughness: 0.07 });
+    addGloss(eyeMaterial);
     for (const offset of [-0.3, 0.3]) {
-      const white = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), whiteMaterial);
-      white.position.set(offset, 0.48, 0.3);
-      const black = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), pupilMaterial);
-      black.position.set(offset * 0.06, 0.07, 0.1);
-      // 眼珠挂在眼白下面：眼白一压扁，眼珠跟着没
-      white.add(black);
-      this.player.view.add(white);
-      this.eyeWhites.push(white);
-      made.push(white, black);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), eyeMaterial);
+      eye.position.set(offset, 0.48, 0.3);
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), this.glintMaterial);
+      glint.position.set(offset + 0.05, 0.06, 0.09);
+      // 高光挂在眼睛下面：眼睛一压扁，高光跟着没
+      eye.add(glint);
+      this.player.view.add(eye);
+      this.eyeWhites.push(eye);
+      made.push(eye, glint);
     }
     return made;
-  }
-
-  /** 舌头：从嘴里伸出来的一条，前端分叉；平时缩着（长度几乎是 0） */
-  private buildTongue(): void {
-    this.tongue = new THREE.Group();
-    const material = new THREE.MeshStandardMaterial({ color: 0xff4d6d, roughness: 0.3 });
-    addGloss(material);
-    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.3), material);
-    stem.position.z = 0.15;
-    this.tongue.add(stem);
-    const tipGeometry = new THREE.BoxGeometry(0.05, 0.03, 0.18);
-    for (const sign of [-1, 1]) {
-      const tip = new THREE.Mesh(tipGeometry, material);
-      tip.position.set(sign * 0.06, 0, 0.36);
-      tip.rotation.y = sign * 0.5;
-      this.tongue.add(tip);
-    }
-    // 嘴的位置（蛇头边长为 1：底面 y=0，中心 y=0，前面 z=0.5），和模型里的嘴对上
-    this.tongue.position.set(0, -0.08, 0.509);
-    this.tongue.scale.z = TONGUE_HIDDEN;
   }
 
   /**
    * 换上 Forma 做的蛇头模型：只换方块那一块，护盾、白环、数字照旧；代码做的替身释放掉。
    * 模型里的零件按名字各管各的（名字见 models/src/snake-head.forma）：
-   *   eye_     眼白：装进能沿着 EYE_AXIS 压扁的小组，眨眼用；外面加一圈描边
-   *   pupil_   眼珠：也装进小组，眨眼时藏起来，拐弯时往那边挪
-   *   glint    高光：换成不受光的纯白（在阴影里也是亮的），拐弯时跟着眼珠挪
+   *   eye_     深色豆豆眼：装进能沿着 EYE_AXIS 压扁的小组，眨眼用；外面加一圈描边
+   *   glint    高光：换成不受光的纯白（在阴影里也是亮的），眨眼时藏起来，拐弯时往那边挪
    *   blush_   腮红：边缘渐隐
    *   shell    按数值换色的壳子，加糖果反光和描边
-   * 其它零件（口鼻、嘴、舌头、鼻孔、闭眼线）只加反光。
+   * 笑嘴只加反光。
    */
   private applyHeadModel(model: THREE.Object3D): void {
     const shield = this.shield;
@@ -1392,15 +1382,9 @@ export class MergeSnake implements GameModule {
         part.material = this.glintMaterial;
       } else {
         const material = part.material as THREE.MeshStandardMaterial;
-        const eye = name.startsWith('eye_');
-        if (eye) {
-          // 眼白自己带一点亮，背光的那一侧也不会发灰
-          material.emissive.setHex(0xffffff);
-          material.emissiveIntensity = 0.3;
-        }
         if (name.startsWith('blush_')) this.softBlush(part, material);
-        // 眼睛很光滑，反光的底子亮：全给的话眼白和眼珠会被天光映得发灰，只留一部分（星星高光另有一道白点）
-        else addGloss(material, { strength: eye || name.startsWith('pupil_') ? 0.45 : 1 });
+        // 眼睛很光滑，反光的底子亮：全给的话深色眼睛会被天光映得发灰，只留一部分（星星高光另有一道白点）
+        else addGloss(material, { strength: name.startsWith('eye_') ? 0.45 : 1 });
       }
       if (!EYE_PARTS.test(name)) continue;
       const { outer, frame } = this.centerOn(part, EYE_AXIS);
@@ -1415,7 +1399,7 @@ export class MergeSnake implements GameModule {
     }
     // 高光原来的材质（几颗高光共用一个）没人用了
     for (const material of replaced) material.dispose();
-    this.player.view.add(model, shield, this.tongue);
+    this.player.view.add(model, shield);
     if (shell) {
       const material = (shell.material as THREE.Material).clone() as THREE.MeshStandardMaterial;
       // 克隆会把 userData 一起带过来，里面的"加过反光"标记得清掉，不然下面这一次会被跳过
@@ -1423,7 +1407,7 @@ export class MergeSnake implements GameModule {
       shell.material = material;
       this.headShell = material;
       addGloss(material, { candy: 'normal' });
-      this.addOutline(shell);
+      this.addOutline(shell, this.shellOutlineMaterial);
     }
   }
 
@@ -1460,16 +1444,14 @@ export class MergeSnake implements GameModule {
     this.disposables.push(material);
   }
 
-  /** 眨眼、眼珠跟着转向、吐舌头：按对局时间走，不用另外记状态 */
+  /** 眨眼、高光跟着转向：按对局时间走，不用另外记状态 */
   private animateFace(): void {
     const blink = this.elapsed % BLINK_EVERY < BLINK_SECONDS;
     for (const eye of this.eyeWhites) eye.scale.y = blink ? BLINK_SQUASH : 1;
     for (const inner of this.eyeInner) inner.visible = !blink;
-    // 拐弯的时候身子往里侧倾，眼珠也往要拐的那边看；不拐了跟着回到中间
+    // 拐弯的时候身子往里侧倾，高光也往要拐的那边挪；不拐了跟着回到中间
     const shift = this.player.leanAngle * LOOK_SHIFT;
     for (const looker of this.lookers) looker.position.x = (looker.userData.baseX as number) + shift;
-    const flick = (this.elapsed + 1.3) % TONGUE_EVERY;
-    this.tongue.scale.z = flick < TONGUE_SECONDS ? Math.max(TONGUE_HIDDEN, Math.sin((flick / TONGUE_SECONDS) * Math.PI)) : TONGUE_HIDDEN;
   }
 }
 

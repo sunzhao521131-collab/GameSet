@@ -36,6 +36,7 @@ export class Overlays {
   private readonly scale = new THREE.Vector3();
   private readonly flat = new THREE.Quaternion().setFromAxisAngle(AXIS_X, -Math.PI / 2);
   private readonly facing = new THREE.Quaternion();
+  private readonly tilt = new THREE.Quaternion();
   private readonly labelSlots: number[] = [];
 
   constructor() {
@@ -160,13 +161,14 @@ export class Overlays {
     this.labelSlots.push(x, y, z, index);
   }
 
-  /** @param pitch 镜头俯角（弧度），名字要正对着镜头；labelScale 让名字在屏幕上保持差不多大 */
-  end(pitch: number, labelScale: number): void {
+  /** @param pitch 镜头俯角（弧度），名字要正对着镜头；labelScale 让名字在屏幕上保持差不多大；yaw 镜头的方位角 */
+  end(pitch: number, labelScale: number, yaw: number): void {
     this.whites.count = this.pupils.count = this.glints.count = this.blushes.count = this.eyes;
     this.rings.count = this.ringCount;
 
-    // 平面默认竖着朝 +Z，绕 X 转下去一点就正对镜头
-    this.facing.setFromAxisAngle(AXIS_X, -(Math.PI / 2 - pitch));
+    // 平面默认竖着朝 +Z：先绕 X 转下去一点正对镜头，再绕 Y 转到镜头的方位上
+    this.tilt.setFromAxisAngle(AXIS_X, -(Math.PI / 2 - pitch));
+    this.facing.setFromAxisAngle(AXIS_Y, yaw + Math.PI).multiply(this.tilt);
     this.scale.setScalar(3.4 * labelScale);
     for (let i = 0; i < this.labelSlots.length; i += 4) {
       const slot = i / 4;

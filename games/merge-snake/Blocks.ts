@@ -47,8 +47,8 @@ export function createNumberAtlas(values: readonly number[]): THREE.CanvasTextur
 const FONT_STACK = '"Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
 const IDENTITY = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
-/** 描线的颜色：很深的青绿色，比纯黑柔和 */
-const OUTLINE = 0x10312f;
+/** 描边取方块颜色压暗这么多：比纯黑的边柔和，像原版那种黏土玩具的边 */
+const OUTLINE_DARKEN = 0.55;
 /** 描线比本体放大多少倍 */
 const OUTLINE_SCALE = 1.085;
 
@@ -92,6 +92,7 @@ export class Blocks {
   private readonly flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   private readonly yaw = new THREE.Quaternion();
   private readonly turned = new THREE.Quaternion();
+  private readonly outlineColor = new THREE.Color();
 
   constructor(atlas: THREE.Texture) {
     this.atlasTexture = atlas;
@@ -102,8 +103,9 @@ export class Blocks {
     this.cubes = new THREE.InstancedMesh(cubeGeometry, cubeMaterial, MAX_BLOCKS);
     this.cubes.castShadow = true;
 
-    // 描线：同一个几何体稍微放大一点，只画背面，露出来的就是方块四周一圈深色的边
-    const outlineMaterial = new THREE.MeshBasicMaterial({ color: OUTLINE, side: THREE.BackSide });
+    // 描线：同一个几何体稍微放大一点，只画背面，露出来的就是方块四周一圈深色的边。
+    // 颜色按实例取本体颜色压暗（见 add），边就是方块自己的深色，不是一圈黑框
+    const outlineMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide });
     this.outlines = new THREE.InstancedMesh(cubeGeometry, outlineMaterial, MAX_BLOCKS);
 
     // 顶面数字：一张四边形，按每个实例自己的格子编号去图集里取
@@ -165,6 +167,8 @@ export class Blocks {
     this.scale.setScalar(size * OUTLINE_SCALE);
     this.matrix.compose(this.position, this.yaw, this.scale);
     this.outlines.setMatrixAt(index, this.matrix);
+    this.outlineColor.copy(color).multiplyScalar(OUTLINE_DARKEN);
+    this.outlines.setColorAt(index, this.outlineColor);
 
     // 顶面的数字跟着方块转，再躺平
     this.turned.copy(this.yaw).multiply(this.flat);
@@ -185,6 +189,8 @@ export class Blocks {
     const colors = this.cubes.instanceColor;
     if (colors) colors.needsUpdate = true;
     this.outlines.instanceMatrix.needsUpdate = true;
+    const outlineColors = this.outlines.instanceColor;
+    if (outlineColors) outlineColors.needsUpdate = true;
     this.numbers.instanceMatrix.needsUpdate = true;
     this.cells.needsUpdate = true;
     this.shadows.instanceMatrix.needsUpdate = true;

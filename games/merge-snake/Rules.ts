@@ -8,12 +8,12 @@ export const WIN_TOTAL = 2048;
 /** 场地半径。一个地面方块占 1×1 */
 export const ARENA_RADIUS = 34;
 
-/** 玩家的速度（单位 / 秒） */
-export const PLAYER_SPEED = 7.2;
+/** 玩家的速度（单位 / 秒）。原版场地直径大约 15 秒的路程，我们 68 个单位，取 4.5 差不多 */
+export const PLAYER_SPEED = 4.5;
 /** 机器人的速度是玩家的多少倍，每条在这个范围里随机取一个 */
 export const BOT_SPEED_RANGE = { min: 0.88, max: 0.98 } as const;
-/** 蛇头的最大转向速度（弧度 / 秒）：转满 90° 玩家约 0.24 秒 */
-export const PLAYER_TURN_RATE = 6.5;
+/** 蛇头的最大转向速度（弧度 / 秒）：按住才一直转，转满 90° 约 0.37 秒，慢一点更顺 */
+export const PLAYER_TURN_RATE = 4.2;
 export const BOT_TURN_RATE = 3.2;
 
 /** 冲刺：速度倍率、体力能用几秒、耗尽后要回到多少才能再用、每秒回多少 */

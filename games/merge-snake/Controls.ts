@@ -7,7 +7,7 @@ const DEAD_ZONE = 14;
 /** 摇杆手柄最多偏离圆心这么多像素 */
 const KNOB_RANGE = 34;
 /** 鼠标离蛇头太近时不动，免得蛇头在光标底下打转 */
-const MOUSE_DEAD_ZONE = 1.2;
+const MOUSE_DEAD_ZONE = 26;
 /** 鼠标要真的挪动这么远才接管转向：不然点完"开始"手一抖，蛇就自己拐弯 */
 const MOUSE_TAKEOVER_PIXELS = 40;
 
@@ -15,9 +15,9 @@ type Steering = 'keys' | 'mouse' | 'touch';
 
 /**
  * 把键盘、鼠标、触摸和冲刺按钮统一成两个结果：想朝哪走（世界坐标 XZ）、要不要冲刺。
- * - 键盘：8 个方向，按住才转，松开保持方向。
- * - 鼠标：蛇头朝光标指的地方转。
- * - 触摸：按住拖动，方向 = 从按下的点到手指的向量；拖动时画出摇杆。
+ * - 键盘：8 个方向，按住才转，松开保持方向；上下左右是"屏幕上的方向"，会跟着镜头转。
+ * - 鼠标：蛇头朝光标在屏幕上的方向转。
+ * - 触摸：按住拖动，方向 = 从按下的点到手指的向量。
  * 键盘、鼠标、手指谁最后动听谁的。
  */
 export class Controls {
@@ -36,10 +36,7 @@ export class Controls {
   private wasDown = false;
   private mouseTravel = 0;
   private readonly origin = { x: 0, y: 0 };
-  private readonly ndc = new THREE.Vector2();
-  private readonly ray = new THREE.Raycaster();
-  private readonly ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  private readonly hit = new THREE.Vector3();
+  private readonly headPixel = new THREE.Vector3();
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -66,8 +63,11 @@ export class Controls {
     this.sprintButton.addEventListener('contextmenu', (event) => event.preventDefault());
   }
 
-  /** @param head 蛇头的位置，鼠标转向时要知道光标相对蛇头在哪边 */
-  update(input: Input, head: THREE.Vector3, camera: THREE.Camera): void {
+  /**
+   * @param head 蛇头的位置，鼠标转向时要知道光标相对蛇头在哪边
+   * @param yaw 镜头跟在哪个方向后面（弧度）。屏幕上"上"= 镜头的正前方，屏幕输入要按它换算成世界方向
+   */
+  update(input: Input, head: THREE.Vector3, camera: THREE.Camera, yaw: number): void {
     const keyX = input.axisX();
     const keyY = input.axisY();
     const keying = keyX !== 0 || keyY !== 0;
@@ -75,24 +75,21 @@ export class Controls {
     if (keying) this.steering = 'keys';
 
     if (this.steering === 'touch') {
-      this.touch(input);
+      this.touch(input, yaw);
     } else {
       if (keying || this.steering === 'keys') {
         this.steering = 'keys';
         this.hasDesired = keying;
-        if (keying) this.desired.set(keyX, keyY).normalize();
+        if (keying) this.aim(keyX, keyY, yaw);
       } else {
         this.hasDesired = false;
-        this.ndc.set(input.pointer.x, input.pointer.y);
-        this.ray.setFromCamera(this.ndc, camera);
-        if (this.ray.ray.intersectPlane(this.ground, this.hit)) {
-          this.hit.sub(head);
-          const length = Math.hypot(this.hit.x, this.hit.z);
-          if (length > MOUSE_DEAD_ZONE) {
-            this.desired.set(this.hit.x / length, this.hit.z / length);
-            this.hasDesired = true;
-          }
-        }
+        // 蛇头投到屏幕上，光标相对它的方向就是要转的方向
+        this.headPixel.copy(head).setY(head.y + 1).project(camera);
+        const headX = (this.headPixel.x * 0.5 + 0.5) * this.canvas.clientWidth;
+        const headY = (-this.headPixel.y * 0.5 + 0.5) * this.canvas.clientHeight;
+        const dx = input.pointer.px - headX;
+        const dy = input.pointer.py - headY;
+        if (Math.hypot(dx, dy) > MOUSE_DEAD_ZONE) this.aim(dx, dy, yaw);
       }
     }
 
@@ -106,7 +103,25 @@ export class Controls {
     this.wasDown = input.pointer.down;
   }
 
-  private touch(input: Input): void {
+  /**
+   * 屏幕方向的输入（dx 向右、dy 向下，像素）换成世界方向。
+   * 屏幕上"上"是镜头的正前方（yaw），"右"是镜头的右方（yaw - 90°）。
+   */
+  private aim(dx: number, dy: number, yaw: number): void {
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    const x = -dy * sin - dx * cos;
+    const z = -dy * cos + dx * sin;
+    const length = Math.hypot(x, z);
+    if (length < 1e-6) {
+      this.hasDesired = false;
+      return;
+    }
+    this.desired.set(x / length, z / length);
+    this.hasDesired = true;
+  }
+
+  private touch(input: Input, yaw: number): void {
     if (!input.pointer.down) {
       this.hasDesired = false;
       this.stickBase.hidden = true;
@@ -120,8 +135,8 @@ export class Controls {
     const dx = input.pointer.px - this.origin.x;
     const dy = input.pointer.py - this.origin.y;
     const length = Math.hypot(dx, dy);
-    this.hasDesired = length > DEAD_ZONE;
-    if (this.hasDesired) this.desired.set(dx / length, dy / length);
+    if (length > DEAD_ZONE) this.aim(dx, dy, yaw);
+    else this.hasDesired = false;
 
     this.stickBase.hidden = false;
     this.stickBase.style.left = `${this.origin.x}px`;
