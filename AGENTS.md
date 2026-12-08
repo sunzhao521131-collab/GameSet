@@ -2,6 +2,8 @@
 
 这是 three.js 浏览器小游戏合集，发布在 GitHub Pages。新游戏从原版分析开始，经过策划、制作、验证，最后发布**可玩版本**。
 
+原版来源有两类：**网页游戏**（有 URL，用 craft-anything 抓页面）和**微信小游戏**（只能在微信里搜索打开，没有网页链接，用截图 + 试玩）。流程只在 G1 分析阶段分叉，制作、验证、发布完全一样。
+
 完整流程：[`docs/game-development-workflow.md`](docs/game-development-workflow.md)。检查命令的完整说明见 [`docs/tools/checks.md`](docs/tools/checks.md)。本文件只放不能违反的规则、架构边界和常用命令。
 
 ## 仓库结构
@@ -32,8 +34,9 @@
 
 ## 硬规则
 
+- **方案必须基于实机画面。** 写 `ANALYSIS.md` / `DESIGN.md` 之前先主动试玩原版并截图（网页用 craft-anything 抓页面，微信小游戏用 `win-shot.ps1` + 手机截图），文档结论要能对应到截图索引；报道 / 攻略 / 回忆只能当假设，未实机验证的结论标【待验证】并在 G1 退出前补齐关键截图。
 - **手机是硬要求。** 每款游戏必须同时支持桌面键鼠和手机触屏；手机不能玩就不算完成、不能发布。验收视口是 390×844 和 844×390。
-- **净室。** 只借鉴玩法机制和访客可见信息；不复制原版代码、美术、音频、文案、Logo、关卡数据。原版截图只留在 `games/<id>/analysis/`，不能当游戏素材。
+- **净室。** 只借鉴玩法机制和访客可见信息；不复制原版代码、美术、音频、文案、Logo、关卡数据。原版截图只留在 `games/<id>/analysis/`，不能当游戏素材。微信小游戏还要多守三条：不抓包、不解包 `.wxapkg`、不反编译；不用原版名称、Logo、角色做我们的标题、缩略图和文案。
 - **对外分享的是游戏，不是仓库主页。** 分享具体游戏链接 `.../games/<id>/`。源码是否公开由发布方式决定（A 公开仓库 / B 私有仓库 Pages / C 私有源码 + 公开部署仓库）。当前仓库是公开仓库，按方式 A 运行时源码也会公开；要源码私有，先切 B/C 并同步文档，不要把密钥、`.env` 或分析产物放进公开仓库。
 - **不要改共享文件。** `shared/`、`hub/`、根配置、`.github/`、`README.md`、`docs/`、`package.json` 由用户或发布负责人统一改；需要改先说明理由。
 - **不要 `git add -A` / `git add .` / `git commit -a`。** 只 add 自己的 `games/<id>/`；看到不属于自己的改动不要回滚。
@@ -58,6 +61,8 @@
 | --- | --- |
 | `npm run new:game -- <id> "中文名"` | 从 `dodge` 生成可跑的新游戏骨架、DESIGN/REVIEW 模板 |
 | `npm run analyze -- <id> <URL>` | 建 `analysis/`，生成 craft-anything 调用和复核包骨架；加 `--run` 直接抓页面 |
+| `npm run analyze -- <id> --mini-game "名称"` | 微信小游戏：只建目录和 ANALYSIS/REVIEW 骨架，采集靠截图 + 试玩 |
+| `powershell -File tools/scripts/win-shot.ps1 -List` | 列出可截图窗口；加 `-Title`/`-Process` 和 `-Out` 截微信小游戏窗口 |
 | `npm run check:game -- <id>` | 单款游戏 G0–G4 检查，默认按发布候选标准 |
 | `npm run check:game -- <id> --gate G5 --local` | 加上构建产物、本地分析和 smoke 报告检查 |
 | `npm run smoke -- <id> --build` | 重新构建后跑桌面 1280×720、手机竖屏 390×844、横屏 844×390 并截图 |
