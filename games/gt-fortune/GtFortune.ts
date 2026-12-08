@@ -152,10 +152,10 @@ export class GtFortune implements GameModule {
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color(0x2a1a4a).convertSRGBToLinear() },
-        midColor: { value: new THREE.Color(0xc4506e).convertSRGBToLinear() },
-        botColor: { value: new THREE.Color(0xffb072).convertSRGBToLinear() },
-        sunColor: { value: new THREE.Color(0xffe2b8).convertSRGBToLinear() },
+        topColor: { value: new THREE.Color(0x7ec8f5).convertSRGBToLinear() },
+        midColor: { value: new THREE.Color(0xc9e9fb).convertSRGBToLinear() },
+        botColor: { value: new THREE.Color(0xffe4b8).convertSRGBToLinear() },
+        sunColor: { value: new THREE.Color(0xfff6d2).convertSRGBToLinear() },
         sunDir: { value: new THREE.Vector3(0.55, 0.42, -0.72).normalize() },
       },
       vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -171,7 +171,7 @@ export class GtFortune implements GameModule {
     const target = pmrem.fromScene(envScene, 0.03);
     this.envTexture = target.texture;
     this.scene.environment = this.envTexture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.8;
     pmrem.dispose();
     skyGeometry.dispose();
     skyMaterial.dispose();

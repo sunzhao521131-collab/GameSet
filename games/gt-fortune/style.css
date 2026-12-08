@@ -15,6 +15,22 @@
   display: none !important;
 }
 
+/* 晴朗浅色天空下，顶部文字改用深蓝 + 白色描边保证可读 */
+.gs-topbar .gs-title {
+  color: #274257;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.gt-level b,
+.gt-level span {
+  color: #274257;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.gt-level span {
+  color: #4a6a7e;
+}
+
 .gt-ui button {
   font-family: inherit;
 }
