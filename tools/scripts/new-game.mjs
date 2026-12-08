@@ -102,7 +102,7 @@ function main() {
     .replaceAll('<游戏中文名>', name)
     .replaceAll('<id>', id)
     .replace('- 参考的原版：', '- 参考的原版：（待填）')
-    .replace('- 原版链接与访问日期：', `- 原版链接与访问日期：（待填，访问日期 ${today()}）`);
+    .replace('- 原版来源（链接，或小游戏名称 + 搜索入口）与访问日期：', `- 原版来源（链接，或小游戏名称 + 搜索入口）与访问日期：（待填，访问日期 ${today()}）`);
   add(join(target, 'DESIGN.md'), designTemplate);
 
   const reviewTemplate = readFileSync(join(REPO_ROOT, 'docs', 'templates', 'REVIEW.md'), 'utf8')
@@ -123,7 +123,7 @@ function main() {
   for (const file of files) console.log(`  ${slash(file.path)}`);
   console.log(`
 下一步：
-1. 填 DESIGN.md 和 REVIEW.md，把原版链接、访问日期、截图索引补齐；
+1. 填 DESIGN.md 和 REVIEW.md，把原版来源（链接，或小游戏名称 + 搜索入口）、访问日期、截图索引补齐；
 2. npm run check:game -- ${id} --gate G2
 3. npm run dev，打开 /games/${id}/ 跑通开始 → 一局 → 结算 → 重开；
 4. npm run smoke -- ${id}，桌面和手机截图会写到 games/${id}/analysis/smoke/。`);

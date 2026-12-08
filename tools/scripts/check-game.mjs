@@ -142,12 +142,13 @@ export function checkGame(id, options = {}) {
   // ---------- G1：分析与复核包 ----------
   const reviewFile = join(gameDir, 'REVIEW.md');
   if (!isFile(reviewFile)) {
-    fail('G1', '缺少 REVIEW.md（原版链接、日期、截图索引）');
+    fail('G1', '缺少 REVIEW.md（原版来源、日期、截图索引）');
   } else {
     const review = readText(reviewFile);
     if (/<id>|<游戏中文名>/.test(review)) fail('G1', 'REVIEW.md 还有模板占位符没替换');
     if (/https?:\/\//.test(review)) pass('G1', 'REVIEW.md 有原版链接');
-    else fail('G1', 'REVIEW.md 没有原版链接');
+    else if (hasMiniGameEntry(review)) pass('G1', 'REVIEW.md 记录了微信小游戏名称 / 入口');
+    else fail('G1', 'REVIEW.md 没有原版链接，也没有微信小游戏名称 / 入口');
     if (DATE_WORDS.test(review)) pass('G1', 'REVIEW.md 有访问日期');
     else fail('G1', 'REVIEW.md 没有访问日期');
     if (review.includes('analysis/') && review.includes('截图')) pass('G1', 'REVIEW.md 有截图索引');
@@ -166,8 +167,9 @@ export function checkGame(id, options = {}) {
 
   function checkAnalysis(file) {
     const text = readText(file);
-    if (/https?:\/\//.test(text) && DATE_WORDS.test(text)) pass('G1', '本地 ANALYSIS.md 有链接和日期');
-    else warn('G1', 'analysis/ANALYSIS.md 缺原版链接或访问日期');
+    const hasSource = /https?:\/\//.test(text) || hasMiniGameEntry(text);
+    if (hasSource && DATE_WORDS.test(text)) pass('G1', '本地 ANALYSIS.md 有来源和日期');
+    else warn('G1', 'analysis/ANALYSIS.md 缺原版来源或访问日期');
   }
 
   // ---------- G2：DESIGN.md ----------
@@ -298,6 +300,21 @@ function walkDirs(dir) {
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
+}
+
+/**
+ * 微信小游戏没有网页链接：要求某一行的标签带「小游戏 + 入口/名称/搜索」，并且冒号后有内容。
+ * 模板里未填写的占位行冒号后为空，不算通过。
+ */
+function hasMiniGameEntry(text) {
+  return text
+    .split(/\r?\n/)
+    .some(
+      (line) =>
+        /小游戏/.test(line) &&
+        /(入口|名称|搜索)/.test(line) &&
+        /[：:]\s*\S/.test(line),
+    );
 }
 
 function finish(id, gate, results) {

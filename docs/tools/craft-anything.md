@@ -2,6 +2,8 @@
 
 craft-anything 用于在**净室模式**下看原版「访客能看到什么」：页面结构、可见文本、布局、截图、页面状态。它不读取原版游戏内部代码和资源，也不能替代手动试玩。
 
+> **只适用于有网页链接的原版。** 微信小游戏没有 URL，craft-anything 打不开，改用 [微信小游戏分析](wechat-minigame.md)：微信窗口截图 + 手机真机试玩。它的 `native_window_capture` 只能自己启动一个程序、截一张再关掉，接管不了已经在运行的微信小游戏窗口；窗口截图用 `tools/scripts/win-shot.ps1`（Windows）。
+
 - 上游：<https://github.com/storytold/craft-anything>
 - 本地 CLI：`tools/craft-anything-cli/craft-anything-cli.exe`
 - 驱动脚本：`tools/scripts/ca-mcp-run.mjs`

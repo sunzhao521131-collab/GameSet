@@ -31,6 +31,7 @@ npm run dev
 | `npm run smoke -- <id> --build` | 重新构建后跑桌面 + 手机竖屏/横屏 smoke 截图 |
 | `npm run new:game -- <id> "中文名"` | 从 `dodge` 生成新游戏骨架和文档模板 |
 | `npm run analyze -- <id> <URL>` | 建分析目录、craft-anything 调用和复核包骨架 |
+| `npm run analyze -- <id> --mini-game "名称"` | 微信小游戏：只建分析目录和文档骨架（截图 + 试玩） |
 | `npm run handoff -- <id>` | 写会话交接 `analysis/SESSION.md` |
 | `npm run release -- --site-repo <仓库名> <id>` | 按子路径构建 + 审计产物，不 push |
 | `npm run status` | 查看所有游戏的门禁和状态；`--write` 更新状态板 |
@@ -64,7 +65,7 @@ npm run dev
 
 ## 新增一个游戏
 
-完整的「用 craft-anything 分析原版 → 写策划实施方案 → 用 Forma / Earshot 制作 → 验证 → 发布可玩版本」流程见 [docs/game-development-workflow.md](docs/game-development-workflow.md)。下面只是最少的接入步骤。
+完整的「分析原版（网页抓取 / 微信小游戏截图 + 试玩）→ 写策划实施方案 → 用 Forma / Earshot 制作 → 验证 → 发布可玩版本」流程见 [docs/game-development-workflow.md](docs/game-development-workflow.md)。下面只是最少的接入步骤。
 
 同时开多个会话开发不同游戏时，按文档里的「并行开发」一节隔离工作区，避免互相覆盖。
 

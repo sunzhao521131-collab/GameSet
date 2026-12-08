@@ -32,7 +32,7 @@ npm run smoke -- <id> --build
 | 门禁 | 自动检查 |
 | --- | --- |
 | G0 准备 | 目录、`game.json` 可解析、`title`/`description`、`id` 命名、`order` 冲突、`index.html` 的 `#app`/`lang`/`./main.ts`、`main.ts` 调用 `mountGame`（或 `game.json` 声明 `shell: "custom"`）、缩略图存在且接近 16:9 |
-| G1 分析 | `REVIEW.md` 有原版链接、访问日期、截图索引；`--local` 时还要求 `analysis/ANALYSIS.md` 有链接和日期 |
+| G1 分析 | `REVIEW.md` 有原版来源（网页链接，或「微信小游戏」+ 名称/搜索入口）、访问日期、截图索引；`--local` 时还要求 `analysis/ANALYSIS.md` 有来源和日期 |
 | G2 策划 | `DESIGN.md` 有原版、核心循环/规则、手机、验收、资产、非目标、数值；没有模板占位符 |
 | G3 切片 | 游戏代码有 `update()`；有 `onStart()` 只警告；自定义外壳则检查 `startGame()` / `new Game()` 重置入口 |
 | G4 内容 | `controls` 含手机操作、`viewport-fit=cover`、触屏/指针输入、safe-area、音频文件存在、循环音格式与 Safari 兜底、GLB 合法且不过大、资源路径不以 `/` 开头 |
@@ -137,12 +137,29 @@ npm run new:game -- <id> "中文名" --dry-run
 npm run new:game -- <id> "中文名"
 npm run analyze -- <id> "https://原版页面"
 npm run analyze -- <id> "https://原版页面" --run
+npm run analyze -- <id> --mini-game "小游戏名称"
 ```
 
 - `new:game` 从 `games/dodge` 复制一个可跑骨架，生成 `game.json`、`DESIGN.md`、`REVIEW.md`；不覆盖已有目录。
 - `analyze` 建 `analysis/` 目录和 01/02/03 调用 JSON，填好 `ANALYSIS.md` / `REVIEW.md` 的链接和日期。
 - `--run` 需要 `tools/craft-anything-cli/craft-anything-cli.exe`，会直接跑抓取并导出截图；输出目录已存在时会拒绝，先删旧目录。
+- `--mini-game` 用于微信小游戏：只建目录和 `ANALYSIS.md` / `REVIEW.md` 骨架，填来源类型、名称和日期，不生成 craft-anything 调用，也不能和 `--run` 一起用。`REVIEW.md` 已存在时保留原文件，要重新生成加 `--force`。采集方式见 [微信小游戏分析](wechat-minigame.md)。
 - 分析产物在 `games/<id>/analysis/`，不进仓库、不进构建。
+
+微信小游戏没有网页，截图用 `tools/scripts/win-shot.ps1`（Windows，需要已登录的桌面会话）：
+
+```powershell
+# 看有哪些窗口可截（进程名 + 标题 + 尺寸）
+powershell -NoProfile -File tools/scripts/win-shot.ps1 -List
+
+# 按标题或进程截一张，父目录不存在会自动建
+powershell -NoProfile -File tools/scripts/win-shot.ps1 -Title "微信小游戏" -Out games/<id>/analysis/playtest/01-start.png
+powershell -NoProfile -File tools/scripts/win-shot.ps1 -Process WeChatAppEx -Out games/<id>/analysis/playtest/02-play.png
+```
+
+- 默认把窗口提到前台再截屏；`-PrintWindow` 不抢焦点，但 GPU 窗口可能全黑；`-FullScreen` 截整块屏幕。
+- 脚本只负责截当前画面，不会操作游戏；开始/失败/结算这些状态要自己玩到再截。
+- craft-anything 的 `native_window_capture` 会自己启动程序再截图，接管不了已运行的微信小游戏窗口，所以不用于这条线。
 
 ## 交接与状态
 
