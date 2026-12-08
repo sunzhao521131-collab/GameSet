@@ -271,22 +271,11 @@ export class Player {
     else if (this.vx > target) this.vx = Math.max(target, this.vx - accel);
     if (Math.abs(cmd.moveX) < 0.05) this.vx *= this.onGround ? 0.72 : 0.94;
 
-    // 喷气 / 下落
-    const wantJet = cmd.up && this.fuel > 0 && this.fuelLock <= 0;
-    this.jetting = wantJet;
-    if (wantJet) {
-      this.vy += RULES.jetAccel * dt;
-      this.vy = Math.min(RULES.jetMaxRise, this.vy);
-      this.fuel = Math.max(0, this.fuel - dt);
-      if (this.fuel <= 0) this.fuelLock = RULES.fuelIgniteLock;
-    } else {
-      this.vy -= RULES.gravity * dt;
-      if (this.vy < -RULES.maxFall) this.vy = -RULES.maxFall;
-    }
-    if (this.onGround) {
-      this.fuel = Math.min(this.fuelMax, this.fuel + (dt / (RULES.fuelRefill * this.refillMul)) * this.fuelMax);
-      if (cmd.down) this.vy = Math.min(this.vy, -6);
-    }
+    // 漂浮：没有重力，上下直接由输入控制，松手就悬停
+    const vTarget = cmd.up ? RULES.floatSpeed : cmd.down ? -RULES.floatSpeed : 0;
+    this.vy += (vTarget - this.vy) * Math.min(1, dt * 7);
+    this.jetting = cmd.up;
+    if (Math.abs(this.vy) < 0.05) this.vy = 0;
 
     this.moveAxis(dt);
 

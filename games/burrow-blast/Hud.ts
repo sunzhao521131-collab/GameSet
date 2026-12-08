@@ -88,6 +88,7 @@ export class Hud {
     this.weaponName = el('span', 'bb-weapon-name', this.weaponWrap);
     this.weaponAmmo = el('span', 'bb-weapon-ammo', this.weaponWrap);
 
+    this.fuelWrap.hidden = true;
     this.comboNode = el('div', 'bb-combo', this.layer);
     this.toastNode = el('div', 'bb-toast', this.layer);
     this.hint = el('div', 'bb-hint', this.layer);

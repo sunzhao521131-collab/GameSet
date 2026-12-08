@@ -71,42 +71,36 @@ export class Cave {
       }
     }
 
-    // 主通道：一条左右贯通的波浪形管道。半径压小，岩体才连成一片
-    let cy = H * 0.5;
+    // 一条开阔的横向大洞：上下边界随机起伏，中间基本是空的（原版就是这种简洁地图）
+    const topBase = H * 0.72;
+    const bottomBase = H * 0.3;
+    let wobble = 0;
     for (let x = 2; x < W - 2; x += 1) {
-      cy += Math.sin(x * 0.085) * 0.45 + (rng() - 0.5) * 0.4;
-      cy = Math.max(7, Math.min(H - 8, cy));
-      const radius = 3.1 + Math.sin(x * 0.071 + 1.3) * 0.7;
-      this.carveCircle(x, cy, radius);
+      wobble += (rng() - 0.5) * 0.6;
+      wobble = Math.max(-2.2, Math.min(2.2, wobble));
+      const top = Math.min(H - 5, topBase + wobble + Math.sin(x * 0.05) * 1.6);
+      const bottom = Math.max(4, bottomBase + wobble * 0.6 + Math.sin(x * 0.043 + 2) * 1.4);
+      for (let y = Math.floor(bottom); y <= Math.floor(top); y += 1) {
+        if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
+        this.cells[y * W + x] = EMPTY;
+      }
     }
 
-    // 三个大空腔：给喷气和钻头蠕虫留竖直空间
-    const chambers = 3;
-    for (let i = 0; i < chambers; i += 1) {
-      const cx = 14 + ((W - 28) * (i + 0.5)) / chambers + (rng() - 0.5) * 5;
-      const yy = 9 + rng() * (H - 18);
-      this.carveEllipse(cx, yy, 4.2 + rng() * 1.6, 3.6 + rng() * 1.4);
-    }
-
-    // 一两条竖井，方便从上层绕到下层
-    const shafts = 1 + Math.floor(rng() * 2);
-    for (let i = 0; i < shafts; i += 1) {
-      const sx = 12 + rng() * (W - 24);
-      this.carveEllipse(sx, H * 0.5, 1.1 + rng() * 0.7, H * 0.34);
-    }
-
-    // 把贴着空腔的直角岩块随手啃掉一部分，边界不再是楼梯
-    for (let pass = 0; pass < 2; pass += 1) {
-      for (let y = 3; y < H - 3; y += 1) {
-        for (let x = 3; x < W - 3; x += 1) {
-          const index = y * W + x;
-          if (this.cells[index] === EMPTY || this.cells[index] === BEDROCK || this.cells[index] === LAVA) continue;
-          let air = 0;
-          if (!this.isSolidCell(x - 1, y)) air += 1;
-          if (!this.isSolidCell(x + 1, y)) air += 1;
-          if (!this.isSolidCell(x, y - 1)) air += 1;
-          if (!this.isSolidCell(x, y + 1)) air += 1;
-          if (air >= 2 && rng() < 0.26) this.cells[index] = EMPTY;
+    // 洞里只留少量浮岩当掩体，不再做迷宫
+    const islands = 5 + Math.floor(rng() * 3);
+    for (let i = 0; i < islands; i += 1) {
+      const cx = 12 + rng() * (W - 24);
+      const cy = bottomBase + 1 + rng() * (topBase - bottomBase - 3);
+      const rx = 1.5 + rng() * 2.2;
+      const ry = 0.8 + rng() * 1.1;
+      const x0 = Math.floor(cx - rx);
+      const x1 = Math.ceil(cx + rx);
+      const y0 = Math.floor(cy - ry);
+      const y1 = Math.ceil(cy + ry);
+      for (let y = y0; y <= y1; y += 1) {
+        for (let x = x0; x <= x1; x += 1) {
+          if (x < 3 || y < 3 || x >= W - 3 || y >= H - 3) continue;
+          if (Math.abs(x - cx) <= rx && Math.abs(y - cy) <= ry) this.cells[y * W + x] = STONE;
         }
       }
     }
@@ -125,7 +119,7 @@ export class Cave {
 
     // 深层铺岩浆：只填低处、底下是岩、上面是空的格子
     if (layer >= RULES.lavaFromLayer) {
-      for (let y = 2; y < Math.floor(H * 0.45); y += 1) {
+      for (let y = 2; y < Math.floor(H * 0.22); y += 1) {
         for (let x = 2; x < W - 2; x += 1) {
           const index = y * W + x;
           if (this.cells[index] !== EMPTY) continue;
@@ -142,37 +136,6 @@ export class Cave {
     }
 
     this.rebuildInstances();
-  }
-
-  private carveCircle(cx: number, cy: number, radius: number): void {
-    const r2 = radius * radius;
-    const x0 = Math.floor(cx - radius);
-    const x1 = Math.ceil(cx + radius);
-    const y0 = Math.floor(cy - radius);
-    const y1 = Math.ceil(cy + radius);
-    for (let y = y0; y <= y1; y += 1) {
-      for (let x = x0; x <= x1; x += 1) {
-        if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
-        const dx = x + 0.5 - cx;
-        const dy = y + 0.5 - cy;
-        if (dx * dx + dy * dy <= r2) this.cells[y * W + x] = EMPTY;
-      }
-    }
-  }
-
-  private carveEllipse(cx: number, cy: number, rx: number, ry: number): void {
-    const x0 = Math.floor(cx - rx);
-    const x1 = Math.ceil(cx + rx);
-    const y0 = Math.floor(cy - ry);
-    const y1 = Math.ceil(cy + ry);
-    for (let y = y0; y <= y1; y += 1) {
-      for (let x = x0; x <= x1; x += 1) {
-        if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
-        const dx = (x + 0.5 - cx) / rx;
-        const dy = (y + 0.5 - cy) / ry;
-        if (dx * dx + dy * dy <= 1) this.cells[y * W + x] = EMPTY;
-      }
-    }
   }
 
   private rebuildInstances(): void {
