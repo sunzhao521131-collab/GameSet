@@ -887,7 +887,8 @@ export class WaterSlide implements GameModule {
     // 已经滑过的区跳掉（抄近道落到下一圈以后会一次跳过好几个）
     while (racer.planZone < zones.length && racer.s >= zones[racer.planZone].to) racer.planZone++;
     const zone = zones[racer.planZone];
-    if (zone && racer.s >= zone.from - 90) {
+    // 手里还有没执行完的计划时不要换下一个区：区挨得近时会把当前计划直接顶掉，AI 就永远不起飞了
+    if (zone && !racer.plan && racer.s >= zone.from - 90) {
       racer.planZone++;
       if (Math.random() < racer.skill) {
         // 在区的中段起飞：那里不转向也一定落到下一圈（离线模拟验证过）
@@ -1200,8 +1201,9 @@ export class WaterSlide implements GameModule {
     fly.forward.y = 0;
     fly.forward.normalize();
     fly.up.lerp(this.worldUp, 1 - Math.exp(-dt * 4)).normalize();
-    this.goalPosition.copy(focus).addScaledVector(fly.forward, portrait ? -15 : -17);
-    this.goalPosition.y = focus.y + (portrait ? 6.5 : 7.5);
+    // 比贴地机位更高更远：飞出外沿、贴着下一个沿口往回拉时，能从上面看过去，不被近处的沿口挡住
+    this.goalPosition.copy(focus).addScaledVector(fly.forward, portrait ? -16 : -18);
+    this.goalPosition.y = focus.y + (portrait ? 8.2 : 9.4);
     fly.position.lerp(this.goalPosition, 1 - Math.exp(-dt * 6));
     // 竖直方向跟得更紧，下坠时选手不会跑出画面
     fly.position.y += (this.goalPosition.y - fly.position.y) * (1 - Math.exp(-dt * 4));
@@ -1263,11 +1265,13 @@ export class WaterSlide implements GameModule {
         this.airHint.textContent = '落不回滑道了…';
       } else {
         this.airHint.dataset.tone = 'warn';
-        this.airHint.textContent = `${player.target.nearLat >= 0 ? '←' : '→'} 往滑道方向${action}！`;
+        // nearLat 是「人在滑道中心线的哪一侧」：人在左侧（>0）就要往右拉，人在右侧就要往左拉
+        this.airHint.textContent = `${player.target.nearLat >= 0 ? '→' : '←'} 往滑道方向${action}！`;
       }
       return;
     }
-    const preferLeft = left > right || (left === right && player.target.nearLat >= 0);
+    // 两边落得一样好时，往滑道中心线那一侧拉：人在左侧就拉右，人在右侧就拉左
+    const preferLeft = left > right || (left === right && player.target.nearLat < 0);
     const outcome = preferLeft ? left : right;
     const name = preferLeft ? '左' : '右';
     this.airHint.dataset.tone = 'warn';

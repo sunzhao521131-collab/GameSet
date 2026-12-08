@@ -312,7 +312,7 @@
   }
 
   .ws-callout {
-    font-size: 40px;
+    /* 字号交给上面的 clamp(30px, 8.2vw, 58px)：390 宽的竖屏长句子才不会裁边 */
     -webkit-text-stroke-width: 5px;
   }
 

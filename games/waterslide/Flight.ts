@@ -8,7 +8,7 @@ import { RIM_HEIGHT, RIM_SLOPE, RIM_X, surfaceHeight } from './Profile';
 /** 空中重力（m/s²），比真实值略小，飞起来更飘、更容易调整 */
 export const AIR_GRAVITY = 10;
 /** 空中满舵的向心加速度（m/s²）：26 m/s 时大约每秒转 29° */
-export const AIR_STEER = 13;
+export const AIR_STEER = 16;
 /** 从沿口起飞的水平速度：固定，和起跳前的冲刺、AI 的节奏都无关 */
 export const RIM_LAUNCH_SPEED = 26;
 /** 冲上沿口时的向上弹跳：按 5 m/s 的横向速度沿 60° 沿口转成向上（约 4.3 m/s），也是固定的 */
@@ -18,7 +18,7 @@ const RIM_OUTWARD = 0.4;
 /** 落点离沿口至少这么远（米），浮圈才不会半个身子悬在沿口外 */
 const LANDING_MARGIN = 0.6;
 /** 擦沿容差（米）：落到沿口外面这么多以内也算接住，落地后拉回到沿口里面 */
-const CATCH_ASSIST = 2;
+const CATCH_ASSIST = 1;
 /** 起飞后头这么多米（18 米）不开擦沿容差：那时人还贴着起飞的沿口，不然轻轻一蹭就算落回 */
 const ASSIST_CLEARANCE = 36;
 /** 最短腾空时间，起跳头几帧不判落地 */
