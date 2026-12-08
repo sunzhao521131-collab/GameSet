@@ -59,6 +59,14 @@ interface PartyMember {
   gearSkill: number;
 }
 
+interface ResourceNode {
+  readonly kind: 'wood' | 'stone';
+  readonly group: THREE.Group;
+  charges: number;
+  gatherTimer: number;
+  respawn: number;
+}
+
 interface Enemy {
   readonly kind: 'enemy';
   readonly type: EnemyType;
@@ -121,6 +129,7 @@ export class GraveTrials implements GameModule {
   private readonly projectiles: Projectile[] = [];
   private readonly zoneGroup = new THREE.Group();
   private readonly zoneDisposables: { dispose(): void }[] = [];
+  private readonly resourceNodes: ResourceNode[] = [];
   private readonly effects: Effect[] = [];
   private readonly disposables: { dispose(): void }[] = [];
   private readonly templates = new Map<EnemyType, THREE.Group>();
@@ -132,6 +141,7 @@ export class GraveTrials implements GameModule {
   private readonly objectiveText = el('div', 'gt-line');
   private readonly skillText = el('div', 'gt-line gt-skill');
   private readonly gearText = el('div', 'gt-line gt-gear');
+  private readonly resourceText = el('div', 'gt-line gt-resource');
   private readonly statusText = el('div', 'gt-line gt-status');
   private readonly bossWrap = el('div', 'gt-boss');
   private readonly bossFill = el('i', 'gt-boss-fill');
@@ -241,6 +251,7 @@ export class GraveTrials implements GameModule {
 
     this.clearDynamic();
     this.buildZone(this.runZone);
+    this.spawnAllNestEnemies();
     this.resetParty();
     this.bossWrap.hidden = true;
     this.setControlsVisible(true);
@@ -261,7 +272,7 @@ export class GraveTrials implements GameModule {
     if (this.active) this.moveActive(dt);
     this.updateParty(dt);
     this.updateEnemies(dt);
-    this.updateNests();
+    this.updateResources(dt);
     this.updateProjectiles(dt);
     this.updateEffects(dt);
     this.updateCamera(dt);
@@ -316,6 +327,7 @@ export class GraveTrials implements GameModule {
     this.hudRoot.append(
       hpRow,
       this.levelText,
+      this.resourceText,
       this.objectiveText,
       this.skillText,
       this.gearText,
@@ -542,6 +554,343 @@ export class GraveTrials implements GameModule {
     this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, -4.4, 1.4, -20.3);
     this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, 4.4, 1.4, -20.3);
     this.gateBarrier = this.addBox(7.6, 2.3, 0.34, zoneIndex === 4 ? 0xb33939 : 0x8f3544, 0, 1.15, -20.3);
+
+    this.buildResourceNodes(zone);
+    this.buildRefinements(zone, zoneIndex);
+  }
+
+  /** 可采集资源：木头堆与石块堆，靠近自动采集，耗尽后一段时间刷新。 */
+  private buildResourceNodes(zone: ZoneDef): void {
+    this.resourceNodes.length = 0;
+    const woodSpots: [number, number][] = [
+      [-19, 16],
+      [12, 18],
+      [19, -10],
+      [-12, -18],
+      [8, -18],
+      [-20, -12],
+    ];
+    const stoneSpots: [number, number][] = [
+      [20, 4],
+      [-20, 8],
+      [-16, -8],
+      [14, -16],
+      [-6, -20],
+      [16, 12],
+    ];
+    for (const [x, z] of woodSpots) this.addWoodNode(x, z, zone);
+    for (const [x, z] of stoneSpots) this.addStoneNode(x, z, zone);
+  }
+
+  /** 场景精致化：路灯、灌木、花草、水井、木箱、熔岩裂缝等细节。 */
+  private buildRefinements(zone: ZoneDef, zoneIndex: number): void {
+    // 主干道旁的路灯：发光灯罩 + 暖光
+    for (const [x, z] of [
+      [2.9, 14],
+      [-2.9, 5],
+      [2.9, -5],
+      [-2.9, -14],
+    ] as const) {
+      this.addLamp(x, z, zone.accent);
+    }
+
+    // 灌木与花草点缀草地
+    for (const [x, z] of [
+      [-9, 12],
+      [7, 9],
+      [12, -4],
+      [-13, 2],
+      [4, -12],
+      [-6, -9],
+      [18, 16],
+      [-18, -16],
+    ] as const) {
+      this.addBush(x, z);
+    }
+    const flowerColors = [0xf2b6c6, 0xf2e2a0, 0xb6d9f2];
+    for (const [x, z, color] of [
+      [-5, 16, 0],
+      [9, 14, 1],
+      [-15, 10, 2],
+      [14, 8, 0],
+      [-11, -13, 1],
+      [6, -8, 2],
+      [-19, 0, 0],
+      [20, -4, 1],
+    ] as const) {
+      this.addFlowers(x, z, flowerColors[color]);
+    }
+
+    if (zoneIndex === 0) {
+      // 墓园：石十字架 + 水井
+      this.addCross(-9, -9.5);
+      this.addCross(7.5, -11);
+      this.addCross(10.5, 12.5);
+      this.addWell(9, 17);
+    } else if (zoneIndex === 1) {
+      // 营地：木箱与木桶
+      this.addCrate(13.1, 12.6, 0.3);
+      this.addCrate(14.9, 13.3, -0.2);
+      this.addBarrel(12.2, 14.8);
+    } else if (zoneIndex === 2) {
+      // 峡谷：石拱门
+      this.addBox(0.9, 3.6, 0.9, zone.prop, -2.4, 1.8, -14.5);
+      this.addBox(0.9, 3.6, 0.9, zone.prop, 2.4, 1.8, -14.5);
+      this.addBox(5.6, 0.8, 1.1, zone.prop, 0, 3.9, -14.5);
+    } else if (zoneIndex === 3) {
+      // 祭坛：冰砖矮墙
+      for (const [x, z] of [
+        [-8, 8],
+        [-6.6, 8.3],
+        [8, -10],
+        [9.3, -10.3],
+        [-12, -12],
+      ] as const) {
+        this.addBox(1.4, 0.7, 0.7, 0xa9cfe0, x, 0.35, z, 0.2);
+      }
+    } else {
+      // 堡垒：地面熔岩裂缝
+      for (const [x, z, w] of [
+        [-8, 4, 3.2],
+        [10, -6, 4.1],
+        [-14, -6, 2.6],
+        [4, 14, 3.4],
+        [16, 16, 2.8],
+      ] as const) {
+        this.addBox(w, 0.05, 0.5, zone.accent, x, 0.045, z, x * 0.3);
+      }
+    }
+  }
+
+  private addLamp(x: number, z: number, accent: number): void {
+    const postGeometry = new THREE.CylinderGeometry(0.07, 0.1, 2.1, 6);
+    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 0.85 });
+    const post = new THREE.Mesh(postGeometry, postMaterial);
+    post.position.set(x, 1.05, z);
+    post.castShadow = true;
+    this.zoneGroup.add(post);
+
+    const capGeometry = new THREE.ConeGeometry(0.26, 0.3, 6);
+    const capMaterial = new THREE.MeshStandardMaterial({ color: 0x35291d, roughness: 0.8 });
+    const cap = new THREE.Mesh(capGeometry, capMaterial);
+    cap.position.set(x, 2.2, z);
+    this.zoneGroup.add(cap);
+
+    const bulbGeometry = new THREE.SphereGeometry(0.14, 8, 6);
+    const bulbMaterial = new THREE.MeshStandardMaterial({
+      color: accent,
+      emissive: 0xffdf9e,
+      emissiveIntensity: 1.6,
+      roughness: 0.3,
+    });
+    const bulb = new THREE.Mesh(bulbGeometry, bulbMaterial);
+    bulb.position.set(x, 1.95, z);
+    this.zoneGroup.add(bulb);
+    this.zoneDisposables.push(postGeometry, postMaterial, capGeometry, capMaterial, bulbGeometry, bulbMaterial);
+  }
+
+  private addBush(x: number, z: number): void {
+    const geometry = new THREE.SphereGeometry(0.4, 8, 6);
+    const material = new THREE.MeshStandardMaterial({ color: 0x3d7a4e, roughness: 0.9 });
+    const a = new THREE.Mesh(geometry, material);
+    a.position.set(x, 0.3, z);
+    a.castShadow = true;
+    this.zoneGroup.add(a);
+    const b = new THREE.Mesh(geometry, material);
+    b.position.set(x + 0.45, 0.24, z + 0.2);
+    b.scale.setScalar(0.7);
+    this.zoneGroup.add(b);
+    const c = new THREE.Mesh(geometry, material);
+    c.position.set(x - 0.35, 0.22, z + 0.3);
+    c.scale.setScalar(0.6);
+    this.zoneGroup.add(c);
+    this.zoneDisposables.push(geometry, material);
+  }
+
+  private addFlowers(x: number, z: number, color: number): void {
+    const stemGeometry = new THREE.ConeGeometry(0.06, 0.3, 4);
+    const stemMaterial = new THREE.MeshStandardMaterial({ color: 0x4f8a56, roughness: 0.9 });
+    const petalMaterial = new THREE.MeshStandardMaterial({ color, roughness: 0.7, emissive: color, emissiveIntensity: 0.15 });
+    for (const [dx, dz] of [
+      [0, 0],
+      [0.5, 0.3],
+      [-0.4, 0.4],
+      [0.2, -0.4],
+    ] as const) {
+      const stem = new THREE.Mesh(stemGeometry, stemMaterial);
+      stem.position.set(x + dx, 0.15, z + dz);
+      this.zoneGroup.add(stem);
+      const petal = new THREE.Mesh(stemGeometry, petalMaterial);
+      petal.scale.setScalar(0.55);
+      petal.position.set(x + dx, 0.34, z + dz);
+      this.zoneGroup.add(petal);
+    }
+    this.zoneDisposables.push(stemGeometry, stemMaterial, petalMaterial);
+  }
+
+  private addCross(x: number, z: number): void {
+    const geometry = new THREE.BoxGeometry(0.22, 1.5, 0.2);
+    const material = new THREE.MeshStandardMaterial({ color: 0xa9b2b6, roughness: 0.85 });
+    const vertical = new THREE.Mesh(geometry, material);
+    vertical.position.set(x, 0.75, z);
+    vertical.castShadow = true;
+    this.zoneGroup.add(vertical);
+    const horizontalGeometry = new THREE.BoxGeometry(0.7, 0.22, 0.2);
+    const horizontal = new THREE.Mesh(horizontalGeometry, material);
+    horizontal.position.set(x, 1.15, z);
+    this.zoneGroup.add(horizontal);
+    this.zoneDisposables.push(geometry, material, horizontalGeometry);
+  }
+
+  private addWell(x: number, z: number): void {
+    const wallGeometry = new THREE.CylinderGeometry(0.8, 0.9, 0.7, 10);
+    const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x8d8d84, roughness: 0.9 });
+    const wall = new THREE.Mesh(wallGeometry, wallMaterial);
+    wall.position.set(x, 0.35, z);
+    wall.castShadow = true;
+    this.zoneGroup.add(wall);
+    const roofGeometry = new THREE.ConeGeometry(1, 0.6, 8);
+    const roofMaterial = new THREE.MeshStandardMaterial({ color: 0x7d5b4a, roughness: 0.85 });
+    const roof = new THREE.Mesh(roofGeometry, roofMaterial);
+    roof.position.set(x, 1.7, z);
+    this.zoneGroup.add(roof);
+    const postGeometry = new THREE.BoxGeometry(0.1, 1.1, 0.1);
+    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 0.9 });
+    const postA = new THREE.Mesh(postGeometry, postMaterial);
+    postA.position.set(x - 0.7, 1.1, z);
+    this.zoneGroup.add(postA);
+    const postB = postA.clone();
+    postB.position.x = x + 0.7;
+    this.zoneGroup.add(postB);
+    this.zoneDisposables.push(wallGeometry, wallMaterial, roofGeometry, roofMaterial, postGeometry, postMaterial);
+  }
+
+  private addCrate(x: number, z: number, rotation: number): void {
+    const geometry = new THREE.BoxGeometry(0.8, 0.8, 0.8);
+    const material = new THREE.MeshStandardMaterial({ color: 0x8a6844, roughness: 0.9 });
+    const crate = new THREE.Mesh(geometry, material);
+    crate.position.set(x, 0.4, z);
+    crate.rotation.y = rotation;
+    crate.castShadow = true;
+    this.zoneGroup.add(crate);
+    this.zoneDisposables.push(geometry, material);
+  }
+
+  private addBarrel(x: number, z: number): void {
+    const geometry = new THREE.CylinderGeometry(0.38, 0.42, 0.9, 10);
+    const material = new THREE.MeshStandardMaterial({ color: 0x6f4f32, roughness: 0.9 });
+    const barrel = new THREE.Mesh(geometry, material);
+    barrel.position.set(x, 0.45, z);
+    barrel.castShadow = true;
+    this.zoneGroup.add(barrel);
+    this.zoneDisposables.push(geometry, material);
+  }
+
+  private addWoodNode(x: number, z: number, zone: ZoneDef): void {
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    const logGeometry = new THREE.CylinderGeometry(0.3, 0.3, 1.5, 8);
+    const logMaterial = new THREE.MeshStandardMaterial({ color: 0x7a5636, roughness: 0.9 });
+    const logA = new THREE.Mesh(logGeometry, logMaterial);
+    logA.rotation.z = Math.PI / 2;
+    logA.position.y = 0.3;
+    logA.castShadow = true;
+    group.add(logA);
+    const logB = logA.clone();
+    logB.position.y = 0.78;
+    logB.rotation.y = 0.4;
+    group.add(logB);
+    const logC = logA.clone();
+    logC.position.set(0.3, 0.55, 0.3);
+    group.add(logC);
+    const stumpGeometry = new THREE.CylinderGeometry(0.42, 0.5, 0.35, 8);
+    const stumpMaterial = new THREE.MeshStandardMaterial({
+      color: zone.prop,
+      roughness: 0.85,
+      emissive: zone.accent,
+      emissiveIntensity: 0.12,
+    });
+    const stump = new THREE.Mesh(stumpGeometry, stumpMaterial);
+    stump.position.set(-0.9, 0.18, 0.6);
+    group.add(stump);
+    this.zoneGroup.add(group);
+    this.zoneDisposables.push(logGeometry, logMaterial, stumpGeometry, stumpMaterial);
+    this.resourceNodes.push({ kind: 'wood', group, charges: 3, gatherTimer: 0, respawn: 0 });
+  }
+
+  private addStoneNode(x: number, z: number, zone: ZoneDef): void {
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    const rockGeometry = new THREE.DodecahedronGeometry(0.55, 0);
+    const rockMaterial = new THREE.MeshStandardMaterial({
+      color: zone.prop,
+      roughness: 0.95,
+      emissive: zone.accent,
+      emissiveIntensity: 0.08,
+    });
+    const rockA = new THREE.Mesh(rockGeometry, rockMaterial);
+    rockA.position.set(0, 0.4, 0);
+    rockA.castShadow = true;
+    group.add(rockA);
+    const rockB = new THREE.Mesh(rockGeometry, rockMaterial);
+    rockB.position.set(0.7, 0.3, 0.35);
+    rockB.scale.setScalar(0.7);
+    rockB.rotation.set(0.5, 0.8, 0.2);
+    group.add(rockB);
+    const rockC = new THREE.Mesh(rockGeometry, rockMaterial);
+    rockC.position.set(-0.6, 0.25, 0.5);
+    rockC.scale.setScalar(0.55);
+    rockC.rotation.set(-0.3, 1.2, 0.4);
+    group.add(rockC);
+    this.zoneGroup.add(group);
+    this.zoneDisposables.push(rockGeometry, rockMaterial);
+    this.resourceNodes.push({ kind: 'stone', group, charges: 3, gatherTimer: 0, respawn: 0 });
+  }
+
+  private updateResources(dt: number): void {
+    if (!this.active) return;
+    let changed = false;
+    for (const node of this.resourceNodes) {
+      if (node.respawn > 0) {
+        node.respawn -= dt;
+        if (node.respawn <= 0) {
+          node.charges = 3;
+          node.gatherTimer = 0;
+          node.group.visible = true;
+          node.group.scale.setScalar(1);
+        }
+        continue;
+      }
+
+      const distance = node.group.position.distanceTo(this.active.mesh.position);
+      if (distance < 2.4 && this.moving) {
+        node.gatherTimer += dt;
+        // 采集时轻微抖动反馈
+        node.group.rotation.y = Math.sin(this.time * 18) * 0.03;
+        if (node.gatherTimer >= 0.7) {
+          node.gatherTimer = 0;
+          node.charges -= 1;
+          changed = true;
+          if (node.kind === 'wood') this.progress.resources.wood += 1;
+          else this.progress.resources.stone += 1;
+          this.gainXp(2);
+          const label = node.kind === 'wood' ? '木头' : '石块';
+          const count = node.kind === 'wood' ? this.progress.resources.wood : this.progress.resources.stone;
+          this.setStatus(`采集 ${label} +1（共 ${count}）`, 1.2);
+          if (node.charges <= 0) {
+            node.respawn = 35;
+            node.group.visible = false;
+            node.group.rotation.y = 0;
+          } else {
+            node.group.scale.setScalar(0.62 + 0.38 * (node.charges / 3));
+          }
+        }
+      } else {
+        node.gatherTimer = 0;
+        node.group.rotation.y = 0;
+      }
+    }
+    if (changed) saveProgress(this.progress);
   }
 
   /** 松树或枯树。 */
@@ -1067,7 +1416,7 @@ export class GraveTrials implements GameModule {
     const dx = rightX * nx + forwardX * nz;
     const dz = rightZ * nx + forwardZ * nz;
     const directionLength = Math.hypot(dx, dz) || 1;
-    const step = 5.2 * dt;
+    const step = 6.8 * dt;
     const limit = ARENA_HALF - 0.5;
     member.mesh.position.x = THREE.MathUtils.clamp(
       member.mesh.position.x + (dx / directionLength) * step,
@@ -1166,11 +1515,10 @@ export class GraveTrials implements GameModule {
     }
   }
 
-  private updateNests(): void {
-    if (!this.active) return;
+  /** 开局即在场：每个巢穴的守卫直接布好，玩家远远就能看到。 */
+  private spawnAllNestEnemies(): void {
     for (const nest of this.nests) {
       if (nest.spawned || nest.cleared) continue;
-      if (nest.position.distanceTo(this.active.mesh.position) > 8) continue;
       nest.spawned = true;
       const spawns = [...(ZONES[this.runZone] ?? ZONES[0]).enemies];
       for (let index = 0; index < spawns.length; index++) {
@@ -1182,7 +1530,6 @@ export class GraveTrials implements GameModule {
         );
         this.spawnEnemy(spawns[index], position, nest);
       }
-      this.setStatus(`发现腐化巢穴 ${nest.index + 1}`, 2);
     }
   }
 
@@ -1652,6 +1999,7 @@ export class GraveTrials implements GameModule {
         ? EQUIP_SLOTS.map((slot) => itemById(loadout[slot])?.name).filter((name): name is string => Boolean(name))
         : [];
       this.gearText.textContent = gearNames.length ? `装备：${gearNames.join(' · ')}` : '装备：未穿戴';
+      this.resourceText.textContent = `资源：木头 ${this.progress.resources.wood} · 石块 ${this.progress.resources.stone}（靠近可采集）`;
       const available = this.members.filter((member) => member.unlocked && member.alive).length;
       const unlocked = this.members.filter((member) => member.unlocked).length;
       this.switchButton.textContent = `切换 ${available}/${unlocked}`;
@@ -1660,6 +2008,7 @@ export class GraveTrials implements GameModule {
       this.hpFill.style.width = '0%';
       this.hpText.textContent = '0 / 0';
       this.gearText.textContent = '';
+      this.resourceText.textContent = '';
       this.skillButton.disabled = true;
     }
 

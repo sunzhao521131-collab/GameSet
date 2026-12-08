@@ -66,6 +66,7 @@ export interface Progress {
   completed: boolean;
   inventory: string[];
   equipment: Partial<Record<CharacterId, EquipLoadout>>;
+  resources: { wood: number; stone: number };
 }
 
 export const SAVE_KEY = 'gameset:grave-trials:save';
@@ -399,6 +400,7 @@ export function defaultProgress(): Progress {
     completed: false,
     inventory: [],
     equipment: {},
+    resources: { wood: 0, stone: 0 },
   };
 }
 
@@ -441,6 +443,10 @@ export function loadProgress(): Progress {
       completed: raw.completed === true,
       inventory,
       equipment,
+      resources: {
+        wood: Number.isFinite(raw.resources?.wood) ? Math.max(0, Math.floor(raw.resources?.wood ?? 0)) : 0,
+        stone: Number.isFinite(raw.resources?.stone) ? Math.max(0, Math.floor(raw.resources?.stone ?? 0)) : 0,
+      },
     };
   } catch {
     return defaultProgress();
