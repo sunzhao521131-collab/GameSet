@@ -148,7 +148,9 @@ export class Cave {
         if (cell === EMPTY) continue;
         this.instanceOf[index] = this.used;
         this.dummy.position.set(x + 0.5, y + 0.5, 0);
-        this.dummy.rotation.set(0, 0, 0);
+        // 每块轻微歪一点，整面墙立刻不像瓷砖
+        const rot = (((x * 92837111) ^ (y * 689287499)) % 100) / 100;
+        this.dummy.rotation.set((rot - 0.5) * 0.09, (rot - 0.5) * 0.12, (rot - 0.5) * 0.07);
         const sizeHash = ((x * 374761393) ^ (y * 668265263)) % 100;
         this.dummy.scale.setScalar(0.95 + (Math.abs(sizeHash) / 100) * 0.06);
         this.dummy.updateMatrix();
@@ -170,7 +172,7 @@ export class Cave {
     const base = this.tint.setHex(cell === BEDROCK ? this.palette.rockDark : this.palette.rock);
     const hash = ((x * 73856093) ^ (y * 19349663)) % 1000;
     const jitter = 0.82 + (Math.abs(hash) / 1000) * 0.36;
-    const shade = exposed ? 1 : 0.72;
+    const shade = exposed ? 1 : 0.58;
     base.multiplyScalar(jitter * shade);
     return base;
   }

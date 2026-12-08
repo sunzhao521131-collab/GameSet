@@ -49,8 +49,20 @@ export class Bullets {
   readonly group = new THREE.Group();
   private readonly pool: Bullet[] = [];
   private readonly geometry = new THREE.SphereGeometry(1, 6, 5);
-  private readonly playerMaterial = new THREE.MeshBasicMaterial({ color: PLAYER_COLOR, toneMapped: false });
-  private readonly enemyMaterial = new THREE.MeshBasicMaterial({ color: ENEMY_COLOR, toneMapped: false });
+  private readonly playerMaterial = new THREE.MeshBasicMaterial({
+    color: PLAYER_COLOR,
+    toneMapped: false,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    opacity: 0.95,
+  });
+  private readonly enemyMaterial = new THREE.MeshBasicMaterial({
+    color: ENEMY_COLOR,
+    toneMapped: false,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    opacity: 0.95,
+  });
 
   constructor(size = 120) {
     for (let i = 0; i < size; i += 1) {
@@ -102,8 +114,13 @@ export class Bullets {
     bullet.mesh.material = friendly ? this.playerMaterial : this.enemyMaterial;
     bullet.mesh.visible = true;
     bullet.mesh.position.set(x, y, 1.15);
-    if (flat) bullet.mesh.scale.set(radius * 3.2, radius * 0.85, radius);
-    else bullet.mesh.scale.setScalar(radius);
+    if (flat) {
+      bullet.mesh.scale.set(radius * 3.2, radius * 0.85, radius);
+    } else {
+      // 顺速度方向拉长，看起来像一道光束而不是一颗豆子
+      bullet.mesh.scale.set(radius * 2.6, radius * 0.9, radius);
+      bullet.mesh.rotation.z = Math.atan2(dy, dx);
+    }
   }
 
   update(dt: number, world: BulletWorld): void {

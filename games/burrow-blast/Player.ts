@@ -121,7 +121,10 @@ export class Player {
     pack.position.set(-0.38, 0.16, -0.18);
     const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.16, 6), steel);
     nozzle.position.set(-0.38, -0.2, -0.18);
-    this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 6), new THREE.MeshBasicMaterial({ color: 0xffb45a, toneMapped: false }));
+    this.flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.22, 0.9, 7),
+      new THREE.MeshBasicMaterial({ color: 0xffc46a, toneMapped: false, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.92 }),
+    );
     this.flame.position.set(-0.38, -0.52, -0.18);
     this.flame.rotation.z = Math.PI;
     this.flame.visible = false;
@@ -383,8 +386,8 @@ export class Player {
     this.body.scale.set(1.12 * this.facing, 1.12, 1.12);
     this.flame.visible = thrusting;
     if (thrusting) {
-      const k = 0.7 + Math.sin(this.time * 40) * 0.25;
-      this.flame.scale.set(1, k, 1);
+      const k = 0.85 + Math.sin(this.time * 40) * 0.3;
+      this.flame.scale.set(1.1, k * 1.15, 1.1);
       this.flame.position.x = -0.38 * this.facing;
     }
     const tilt = Math.max(-0.7, Math.min(0.7, this.aimY * this.facing));

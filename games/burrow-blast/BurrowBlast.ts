@@ -52,6 +52,8 @@ export class BurrowBlast implements GameModule {
   private readonly touch: TouchControls;
   private readonly hud: Hud;
   private readonly backdrop: THREE.Mesh;
+  private readonly parallax: THREE.Group;
+  private readonly dust: THREE.Points;
   private readonly backdropCanvas: HTMLCanvasElement;
   private readonly backdropTexture: THREE.CanvasTexture;
   private readonly ambient: THREE.HemisphereLight;
@@ -118,6 +120,38 @@ export class BurrowBlast implements GameModule {
     this.backdrop.position.z = -12;
     this.backdrop.scale.set(180, 90, 1);
     this.scene.add(this.backdrop);
+
+    // 远景：两层深色岩影，跟着相机缓慢平移，洞里就不空
+    this.parallax = new THREE.Group();
+    for (const [z, w, h, tint] of [
+      [-9, 90, 34, 0x1a2334],
+      [-6, 70, 24, 0x222c42],
+    ] as [number, number, number, number][]) {
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.85, fog: false }),
+      );
+      plane.position.z = z;
+      this.parallax.add(plane);
+    }
+    this.scene.add(this.parallax);
+
+    // 空气尘埃：一层缓慢上飘的点，画面立刻不静
+    const dustCount = 160;
+    const positions = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i += 1) {
+      positions[i * 3] = Math.random() * RULES.caveWidth;
+      positions[i * 3 + 1] = Math.random() * RULES.caveHeight;
+      positions[i * 3 + 2] = -1 - Math.random() * 3;
+    }
+    const dustGeometry = new THREE.BufferGeometry();
+    dustGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.dust = new THREE.Points(
+      dustGeometry,
+      new THREE.PointsMaterial({ color: 0xffd9a0, size: 0.14, transparent: true, opacity: 0.45, depthWrite: false }),
+    );
+    this.dust.frustumCulled = false;
+    this.scene.add(this.dust);
 
     this.scene.add(this.cave.group, this.fx.group, this.bullets.group);
 
@@ -276,6 +310,7 @@ export class BurrowBlast implements GameModule {
   update(dt: number, _time: number): void {
     this.fx.update(dt);
     this.updateCamera(dt);
+    this.updateAtmosphere(dt);
     if (this.phase !== 'playing') return;
 
     this.hud.drawSticks(this.touch.left, this.touch.right);
@@ -977,6 +1012,20 @@ export class BurrowBlast implements GameModule {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.updateCamera(1);
+  }
+
+  private updateAtmosphere(dt: number): void {
+    this.parallax.position.x = this.camera.position.x * 0.7;
+    this.parallax.position.y = this.camera.position.y * 0.7;
+    const attr = this.dust.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const array = attr.array as Float32Array;
+    for (let i = 0; i < array.length; i += 3) {
+      array[i + 1] += dt * 0.35;
+      array[i] += dt * 0.12;
+      if (array[i + 1] > RULES.caveHeight) array[i + 1] = 0;
+      if (array[i] > RULES.caveWidth) array[i] = 0;
+    }
+    attr.needsUpdate = true;
   }
 
   private updateCamera(dt: number): void {
