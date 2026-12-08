@@ -31,6 +31,23 @@
   color: #4a6a7e;
 }
 
+body[data-gt-theme="neon"] .gs-topbar .gs-title,
+body[data-gt-theme="neon"] .gt-level b,
+body[data-gt-theme="neon"] .gt-level span {
+  color: #ffffff;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+}
+
+body[data-gt-theme="candy"] .gs-topbar .gs-title,
+body[data-gt-theme="candy"] .gt-level b {
+  color: #5a2a46;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+body[data-gt-theme="candy"] .gt-level span {
+  color: #7d4d68;
+}
+
 .gt-ui button {
   font-family: inherit;
 }
@@ -501,6 +518,77 @@
 
 .gt-btn:hover {
   filter: brightness(1.15);
+}
+
+.gt-maps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+  scrollbar-width: thin;
+}
+
+.gt-maps-label {
+  flex: 0 0 auto;
+  color: #ffd45c;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.gt-map {
+  flex: 1 0 132px;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gt-map b {
+  font-size: 13px;
+}
+
+.gt-map span {
+  color: #c5b8d6;
+  font-size: 10px;
+}
+
+.gt-map.gt-map-active {
+  border-color: #ffd45c;
+  background: rgba(255, 212, 92, 0.18);
+  opacity: 1;
+}
+
+.gt-map.gt-candy {
+  border-color: rgba(255, 158, 196, 0.5);
+}
+
+.gt-map.gt-neon {
+  border-color: rgba(124, 244, 255, 0.5);
+}
+
+@media (max-width: 520px) {
+  .gt-map {
+    flex-basis: 102px;
+    padding: 5px 8px;
+  }
+
+  .gt-map b {
+    font-size: 12px;
+  }
+
+  .gt-map span {
+    font-size: 9px;
+  }
 }
 
 .gt-cars {

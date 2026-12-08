@@ -13,6 +13,7 @@ import {
   formatCash,
   loadMeta,
   makeRunPlan,
+  mapById,
   nextUpgradeCost,
   prizeFor,
   roundMoney,
@@ -22,6 +23,7 @@ import {
   steerSpeed,
   trafficSpeed,
   type CarDef,
+  type MapId,
   type Meta,
   type RunPlan,
   type UpgradeKey,
@@ -66,7 +68,7 @@ export class GtFortune implements GameModule {
   readonly outro = 1.7;
 
   private readonly ctx: GameContext;
-  private readonly track: Track;
+  private track: Track;
   private readonly carFactory = new CarFactory();
   private readonly hud: Hud;
   private readonly sfx = new Sfx();
@@ -110,7 +112,7 @@ export class GtFortune implements GameModule {
     this.selectedCar = carById(this.meta.selected);
     this.evolvedCar = this.selectedCar;
 
-    this.track = new Track(this.scene);
+    this.track = new Track(this.scene, mapById(this.meta.map));
     this.scene.add(this.carHolder);
     this.buildEnvironment();
 
@@ -132,6 +134,7 @@ export class GtFortune implements GameModule {
 
     this.hud = new Hud(ctx.hud);
     this.hud.onPickCar = (id) => this.pickCar(id);
+    this.hud.onPickMap = (id) => this.pickMap(id);
     this.hud.onUpgrade = (key) => this.buyUpgrade(key);
     this.hud.onGo = () => this.startRun();
     this.hud.onSellPrize = () => this.resolvePrize(false);
@@ -302,6 +305,20 @@ export class GtFortune implements GameModule {
     this.showVisual(id);
     this.sfx.play('click');
     this.hud.showGarage(this.meta, this.ctx.best, this.selectedCar);
+  }
+
+  /** 车库里换地图：重建场景（只换视觉，不动路书和存档里的其它字段） */
+  private pickMap(id: MapId): void {
+    if (this.meta.map === id || this.phase !== 'garage') return;
+    this.meta.map = id;
+    saveMeta(this.meta);
+    this.track.dispose();
+    this.track = new Track(this.scene, mapById(id));
+    // 旧场景从场景树里移走后，太阳阴影目标要重新跟着车库镜头
+    this.track.enterGarage();
+    this.track.follow(0, 0);
+    this.hud.showGarage(this.meta, this.ctx.best, this.selectedCar);
+    this.sfx.play('click');
   }
 
   private buyUpgrade(key: UpgradeKey): void {

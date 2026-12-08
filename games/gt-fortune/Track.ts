@@ -5,6 +5,8 @@ import {
   ROAD_HALF,
   RUN_LENGTH,
   type GateOp,
+  type MapDef,
+  type MapId,
   type RunPlan,
 } from './Rules';
 
@@ -37,22 +39,158 @@ const ROAD_LENGTH = RUN_LENGTH + 300;
 const ROAD_WIDTH = ROAD_HALF * 2;
 const ROAD_CENTER_Z = -(ROAD_LENGTH / 2) + 30;
 
-/** 轻松休闲的晴朗沙漠色板 */
-const SKY_TOP = '#62bdf2';
-const SKY_MID = '#a8ddf7';
-const SKY_LOW = '#dff2fb';
-const SKY_HORIZON = '#ffe7bb';
-const SAND = 0xf2cb95;
-const SAND_DARK = 0xdda96d;
-const CYAN = 0x62d7e6;
-const PINK = 0xff96c4;
-const GOLD = 0xffc94f;
+/** 三套地图共用一套几何，只切换色板与少量专属道具 */
+interface Palette {
+  skyTop: string; skyMid: string; skyLow: string; skyHorizon: string;
+  fog: number; fogNear: number; fogFar: number;
+  hemiSky: number; hemiGround: number; hemiIntensity: number;
+  ambient: number; fill: number; fillIntensity: number; sunLight: number; sunIntensity: number;
+  sand: number; sandDark: number;
+  cyan: number; pink: number; gold: number;
+  road: string; roadLine: string; rumbleA: string; rumbleB: string;
+  rail: number; railWeb: number; railGlow: number; post: number; reflector: number;
+  mesa: number[]; mesaTop: number; ridgeNear: number; ridgeFar: number;
+  rocks: number[]; cacti: number[]; leaves: number[]; trunk: number; nut: number;
+  cloud: number; cloudOpacity: number; horizonGlow: number; cityTint: number;
+  starCount: number; starOpacity: number; auroraOpacity: number;
+  smileSun: boolean; bunting: boolean; balloons: boolean;
+}
+
+const PALETTES: Record<MapId, Palette> = {
+  desert: {
+    skyTop: '#62bdf2', skyMid: '#a8ddf7', skyLow: '#dff2fb', skyHorizon: '#ffe7bb',
+    fog: 0xffe9c8, fogNear: 360, fogFar: 1250,
+    hemiSky: 0xfff6e2, hemiGround: 0x9c7054, hemiIntensity: 1.55,
+    ambient: 0.34, fill: 0xbfe0ff, fillIntensity: 0.5, sunLight: 0xfff0c4, sunIntensity: 1.9,
+    sand: 0xf2cb95, sandDark: 0xdda96d, cyan: 0x62d7e6, pink: 0xff96c4, gold: 0xffc94f,
+    road: '#4a4a50', roadLine: '#f1e6cf', rumbleA: '#ef8f7a', rumbleB: '#fff5dc',
+    rail: 0x9aa7b5, railWeb: 0x748497, railGlow: 0xd9f7ff, post: 0x68778a, reflector: 0xffe6a6,
+    mesa: [0xd98a68, 0xe6a276, 0xc97c62, 0xf0b182, 0xd18a6b, 0xe3a077], mesaTop: 0xf7c99a,
+    ridgeNear: 0xc78fa2, ridgeFar: 0xa98bb3,
+    rocks: [0xc9896b, 0xb3735f, 0xdfa77c], cacti: [0x63b96b, 0x76c878, 0x54a86a],
+    leaves: [0x83cf7a, 0x9bd98a, 0x6fbf79], trunk: 0x9c714a, nut: 0xa2784d,
+    cloud: 0xffffff, cloudOpacity: 0.42, horizonGlow: 0xffd39a, cityTint: 0xb9a4dd,
+    starCount: 80, starOpacity: 0.35, auroraOpacity: 0.13,
+    smileSun: true, bunting: true, balloons: true,
+  },
+  candy: {
+    skyTop: '#ff9ec4', skyMid: '#ffd0e4', skyLow: '#fff0f8', skyHorizon: '#fff8dc',
+    fog: 0xffe6f2, fogNear: 320, fogFar: 1150,
+    hemiSky: 0xfff0f8, hemiGround: 0xc995b5, hemiIntensity: 1.7,
+    ambient: 0.4, fill: 0xffd6f0, fillIntensity: 0.5, sunLight: 0xfff6d8, sunIntensity: 1.8,
+    sand: 0xffd9e8, sandDark: 0xf5b8d2, cyan: 0x8ed9ff, pink: 0xff8fc2, gold: 0xffc94f,
+    road: '#6b5b78', roadLine: '#fff8e8', rumbleA: '#ff9ec4', rumbleB: '#fff3c8',
+    rail: 0xc8a8d8, railWeb: 0xa98abb, railGlow: 0xffe9a8, post: 0xd9b6c9, reflector: 0xfff0a8,
+    mesa: [0xf3b8d0, 0xffd0e0, 0xe9a7c5, 0xffe0ec, 0xf0bdd5, 0xffd8e5], mesaTop: 0xfff0f6,
+    ridgeNear: 0xd9a7d0, ridgeFar: 0xbfa8e0,
+    rocks: [0xf2b8cc, 0xe0a0be, 0xffd0dd], cacti: [0x8bd6a8, 0x9ce0b5, 0x74c99b],
+    leaves: [0xa8e6b0, 0xb9efc0, 0x92dca4], trunk: 0xd8b48a, nut: 0xc99a82,
+    cloud: 0xffffff, cloudOpacity: 0.6, horizonGlow: 0xffc8e4, cityTint: 0xffc4e0,
+    starCount: 30, starOpacity: 0.25, auroraOpacity: 0.16,
+    smileSun: true, bunting: true, balloons: true,
+  },
+  neon: {
+    skyTop: '#100826', skyMid: '#3f1454', skyLow: '#a62f6b', skyHorizon: '#ff7a55',
+    fog: 0xd06a72, fogNear: 260, fogFar: 1050,
+    hemiSky: 0xffb0c8, hemiGround: 0x351a3f, hemiIntensity: 1.25,
+    ambient: 0.22, fill: 0x8a7aff, fillIntensity: 0.7, sunLight: 0xffc890, sunIntensity: 2.2,
+    sand: 0xc9825a, sandDark: 0xa35f42, cyan: 0x4fe6ff, pink: 0xff5bb0, gold: 0xffd45c,
+    road: '#2b2a31', roadLine: '#f1e6cf', rumbleA: '#b8403c', rumbleB: '#efe1c6',
+    rail: 0x51485d, railWeb: 0x393244, railGlow: 0x7cf4ff, post: 0x2c2838, reflector: 0xffc857,
+    mesa: [0x8c4a42, 0xa15a4a, 0x7d403d, 0xb06a52, 0x874343, 0x9c594a], mesaTop: 0xc2795b,
+    ridgeNear: 0x7d4054, ridgeFar: 0x543350,
+    rocks: [0x8a5142, 0x6d413b, 0xa2604a], cacti: [0x3d7a4a, 0x4b8a54, 0x356b46],
+    leaves: [0x4e9c58, 0x65ad62, 0x3d8b52], trunk: 0x6a4a32, nut: 0x7b5636,
+    cloud: 0xffb0b8, cloudOpacity: 0.16, horizonGlow: 0xff5a3a, cityTint: 0xb9a4dd,
+    starCount: 280, starOpacity: 0.9, auroraOpacity: 0.18,
+    smileSun: false, bunting: false, balloons: false,
+  },
+};
+
+let THEME_ID: MapId = 'desert';
+let SKY_TOP = PALETTES.desert.skyTop;
+let SKY_MID = PALETTES.desert.skyMid;
+let SKY_LOW = PALETTES.desert.skyLow;
+let SKY_HORIZON = PALETTES.desert.skyHorizon;
+let SAND = PALETTES.desert.sand;
+let SAND_DARK = PALETTES.desert.sandDark;
+let CYAN = PALETTES.desert.cyan;
+let PINK = PALETTES.desert.pink;
+let GOLD = PALETTES.desert.gold;
+let ROAD_BASE = PALETTES.desert.road;
+let ROAD_LINE = PALETTES.desert.roadLine;
+let RUMBLE_A = PALETTES.desert.rumbleA;
+let RUMBLE_B = PALETTES.desert.rumbleB;
+let RAIL = PALETTES.desert.rail;
+let RAIL_WEB = PALETTES.desert.railWeb;
+let RAIL_GLOW = PALETTES.desert.railGlow;
+let POST_COLOR = PALETTES.desert.post;
+let REFLECTOR = PALETTES.desert.reflector;
+let MESA_COLORS = PALETTES.desert.mesa;
+let MESA_TOP = PALETTES.desert.mesaTop;
+let RIDGE_NEAR = PALETTES.desert.ridgeNear;
+let RIDGE_FAR = PALETTES.desert.ridgeFar;
+let ROCK_COLORS = PALETTES.desert.rocks;
+let CACTUS_COLORS = PALETTES.desert.cacti;
+let LEAF_COLORS = PALETTES.desert.leaves;
+let TRUNK_COLOR = PALETTES.desert.trunk;
+let NUT_COLOR = PALETTES.desert.nut;
+let CLOUD_COLOR = PALETTES.desert.cloud;
+let CLOUD_OPACITY = PALETTES.desert.cloudOpacity;
+let HORIZON_GLOW = PALETTES.desert.horizonGlow;
+let CITY_TINT = PALETTES.desert.cityTint;
+let STAR_COUNT = PALETTES.desert.starCount;
+let STAR_OPACITY = PALETTES.desert.starOpacity;
+let AURORA_OPACITY = PALETTES.desert.auroraOpacity;
+let SMILE_SUN = PALETTES.desert.smileSun;
+let SHOW_BUNTING = PALETTES.desert.bunting;
+let SHOW_BALLOONS = PALETTES.desert.balloons;
+
+function applyPalette(theme: MapDef): void {
+  const p = PALETTES[theme.id];
+  THEME_ID = theme.id;
+  SKY_TOP = p.skyTop; SKY_MID = p.skyMid; SKY_LOW = p.skyLow; SKY_HORIZON = p.skyHorizon;
+  SAND = p.sand; SAND_DARK = p.sandDark; CYAN = p.cyan; PINK = p.pink; GOLD = p.gold;
+  ROAD_BASE = p.road; ROAD_LINE = p.roadLine; RUMBLE_A = p.rumbleA; RUMBLE_B = p.rumbleB;
+  RAIL = p.rail; RAIL_WEB = p.railWeb; RAIL_GLOW = p.railGlow; POST_COLOR = p.post; REFLECTOR = p.reflector;
+  MESA_COLORS = p.mesa; MESA_TOP = p.mesaTop; RIDGE_NEAR = p.ridgeNear; RIDGE_FAR = p.ridgeFar;
+  ROCK_COLORS = p.rocks; CACTUS_COLORS = p.cacti; LEAF_COLORS = p.leaves; TRUNK_COLOR = p.trunk; NUT_COLOR = p.nut;
+  CLOUD_COLOR = p.cloud; CLOUD_OPACITY = p.cloudOpacity; HORIZON_GLOW = p.horizonGlow; CITY_TINT = p.cityTint;
+  STAR_COUNT = p.starCount; STAR_OPACITY = p.starOpacity; AURORA_OPACITY = p.auroraOpacity;
+  SMILE_SUN = p.smileSun; SHOW_BUNTING = p.bunting; SHOW_BALLOONS = p.balloons;
+}
+
+function themePlateColor(): number {
+  return THEME_ID === 'neon' ? 0x191522 : THEME_ID === 'candy' ? 0xd98ab4 : 0x4d5a72;
+}
+
+function themeFrameColor(): number {
+  return THEME_ID === 'neon' ? 0x57465c : THEME_ID === 'candy' ? 0xfff0f8 : 0xd9e3ec;
+}
+
+function themeBaseColor(): number {
+  return THEME_ID === 'neon' ? 0x2a2230 : THEME_ID === 'candy' ? 0xe0a8c8 : 0x7d7f97;
+}
+
+function themeDiscColor(): number {
+  return THEME_ID === 'neon' ? 0x3a2e3c : THEME_ID === 'candy' ? 0xffd6e8 : 0xa8a6bd;
+}
+
+function themePostColor(): number {
+  return THEME_ID === 'neon' ? 0x3a3038 : THEME_ID === 'candy' ? 0xe6b4cd : 0x7d8496;
+}
+
+function themeCanopyColor(): number {
+  return THEME_ID === 'neon' ? 0x33283f : THEME_ID === 'candy' ? 0xff9ec4 : 0x5aa9c4;
+}
 
 /**
  * 静态场景：天空、沙漠、公路、护栏、路边景物、起点/终点转盘、门和钞票的池。
  * 车流在 GtFortune 里管理；这里只管不动的世界。
  */
 export class Track {
+  private readonly scene: THREE.Scene;
+  private readonly sceneLights: THREE.Object3D[] = [];
   readonly group = new THREE.Group();
   readonly gates: GateView[] = [];
   readonly pickups: PickupView[] = [];
@@ -84,18 +222,22 @@ export class Track {
   private scanTexture: THREE.Texture | null = null;
   private garageSpin = 0;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, theme: MapDef) {
+    applyPalette(theme);
+    const p = PALETTES[theme.id];
+    this.scene = scene;
     scene.add(this.group);
     scene.background = new THREE.Color(SKY_MID);
-    scene.fog = new THREE.Fog(0xffe9c8, 360, 1250);
+    scene.fog = new THREE.Fog(p.fog, p.fogNear, p.fogFar);
 
-    // ---------- 灯光：明亮晴天 + 柔和蓝色补光 ----------
-    this.group.add(new THREE.HemisphereLight(0xfff6e2, 0x9c7054, 1.55));
-    scene.add(new THREE.AmbientLight(0xffffff, 0.34));
-    const fillLight = new THREE.DirectionalLight(0xbfe0ff, 0.5);
+    // ---------- 灯光：按地图色板切换 ----------
+    this.group.add(new THREE.HemisphereLight(p.hemiSky, p.hemiGround, p.hemiIntensity));
+    const ambient = new THREE.AmbientLight(0xffffff, p.ambient);
+    const fillLight = new THREE.DirectionalLight(p.fill, p.fillIntensity);
     fillLight.position.set(-38, 30, -34);
-    scene.add(fillLight);
-    this.sunLight = new THREE.DirectionalLight(0xfff0c4, 1.9);
+    this.sceneLights.push(ambient, fillLight);
+    scene.add(ambient, fillLight);
+    this.sunLight = new THREE.DirectionalLight(p.sunLight, p.sunIntensity);
     this.sunLight.position.set(40, 60, 40);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
@@ -106,6 +248,7 @@ export class Track {
     this.sunLight.shadow.camera.near = 1;
     this.sunLight.shadow.camera.far = 160;
     this.sunLight.shadow.bias = -0.0006;
+    this.sceneLights.push(this.sunLight, this.sunLight.target);
     scene.add(this.sunLight, this.sunLight.target);
 
     // ---------- 天空 ----------
@@ -122,7 +265,7 @@ export class Track {
     const sun = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: this.glowTexture,
-        color: 0xfff1bd, transparent: true, opacity: 0.5,
+        color: p.smileSun ? 0xfff1bd : 0xffcf8a, transparent: true, opacity: p.smileSun ? 0.5 : 0.38,
         depthWrite: false,
         fog: false,
         blending: THREE.AdditiveBlending,
@@ -134,7 +277,7 @@ export class Track {
 
     for (let i = 0; i < 5; i++) {
       const cloud = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: this.glowTexture, color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false, fog: false }),
+        new THREE.SpriteMaterial({ map: this.glowTexture, color: CLOUD_COLOR, transparent: true, opacity: CLOUD_OPACITY, depthWrite: false, fog: false }),
       );
       const side = i % 2 === 0 ? -1 : 1;
       cloud.position.set(side * (110 + i * 34), 130 + (i % 3) * 30, -420 - i * 170);
@@ -143,7 +286,7 @@ export class Track {
     }
 
     this.buildSkyExtras();
-    this.buildBalloons();
+    if (SHOW_BALLOONS) this.buildBalloons();
 
     // ---------- 地面与公路 ----------
     const groundGeometry = new THREE.PlaneGeometry(900, ROAD_LENGTH + 900);
@@ -186,8 +329,9 @@ export class Track {
     // 地貌与路侧设施：台地、山脊、仙人掌、棕榈、广告牌、充电站、金币雕塑、远景城市
     this.buildDesert();
     this.buildNeonProps();
-    this.buildBunting();
+    if (SHOW_BUNTING) this.buildBunting();
     this.buildBillboards();
+    this.buildThemeProps();
     this.buildRoadsideStations();
     this.buildCashMonuments();
     this.buildCityscape();
@@ -196,8 +340,9 @@ export class Track {
     this.startTurntable = this.buildTurntable(0);
     this.finishTurntable = this.buildTurntable(-RUN_LENGTH - 6);
     this.group.add(this.startTurntable, this.finishTurntable);
-    this.startArch = this.buildArch(-60, '发财公路', 0xffd45c);
-    this.buildArch(-RUN_LENGTH + 2, '终点', 0xffcf6a, true);
+    const archColor = THEME_ID === 'candy' ? PINK : GOLD;
+    this.startArch = this.buildArch(-60, '发财公路', archColor);
+    this.buildArch(-RUN_LENGTH + 2, '终点', THEME_ID === 'candy' ? 0xffb0d0 : 0xffcf6a, true);
 
     // ---------- 门和钞票的池 ----------
     this.gatePostGeometry = new RoundedBoxGeometry(0.28, 4.4, 0.34, 3, 0.07);
@@ -213,7 +358,7 @@ export class Track {
       this.gatePostGeometry, this.gateBeamGeometry, this.gateFilmGeometry, this.gateLabelGeometry,
       gateFootGeometry, gateCapGeometry, gateStripGeometry, gatePlateGeometry, gateStudGeometry,
     );
-    const plateMaterial = new THREE.MeshStandardMaterial({ color: 0x4d5a72, metalness: 0.5, roughness: 0.4 });
+    const plateMaterial = new THREE.MeshStandardMaterial({ color: themePlateColor(), metalness: 0.5, roughness: 0.4 });
     this.materials.push(plateMaterial);
 
     const postGeometry = this.gatePostGeometry;
@@ -399,7 +544,7 @@ export class Track {
       aurora.position.x = baseX + Math.sin(elapsed * 0.25 + i * 1.7) * 36;
       const material = aurora.material;
       if (material instanceof THREE.SpriteMaterial) {
-        material.opacity = 0.13 + 0.04 * Math.sin(elapsed * 0.45 + i * 2.1);
+        material.opacity = AURORA_OPACITY + (SMILE_SUN ? 0.04 : 0.07) * Math.sin(elapsed * 0.45 + i * 2.1);
       }
     }
     for (let i = 0; i < this.balloons.length; i++) {
@@ -468,6 +613,7 @@ export class Track {
   }
 
   dispose(): void {
+    this.scene.remove(this.group, ...this.sceneLights);
     for (const texture of this.textures) texture.dispose();
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials) material.dispose();
@@ -547,6 +693,23 @@ export class Track {
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.clearRect(0, 0, 256, 256);
+      if (!SMILE_SUN) {
+        const synth = ctx.createLinearGradient(0, 20, 0, 236);
+        synth.addColorStop(0, '#fff2b0');
+        synth.addColorStop(0.35, '#ffcf4a');
+        synth.addColorStop(0.7, '#ff7a3a');
+        synth.addColorStop(1, '#ff2f7a');
+        ctx.fillStyle = synth;
+        ctx.beginPath();
+        ctx.arc(128, 128, 112, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = 'destination-out';
+        for (let y = 96; y < 236; y += 12) ctx.fillRect(0, y, 256, 2 + (y - 96) * 0.06);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        this.textures.push(texture);
+        return texture;
+      }
       ctx.translate(128, 128);
       ctx.fillStyle = 'rgba(255,214,92,0.85)';
       for (let i = 0; i < 12; i++) {
@@ -640,7 +803,7 @@ export class Track {
     const ctx = canvas.getContext('2d');
     if (ctx) {
       const random = mulberry32(48019);
-      ctx.fillStyle = '#4a4a50';
+      ctx.fillStyle = ROAD_BASE;
       ctx.fillRect(0, 0, 512, 512);
       // 两道被轮胎磨亮的车辙
       for (const x of [150, 356]) {
@@ -680,7 +843,7 @@ export class Track {
         ctx.fillRect(random() * 512, random() * 512, 2, 2);
       }
       // 车道边线（世界 ±6.4m → 画布 22 / 490）
-      ctx.fillStyle = '#f1e6cf';
+      ctx.fillStyle = ROAD_LINE;
       ctx.fillRect(20, 0, 6, 512);
       ctx.fillRect(486, 0, 6, 512);
       // 车道分隔虚线：三条，边角略带磨损
@@ -706,9 +869,9 @@ export class Track {
     canvas.height = 32;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.fillStyle = '#ef8f7a';
+      ctx.fillStyle = RUMBLE_A;
       ctx.fillRect(0, 0, 16, 32);
-      ctx.fillStyle = '#fff5dc';
+      ctx.fillStyle = RUMBLE_B;
       ctx.fillRect(0, 0, 16, 16);
     }
     const texture = new THREE.CanvasTexture(canvas);
@@ -838,13 +1001,16 @@ export class Track {
     canvas.height = 128;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.fillStyle = '#271a3d';
+      const neon = THEME_ID === 'neon';
+      ctx.fillStyle = neon ? '#271a3d' : '#eadff5';
       ctx.fillRect(0, 0, 64, 128);
       const random = mulberry32(7331);
       for (let y = 8; y < 128; y += 14) {
         for (let x = 6; x < 64; x += 12) {
           const lit = random();
-          ctx.fillStyle = lit > 0.72 ? '#ffd58a' : lit > 0.48 ? '#7b5bb5' : '#1b1330';
+          ctx.fillStyle = neon
+            ? (lit > 0.72 ? '#ffd58a' : lit > 0.48 ? '#7b5bb5' : '#1b1330')
+            : (lit > 0.72 ? '#ffb8d8' : lit > 0.48 ? '#a9d8ff' : '#fff0c0');
           ctx.fillRect(x, y, 7, 8);
         }
       }
@@ -868,7 +1034,7 @@ export class Track {
     this.skyGroup.add(sunDisc);
 
     const starGeometry = new THREE.BufferGeometry();
-    const starCount = 80;
+    const starCount = STAR_COUNT;
     const starPositions = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
     const random = mulberry32(20270101);
@@ -891,7 +1057,7 @@ export class Track {
       map: this.glowTexture,
       vertexColors: true,
       transparent: true,
-      opacity: 0.35,
+      opacity: STAR_OPACITY,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       sizeAttenuation: true,
@@ -902,14 +1068,16 @@ export class Track {
 
     // 环形行星
     const planetGeometry = new THREE.SphereGeometry(85, 32, 20);
-    const planetMaterial = new THREE.MeshBasicMaterial({ color: 0xc7a6e8, fog: false });
+    const planetMaterial = new THREE.MeshBasicMaterial({
+      color: THEME_ID === 'neon' ? 0x5a3a80 : THEME_ID === 'candy' ? 0xffc4e0 : 0xc7a6e8, fog: false,
+    });
     const planet = new THREE.Mesh(planetGeometry, planetMaterial);
     planet.position.set(-560, 360, -1150);
     const ringGeometry = new THREE.RingGeometry(115, 178, 64);
     const ringMaterial = new THREE.MeshBasicMaterial({
-      color: 0xffc2e0,
+      color: THEME_ID === 'neon' ? 0xff7ab8 : PINK,
       transparent: true,
-      opacity: 0.38,
+      opacity: THEME_ID === 'neon' ? 0.5 : 0.38,
       side: THREE.DoubleSide,
       depthWrite: false,
       fog: false,
@@ -918,7 +1086,7 @@ export class Track {
     ring.position.copy(planet.position);
     ring.rotation.set(Math.PI / 2.35, 0, 0.32);
     const planetGlow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: this.glowTexture, color: 0xffe4f2, transparent: true, opacity: 0.14, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
+      new THREE.SpriteMaterial({ map: this.glowTexture, color: THEME_ID === 'neon' ? 0x8a6aff : 0xffe4f2, transparent: true, opacity: THEME_ID === 'neon' ? 0.22 : 0.14, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
     );
     planetGlow.position.copy(planet.position);
     planetGlow.scale.setScalar(360);
@@ -927,10 +1095,12 @@ export class Track {
     this.skyGroup.add(planet, ring, planetGlow);
 
     // 极光带
-    const auroraColors = [0x9ee9ff, 0xffc2e0, 0xffe0a8];
+    const auroraColors = THEME_ID === 'neon'
+      ? [0x57e6ff, 0xff5bb0, 0x9a6bff]
+      : [0x9ee9ff, 0xffc2e0, 0xffe0a8];
     for (let i = 0; i < 3; i++) {
       const aurora = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: this.glowTexture, color: auroraColors[i], transparent: true, opacity: 0.13, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
+        new THREE.SpriteMaterial({ map: this.glowTexture, color: auroraColors[i], transparent: true, opacity: AURORA_OPACITY, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
       );
       aurora.position.set(-650 + i * 520, 380 + i * 70, -1080 - i * 60);
       aurora.scale.set(680 + i * 120, 70 + i * 16, 1);
@@ -940,7 +1110,7 @@ export class Track {
     }
 
     const horizonGlow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: this.glowTexture, color: 0xffd39a, transparent: true, opacity: 0.18, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
+      new THREE.SpriteMaterial({ map: this.glowTexture, color: HORIZON_GLOW, transparent: true, opacity: SMILE_SUN ? 0.18 : 0.3, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
     );
     horizonGlow.position.set(0, 46, -1300);
     horizonGlow.scale.set(2200, 400, 1);
@@ -1214,9 +1384,9 @@ export class Track {
     const lipGeometry = new THREE.BoxGeometry(0.3, 0.1, ROAD_LENGTH);
     const webGeometry = new THREE.BoxGeometry(0.17, 0.22, ROAD_LENGTH);
     const glowGeometry = new THREE.BoxGeometry(0.08, 0.07, ROAD_LENGTH);
-    const railMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa7b5, metalness: 0.5, roughness: 0.4 });
-    const webMaterial = new THREE.MeshStandardMaterial({ color: 0x748497, metalness: 0.45, roughness: 0.5 });
-    const glowMaterial = new THREE.MeshBasicMaterial({ color: 0xd9f7ff, toneMapped: false });
+    const railMaterial = new THREE.MeshStandardMaterial({ color: RAIL, metalness: 0.5, roughness: 0.4 });
+    const webMaterial = new THREE.MeshStandardMaterial({ color: RAIL_WEB, metalness: 0.45, roughness: 0.5 });
+    const glowMaterial = new THREE.MeshBasicMaterial({ color: RAIL_GLOW, toneMapped: false });
     this.track(lipGeometry, railMaterial);
     this.track(webGeometry, webMaterial);
     this.track(glowGeometry, glowMaterial);
@@ -1238,8 +1408,8 @@ export class Track {
     const footGeometry = new THREE.BoxGeometry(0.3, 0.1, 0.34);
     const braceGeometry = new THREE.BoxGeometry(0.09, 0.09, 0.72);
     const reflectorGeometry = new RoundedBoxGeometry(0.16, 0.14, 0.06, 2, 0.02);
-    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x68778a, metalness: 0.45, roughness: 0.5 });
-    const reflectorMaterial = new THREE.MeshBasicMaterial({ color: 0xffe6a6, toneMapped: false });
+    const postMaterial = new THREE.MeshStandardMaterial({ color: POST_COLOR, metalness: 0.45, roughness: 0.5 });
+    const reflectorMaterial = new THREE.MeshBasicMaterial({ color: REFLECTOR, toneMapped: false });
     this.track(postGeometry, postMaterial);
     this.track(footGeometry);
     this.track(braceGeometry);
@@ -1288,7 +1458,7 @@ export class Track {
     this.materials.push(mesaMaterial);
     const mesaLimit = 6;
     const mesas = [0, 1, 2].map((variant) => {
-      const geometry = makeMesaGeometry(variant);
+      const geometry = makeMesaGeometry(variant, MESA_COLORS, MESA_TOP);
       this.geometries.push(geometry);
       const mesh = new THREE.InstancedMesh(geometry, mesaMaterial, mesaLimit);
       mesh.count = 0;
@@ -1319,13 +1489,14 @@ export class Track {
     const ridgeMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1 });
     this.track(ridgeGeometry, ridgeMaterial);
     const ridges = new THREE.InstancedMesh(ridgeGeometry, ridgeMaterial, 26);
-    const ridgeNear = new THREE.Color(0xc78fa2);
-    const ridgeFar = new THREE.Color(0xa98bb3);
+    const ridgeNear = new THREE.Color(RIDGE_NEAR);
+    const ridgeFar = new THREE.Color(RIDGE_FAR);
     for (let i = 0; i < 26; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const far = i > 13;
-      dummy.position.set(side * (220 + random() * 300), -2, -260 - random() * (RUN_LENGTH + 500));
-      dummy.scale.set(130 + random() * 140, 65 + random() * 75, 130 + random() * 100);
+      // 山脊底半径最大 210，中心至少离路中心 430，避免锥体穿到路面和护栏
+      dummy.position.set(side * (430 + random() * 320), -2, -260 - random() * (RUN_LENGTH + 500));
+      dummy.scale.set(120 + random() * 90, 65 + random() * 75, 120 + random() * 80);
       dummy.rotation.set(0, random() * Math.PI, 0);
       dummy.updateMatrix();
       ridges.setMatrixAt(i, dummy.matrix);
@@ -1345,7 +1516,7 @@ export class Track {
       mesh.count = 0;
       return mesh;
     });
-    const rockColors = [new THREE.Color(0xc9896b), new THREE.Color(0xb3735f), new THREE.Color(0xdfa77c)];
+    const rockColors = ROCK_COLORS.map((hex) => new THREE.Color(hex));
     for (let i = 0; i < 96; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const x = side * (8.6 + random() * 28);
@@ -1376,7 +1547,7 @@ export class Track {
     this.track(flowerGeometry, flowerMaterial);
     const flowers = new THREE.InstancedMesh(flowerGeometry, flowerMaterial, 34);
     flowers.count = 0;
-    const cactusColors = [new THREE.Color(0x63b96b), new THREE.Color(0x76c878), new THREE.Color(0x54a86a)];
+    const cactusColors = CACTUS_COLORS.map((hex) => new THREE.Color(hex));
     for (let i = 0; i < 34; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const x = side * (10 + random() * 28);
@@ -1419,19 +1590,19 @@ export class Track {
 
     // 棕榈：分段锥度树干 + 弧形叶片 + 椰果
     const trunkGeometry = new THREE.CylinderGeometry(0.12, 0.29, 5.4, 9);
-    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x9c714a, roughness: 0.9, flatShading: true });
+    const trunkMaterial = new THREE.MeshStandardMaterial({ color: TRUNK_COLOR, roughness: 0.9, flatShading: true });
     this.track(trunkGeometry, trunkMaterial);
     const leafGeometry = makeFrondGeometry();
     const leafMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide, flatShading: true });
     this.track(leafGeometry, leafMaterial);
     const nutGeometry = new THREE.IcosahedronGeometry(0.2, 0);
-    const nutMaterial = new THREE.MeshStandardMaterial({ color: 0xa2784d, roughness: 1 });
+    const nutMaterial = new THREE.MeshStandardMaterial({ color: NUT_COLOR, roughness: 1 });
     this.track(nutGeometry, nutMaterial);
     const palms = 18;
     const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, palms);
     const leaves = new THREE.InstancedMesh(leafGeometry, leafMaterial, palms * 7);
     const nuts = new THREE.InstancedMesh(nutGeometry, nutMaterial, palms * 3);
-    const leafColors = [new THREE.Color(0x83cf7a), new THREE.Color(0x9bd98a), new THREE.Color(0x6fbf79)];
+    const leafColors = LEAF_COLORS.map((hex) => new THREE.Color(hex));
     for (let i = 0; i < palms; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const x = side * (9.6 + random() * 6);
@@ -1483,8 +1654,8 @@ export class Track {
     const lampGeometry = new THREE.BoxGeometry(0.65, 0.14, 0.26);
     const faceGeometry = new THREE.PlaneGeometry(5.4, 2.6);
     const borderGeometry = new THREE.PlaneGeometry(5.7, 2.9);
-    const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x4d5a72, metalness: 0.3, roughness: 0.6 });
-    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x7d8496, metalness: 0.45, roughness: 0.5 });
+    const panelMaterial = new THREE.MeshStandardMaterial({ color: themePlateColor(), metalness: 0.3, roughness: 0.6 });
+    const postMaterial = new THREE.MeshStandardMaterial({ color: themePostColor(), metalness: 0.45, roughness: 0.5 });
     const lampMaterial = new THREE.MeshBasicMaterial({ color: 0xffe6a8 });
     this.track(panelGeometry, panelMaterial);
     this.track(postGeometry, postMaterial);
@@ -1529,6 +1700,123 @@ export class Track {
     });
   }
 
+  /** 棒棒糖的螺旋糖纸 */
+  private makeLollipopTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#fff0f8';
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = '#ff8fc2';
+      ctx.lineWidth = 12;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i <= 220; i++) {
+        const t = i / 220;
+        const angle = t * Math.PI * 6;
+        const radius = t * 56;
+        const x = 64 + Math.cos(angle) * radius;
+        const y = 64 + Math.sin(angle) * radius;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(texture);
+    return texture;
+  }
+
+  /** 夜城灯牌：发光文字 */
+  private makeNeonSignTexture(text: string, color: string): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = 'rgba(12,8,28,0.92)';
+      roundRect(ctx, 8, 8, 112, 240, 18);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 7;
+      roundRect(ctx, 8, 8, 112, 240, 18);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 18;
+      ctx.font = '800 58px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < text.length; i++) ctx.fillText(text[i] ?? '', 64, 70 + i * 66);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(texture);
+    return texture;
+  }
+
+  /** 糖果乐园的棒棒糖 / 霓虹夜城的竖灯牌 */
+  private buildThemeProps(): void {
+    if (THEME_ID === 'candy') {
+      const candyGeometry = new THREE.CircleGeometry(1.35, 24);
+      const stickGeometry = new THREE.CylinderGeometry(0.08, 0.08, 3.8, 8);
+      const candyMaterial = new THREE.MeshBasicMaterial({
+        map: this.makeLollipopTexture(), side: THREE.DoubleSide, transparent: true,
+      });
+      const stickMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+      this.track(candyGeometry, candyMaterial);
+      this.track(stickGeometry, stickMaterial);
+      const random = mulberry32(31415);
+      for (let i = 0; i < 14; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const group = new THREE.Group();
+        const candy = new THREE.Mesh(candyGeometry, candyMaterial);
+        candy.position.y = 4.2;
+        const stick = new THREE.Mesh(stickGeometry, stickMaterial);
+        stick.position.y = 1.9;
+        group.add(candy, stick);
+        group.position.set(side * (8.8 + random() * 3.5), 0, -25 - i * 85);
+        group.rotation.y = (random() - 0.5) * 0.5;
+        group.scale.setScalar(i < 2 ? 1.3 : 1);
+        this.group.add(group);
+      }
+      return;
+    }
+    if (THEME_ID === 'neon') {
+      const words = ['发财', 'LUCKY', '现金', 'SPEED', '财富'];
+      const colors = ['#4fe6ff', '#ff5bb0', '#ffd45c', '#9bff7a', '#c39bff'];
+      const signGeometry = new THREE.PlaneGeometry(2.2, 4.4);
+      const frameGeometry = new THREE.BoxGeometry(2.5, 4.7, 0.12);
+      const frameMaterial = new THREE.MeshStandardMaterial({ color: 0x120c22, metalness: 0.6, roughness: 0.35 });
+      this.track(signGeometry);
+      this.track(frameGeometry, frameMaterial);
+      words.forEach((word, index) => {
+        const side = index % 2 === 0 ? -1 : 1;
+        const signMaterial = new THREE.MeshBasicMaterial({
+          map: this.makeNeonSignTexture(word, colors[index] ?? '#4fe6ff'), transparent: true,
+        });
+        this.materials.push(signMaterial);
+        const group = new THREE.Group();
+        const frame = new THREE.Mesh(frameGeometry, frameMaterial);
+        frame.position.y = 5.0;
+        const sign = new THREE.Mesh(signGeometry, signMaterial);
+        sign.position.set(0, 5.0, 0.08);
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: this.glowTexture, color: colors[index] ?? '#4fe6ff', transparent: true,
+          opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
+        }));
+        this.materials.push(glow.material);
+        glow.position.y = 5.0;
+        glow.scale.set(5, 8, 1);
+        group.add(frame, sign, glow);
+        group.position.set(side * 11.5, 0, 20 - index * 300);
+        this.group.add(group);
+      });
+    }
+  }
+
   /** 路侧现金补给站：雨棚、立柱、两台加油/充电泵和发光招牌 */
   private buildRoadsideStations(): void {
     const canopyGeometry = new RoundedBoxGeometry(4.2, 0.32, 6.4, 3, 0.12);
@@ -1538,8 +1826,8 @@ export class Track {
     const stripGeometry = new THREE.BoxGeometry(0.1, 0.09, 5.8);
     const signGeometry = new THREE.PlaneGeometry(2.7, 1.35);
     const screenGeometry = new THREE.PlaneGeometry(0.5, 0.32);
-    const canopyMaterial = new THREE.MeshStandardMaterial({ color: 0x5aa9c4, metalness: 0.4, roughness: 0.45 });
-    const frameMaterial = new THREE.MeshStandardMaterial({ color: 0xd9e3ec, metalness: 0.35, roughness: 0.5 });
+    const canopyMaterial = new THREE.MeshStandardMaterial({ color: themeCanopyColor(), metalness: 0.4, roughness: 0.45 });
+    const frameMaterial = new THREE.MeshStandardMaterial({ color: themeFrameColor(), metalness: 0.35, roughness: 0.5 });
     const pumpMaterial = new THREE.MeshStandardMaterial({ color: 0xe8ded0, metalness: 0.25, roughness: 0.5 });
     const neonMaterial = new THREE.MeshBasicMaterial({ color: CYAN, toneMapped: false });
     const signMaterial = new THREE.MeshBasicMaterial({
@@ -1651,11 +1939,15 @@ export class Track {
   private buildCityscape(): void {
     const random = mulberry32(86420);
     const geometry = new THREE.BoxGeometry(1, 1, 1);
-    const material = new THREE.MeshBasicMaterial({ map: this.makeWindowTexture(), color: 0xb9a4dd });
+    const material = new THREE.MeshBasicMaterial({
+      map: this.makeWindowTexture(), color: THEME_ID === 'neon' ? CITY_TINT : 0xffffff,
+    });
     this.track(geometry, material);
     const buildings = new THREE.InstancedMesh(geometry, material, 40);
     const dummy = new THREE.Object3D();
-    const tints = [new THREE.Color(0x8f76b8), new THREE.Color(0x6d5a96), new THREE.Color(0xa476a4)];
+    const tints = (THEME_ID === 'neon'
+      ? [0x8f76b8, 0x6d5a96, 0xa476a4]
+      : [0xe0d0f0, 0xc8e0f2, 0xf0d8e8]).map((hex) => new THREE.Color(hex));
     for (let i = 0; i < 40; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const width = 16 + random() * 26;
@@ -1675,7 +1967,7 @@ export class Track {
   private buildTurntable(z: number): THREE.Group {
     const group = new THREE.Group();
     const baseGeometry = new THREE.CylinderGeometry(4.3, 4.6, 0.34, 48);
-    const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x7d7f97, metalness: 0.45, roughness: 0.45 });
+    const baseMaterial = new THREE.MeshStandardMaterial({ color: themeBaseColor(), metalness: 0.45, roughness: 0.45 });
     const rimGeometry = new THREE.TorusGeometry(4.3, 0.08, 8, 64);
     const rimMaterial = new THREE.MeshBasicMaterial({ color: GOLD, toneMapped: false });
     const haloGeometry = new THREE.TorusGeometry(4.85, 0.055, 8, 64);
@@ -1687,7 +1979,7 @@ export class Track {
       color: 0xff8bc4, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const discGeometry = new THREE.CylinderGeometry(3.7, 3.7, 0.06, 48);
-    const discMaterial = new THREE.MeshStandardMaterial({ color: 0xa8a6bd, metalness: 0.35, roughness: 0.5 });
+    const discMaterial = new THREE.MeshStandardMaterial({ color: themeDiscColor(), metalness: 0.35, roughness: 0.5 });
     const barGeometry = new THREE.BoxGeometry(0.1, 0.04, 1.15);
     const barMaterial = new THREE.MeshBasicMaterial({ color: 0x9ef7ff, toneMapped: false });
     const studGeometry = new THREE.CylinderGeometry(0.09, 0.09, 0.07, 8);
@@ -1769,7 +2061,7 @@ export class Track {
       ),
       transparent: true,
     });
-    const plateMaterial = new THREE.MeshStandardMaterial({ color: 0x6a7590, metalness: 0.4, roughness: 0.45 });
+    const plateMaterial = new THREE.MeshStandardMaterial({ color: themePlateColor(), metalness: 0.4, roughness: 0.45 });
     const neonMaterial = new THREE.MeshBasicMaterial({ color: finish ? 0xffd45c : 0x66f0ff, toneMapped: false });
     const beaconMaterial = new THREE.MeshBasicMaterial({ color: 0xffe4a8, toneMapped: false });
     this.track(pillarGeometry, pillarMaterial);
@@ -1821,7 +2113,7 @@ export class Track {
 }
 
 /** 带岩层的台地：平顶、斜壁、分层色带，三个变体交替摆放 */
-function makeMesaGeometry(variant: number): THREE.BufferGeometry {
+function makeMesaGeometry(variant: number, strataHex: readonly number[], topHex: number): THREE.BufferGeometry {
   const random = mulberry32(9000 + variant * 137);
   const sides = 9;
   const rings = [
@@ -1835,15 +2127,8 @@ function makeMesaGeometry(variant: number): THREE.BufferGeometry {
   ];
   const angles = Array.from({ length: sides }, (_, i) => (i / sides) * Math.PI * 2 + (random() - 0.5) * 0.14);
   const wobble = angles.map(() => 0.9 + random() * 0.2);
-  const strata = [
-    new THREE.Color(0xd98a68),
-    new THREE.Color(0xe6a276),
-    new THREE.Color(0xc97c62),
-    new THREE.Color(0xf0b182),
-    new THREE.Color(0xd18a6b),
-    new THREE.Color(0xe3a077),
-  ];
-  const topColor = new THREE.Color(0xf7c99a);
+  const strata = strataHex.map((hex) => new THREE.Color(hex));
+  const topColor = new THREE.Color(topHex);
   const positions: number[] = [];
   const colors: number[] = [];
   const point = (index: number, ring: { y: number; r: number }, color: THREE.Color) => {

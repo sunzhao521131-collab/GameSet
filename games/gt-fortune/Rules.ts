@@ -15,6 +15,25 @@ export const CAR_HALF_WIDTH = 0.85;
 
 export type UpgradeKey = 'engine' | 'chassis' | 'fortune';
 
+export type MapId = 'desert' | 'candy' | 'neon';
+
+export interface MapDef {
+  readonly id: MapId;
+  readonly name: string;
+  readonly blurb: string;
+}
+
+/** 三套地图主题：玩法和路书完全一致，只换场景氛围 */
+export const MAPS: readonly MapDef[] = [
+  { id: 'desert', name: '晴朗沙漠', blurb: '粉彩沙丘 · 笑脸太阳' },
+  { id: 'candy', name: '糖果乐园', blurb: '棉花糖 · 棒棒糖' },
+  { id: 'neon', name: '霓虹夜城', blurb: '赛博夜色 · 灯牌' },
+];
+
+export function mapById(id: string): MapDef {
+  return MAPS.find((map) => map.id === id) ?? MAPS[0];
+}
+
 export interface UpgradeDef {
   readonly key: UpgradeKey;
   readonly name: string;
@@ -368,6 +387,8 @@ export interface Meta {
   upgrades: Record<UpgradeKey, number>;
   /** 已经跑完的局数；等级 = runs + 1 */
   runs: number;
+  /** 当前地图主题 */
+  map: MapId;
   pendingPrize: { carId: string; bounty: number } | null;
 }
 
@@ -380,6 +401,7 @@ export function defaultMeta(): Meta {
     selected: STARTER_ID,
     upgrades: { engine: 0, chassis: 0, fortune: 0 },
     runs: 0,
+    map: 'desert',
     pendingPrize: null,
   };
 }
@@ -403,6 +425,7 @@ export function loadMeta(): Meta {
       }
     }
     if (typeof parsed.runs === 'number' && Number.isFinite(parsed.runs)) meta.runs = Math.max(0, Math.floor(parsed.runs));
+    if (typeof parsed.map === 'string' && MAPS.some((map) => map.id === parsed.map)) meta.map = parsed.map as MapId;
     const prize = parsed.pendingPrize;
     if (prize && typeof prize.carId === 'string' && typeof prize.bounty === 'number' && Number.isFinite(prize.bounty) && prize.bounty > 0) {
       const car = CARS.find((item) => item.id === prize.carId);

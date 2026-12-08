@@ -1,12 +1,14 @@
 import { el } from '@/dom';
 import {
   CARS,
+  MAPS,
   RUN_LENGTH,
   UPGRADES,
   formatCash,
   nextUpgradeCost,
   runSpeed,
   type CarDef,
+  type MapId,
   type Meta,
   type UpgradeKey,
 } from './Rules';
@@ -30,6 +32,7 @@ export class Hud {
   readonly root: HTMLElement;
 
   onPickCar: ((id: string) => void) | null = null;
+  onPickMap: ((id: MapId) => void) | null = null;
   onUpgrade: ((key: UpgradeKey) => void) | null = null;
   onGo: (() => void) | null = null;
   onSellPrize: (() => void) | null = null;
@@ -64,6 +67,7 @@ export class Hud {
   private readonly sellPrizeButton: HTMLButtonElement;
   private readonly keepPrizeButton: HTMLButtonElement;
   private readonly carList: HTMLElement;
+  private readonly mapList: HTMLElement;
   private readonly carName: HTMLElement;
   private readonly carStats: HTMLElement;
   private readonly carBlurb: HTMLElement;
@@ -195,6 +199,7 @@ export class Hud {
     this.prizeStrip.append(prizeInfo, prizeActions);
 
     this.carList = el('div', 'gt-cars');
+    this.mapList = el('div', 'gt-maps');
     const mid = el('div', 'gt-garage-mid');
     const info = el('div', 'gt-car-info');
     this.carName = el('b', 'gt-car-name', '小破车');
@@ -214,7 +219,7 @@ export class Hud {
     });
     foot.append(this.levelInfo, this.goButton);
 
-    this.garageCard.append(garageTop, this.prizeStrip, this.carList, mid, foot);
+    this.garageCard.append(garageTop, this.prizeStrip, this.mapList, this.carList, mid, foot);
     this.garage.append(this.garageCard);
     this.root.append(this.garage);
 
@@ -229,6 +234,7 @@ export class Hud {
     this.hideHint();
     this.clearFinish();
     this.garage.hidden = false;
+    document.body.dataset.gtTheme = meta.map;
     this.renderGarage(meta, best, driving);
   }
 
@@ -401,6 +407,7 @@ export class Hud {
       selected: meta.selected,
       upgrades: meta.upgrades,
       prize: meta.pendingPrize,
+      map: meta.map,
       best,
     });
     if (signature === this.garageSignature) return;
@@ -416,6 +423,18 @@ export class Hud {
       this.prizeValue.textContent = `身价 ${formatCash(meta.pendingPrize.bounty)}`;
       this.keepPrizeButton.textContent = `收藏 ${prizeCar.name}`;
       this.sellPrizeButton.textContent = `出售 +${formatCash(meta.pendingPrize.bounty)}`;
+    }
+
+    this.mapList.replaceChildren();
+    this.mapList.append(el('small', 'gt-maps-label', '地图'));
+    for (const map of MAPS) {
+      const active = map.id === meta.map;
+      const button = el('button', `gt-map gt-${map.id}${active ? ' gt-map-active' : ''}`);
+      button.type = 'button';
+      button.append(el('b', undefined, map.name), el('span', undefined, map.blurb));
+      if (active) button.disabled = true;
+      button.addEventListener('click', () => this.onPickMap?.(map.id));
+      this.mapList.append(button);
     }
 
     this.carList.replaceChildren();
