@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RULES, WEAPONS, type WeaponKind } from './Rules';
 import type { Cave } from './Cave';
 import type { Fx } from './Fx';
@@ -160,6 +161,32 @@ export class Player {
     this.lamp.scale.setScalar(13);
     this.lamp.position.z = -0.6;
     this.group.add(this.lamp);
+    this.loadModel();
+  }
+
+  /** Forma 导出的 GLB：Z 朝上、+Y 朝前，这里转成 3D 侧视要的朝向 */
+  private loadModel(): void {
+    const url = new URL('./models/out/miner.glb', import.meta.url).href;
+    new GLTFLoader().load(
+      url,
+      (gltf) => {
+        const inner = gltf.scene;
+        inner.rotation.z = -Math.PI / 2;
+        const outer = new THREE.Group();
+        outer.add(inner);
+        outer.rotation.x = -Math.PI / 2;
+        outer.position.y = -0.62;
+        // 模型到位后藏掉占位几何，喷气/钻头/枪口这些动态件留着
+        for (const child of this.body.children) {
+          if (child !== this.flame && child !== this.drill && child !== this.gun && child !== this.muzzle) {
+            child.visible = false;
+          }
+        }
+        this.body.add(outer);
+      },
+      undefined,
+      (error) => console.warn('模型加载失败，用占位几何', error),
+    );
   }
 
   spawn(x: number, y: number): void {

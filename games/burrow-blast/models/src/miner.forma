@@ -1,0 +1,44 @@
+# 机械鼹鼠矿工（Z 朝上，面朝 +Y，原点在脚底中心）
+# 材质：body 黄铜 / suit 深灰 / metal 钢 / glass 护目镜 / lamp 灯 / fuel 燃料罐
+
+legs = box(0.62, 0.42, 0.3) | mat("suit", color=(0.184, 0.204, 0.251), roughness=0.75)
+
+torso = box(0.8, 0.56, 0.72) | bevel(all, 0.09, segs=3)
+  | mat("body", color=(0.788, 0.533, 0.184), metallic=0.35, roughness=0.42)
+
+head = box(0.56, 0.5, 0.5) | bevel(all, 0.1, segs=3)
+  | mat("body", color=(0.788, 0.533, 0.184), metallic=0.35, roughness=0.42)
+
+visor = box(0.36, 0.12, 0.15)
+  | mat("glass", color=(0.498, 0.949, 1.0), roughness=0.12)
+
+pack = box(0.3, 0.36, 0.62) | bevel(all, 0.05, segs=2)
+  | mat("metal", color=(0.427, 0.467, 0.533), metallic=0.65, roughness=0.34)
+
+fuel = cyl(0.11, 0.34, segs=12)
+  | mat("fuel", color=(0.263, 0.886, 0.769), roughness=0.2)
+
+nozzle = cyl(0.13, 0.14, segs=10)
+  | mat("metal", color=(0.725, 0.761, 0.816), metallic=0.85, roughness=0.24)
+
+drill = cone(0.26, 0.02, 0.62) | rot(90, 0, 0)
+  | mat("metal", color=(0.788, 0.827, 0.886), metallic=0.9, roughness=0.18)
+
+gun = box(0.14, 0.46, 0.17) | bevel(all, 0.03, segs=1)
+  | mat("metal", color=(0.553, 0.6, 0.678), metallic=0.75, roughness=0.26)
+
+lamp = box(0.1, 0.12, 0.1)
+  | mat("lamp", color=(1.0, 0.902, 0.659), roughness=0.22)
+
+part = legs
+  | add(torso, at=(0, 0, 0.52))
+  | add(head, at=(0, 0, 1.02))
+  | add(visor, at=(0, 0.26, 1.06))
+  | add(pack, at=(-0.62, 0, 0.64))
+  | add(fuel, at=(-0.62, 0.16, 0.64))
+  | add(nozzle, at=(-0.62, 0, 0.32))
+  | add(drill, at=(0.64, 0, 0.64))
+  | add(gun, at=(0.46, 0.44, 0.64))
+  | add(lamp, at=(0, 0.26, 1.38))
+
+part
