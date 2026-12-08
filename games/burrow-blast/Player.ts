@@ -88,6 +88,7 @@ export class Player {
   private muzzleTimer = 0;
   private readonly lamp: THREE.Sprite;
   private readonly lampMaterial: THREE.SpriteMaterial;
+  private modelPivot: THREE.Group | null = null;
   private time = 0;
 
   constructor(hooks: PlayerHooks) {
@@ -170,20 +171,27 @@ export class Player {
     new GLTFLoader().load(
       url,
       (gltf) => {
-        // Forma 导出是 Z 朝上、+Y 朝前；侧视要「上=屏幕上方、前=屏幕右方」
-        // 先绕 X 轴 -90° 把 Z 立起来（Z→Y），再绕 Y 轴 -90° 把前方转到 +X
+        // Forma 导出的 GLB 已经是 Y-up 站立姿态（脚底 Y=0、头顶 Y≈2.08），
+        // 脸/钻头/枪统一面朝 −Z；这里只需绕 Y 轴 −90° 把前方转到 +X（屏幕右）。
+        // 千万不要再绕 X 轴旋转——那是把站立的模型放倒的元凶。
         const inner = gltf.scene;
-        inner.rotation.x = -Math.PI / 2;
         const outer = new THREE.Group();
         outer.add(inner);
         outer.rotation.y = -Math.PI / 2;
-        outer.position.y = -0.62;
-        // 模型到位后藏掉占位几何，喷气/钻头/枪口这些动态件留着
+        // 模型全高 2.08m，缩到约 1.45m 贴合 1m 体素比例；脚底对齐玩家中心下方 0.55m
+        outer.scale.setScalar(0.62);
+        outer.position.y = -0.55;
+        // GLB 自带钻头和枪，藏掉占位的钻头/枪（占位是低多边形棱锥，会叠在模型上穿模）；
+        // 喷气火焰和枪口光效是动态件，保留
         for (const child of this.body.children) {
-          if (child !== this.flame && child !== this.drill && child !== this.gun && child !== this.muzzle) {
+          if (child !== this.flame && child !== this.muzzle) {
             child.visible = false;
           }
         }
+        // 枪口光效对齐 GLB 枪管出口（原点在玩家中心，模型缩放 0.62 后枪口约在 x≈0.6）
+        this.muzzle.position.set(0.64, 0.08, 0.2);
+        // 存下模型容器：凿岩抖动、瞄准倾斜都作用在它上面
+        this.modelPivot = outer;
         this.body.add(outer);
       },
       undefined,
@@ -364,7 +372,7 @@ export class Player {
       const cx = Math.floor(tipX);
       const cy = Math.floor(tipY);
       const broke = this.hooks.cave.damageAt(cx, cy, RULES.drillDps * this.drillMul * dt);
-      this.drill.rotation.z = -Math.PI / 2 + Math.sin(this.time * 40) * 0.12;
+      if (this.modelPivot) this.modelPivot.rotation.z = Math.sin(this.time * 40) * 0.05;
       if (broke) {
         this.hooks.fx.burst(cx + 0.5, cy + 0.5, 9, 0xc9b79a, 7, 0.5, 0.16);
         this.hooks.sfx.play('break');
@@ -373,8 +381,8 @@ export class Player {
         this.drillTick = RULES.drillTick;
         this.hooks.drillEnemies(tipX, tipY, 1.4, RULES.drillEnemyDmg);
       }
-    } else {
-      this.drill.rotation.z = -Math.PI / 2;
+    } else if (this.modelPivot) {
+      this.modelPivot.rotation.z = 0;
     }
 
     this.updateVisual(this.jetting);
@@ -420,8 +428,10 @@ export class Player {
       this.flame.position.x = -0.38 * this.facing;
     }
     const tilt = Math.max(-0.7, Math.min(0.7, this.aimY * this.facing));
-    this.gun.rotation.z = tilt * 0.8;
-    this.gun.position.y = -0.02 + tilt * 0.22;
+    // 瞄准上下时让整个身体模型轻微俯仰（占位枪已藏，倾斜作用在模型上更自然）
+    if (this.modelPivot && this.modelPivot.rotation.z === 0) {
+      this.modelPivot.rotation.z = tilt * 0.25;
+    }
     this.body.rotation.z = this.alive ? Math.sin(this.time * 6) * 0.02 : -1.1;
     this.group.visible = this.alive || Math.floor(this.time * 20) % 2 === 0;
     if (this.iframes > 0) {

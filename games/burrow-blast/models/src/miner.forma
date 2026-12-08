@@ -41,7 +41,7 @@ eye_l = sphere(0.082) | mat("lamp", color=LAMP, roughness=0.3) | move(0.07, 0.33
 
 eye_r = sphere(0.082) | mat("lamp", color=LAMP, roughness=0.3) | move(0.25, 0.33, 1.57)
 
-snout = cone(0.14,0.1,0.22) | rot(90,0,0) | mat("metal", color=METAL, metallic=0.5, roughness=0.4) | move(0.16, 0.4, 1.45)
+snout = cone(0.14,0.1,0.22) | rot(270,0,0) | mat("metal", color=METAL, metallic=0.5, roughness=0.4) | move(0.16, 0.4, 1.45)
 
 ear_l = cone(0.09,0.02,0.24) | mat("body", color=BR_D, roughness=0.5) | move(0.02, 0, 1.83)
 
@@ -61,9 +61,9 @@ nozzle_a = cone(0.11,0.07,0.14) | rot(180,0,0) | mat("metal", color=STEEL, metal
 
 nozzle_b = cone(0.11,0.07,0.14) | rot(180,0,0) | mat("metal", color=STEEL, metallic=0.85, roughness=0.25) | move(-0.36, -0.14, 0.79)
 
-drill_base = cyl(0.16,0.16,segs=12) | rot(90,0,0) | mat("metal", color=METAL, metallic=0.8, roughness=0.3) | move(0.66, 0.1, 0.98)
+drill_base = cyl(0.16,0.16,segs=12) | rot(270,0,0) | mat("metal", color=METAL, metallic=0.8, roughness=0.3) | move(0.16, 0.84, 0.98)
 
-drill_tip = cone(0.19,0.01,0.5) | rot(90,0,0) | mat("metal", color=STEEL, metallic=0.95, roughness=0.15) | move(0.86, 0.1, 0.98)
+drill_tip = cone(0.19,0.01,0.5) | rot(270,0,0) | mat("metal", color=STEEL, metallic=0.95, roughness=0.15) | move(0.16, 0.92, 0.98)
 
 gun = box(0.16,0.44,0.16) | bevel(all,0.05,segs=1) | mat("metal", color=METAL, metallic=0.75, roughness=0.28) | move(0.6, 0.42, 0.98)
 
