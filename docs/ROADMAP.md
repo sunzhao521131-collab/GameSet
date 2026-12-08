@@ -4,12 +4,13 @@
 > 每次阶段门禁（G0–G5）变化时更新一次，不要每个小改动都改。
 > 人工列（阶段、负责人、分支、线上、备注）手写；自动列由 `npm run status -- --write` 生成。
 > 线上写已部署的游戏链接；工作区未提交的改动不会自动上线。
-> 最后更新：2026-12-07
+> 最后更新：2026-12-08
 
 ## 人工状态
 
 | id | 阶段 / 门禁 | 负责人 / 会话 | 分支 / worktree | 线上 | 备注 |
 | --- | --- | --- | --- | --- | --- |
+| `wuling-tower` | G5 已发布 | — | `main`（`da64243`） | <https://sunzhao521131-collab.github.io/GameSet/games/wuling-tower/> | 五灵守塔：站桩塔防复刻（布阵 5 格 + 高频三选一构筑 + 波次推图 + 分段血条 BOSS + 防线 HP 结算）；无种族加成 / 无养成；2026-12-08 smoke 三视口 / G5 / 线上复验通过；真机触控 / Safari 音频待测；缩略图未配（首页渐变占位） |
 | `dodge` | 模板 / G0 | — | `main` | <https://sunzhao521131-collab.github.io/GameSet/games/dodge/> | 新游戏模板；不要求 DESIGN/REVIEW；safe-area 待补；smoke 2026-12-07 通过 |
 | `waterslide` | G5 已发布 | — | `main`（`07113b4`） | <https://sunzhao521131-collab.github.io/GameSet/games/waterslide/> | 1494 m 锥形螺旋（40 m 直道 + 2.75 圈绕岛心）+ 冲出外沿后落回本圈/下一圈 + 5 段抄近道区 + 海岛终点；2026-12-08 拖动满舵 46 px / 空中 37°/s / 擦沿 1 m / 箭头方向修正，release / smoke 三视口 / G5 / 线上复验通过；真机/Safari 音频待测 |
 | `neon-rush` | G5 已发布（真机待测） | — | `main`（`e51b8ca`） | <https://sunzhao521131-collab.github.io/GameSet/games/neon-rush/> | DESIGN/REVIEW 已补；Safari 引擎声 FLAC 兜底；order 25；2026-12-07 smoke 通过；真机/Safari 待测 |
@@ -24,18 +25,21 @@
 <!-- AUTO:START -->
 <!-- 由 npm run status --write 生成，请不要手改这一段 -->
 
-最后更新：2026-12-07
+最后更新：2026-12-08
 
 | id | 门禁 | DESIGN | REVIEW | 手机 | controls | 缩略图 | smoke | 失败 | 警告 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| boxhead | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
-| dodge | G0 | ✗ | ✗ | ✓ | ✓ | ✓ | ✓ | 2 | 2 |
+| boxhead | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
+| burrow-blast | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
+| dodge | G0 | ✗ | ✗ | ✓ | ✓ | ✓ | ✓ | 2 | 3 |
+| grave-trials | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
 | gt-fortune | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
-| hole-feast | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
+| hole-feast | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
 | merge-snake | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
-| neon-rush | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
-| snake-guard | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
+| neon-rush | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
+| snake-guard | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
 | waterslide | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
+| wuling-tower | G5 | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | 0 | 0 |
 
 <!-- AUTO:END -->
 
