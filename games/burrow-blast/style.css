@@ -1,0 +1,617 @@
+/* 地窟爆钻的界面。整层铺满、默认不接收指针事件，按钮和卡片单独打开。 */
+
+.bb-layer {
+  --bb-top: calc(64px + env(safe-area-inset-top));
+  --bb-side: calc(18px + env(safe-area-inset-left));
+  --bb-right: calc(18px + env(safe-area-inset-right));
+  --bb-bottom: calc(16px + env(safe-area-inset-bottom));
+
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  color: #eef4ff;
+  font-family: var(--gs-font);
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.bb-layer[hidden],
+.bb-layer [hidden] {
+  display: none !important;
+}
+
+.bb-layer.is-dim {
+  opacity: 0.32;
+}
+
+/* ---------- 顶栏 ---------- */
+
+.bb-top {
+  position: absolute;
+  top: var(--bb-top);
+  left: var(--bb-side);
+  right: var(--bb-right);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bb-hearts {
+  display: flex;
+  gap: 4px;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+
+.bb-heart {
+  font-size: 24px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.16);
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.bb-heart::before {
+  content: '\2665';
+}
+
+.bb-heart.is-full {
+  color: #ff7591;
+  text-shadow: 0 0 10px rgba(255, 90, 120, 0.55);
+}
+
+.bb-wave {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 120px;
+  flex: 1;
+  max-width: 260px;
+}
+
+.bb-wave-label {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: rgba(226, 238, 255, 0.82);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+.bb-wave-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(10, 16, 30, 0.55);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.bb-wave-bar > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #ffb45a, #ffe0a0);
+  transition: transform 0.25s ease;
+}
+
+.bb-stats {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+
+.bb-score {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.bb-crystals {
+  font-size: 15px;
+  color: #6ef2d8;
+}
+
+/* ---------- 燃料 ---------- */
+
+.bb-fuel {
+  position: absolute;
+  left: var(--bb-side);
+  bottom: calc(var(--bb-bottom) + 148px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: rgba(226, 238, 255, 0.72);
+}
+
+.bb-fuel-label {
+  letter-spacing: 0.12em;
+}
+
+.bb-fuel-bar {
+  width: 108px;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(10, 16, 30, 0.6);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.bb-fuel-bar > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #58d6ff, #bdf3ff);
+  transition: transform 0.1s linear;
+}
+
+.bb-fuel.is-empty .bb-fuel-bar > i {
+  background: #ff7a6a;
+}
+
+.bb-fuel.is-locked {
+  color: #ff9a8a;
+}
+
+/* ---------- 摇杆与按钮 ---------- */
+
+.bb-stick {
+  position: absolute;
+  width: 132px;
+  height: 132px;
+  margin: -66px 0 0 -66px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  background: rgba(120, 170, 220, 0.08);
+  pointer-events: none;
+}
+
+.bb-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin: -26px 0 0 -26px;
+  border-radius: 50%;
+  background: rgba(190, 226, 255, 0.35);
+  box-shadow: 0 0 18px rgba(120, 200, 255, 0.35);
+}
+
+.bb-buttons {
+  position: absolute;
+  right: var(--bb-right);
+  bottom: calc(var(--bb-bottom) + 24px);
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.bb-layer.is-touch .bb-buttons {
+  display: flex;
+}
+
+/* 触屏设备一进来就显示按钮，不用等第一次触摸 */
+@media (hover: none), (pointer: coarse) {
+  .bb-buttons {
+    display: flex;
+  }
+
+  .bb-hint {
+    display: none;
+  }
+}
+
+.bb-btn {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  background: rgba(20, 32, 54, 0.55);
+  color: #eaf4ff;
+  font-family: inherit;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(2px);
+  touch-action: none;
+}
+
+.bb-btn:active,
+.bb-btn.is-down {
+  background: rgba(110, 200, 255, 0.35);
+  border-color: rgba(200, 240, 255, 0.8);
+}
+
+.bb-btn-drill {
+  width: 52px;
+  height: 52px;
+  font-size: 13px;
+  align-self: flex-end;
+}
+
+/* ---------- 提示与连击 ---------- */
+
+.bb-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--bb-bottom) + 12px);
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 99px;
+  background: rgba(8, 14, 26, 0.55);
+  font-size: 12px;
+  color: rgba(226, 238, 255, 0.8);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  white-space: nowrap;
+}
+
+.bb-hint.is-on {
+  opacity: 1;
+}
+
+.bb-layer.is-touch .bb-hint {
+  display: none;
+}
+
+.bb-toast {
+  position: absolute;
+  left: 50%;
+  top: 24%;
+  transform: translate(-50%, -6px);
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  color: #ffe0a0;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.7);
+}
+
+.bb-toast.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.bb-combo {
+  position: absolute;
+  right: calc(var(--bb-right) + 8px);
+  top: 42%;
+  font-size: 20px;
+  font-weight: 700;
+  color: #ffd76a;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.7);
+  font-variant-numeric: tabular-nums;
+}
+
+.bb-combo.is-on {
+  opacity: 1;
+}
+
+.bb-combo.is-pop {
+  animation: bb-pop 0.24s ease;
+}
+
+@keyframes bb-pop {
+  0% { transform: scale(0.82); }
+  60% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+/* ---------- 改装三选一 ---------- */
+
+.bb-upgrade {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: radial-gradient(120% 90% at 50% 45%, rgba(10, 16, 30, 0.55), rgba(6, 10, 20, 0.88));
+  pointer-events: auto;
+}
+
+.bb-upgrade-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #ffe6b8;
+}
+
+.bb-upgrade-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: min(720px, 100%);
+}
+
+.bb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 14px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(140, 190, 240, 0.28);
+  background: linear-gradient(180deg, rgba(34, 52, 82, 0.95), rgba(18, 28, 46, 0.95));
+  color: #eaf4ff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.bb-card:hover,
+.bb-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: rgba(120, 230, 255, 0.7);
+  outline: none;
+}
+
+.bb-card strong {
+  font-size: 16px;
+  color: #9ff0ff;
+}
+
+.bb-card span {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: rgba(226, 238, 255, 0.78);
+}
+
+@media (max-width: 520px) {
+  .bb-upgrade-cards {
+    grid-template-columns: 1fr;
+    width: min(360px, 100%);
+  }
+
+  .bb-score {
+    font-size: 21px;
+  }
+
+  .bb-heart {
+    font-size: 20px;
+  }
+
+  .bb-wave {
+    min-width: 90px;
+  }
+}
+
+@media (max-height: 460px) {
+  .bb-top {
+    top: calc(52px + env(safe-area-inset-top));
+  }
+
+  .bb-fuel {
+    bottom: calc(var(--bb-bottom) + 92px);
+  }
+
+  .bb-btn {
+    width: 52px;
+    height: 52px;
+  }
+}
+
+/* ---------- Boss 血条 ---------- */
+
+.bb-boss {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--bb-top) + 40px);
+  transform: translateX(-50%);
+  width: min(460px, 74vw);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
+  padding: 8px 14px 10px;
+  border-radius: 14px;
+  background: rgba(10, 14, 24, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(255, 190, 140, 0.22);
+}
+
+.bb-boss-name {
+  font-size: 13px;
+  letter-spacing: 0.18em;
+  color: #ffd0a0;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+}
+
+.bb-boss-bar {
+  width: 100%;
+  height: 9px;
+  border-radius: 99px;
+  background: rgba(8, 12, 20, 0.7);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.bb-boss-bar > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #ff8a4c, #ffd76a);
+  transition: transform 0.18s ease;
+}
+
+.bb-boss.is-rage .bb-boss-bar > i {
+  background: linear-gradient(90deg, #ff4a4a, #ff9a5a);
+  animation: bb-rage 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes bb-rage {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.45); }
+}
+
+.bb-boss-phase {
+  font-size: 11px;
+  color: rgba(255, 216, 170, 0.7);
+  letter-spacing: 0.1em;
+}
+
+/* ---------- 屏外敌人预警 ---------- */
+
+.bb-warns {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bb-warn {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  background: #ffb45a;
+  clip-path: polygon(100% 50%, 12% 4%, 42% 50%, 12% 96%);
+  opacity: 0.75;
+  filter: drop-shadow(0 0 8px rgba(255, 150, 80, 0.6));
+  transition: opacity 0.15s ease;
+}
+
+.bb-warn.is-near {
+  background: #ff6a6a;
+  opacity: 1;
+  filter: drop-shadow(0 0 10px rgba(255, 70, 70, 0.75));
+}
+
+/* ---------- 当前武器 ---------- */
+
+.bb-weapon {
+  position: absolute;
+  left: var(--bb-side);
+  bottom: calc(var(--bb-bottom) + 178px);
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  color: rgba(226, 238, 255, 0.7);
+  letter-spacing: 0.06em;
+}
+
+.bb-weapon-name {
+  color: rgba(226, 238, 255, 0.9);
+}
+
+.bb-weapon-ammo {
+  font-variant-numeric: tabular-nums;
+  color: rgba(180, 220, 255, 0.75);
+}
+
+.bb-weapon.is-special .bb-weapon-name {
+  color: #ffd76a;
+  text-shadow: 0 0 10px rgba(255, 200, 90, 0.5);
+}
+
+/* ---------- 零件架 ---------- */
+
+.bb-shelf {
+  width: min(720px, 100%);
+  border-top: 1px solid rgba(140, 190, 240, 0.18);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bb-shelf-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #9ff0ff;
+  letter-spacing: 0.08em;
+}
+
+.bb-shelf-head small {
+  color: rgba(226, 238, 255, 0.5);
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.bb-shelf-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bb-part {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 170, 220, 0.22);
+  background: rgba(18, 28, 46, 0.75);
+  color: #eaf4ff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bb-part strong {
+  font-size: 12.5px;
+  color: #cfe9ff;
+}
+
+.bb-part span {
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(226, 238, 255, 0.62);
+}
+
+.bb-part em {
+  font-style: normal;
+  font-size: 11.5px;
+  color: #6ef2d8;
+}
+
+.bb-part:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+@media (max-width: 520px) {
+  .bb-shelf-row {
+    grid-template-columns: 1fr;
+  }
+
+  .bb-weapon {
+    bottom: calc(var(--bb-bottom) + 160px);
+  }
+}
+
+/* ---------- 受击 / 击杀闪光 ---------- */
+
+.bb-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.bb-flash-hurt {
+  background: radial-gradient(130% 105% at 50% 50%, rgba(255, 40, 60, 0) 38%, rgba(255, 26, 48, 0.6) 100%);
+}
+
+.bb-flash-kill {
+  background: radial-gradient(120% 95% at 50% 50%, rgba(255, 244, 214, 0.42) 0%, rgba(255, 220, 160, 0) 70%);
+}
+
+.bb-flash.is-on {
+  animation: bb-flash 0.34s ease-out;
+}
+
+@keyframes bb-flash {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  100% { opacity: 0; }
+}

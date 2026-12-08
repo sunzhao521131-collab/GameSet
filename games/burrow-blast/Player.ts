@@ -1,0 +1,445 @@
+import * as THREE from 'three';
+import { RULES, WEAPONS, type WeaponKind } from './Rules';
+import type { Cave } from './Cave';
+import type { Fx } from './Fx';
+import type { Sfx } from './Sfx';
+
+export interface PlayerCommand {
+  readonly moveX: number;
+  readonly up: boolean;
+  readonly down: boolean;
+  readonly shoot: boolean;
+  readonly drill: boolean;
+  readonly dash: boolean;
+  readonly aimX: number;
+  readonly aimY: number;
+}
+
+export interface ShotSpec {
+  readonly x: number;
+  readonly y: number;
+  readonly dx: number;
+  readonly dy: number;
+  readonly speed: number;
+  readonly damage: number;
+  readonly radius: number;
+  readonly life: number;
+  readonly pierce: number;
+  readonly explode: number;
+  readonly slow: number;
+  readonly terrain: number;
+}
+
+export interface PlayerHooks {
+  readonly cave: Cave;
+  readonly fx: Fx;
+  readonly sfx: Sfx;
+  fire(spec: ShotSpec): void;
+  drillEnemies(x: number, y: number, radius: number, amount: number): void;
+  onHurt(): void;
+}
+
+const HW = RULES.bodyHalfW;
+const HH = RULES.bodyHalfH;
+
+/** 机械鼹鼠矿工：移动、喷气、冲刺、开火、凿岩 */
+export class Player {
+  readonly group = new THREE.Group();
+  hearts = RULES.heartMax;
+  heartsMax = RULES.heartMax;
+  fuel = RULES.fuelMax;
+  fuelMax = RULES.fuelMax;
+  onGround = false;
+  alive = true;
+
+  /** 改装叠出来的倍率，开局重置 */
+  fireRateMul = 1;
+  spreadAdd = 0;
+  drillMul = 1;
+  magnet = 0;
+  weapon: WeaponKind = 'gun';
+  ammo = Number.POSITIVE_INFINITY;
+  crystalMul = 1;
+  iframeBonus = 0;
+  refillMul = 1;
+
+  x = 0;
+  y = 0;
+  vx = 0;
+  vy = 0;
+  aimX = 1;
+  aimY = 0;
+
+  private iframes = 0;
+  private facing = 1;
+  private fuelLock = 0;
+  private fireCd = 0;
+  private dashLeft = 0;
+  private dashCd = 0;
+  private drillTick = 0;
+  private jetting = false;
+  private readonly hooks: PlayerHooks;
+  private readonly body: THREE.Group;
+  private readonly flame: THREE.Mesh;
+  private readonly drill: THREE.Mesh;
+  private readonly gun: THREE.Mesh;
+  private readonly muzzle: THREE.Mesh;
+  private muzzleTimer = 0;
+  private readonly lamp: THREE.Sprite;
+  private readonly lampMaterial: THREE.SpriteMaterial;
+  private time = 0;
+
+  constructor(hooks: PlayerHooks) {
+    this.hooks = hooks;
+    this.body = new THREE.Group();
+
+    const brass = new THREE.MeshStandardMaterial({ color: 0xa9681f, roughness: 0.7, metalness: 0.18, flatShading: true });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x3a3f4a, roughness: 0.7, metalness: 0.4, flatShading: true });
+    const steel = new THREE.MeshStandardMaterial({ color: 0xb9c2d0, roughness: 0.35, metalness: 0.85, flatShading: true });
+    const glow = new THREE.MeshBasicMaterial({ color: 0x7ff2ff, toneMapped: false });
+
+    const torsoGeometry = new THREE.BoxGeometry(0.72, 0.78, 0.62);
+    const torso = new THREE.Mesh(torsoGeometry, brass);
+    torso.position.y = 0.1;
+    const headGeometry = new THREE.SphereGeometry(0.33, 10, 8);
+    const head = new THREE.Mesh(headGeometry, dark);
+    head.position.y = 0.62;
+
+    // 描边：同一份几何放大一点、只画背面，最便宜的剪影线
+    const outlineMaterial = new THREE.MeshBasicMaterial({ color: 0x0d1018, side: THREE.BackSide });
+    const torsoOutline = new THREE.Mesh(torsoGeometry, outlineMaterial);
+    torsoOutline.position.copy(torso.position);
+    torsoOutline.scale.setScalar(1.12);
+    const headOutline = new THREE.Mesh(headGeometry, outlineMaterial);
+    headOutline.position.copy(head.position);
+    headOutline.scale.setScalar(1.1);
+    this.body.add(torsoOutline, headOutline);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.1), glow);
+    visor.position.set(0.16, 0.64, 0.26);
+
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.6, 0.34), dark);
+    pack.position.set(-0.38, 0.16, -0.18);
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.16, 6), steel);
+    nozzle.position.set(-0.38, -0.2, -0.18);
+    this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 6), new THREE.MeshBasicMaterial({ color: 0xffb45a, toneMapped: false }));
+    this.flame.position.set(-0.38, -0.52, -0.18);
+    this.flame.rotation.z = Math.PI;
+    this.flame.visible = false;
+
+    this.drill = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.78, 6), steel);
+    this.drill.position.set(0.64, 0.02, 0.1);
+    this.drill.rotation.z = -Math.PI / 2;
+
+    this.gun = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.13, 0.13), steel);
+    this.gun.position.set(0.42, -0.14, 0.2);
+
+    this.muzzle = new THREE.Mesh(
+      new THREE.ConeGeometry(0.16, 0.42, 5),
+      new THREE.MeshBasicMaterial({ color: 0xffe6a8, toneMapped: false }),
+    );
+    this.muzzle.position.set(0.78, -0.14, 0.2);
+    this.muzzle.rotation.z = -Math.PI / 2;
+    this.muzzle.visible = false;
+
+    this.body.add(torso, head, visor, pack, nozzle, this.flame, this.drill, this.gun, this.muzzle);
+    this.group.add(this.body);
+
+    const lampTexture = makeLampTexture();
+    this.lampMaterial = new THREE.SpriteMaterial({
+      map: lampTexture,
+      color: 0xffe6b8,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.lamp = new THREE.Sprite(this.lampMaterial);
+    this.lamp.scale.setScalar(13);
+    this.lamp.position.z = -0.6;
+    this.group.add(this.lamp);
+  }
+
+  spawn(x: number, y: number): void {
+    this.x = x;
+    this.y = y;
+    this.vx = 0;
+    this.vy = 0;
+    this.hearts = RULES.heartMax;
+    this.heartsMax = RULES.heartMax;
+    this.fuel = RULES.fuelMax;
+    this.fuelMax = RULES.fuelMax;
+    this.iframes = 0;
+    this.fuelLock = 0;
+    this.fireCd = 0;
+    this.dashLeft = 0;
+    this.dashCd = 0;
+    this.drillTick = 0;
+    this.alive = true;
+    this.fireRateMul = 1;
+    this.spreadAdd = 0;
+    this.drillMul = 1;
+    this.magnet = 0;
+    this.crystalMul = 1;
+    this.iframeBonus = 0;
+    this.refillMul = 1;
+    this.weapon = 'gun';
+    this.ammo = Number.POSITIVE_INFINITY;
+    this.aimX = 1;
+    this.aimY = 0;
+    this.group.position.set(x, y, 0.9);
+    this.group.visible = true;
+  }
+
+  get invulnerable(): boolean {
+    return this.iframes > 0;
+  }
+
+  hurt(amount: number, fromX = this.x - 1, fromY = this.y): boolean {
+    if (!this.alive || this.iframes > 0) return false;
+    this.hearts -= amount;
+    const kx = Math.sign(this.x - fromX) || 1;
+    const ky = Math.sign(this.y - fromY) || 1;
+    this.vx = kx * 7.5;
+    this.vy = Math.max(this.vy, ky * 4.5);
+    this.iframes = RULES.iframes + this.iframeBonus;
+    this.hooks.sfx.play('hurt');
+    this.hooks.onHurt();
+    this.hooks.fx.burst(this.x, this.y, 10, 0xff6a6a, 9, 0.5, 0.14);
+    this.hooks.fx.burst(this.x, this.y, 6, 0xffffff, 6, 0.3, 0.1);
+    if (this.hearts <= 0) {
+      this.hearts = 0;
+      this.alive = false;
+    }
+    return true;
+  }
+
+  equip(kind: WeaponKind): void {
+    this.weapon = kind;
+    this.ammo = WEAPONS[kind].ammo;
+  }
+
+  heal(amount: number): void {
+    this.hearts = Math.min(this.heartsMax, this.hearts + amount);
+  }
+
+  update(dt: number, cmd: PlayerCommand): void {
+    this.time += dt;
+    if (this.iframes > 0) this.iframes = Math.max(0, this.iframes - dt);
+    if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - dt);
+    if (this.fuelLock > 0) this.fuelLock = Math.max(0, this.fuelLock - dt);
+    if (this.fireCd > 0) this.fireCd = Math.max(0, this.fireCd - dt);
+
+    if (!this.alive) {
+      this.vy -= RULES.gravity * dt;
+      this.moveAxis(dt);
+      return;
+    }
+
+    // 瞄准：右摇杆 / 鼠标；没有输入时朝身体朝向
+    if (Math.hypot(cmd.aimX, cmd.aimY) > 0.2) {
+      const len = Math.hypot(cmd.aimX, cmd.aimY);
+      this.aimX = cmd.aimX / len;
+      this.aimY = cmd.aimY / len;
+    } else if (Math.abs(cmd.moveX) > 0.2) {
+      this.aimX = Math.sign(cmd.moveX);
+      this.aimY = 0;
+    }
+    if (Math.abs(this.aimX) > 0.15) this.facing = Math.sign(this.aimX);
+
+    // 冲刺
+    if (cmd.dash && this.dashCd <= 0 && this.dashLeft <= 0) {
+      this.dashLeft = RULES.dashTime;
+      this.dashCd = RULES.dashCooldown;
+      this.vx = (Math.abs(cmd.moveX) > 0.2 ? Math.sign(cmd.moveX) : this.facing) * RULES.dashSpeed;
+      this.vy = 0;
+      this.hooks.sfx.play('dash');
+      this.hooks.fx.burst(this.x, this.y, 8, 0x9fe8ff, 8, 0.35, 0.12, 4);
+    }
+
+    if (this.dashLeft > 0) {
+      this.dashLeft = Math.max(0, this.dashLeft - dt);
+      this.moveAxis(dt);
+      this.updateVisual(true);
+      return;
+    }
+
+    // 水平
+    const control = this.onGround ? 1 : RULES.airControl;
+    const target = cmd.moveX * RULES.moveSpeed;
+    const accel = RULES.moveAccel * control * dt;
+    if (this.vx < target) this.vx = Math.min(target, this.vx + accel);
+    else if (this.vx > target) this.vx = Math.max(target, this.vx - accel);
+    if (Math.abs(cmd.moveX) < 0.05) this.vx *= this.onGround ? 0.72 : 0.94;
+
+    // 喷气 / 下落
+    const wantJet = cmd.up && this.fuel > 0 && this.fuelLock <= 0;
+    this.jetting = wantJet;
+    if (wantJet) {
+      this.vy += RULES.jetAccel * dt;
+      this.vy = Math.min(RULES.jetMaxRise, this.vy);
+      this.fuel = Math.max(0, this.fuel - dt);
+      if (this.fuel <= 0) this.fuelLock = RULES.fuelIgniteLock;
+    } else {
+      this.vy -= RULES.gravity * dt;
+      if (this.vy < -RULES.maxFall) this.vy = -RULES.maxFall;
+    }
+    if (this.onGround) {
+      this.fuel = Math.min(this.fuelMax, this.fuel + (dt / (RULES.fuelRefill * this.refillMul)) * this.fuelMax);
+      if (cmd.down) this.vy = Math.min(this.vy, -6);
+    }
+
+    this.moveAxis(dt);
+
+    // 岩浆：踩进去掉一心并弹一下
+    if (this.hooks.cave.lavaAt(this.x, this.y - 0.5) || this.hooks.cave.lavaAt(this.x, this.y - 0.2)) {
+      if (this.hurt(1, this.x, this.y - 2)) this.vy = Math.max(this.vy, 9);
+    }
+
+    // 开火：按当前武器打，弹药打空自动回退矿枪
+    const def = WEAPONS[this.weapon];
+    if (cmd.shoot && this.fireCd <= 0) {
+      this.fireCd = 1 / (def.fireRate * this.fireRateMul);
+      const baseSpread = def.spread + this.spreadAdd;
+      for (let i = 0; i < def.pellets; i += 1) {
+        const jitter = (Math.random() - 0.5) * baseSpread * 2;
+        const cos = Math.cos(jitter);
+        const sin = Math.sin(jitter);
+        const dx = this.aimX * cos - this.aimY * sin;
+        const dy = this.aimX * sin + this.aimY * cos;
+        this.hooks.fire({
+          x: this.x + dx * 0.75,
+          y: this.y + 0.05 + dy * 0.75,
+          dx,
+          dy,
+          speed: def.speed,
+          damage: def.damage,
+          radius: def.radius,
+          life: def.life,
+          pierce: def.pierce,
+          explode: def.explode,
+          slow: def.slow,
+          terrain: def.kind === 'gun' ? 5 : def.kind === 'nail' ? 14 : 3,
+        });
+      }
+      this.hooks.sfx.play('shoot');
+      this.muzzleTimer = 0.055;
+      this.muzzle.visible = true;
+      this.muzzle.scale.set(0.8 + Math.random() * 0.5, 0.8 + Math.random() * 0.6, 1);
+      this.vx -= this.aimX * (def.kind === 'shotgun' ? 3.4 : def.kind === 'grenade' ? 2.2 : 1.2);
+      if (def.ammo !== Number.POSITIVE_INFINITY) {
+        this.ammo -= 1;
+        if (this.ammo <= 0) {
+          this.weapon = 'gun';
+          this.ammo = Number.POSITIVE_INFINITY;
+        }
+      }
+    }
+
+    // 凿岩
+    if (cmd.drill) {
+      this.drillTick -= dt;
+      const tipX = this.x + this.aimX * 0.9;
+      const tipY = this.y + this.aimY * 0.9;
+      const cx = Math.floor(tipX);
+      const cy = Math.floor(tipY);
+      const broke = this.hooks.cave.damageAt(cx, cy, RULES.drillDps * this.drillMul * dt);
+      this.drill.rotation.z = -Math.PI / 2 + Math.sin(this.time * 40) * 0.12;
+      if (broke) {
+        this.hooks.fx.burst(cx + 0.5, cy + 0.5, 9, 0xc9b79a, 7, 0.5, 0.16);
+        this.hooks.sfx.play('break');
+      }
+      if (this.drillTick <= 0) {
+        this.drillTick = RULES.drillTick;
+        this.hooks.drillEnemies(tipX, tipY, 1.4, RULES.drillEnemyDmg);
+      }
+    } else {
+      this.drill.rotation.z = -Math.PI / 2;
+    }
+
+    this.updateVisual(this.jetting);
+  }
+
+  private moveAxis(dt: number): void {
+    const steps = Math.max(1, Math.ceil((Math.abs(this.vx) + Math.abs(this.vy)) * dt / 0.35));
+    const sub = dt / steps;
+    for (let i = 0; i < steps; i += 1) {
+      const prevX = this.x;
+      this.x += this.vx * sub;
+      if (this.hooks.cave.boxHits(this.x, this.y, HW, HH)) {
+        this.x = prevX;
+        this.vx = 0;
+      }
+      const prevY = this.y;
+      this.y += this.vy * sub;
+      if (this.hooks.cave.boxHits(this.x, this.y, HW, HH)) {
+        this.y = prevY;
+        if (this.vy < 0) this.onGround = true;
+        this.vy = 0;
+      } else if (this.vy < -0.1) {
+        this.onGround = false;
+      }
+    }
+    this.onGround = this.hooks.cave.boxHits(this.x, this.y - 0.08, HW, HH) || (this.vy === 0 && this.onGround);
+    const maxX = this.hooks.cave.width - 3;
+    this.x = Math.max(3, Math.min(maxX, this.x));
+    this.y = Math.max(2.5, Math.min(this.hooks.cave.height - 2.5, this.y));
+  }
+
+  private updateVisual(thrusting: boolean): void {
+    if (this.muzzleTimer > 0) {
+      this.muzzleTimer -= 1 / 60;
+      if (this.muzzleTimer <= 0) this.muzzle.visible = false;
+    }
+    this.group.position.set(this.x, this.y, 0.9);
+    this.body.scale.set(1.12 * this.facing, 1.12, 1.12);
+    this.flame.visible = thrusting;
+    if (thrusting) {
+      const k = 0.7 + Math.sin(this.time * 40) * 0.25;
+      this.flame.scale.set(1, k, 1);
+      this.flame.position.x = -0.38 * this.facing;
+    }
+    const tilt = Math.max(-0.7, Math.min(0.7, this.aimY * this.facing));
+    this.gun.rotation.z = tilt * 0.8;
+    this.gun.position.y = -0.02 + tilt * 0.22;
+    this.body.rotation.z = this.alive ? Math.sin(this.time * 6) * 0.02 : -1.1;
+    this.group.visible = this.alive || Math.floor(this.time * 20) % 2 === 0;
+    if (this.iframes > 0) {
+      this.group.visible = Math.floor(this.time * 16) % 2 === 0;
+    }
+    this.lampMaterial.opacity = 0.38 + Math.sin(this.time * 2) * 0.04 + (this.fuel / this.fuelMax) * 0.08;
+    this.lamp.scale.setScalar(15 + this.magnet * 1.6);
+  }
+
+  dispose(): void {
+    this.group.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.geometry.dispose();
+        const material = node.material;
+        if (Array.isArray(material)) material.forEach((m) => m.dispose());
+        else material.dispose();
+      }
+    });
+    this.lampMaterial.map?.dispose();
+    this.lampMaterial.dispose();
+  }
+}
+
+/** 一张边缘柔和的白点贴图，给矿灯用；比后期泛光便宜得多 */
+function makeLampTexture(): THREE.Texture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const gradient = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+    gradient.addColorStop(0, 'rgba(255,255,255,0.9)');
+    gradient.addColorStop(0.35, 'rgba(255,240,210,0.42)');
+    gradient.addColorStop(1, 'rgba(255,220,180,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
