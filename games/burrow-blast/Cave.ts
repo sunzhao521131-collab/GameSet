@@ -340,11 +340,20 @@ export class Cave {
 
   /** 玩家出生点：左边靠前的一段空腔，脚下有岩块 */
   spawnPoint(): { x: number; y: number } {
-    for (let x = 5; x < 22; x += 1) {
-      for (let y = 4; y < H - 4; y += 1) {
-        if (this.isSolidCell(x, y - 1) && this.isFree(x + 0.5, y + 0.6, 0.7)) {
-          return { x: x + 0.5, y: y + 0.6 };
-        }
+    // 必须落在真空间里：脚下有岩、半径 1.6 米内全空、头顶三格还有空
+    for (let x = 4; x < 40; x += 1) {
+      for (let y = 4; y < H - 6; y += 1) {
+        if (!this.isSolidCell(x, y - 1)) continue;
+        if (!this.isFree(x + 0.5, y + 0.6, 1.6)) continue;
+        if (this.isSolidCell(x, y + 3) || this.isSolidCell(x - 1, y + 3) || this.isSolidCell(x + 1, y + 3)) continue;
+        if (this.isSolidCell(x - 1, y + 1) || this.isSolidCell(x + 1, y + 1)) continue;
+        return { x: x + 0.5, y: y + 0.6 };
+      }
+    }
+    // 兜底：找全图最大的空洞中心
+    for (let x = 4; x < W - 4; x += 1) {
+      for (let y = 4; y < H - 6; y += 1) {
+        if (this.isFree(x + 0.5, y + 0.5, 2)) return { x: x + 0.5, y: y + 0.5 };
       }
     }
     return { x: 6, y: 20 };
