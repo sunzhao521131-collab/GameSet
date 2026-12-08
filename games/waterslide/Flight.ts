@@ -7,8 +7,8 @@ import { RIM_HEIGHT, RIM_SLOPE, RIM_X, surfaceHeight } from './Profile';
 
 /** 空中重力（m/s²），比真实值略小，飞起来更飘、更容易调整 */
 export const AIR_GRAVITY = 10;
-/** 空中满舵的向心加速度（m/s²）：26 m/s 时大约每秒转 20° */
-export const AIR_STEER = 9;
+/** 空中满舵的向心加速度（m/s²）：26 m/s 时大约每秒转 29° */
+export const AIR_STEER = 13;
 /** 从沿口起飞的水平速度：固定，和起跳前的冲刺、AI 的节奏都无关 */
 export const RIM_LAUNCH_SPEED = 26;
 /** 冲上沿口时的向上弹跳：按 5 m/s 的横向速度沿 60° 沿口转成向上（约 4.3 m/s），也是固定的 */

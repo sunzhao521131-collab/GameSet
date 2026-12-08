@@ -34,10 +34,10 @@ const HOP_UP = 7.5;
 /** 贴地横向：满舵推力、阻尼、碗壁把人往中心拉的力度 */
 const LATERAL_THRUST = 22;
 const LATERAL_DRAG = 2.4;
-const WALL_GRAVITY = 16;
-/** 拖动多少像素算死区、拖到多少像素满舵 */
-const DRAG_DEADZONE = 10;
-const DRAG_FULL = 70;
+const WALL_GRAVITY = 13;
+/** 拖动多少像素算死区、拖到多少像素满舵（手机上不用拖很远就能打满） */
+const DRAG_DEADZONE = 8;
+const DRAG_FULL = 46;
 /** 落水后在水面扑腾多久再回到滑道 */
 const SPLASH_TIME = 1.1;
 /** 腾空超过这么久，保持 / 左满舵 / 右满舵 三种飞法都看不到落点，才认定落不回去了 */
@@ -188,6 +188,12 @@ export class WaterSlide implements GameModule {
   private elapsed = 0;
   private pointerWasDown = false;
   private anchorX = 0;
+  /** 这一下按在画布上的横向位置（CSS px），拖动转向的基准点 */
+  private pointerDownX = 0;
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    const rect = this.ctx.canvas.getBoundingClientRect();
+    this.pointerDownX = event.clientX - rect.left;
+  };
   private lastRank = 1;
   private overtakeCooldown = 0;
   private calloutCooldown = 0;
@@ -238,6 +244,8 @@ export class WaterSlide implements GameModule {
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
+    // 自己记按下点：Input 的 pointer.px 在快速甩动时可能已经离开按下位置了
+    ctx.canvas.addEventListener('pointerdown', this.onPointerDown);
     ctx.renderer.toneMappingExposure = 1.0;
     this.rankBadge.className = 'ws-rank';
     this.rankValue.className = 'ws-rank-value';
@@ -470,7 +478,8 @@ export class WaterSlide implements GameModule {
     const pointer = input.pointer;
     const pressed = pointer.down && !this.pointerWasDown;
     if (pressed) {
-      this.anchorX = pointer.px;
+      // 用真正的按下点当基准：按下后可能在同一帧里已经拖了一截，直接拿 pointer.px 会把这一截吃掉
+      this.anchorX = this.pointerDownX;
       // 触屏：手指按在上半屏就是跳
       if (pointer.y < -0.2) this.jump(player);
     }
@@ -525,6 +534,7 @@ export class WaterSlide implements GameModule {
   }
 
   dispose(): void {
+    this.ctx.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.sfx.dispose();
     this.track.dispose();
     this.scenery?.dispose();
