@@ -94,12 +94,15 @@ interface Enemy {
   readonly home: THREE.Vector3;
   patrolTarget: THREE.Vector3 | null;
   patrolTimer: number;
+  /** 头顶悬浮血条（面向相机的 Sprite，不随怪物缩放） */
+  readonly barGroup: THREE.Group;
+  readonly barFill: THREE.Sprite;
+  readonly barFillMaterial: THREE.SpriteMaterial;
 }
 
 interface Nest {
   readonly index: number;
   readonly position: THREE.Vector3;
-  readonly ring: THREE.Mesh;
   readonly crystal: THREE.Mesh;
   readonly crystalMaterial: THREE.MeshStandardMaterial;
   spawned: boolean;
@@ -119,6 +122,7 @@ interface Projectile {
 
 interface Effect {
   readonly mesh: THREE.Mesh;
+  readonly material: THREE.MeshBasicMaterial;
   life: number;
   readonly maxLife: number;
   readonly base: number;
@@ -178,10 +182,15 @@ export class GraveTrials implements GameModule {
     (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
   private gateBarrier: THREE.Mesh | null = null;
   private readonly tmp = new THREE.Vector3();
-  private readonly effectGeometry = new THREE.TorusGeometry(1, 0.09, 8, 28);
+  private readonly effectGeometry = new THREE.SphereGeometry(1, 12, 8);
   private readonly effectMaterials = new Map<number, THREE.MeshBasicMaterial>();
   private readonly sparkGeometry = new THREE.SphereGeometry(0.09, 6, 4);
   private readonly sparks: Spark[] = [];
+  private readonly barBackgroundMaterial = new THREE.SpriteMaterial({
+    color: 0x101418,
+    opacity: 0.78,
+    transparent: true,
+  });
   private readonly projectileGeometry = new THREE.SphereGeometry(0.14, 8, 6);
   private readonly playerProjectileMaterial = new THREE.MeshBasicMaterial({ color: 0xffd98a });
   private readonly enemyProjectileMaterial = new THREE.MeshBasicMaterial({ color: 0xc37bff });
@@ -233,6 +242,7 @@ export class GraveTrials implements GameModule {
     this.disposables.push(
       this.effectGeometry,
       this.sparkGeometry,
+      this.barBackgroundMaterial,
       this.projectileGeometry,
       this.playerProjectileMaterial,
       this.enemyProjectileMaterial,
@@ -561,18 +571,9 @@ export class GraveTrials implements GameModule {
       }
     }
 
-    const portalGeometry = new THREE.TorusGeometry(1.55, 0.12, 8, 28);
-    const portalMaterial = new THREE.MeshStandardMaterial({
-      color: zone.accent,
-      emissive: zone.accent,
-      emissiveIntensity: 1.2,
-      roughness: 0.35,
-    });
-    const portal = new THREE.Mesh(portalGeometry, portalMaterial);
-    portal.rotation.x = -Math.PI / 2;
-    portal.position.set(0, 0.08, 21.5);
-    this.zoneDisposables.push(portalGeometry, portalMaterial);
-    this.zoneGroup.add(portal);
+    // 出生点路标：两块立石（替换原先突兀的地面光环）
+    this.addRock(-1.4, 0.5, 21.5, 0x9aa3a8);
+    this.addRock(1.4, 0.5, 21.5, 0x9aa3a8);
 
     this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, -4.4, 1.4, -20.3);
     this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, 4.4, 1.4, -20.3);
@@ -965,18 +966,6 @@ export class GraveTrials implements GameModule {
       const group = new THREE.Group();
       group.position.copy(position);
 
-      const ringGeometry = new THREE.TorusGeometry(2.1, 0.12, 8, 28);
-      const ringMaterial = new THREE.MeshStandardMaterial({
-        color: zone.accent,
-        emissive: zone.accent,
-        emissiveIntensity: 0.35,
-        roughness: 0.5,
-      });
-      const ring = new THREE.Mesh(ringGeometry, ringMaterial);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.06;
-      group.add(ring);
-
       const crystalGeometry = new THREE.OctahedronGeometry(0.8, 0);
       const crystalMaterial = new THREE.MeshStandardMaterial({
         color: zone.accent,
@@ -989,12 +978,11 @@ export class GraveTrials implements GameModule {
       crystal.castShadow = true;
       group.add(crystal);
 
-      this.zoneDisposables.push(ringGeometry, ringMaterial, crystalGeometry, crystalMaterial);
+      this.zoneDisposables.push(crystalGeometry, crystalMaterial);
       this.zoneGroup.add(group);
       this.nests.push({
         index,
         position: position.clone(),
-        ring,
         crystal,
         crystalMaterial,
         spawned: false,
@@ -1051,6 +1039,26 @@ export class GraveTrials implements GameModule {
       hood.position.y = 1.24;
       group.add(hood);
 
+      // 五官：两点眼睛 + 前额帽徽，近看不再是"无脸小人"
+      const eyeGeometry = new THREE.SphereGeometry(0.045, 6, 4);
+      const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0x2a2018 });
+      const eyeLeft = new THREE.Mesh(eyeGeometry, eyeMaterial);
+      eyeLeft.position.set(-0.09, 1.22, 0.23);
+      group.add(eyeLeft);
+      const eyeRight = eyeLeft.clone();
+      eyeRight.position.x = 0.09;
+      group.add(eyeRight);
+      const badgeGeometry = new THREE.SphereGeometry(0.05, 8, 6);
+      const badgeMaterial = new THREE.MeshStandardMaterial({
+        color: def.color,
+        emissive: def.color,
+        emissiveIntensity: 0.9,
+        roughness: 0.4,
+      });
+      const badge = new THREE.Mesh(badgeGeometry, badgeMaterial);
+      badge.position.set(0, 1.4, 0.2);
+      group.add(badge);
+
       this.addRoleProps(group, def);
 
       group.visible = false;
@@ -1082,6 +1090,10 @@ export class GraveTrials implements GameModule {
         headMaterial,
         hoodGeometry,
         hoodMaterial,
+        eyeGeometry,
+        eyeMaterial,
+        badgeGeometry,
+        badgeMaterial,
       );
     }
   }
@@ -1100,7 +1112,13 @@ export class GraveTrials implements GameModule {
 
     switch (def.id) {
       case 'warden': {
-        // 守灯人：右手提灯
+        // 守灯人：右手提灯 + 背后披风
+        const capeGeometry = new THREE.BoxGeometry(0.52, 0.78, 0.06);
+        const capeMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.8 });
+        const cape = new THREE.Mesh(capeGeometry, capeMaterial);
+        cape.position.set(0, 0.72, -0.3);
+        cape.rotation.x = 0.08;
+        group.add(cape);
         const poleGeometry = new THREE.CylinderGeometry(0.03, 0.03, 0.7, 6);
         const pole = new THREE.Mesh(poleGeometry, woodMaterial);
         pole.position.set(0.5, 0.85, 0.1);
@@ -1110,7 +1128,7 @@ export class GraveTrials implements GameModule {
         const lamp = new THREE.Mesh(lampGeometry, glowMaterial);
         lamp.position.set(0.62, 0.52, 0.1);
         group.add(lamp);
-        geometries = [poleGeometry, lampGeometry];
+        geometries = [capeGeometry, capeMaterial, poleGeometry, lampGeometry];
         break;
       }
       case 'archer':
@@ -1167,7 +1185,17 @@ export class GraveTrials implements GameModule {
         break;
       }
       case 'iron': {
-        // 铁誓卫士：左手大盾 + 右手短剑
+        // 铁誓卫士：左手大盾 + 右手短剑 + 背后战旗披风
+        const capeGeometry = new THREE.BoxGeometry(0.56, 0.8, 0.06);
+        const capeMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.8 });
+        const cape = new THREE.Mesh(capeGeometry, capeMaterial);
+        cape.position.set(0, 0.72, -0.3);
+        cape.rotation.x = 0.08;
+        group.add(cape);
+        const emblemGeometry = new THREE.BoxGeometry(0.18, 0.3, 0.02);
+        const emblem = new THREE.Mesh(emblemGeometry, glowMaterial);
+        emblem.position.set(0, 0.82, -0.34);
+        group.add(emblem);
         const shieldGeometry = new THREE.BoxGeometry(0.12, 0.72, 0.5);
         const shieldMaterial = new THREE.MeshStandardMaterial({
           color: def.accent,
@@ -1182,7 +1210,7 @@ export class GraveTrials implements GameModule {
         sword.position.set(0.5, 0.95, 0.1);
         sword.rotation.z = -0.35;
         group.add(sword);
-        geometries = [shieldGeometry, shieldMaterial, swordGeometry];
+        geometries = [capeGeometry, capeMaterial, emblemGeometry, shieldGeometry, shieldMaterial, swordGeometry];
         break;
       }
     }
@@ -1242,21 +1270,9 @@ export class GraveTrials implements GameModule {
       wisp.add(skirt);
     }
 
-    // 底部幽光圈
-    const wispRingGeometry = new THREE.TorusGeometry(0.42, 0.05, 6, 18);
-    const wispRingMaterial = new THREE.MeshBasicMaterial({
-      color: ENEMIES.wisp.accent,
-      transparent: true,
-      opacity: 0.7,
-    });
-    const wispRing = new THREE.Mesh(wispRingGeometry, wispRingMaterial);
-    wispRing.rotation.x = -Math.PI / 2;
-    wispRing.position.y = 0.16;
-    wisp.add(wispRing);
     this.disposables.push(
       wispBodyGeometry, wispBodyMaterial, wispHatGeometry, wispHatMaterial,
       wispBrimGeometry, wispEyeGeometry, wispEyeMaterial, wispSkirtGeometry,
-      wispRingGeometry, wispRingMaterial,
     );
 
     const wraith = new THREE.Group();
@@ -1557,7 +1573,11 @@ export class GraveTrials implements GameModule {
   }
 
   private clearDynamic(): void {
-    for (const enemy of this.enemies) enemy.mesh.removeFromParent();
+    for (const enemy of this.enemies) {
+      enemy.mesh.removeFromParent();
+      enemy.barGroup.removeFromParent();
+      enemy.barFillMaterial.dispose();
+    }
     this.enemies.length = 0;
     for (const projectile of this.projectiles) projectile.mesh.removeFromParent();
     this.projectiles.length = 0;
@@ -1650,6 +1670,9 @@ export class GraveTrials implements GameModule {
 
       const target = this.findNearestEnemy(member.mesh.position, member.def.range);
       if (target) this.tryAttack(member, target);
+
+      // 技能冷却好后由 AI 自动施放（手动按钮/K 键仍然可用）
+      if (member.skillCooldown <= 0) this.tryAutoSkill(member);
     }
   }
 
@@ -1669,6 +1692,16 @@ export class GraveTrials implements GameModule {
         const baseScale = ENEMIES[enemy.type].scale;
         enemy.mesh.scale.setScalar(baseScale * (1 + enemy.hitFlash * 0.35));
       }
+
+      // 头顶悬浮血条跟随
+      enemy.barGroup.position.set(
+        enemy.mesh.position.x,
+        1.6 * ENEMIES[enemy.type].scale + 0.45 + enemy.mesh.position.y * 0.5,
+        enemy.mesh.position.z,
+      );
+      const hpRatio = Math.max(0, enemy.hp / enemy.maxHp);
+      enemy.barFill.scale.x = Math.max(0.02, (enemy.isBoss ? 1.86 : 1.01) * hpRatio);
+      enemy.barFillMaterial.color.setHex(hpRatio > 0.5 ? 0xff5340 : hpRatio > 0.25 ? 0xff8a3c : 0xffd23c);
 
       let target = this.findNearestMember(enemy.mesh.position);
       if (enemy.tauntTimer > 0 && enemy.tauntTarget?.alive) target = enemy.tauntTarget;
@@ -1833,9 +1866,11 @@ export class GraveTrials implements GameModule {
       effect.life -= dt;
       const progress = 1 - effect.life / effect.maxLife;
       effect.mesh.scale.setScalar(effect.base + progress * effect.growth);
-      effect.mesh.rotation.z += dt * effect.spin;
+      effect.mesh.rotation.y += dt * effect.spin;
+      effect.material.opacity = 0.85 * (1 - progress);
       if (effect.life <= 0) {
         effect.mesh.removeFromParent();
+        effect.material.dispose();
         this.effects.splice(index, 1);
       }
     }
@@ -1896,37 +1931,46 @@ export class GraveTrials implements GameModule {
 
   private useSkill(): void {
     const member = this.active;
-    if (!member || !member.alive || member.skillCooldown > 0) return;
+    if (!member) return;
+    this.castSkill(member, true);
+  }
+
+  /** 释放技能。announce 控制是否在状态栏播报（手动施放或当前角色自动施放时播报）。 */
+  private castSkill(member: PartyMember, announce: boolean): void {
+    if (!member.alive || member.skillCooldown > 0) return;
     member.skillCooldown = member.def.skillCooldown * (1 - Math.min(0.5, member.gearSkill));
     const power = member.def.atk + member.gearAtk + (this.progress.level - 1) * 2;
+    const speak = (text: string, duration: number): void => {
+      if (announce) this.setStatus(text, duration);
+    };
 
     switch (member.def.skill) {
       case 'shield': {
         member.shield = 4;
         this.addEffect(member.mesh.position, 0x4fe0c0);
-        this.setStatus('盾墙：4 秒内减伤 50%', 2);
+        speak('盾墙：4 秒内减伤 50%', 2);
         return;
       }
       case 'volley': {
         const target = this.findNearestEnemy(member.mesh.position, 12);
         if (!target) return;
-        this.addEffect(target.mesh.position, 0xe0a65a);
+        this.addEffect(target.mesh.position, 0xe0a65a, 1.4);
         for (const enemy of this.enemies) {
           if (enemy.alive && enemy.mesh.position.distanceTo(target.mesh.position) <= 3.5) {
             this.damageEnemy(enemy, power * 2.2);
           }
         }
-        this.setStatus('穿透箭命中目标区域', 2);
+        speak('穿透箭命中目标区域', 2);
         return;
       }
       case 'meteor': {
-        this.addEffect(member.mesh.position, 0x9a7be8);
+        this.addEffect(member.mesh.position, 0x9a7be8, 1.4);
         for (const enemy of this.enemies) {
           if (enemy.alive && enemy.mesh.position.distanceTo(member.mesh.position) <= 5) {
             this.damageEnemy(enemy, power * 2.8);
           }
         }
-        this.setStatus('灰烬爆清空周围敌人', 2);
+        speak('灰烬爆清空周围敌人', 2);
         return;
       }
       case 'heal': {
@@ -1935,8 +1979,8 @@ export class GraveTrials implements GameModule {
           if (!other.unlocked || !other.alive) continue;
           other.hp = Math.min(other.maxHp, other.hp + healed);
         }
-        this.addEffect(member.mesh.position, 0x8fd8a8);
-        this.setStatus('治疗光环：全队回复生命', 2);
+        this.addEffect(member.mesh.position, 0x8fd8a8, 1.3);
+        speak('治疗光环：全队回复生命', 2);
         return;
       }
       case 'frost': {
@@ -1947,8 +1991,8 @@ export class GraveTrials implements GameModule {
             enemy.slowTimer = 3;
           }
         }
-        this.addEffect(member.mesh.position, 0x8fe0ff);
-        this.setStatus('霜铃：减速周围敌人 3 秒', 2);
+        this.addEffect(member.mesh.position, 0x8fe0ff, 1.3);
+        speak('霜铃：减速周围敌人 3 秒', 2);
         return;
       }
       case 'shadow': {
@@ -1956,7 +2000,7 @@ export class GraveTrials implements GameModule {
         if (!target) return;
         this.damageEnemy(target, power * 3.4);
         this.addEffect(target.mesh.position, 0xb18fe8);
-        this.setStatus('背刺：重创最近敌人', 2);
+        speak('背刺：重创最近敌人', 2);
         return;
       }
       case 'snipe': {
@@ -1967,8 +2011,8 @@ export class GraveTrials implements GameModule {
         }
         if (!target) return;
         this.damageEnemy(target, power * 4);
-        this.addEffect(target.mesh.position, 0x8fb9ff);
-        this.setStatus('星轨射击：狙击血量最高敌人', 2);
+        this.addEffect(target.mesh.position, 0x8fb9ff, 1.2);
+        speak('星轨射击：狙击血量最高敌人', 2);
         return;
       }
       case 'taunt': {
@@ -1982,10 +2026,63 @@ export class GraveTrials implements GameModule {
         }
         member.shield = 2;
         this.addEffect(member.mesh.position, 0xc2b6a2);
-        this.setStatus('嘲讽：敌人被吸引 4 秒', 2);
+        speak('嘲讽：敌人被吸引 4 秒', 2);
         return;
       }
     }
+  }
+
+  /** 自动施放条件：够到目标 / 队友需要帮助才放，避免开局空放。 */
+  private tryAutoSkill(member: PartyMember): void {
+    switch (member.def.skill) {
+      case 'shield':
+        if (member.shield <= 0 && member.hp < member.maxHp * 0.65) this.castSkill(member, member === this.active);
+        return;
+      case 'volley':
+        if (this.findNearestEnemy(member.mesh.position, 12)) this.castSkill(member, member === this.active);
+        return;
+      case 'meteor':
+        if (this.countEnemiesNear(member.mesh.position, 5) >= 2 || this.bossNear(member.mesh.position, 5)) {
+          this.castSkill(member, member === this.active);
+        }
+        return;
+      case 'heal':
+        if (this.members.some((other) => other.unlocked && other.alive && other.hp < other.maxHp * 0.7)) {
+          this.castSkill(member, member === this.active);
+        }
+        return;
+      case 'frost':
+        if (this.countEnemiesNear(member.mesh.position, 5.5) >= 2 || this.bossNear(member.mesh.position, 5.5)) {
+          this.castSkill(member, member === this.active);
+        }
+        return;
+      case 'shadow':
+        if (this.findNearestEnemy(member.mesh.position, 4)) this.castSkill(member, member === this.active);
+        return;
+      case 'snipe':
+        if (this.findNearestEnemy(member.mesh.position, 13)) this.castSkill(member, member === this.active);
+        return;
+      case 'taunt':
+        if (this.countEnemiesNear(member.mesh.position, 7) >= 2 || this.bossNear(member.mesh.position, 7)) {
+          this.castSkill(member, member === this.active);
+        }
+        return;
+    }
+  }
+
+  private countEnemiesNear(origin: THREE.Vector3, range: number): number {
+    let count = 0;
+    for (const enemy of this.enemies) {
+      if (!enemy.alive) continue;
+      if (enemy.mesh.position.distanceToSquared(origin) <= range * range) count += 1;
+    }
+    return count;
+  }
+
+  private bossNear(origin: THREE.Vector3, range: number): boolean {
+    return this.enemies.some(
+      (enemy) => enemy.alive && enemy.isBoss && enemy.mesh.position.distanceToSquared(origin) <= range * range,
+    );
   }
 
   private switchToNext(): void {
@@ -2021,6 +2118,24 @@ export class GraveTrials implements GameModule {
     const isBoss = type.startsWith('boss');
     const zoneBonus = this.runZone * 10;
     const hp = isBoss ? def.hp + (level - 1) * 35 : def.hp + zoneBonus + (level - 1) * 6;
+
+    // 头顶悬浮血条：深色底 + 血量条，始终面向相机，不随怪物缩放
+    const barGroup = new THREE.Group();
+    const barWidth = isBoss ? 1.9 : 1.05;
+    const barHeight = isBoss ? 0.2 : 0.13;
+    const barBackground = new THREE.Sprite(this.barBackgroundMaterial);
+    barBackground.center.set(0.5, 0.5);
+    barBackground.scale.set(barWidth, barHeight, 1);
+    barGroup.add(barBackground);
+    const barFillMaterial = new THREE.SpriteMaterial({ color: 0xff5340 });
+    const barFill = new THREE.Sprite(barFillMaterial);
+    barFill.center.set(0, 0.5);
+    barFill.scale.set(barWidth - 0.04, barHeight - 0.04, 1);
+    barFill.position.x = -(barWidth - 0.04) / 2;
+    barGroup.add(barFill);
+    barGroup.position.set(position.x, 1.6 * def.scale + 0.45, position.z);
+    this.scene.add(barGroup);
+
     const enemy: Enemy = {
       kind: 'enemy',
       type,
@@ -2045,6 +2160,9 @@ export class GraveTrials implements GameModule {
       home: position.clone(),
       patrolTarget: null,
       patrolTimer: Math.random() * 2,
+      barGroup,
+      barFill,
+      barFillMaterial,
     };
     this.enemies.push(enemy);
     if (enemy.isBoss) {
@@ -2101,6 +2219,8 @@ export class GraveTrials implements GameModule {
     enemy.hp = 0;
     enemy.alive = false;
     enemy.mesh.visible = false;
+    enemy.barGroup.removeFromParent();
+    enemy.barFillMaterial.dispose();
     this.kills += 1;
     this.gainXp(ENEMIES[enemy.type].xp);
 
@@ -2139,7 +2259,6 @@ export class GraveTrials implements GameModule {
 
   private clearNest(nest: Nest): void {
     nest.cleared = true;
-    nest.ring.visible = false;
     nest.crystal.visible = false;
     this.clearedNests += 1;
     this.setStatus(`巢穴已净化 ${this.clearedNests}/${this.nests.length}`, 2.4);
@@ -2236,25 +2355,17 @@ export class GraveTrials implements GameModule {
     return material;
   }
 
-  /** 技能/事件主特效：内圈快炸 + 外圈慢散 + 一圈火花。 */
+  /** 技能/事件主特效：空中光爆球快速膨胀渐隐 + 一圈火花，不再使用地面圆环。 */
   private addEffect(position: THREE.Vector3, color: number, scale = 1): void {
-    const material = this.getEffectMaterial(color);
+    const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 });
 
-    const inner = new THREE.Mesh(this.effectGeometry, material);
-    inner.rotation.x = -Math.PI / 2;
-    inner.position.copy(position);
-    inner.position.y = 0.12;
-    this.scene.add(inner);
-    this.effects.push({ mesh: inner, life: 0.4, maxLife: 0.4, base: 0.35 * scale, growth: 1.7 * scale, spin: 3.5 });
+    const flash = new THREE.Mesh(this.effectGeometry, material);
+    flash.position.copy(position);
+    flash.position.y += 0.9;
+    this.scene.add(flash);
+    this.effects.push({ mesh: flash, material, life: 0.3, maxLife: 0.3, base: 0.25 * scale, growth: 1.6 * scale, spin: 1.5 });
 
-    const outer = new THREE.Mesh(this.effectGeometry, material);
-    outer.rotation.x = -Math.PI / 2;
-    outer.position.copy(position);
-    outer.position.y = 0.08;
-    this.scene.add(outer);
-    this.effects.push({ mesh: outer, life: 0.62, maxLife: 0.62, base: 0.12 * scale, growth: 2.7 * scale, spin: -5 });
-
-    this.spawnSparks(position, color, Math.round(7 * scale), 3.6 * scale);
+    this.spawnSparks(position, color, Math.round(9 * scale), 3.8 * scale);
   }
 
   /** 向四周溅射的小火花，用于命中、弹道拖尾等高频场合。 */
@@ -2309,8 +2420,8 @@ export class GraveTrials implements GameModule {
       this.hpFill.style.width = `${percent}%`;
       this.hpText.textContent = `${Math.ceil(active.hp)} / ${active.maxHp}`;
       this.levelText.textContent = `Lv.${this.progress.level} ${active.def.name} · ${active.def.role} · XP ${this.progress.xp}/${xpToNext(this.progress.level)}`;
-      this.skillText.textContent = `K 技能：${active.def.skillName} · ${active.skillCooldown > 0 ? `${Math.ceil(active.skillCooldown)}s` : '就绪'}`;
-      this.skillButton.textContent = active.skillCooldown > 0 ? `${Math.ceil(active.skillCooldown)}s` : active.def.skillName;
+      this.skillText.textContent = `技能：${active.def.skillName}（全队自动施放${active.skillCooldown > 0 ? ` · ${Math.ceil(active.skillCooldown)}s` : ' · 已就绪'}）`;
+      this.skillButton.textContent = active.skillCooldown > 0 ? `${Math.ceil(active.skillCooldown)}s` : `${active.def.skillName}立即施放`;
       this.skillButton.disabled = active.skillCooldown > 0;
       const loadout = this.progress.equipment[active.def.id];
       const gearNames = loadout
