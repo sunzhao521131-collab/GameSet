@@ -1,347 +1,704 @@
+/**
+ * 五灵守塔：站桩塔防。底部一排 5 格英雄站桩自动攻击，怪物从顶部整面压下；
+ * 高频三选一局内构筑（绑定英雄技能池、增益/代价词条、基础/天赋稀有度）；
+ * 波次推图、末波分段血条 BOSS、击杀自动进下一关、防线 HP 失败结算。
+ * 状态机：deploy → battle ⇄ pick →（BOSS 击杀）下一关 /（防线破） defeat。
+ */
 import * as THREE from 'three';
-import { createStat } from '@/Overlay';
-import { strings } from '@/strings';
 import type { GameContext, GameModule } from '@/mountGame';
+import { computeStats, heroById, type SkillDef } from './data/heroes';
+import {
+  ELITE,
+  MONSTERS,
+  bossForLevel,
+  chapterForLevel,
+  monsterHp,
+  waveMonsterCount,
+  wavesPerLevel,
+  type MonsterDef,
+} from './data/monsters';
+import { autoPick, rollCards, type PickCard } from './data/pick3';
+import { Battlefield, HERO_SLOTS_X, HERO_Z, LINE_Z, SPAWN_Z, ARENA_HALF_WIDTH } from './logic/battlefield';
+import { MonsterManager, ProjectileManager, type CombatEvents, type HeroUnit, type Monster } from './logic/combat';
+import { Fx } from './logic/fx';
+import { DisposableRegistry, buildHero } from './logic/models';
+import { DeployScreen } from './ui/deploy';
+import { Hud } from './ui/hud';
+import { Pick3Modal } from './ui/pick3';
+import { Sfx, type SoundName } from './Sfx';
+import './style.css';
 
-/** 场地半宽。玩家的活动范围是 -ARENA_HALF_WIDTH 到 ARENA_HALF_WIDTH */
-const ARENA_HALF_WIDTH = 7;
-/** 玩家所在的纵深位置 */
-const PLAYER_Z = 6;
-/** 障碍物从这里出现 */
-const SPAWN_Z = -90;
-/** 越过玩家到这里就回收 */
-const RECYCLE_Z = 16;
+const LINE_HP_MAX = 100;
+const XP_BASE = 20;
+const XP_GROWTH = 1.35;
+const LAVA_INTERVAL = 8;
+const LAVA_WARN = 1;
+const SHOOT_SOUND: Record<string, SoundName> = {
+  zhuozhuo: 'shoot-fire',
+  minlei: 'shoot-thunder',
+  alin: 'shoot-frost',
+  xixi: 'shoot-light',
+  honglong: 'shoot-mortar',
+  xiaoji: 'shoot-poison',
+  qiqi: 'shoot-chain',
+  manman: 'shoot-light',
+};
 
-/** 玩家的移动速度（单位 / 秒） */
-const PLAYER_SPEED = 13;
-/** 玩家的碰撞半宽，x 和 z 方向相同 */
-const PLAYER_HALF = 0.5;
-
-const OBSTACLE_COUNT = 40;
-const OBSTACLE_COLORS = [0xff5d73, 0xffb020, 0x22d3ee, 0xa78bfa];
-/** 玩家平时的颜色和自发光色。基色压得比较暗，否则顶面会被平行光打成白色 */
-const PLAYER_COLOR = 0x5f6eff;
-const PLAYER_EMISSIVE = 0x3d4bff;
-/** 障碍物出现时从小长到正常大小所用的时间 */
-const GROW_TIME = 0.3;
-/** 碰撞盒比外观小一圈：障碍物在转动，按原尺寸判定会觉得冤枉 */
-const HITBOX_SCALE = 0.82;
-/** 地面网格一格的边长 */
-const GRID_CELL = 2;
-
-/** 难度曲线：速度随时间上升，90 秒后到顶 */
-const speedAt = (time: number) => 22 + Math.min(time, 90) * 0.35;
-/** 生成间隔随时间缩短 */
-const spawnIntervalAt = (time: number) => Math.max(0.18, 0.55 - time * 0.004);
-
-interface Obstacle {
-  readonly mesh: THREE.Mesh;
-  /** 是否在场上 */
-  active: boolean;
-  /** 出现了多久 */
-  age: number;
-  /** 绕竖轴转动的速度 */
-  spin: number;
-  width: number;
-  height: number;
-  depth: number;
+interface SpawnEntry {
+  typeId: string;
+  x: number;
+  elite: boolean;
+  hp: number;
 }
 
-/**
- * 方块躲避：玩家是一块发光的方块，障碍物从远处迎面而来，撞上就结束。
- *
- * 这个文件也是新增游戏的模板，展示了外壳提供的几样东西怎么用：
- * ctx.input 读取键盘和指针、ctx.hud 放 HUD、ctx.setScore / ctx.end 结束一局，
- * onStart() 在每局开始时重置场景。
- */
+interface Eruption {
+  x: number;
+  z: number;
+  warnT: number;
+}
+
 export class WulingTower implements GameModule {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 300);
-  /** 撞到之后镜头晃 0.7 秒，再出结束面板 */
-  readonly outro = 0.7;
+  readonly camera = new THREE.OrthographicCamera(-6, 6, 10, -10, 0.1, 200);
+  readonly outro = 1.0;
 
   private readonly ctx: GameContext;
-  private readonly player: THREE.Mesh;
-  private readonly playerMaterial = new THREE.MeshStandardMaterial({
-    color: PLAYER_COLOR,
-    emissive: PLAYER_EMISSIVE,
-    emissiveIntensity: 0.8,
-    roughness: 0.35,
-    metalness: 0.2,
-  });
-  private readonly obstacles: Obstacle[] = [];
-  private readonly grid: THREE.GridHelper;
-  // 相机位置分横屏、竖屏两套：竖屏时横向视野窄，要把相机抬高拉远才看得到场地两侧
-  private readonly cameraLandscape = new THREE.Vector3(0, 9, 16);
-  private readonly cameraPortrait = new THREE.Vector3(0, 13, 24);
-  private readonly cameraHome = new THREE.Vector3();
-  private readonly ray = new THREE.Vector3();
-  private readonly scoreStat = createStat(strings.score);
-  private readonly bestStat = createStat(strings.best);
-  private readonly disposables: { dispose(): void }[] = [this.playerMaterial];
+  private readonly registry = new DisposableRegistry();
+  private readonly battlefield: Battlefield;
+  private readonly monsters: MonsterManager;
+  private readonly projectiles: ProjectileManager;
+  private readonly fx: Fx;
+  private readonly sfx = new Sfx();
+  private readonly hud: Hud;
+  private readonly deploy: DeployScreen;
+  private readonly pick3: Pick3Modal;
+  private readonly events: CombatEvents;
+  private readonly rootLayer: HTMLElement;
+  private readonly numberLayer: HTMLElement;
+  private readonly banner: HTMLElement;
+  private readonly keyHandler: (event: KeyboardEvent) => void;
+  private readonly pointerHandler: () => void;
 
-  /** 本局已经进行的时间 */
-  private time = 0;
-  private scrollSpeed = 0;
-  private velocity = 0;
-  private spawnTimer = 0;
-  private shake = 0;
-  private shownScore = -1;
+  /** deploy → battle ⇄ pick */
+  private phase: 'deploy' | 'battle' | 'pick' = 'deploy';
   private ended = false;
+
+  private heroes: HeroUnit[] = [];
+  private level = 1;
+  private wave = 0;
+  private waveTotal = 15;
+  private wavesCleared = 0;
+  private levelsCleared = 0;
+  private kills = 0;
+  private lineHp = LINE_HP_MAX;
+  private teamXp = 0;
+  private teamLevel = 1;
+  private pendingPicks = 0;
+  private autoPickTimer = 0;
+
+  private spawnQueue: SpawnEntry[] = [];
+  private spawnTimer = 0;
+  private waveActive = false;
+  private bossMonster: Monster | null = null;
+
+  private speed2 = false;
+  private autoMode = false;
+  private bannerTimer = 0;
+  private eruptionTimer = LAVA_INTERVAL;
+  private eruptions: Eruption[] = [];
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
-    ctx.hud.append(this.scoreStat.root, this.bestStat.root);
 
-    this.scene.background = new THREE.Color(0x0b1020);
-    this.scene.fog = new THREE.Fog(0x0b1020, 30, 120);
-
-    // 光照：半球光打底，一盏带阴影的平行光
-    this.scene.add(new THREE.HemisphereLight(0xc7d6ff, 0x1a2244, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.4);
-    sun.position.set(-10, 20, 8);
-    sun.target.position.set(0, 0, -6);
+    this.scene.background = new THREE.Color(0x16241a);
+    this.scene.fog = new THREE.Fog(0x16241a, 40, 90);
+    this.scene.add(new THREE.HemisphereLight(0xd8e8ff, 0x22301c, 1.5));
+    const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
+    sun.position.set(-8, 22, 6);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.left = -20;
-    sun.shadow.camera.right = 20;
-    sun.shadow.camera.top = 24;
-    sun.shadow.camera.bottom = -24;
+    sun.shadow.camera.left = -14;
+    sun.shadow.camera.right = 14;
+    sun.shadow.camera.top = 20;
+    sun.shadow.camera.bottom = -14;
     sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = 80;
-    sun.shadow.bias = -0.0005;
-    this.scene.add(sun, sun.target);
+    sun.shadow.camera.far = 60;
+    this.scene.add(sun);
 
-    // 地面和网格。网格向镜头方向滚动，速度感主要来自它
-    const ground = this.mesh(
-      new THREE.PlaneGeometry(400, 400),
-      new THREE.MeshStandardMaterial({ color: 0x101830, roughness: 0.85 }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    this.grid = new THREE.GridHelper(240, 120, 0x3b4f8f, 0x1f2b52);
-    this.grid.position.y = 0.01;
-    this.disposables.push(this.grid);
-    this.scene.add(ground, this.grid);
+    Battlefield.setupCamera(this.camera);
+    this.battlefield = new Battlefield(this.scene, this.registry);
 
-    // 两侧发光的边界
-    const railGeometry = new THREE.BoxGeometry(0.25, 0.25, 240);
-    const railMaterial = (color: number) =>
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 });
-    const railLeft = new THREE.Mesh(railGeometry, railMaterial(0x7c8cff));
-    const railRight = new THREE.Mesh(railGeometry, railMaterial(0x22d3ee));
-    railLeft.position.set(-ARENA_HALF_WIDTH - 0.3, 0.12, -80);
-    railRight.position.set(ARENA_HALF_WIDTH + 0.3, 0.12, -80);
-    this.disposables.push(railGeometry, railLeft.material, railRight.material);
-    this.scene.add(railLeft, railRight);
+    this.numberLayer = document.createElement('div');
+    this.numberLayer.className = 'wt-numbers';
+    const layer = document.createElement('div');
+    layer.className = 'wt-layer';
+    layer.append(this.numberLayer);
+    document.body.append(layer);
+    this.rootLayer = layer;
 
-    // 玩家：一块发光的方块，头顶较远处一盏点灯在地面照出一圈光晕。
-    // 灯离方块太近会把某个面打成白色，所以放高一些。
-    this.player = this.mesh(new THREE.BoxGeometry(1, 1, 1), this.playerMaterial);
-    this.player.castShadow = true;
-    this.player.position.set(0, 0.5, PLAYER_Z);
-    const glow = new THREE.PointLight(0x7c8cff, 60, 14, 2);
-    glow.position.set(0, 4.5, 1.2);
-    this.player.add(glow);
-    this.scene.add(this.player);
+    this.fx = new Fx(this.scene, this.camera, this.registry, this.numberLayer);
+    this.monsters = new MonsterManager(this.scene, this.registry, this.fx);
+    this.projectiles = new ProjectileManager(this.scene, this.registry, this.monsters, this.fx);
 
-    // 障碍物池：预先建好一批方块，循环使用
-    const obstacleGeometry = new THREE.BoxGeometry(1, 1, 1);
-    const materials = OBSTACLE_COLORS.map((color) =>
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.22, roughness: 0.5 }),
-    );
-    this.disposables.push(obstacleGeometry, ...materials);
-    for (let i = 0; i < OBSTACLE_COUNT; i++) {
-      const obstacle = new THREE.Mesh(obstacleGeometry, materials[i % materials.length]);
-      obstacle.castShadow = true;
-      obstacle.receiveShadow = true;
-      obstacle.visible = false;
-      this.scene.add(obstacle);
-      this.obstacles.push({ mesh: obstacle, active: false, age: 0, spin: 0, width: 1, height: 1, depth: 1 });
-    }
+    this.hud = new Hud(layer, {
+      onToggleSpeed: () => this.toggleSpeed(),
+      onToggleAuto: () => this.toggleAuto(),
+    });
+    this.deploy = new DeployScreen(layer, { onStart: (ids) => this.startBattle(ids) });
+    this.pick3 = new Pick3Modal(layer);
+    this.banner = document.createElement('div');
+    this.banner.className = 'wt-banner';
+    layer.append(this.banner);
 
-    this.frameCamera();
-    // 外壳在画布尺寸变化时更新相机的宽高比，这里跟着重新取景
+    this.events = {
+      kill: (monster) => this.onKill(monster),
+      leak: (monster) => this.onLeak(monster),
+      bomberExplode: (x, z, radius, duration) => this.onBomberExplode(x, z, radius, duration),
+      summon: (typeId, count, x, z) => this.onSummon(typeId, count, x, z),
+      stomp: (x, z) => this.onStomp(x, z),
+      shoot: (hero) => this.sfx.play(SHOOT_SOUND[hero.def.id] ?? 'shoot-light'),
+      hit: () => this.sfx.play('hit'),
+    };
+
+    // 键盘：F 倍速、1/2/3 选卡（空格 / P / Esc 由外壳处理）
+    this.keyHandler = (event) => {
+      if (this.phase === 'pick' && this.pick3.visible) {
+        const index = ['Digit1', 'Digit2', 'Digit3'].indexOf(event.code);
+        if (index >= 0 && this.pick3.cards[index]) {
+          this.sfx.play('confirm');
+          this.pick3.pick(this.pick3.cards[index]);
+        }
+        return;
+      }
+      if (event.code === 'KeyF' && this.phase === 'battle') this.toggleSpeed();
+    };
+    window.addEventListener('keydown', this.keyHandler);
+    // 触屏检测：第一次触摸后隐藏键盘热键提示（1/2/3 选卡）
+    this.pointerHandler = () => {
+      this.rootLayer.classList.add('is-touch');
+      window.removeEventListener('pointerdown', this.pointerHandler);
+    };
+    window.addEventListener('pointerdown', this.pointerHandler, { passive: true });
+
     ctx.on('resize', () => this.frameCamera());
+    ctx.on('pause', () => this.sfx.pauseAll());
+    ctx.on('resume', () => {
+      if (this.phase === 'battle' && !this.ended) this.sfx.startBgm();
+    });
+    this.frameCamera();
+    this.hud.hide();
   }
 
+  /** 每局开始（含重开）：重置全部状态，回到布阵界面 */
   onStart(): void {
-    this.time = 0;
-    this.scrollSpeed = speedAt(0);
-    this.velocity = 0;
-    this.spawnTimer = 0.6;
-    this.shake = 0;
-    this.shownScore = -1;
+    this.sfx.ensure();
+    this.sfx.stopBgm();
+    this.phase = 'deploy';
     this.ended = false;
+    this.heroes = [];
+    this.level = 1;
+    this.wave = 0;
+    this.waveTotal = wavesPerLevel(1);
+    this.wavesCleared = 0;
+    this.levelsCleared = 0;
+    this.kills = 0;
+    this.lineHp = LINE_HP_MAX;
+    this.teamXp = 0;
+    this.teamLevel = 1;
+    this.pendingPicks = 0;
+    this.speed2 = false;
+    this.autoMode = false;
+    this.spawnQueue = [];
+    this.waveActive = false;
+    this.bossMonster = null;
+    this.eruptions = [];
+    this.eruptionTimer = LAVA_INTERVAL;
+    this.bannerTimer = 0;
 
-    this.player.position.x = 0;
-    this.player.rotation.set(0, 0, 0);
-    this.playerMaterial.color.setHex(PLAYER_COLOR);
-    this.playerMaterial.emissive.setHex(PLAYER_EMISSIVE);
-    this.camera.position.copy(this.cameraHome);
-
-    for (const obstacle of this.obstacles) this.recycle(obstacle);
+    this.monsters.reset();
+    this.projectiles.reset();
+    this.fx.reset();
+    this.applyChapter();
+    this.hud.setSpeed(false);
+    this.hud.setAuto(false);
+    this.hud.setBoss(null, 0);
+    this.hud.setWave(0, this.waveTotal);
+    this.hud.setLineHp(this.lineHp, LINE_HP_MAX);
+    this.hud.setHeroes([]);
+    this.hud.hide();
+    this.pick3.hide();
+    this.deploy.open();
     this.refreshScore();
   }
 
-  update(dt: number): void {
-    if (this.ended) {
-      // 撞到之后：障碍物和地面减速停下，镜头晃一下
-      this.scrollSpeed -= this.scrollSpeed * Math.min(1, dt * 6);
-      this.shake = Math.max(0, this.shake - dt / this.outro);
-    } else {
-      this.time += dt;
-      this.scrollSpeed = speedAt(this.time);
-      this.movePlayer(dt);
+  update(dt: number, _time: number): void {
+    this.fx.update(dt);
 
-      this.spawnTimer -= dt;
-      if (this.spawnTimer <= 0) {
-        this.spawnTimer = spawnIntervalAt(this.time);
-        this.spawn();
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.banner.classList.remove('is-on');
+    }
+
+    if (this.phase === 'deploy') return;
+
+    if (this.phase === 'pick') {
+      // 弹窗期间战斗暂停；「自动」按短延迟代选
+      if (this.autoMode && this.autoPickTimer > 0) {
+        this.autoPickTimer -= dt;
+        if (this.autoPickTimer <= 0 && this.pick3.visible) {
+          const card = autoPick(this.pick3.cards);
+          if (card) {
+            this.sfx.play('confirm');
+            this.pick3.pick(card);
+          }
+        }
       }
-      this.ctx.setScore(Math.floor(this.time * 10));
-      this.refreshScore();
+      return;
     }
 
-    const distance = this.scrollSpeed * dt;
-    this.grid.position.z = (this.grid.position.z + distance) % GRID_CELL;
-    for (const obstacle of this.obstacles) {
-      if (!obstacle.active) continue;
-      obstacle.age += dt;
-      obstacle.mesh.position.z += distance;
-      obstacle.mesh.rotation.y += obstacle.spin * dt;
-      const grow = Math.min(1, obstacle.age / GROW_TIME);
-      obstacle.mesh.scale.set(obstacle.width * grow, obstacle.height * grow, obstacle.depth * grow);
-      if (obstacle.mesh.position.z > RECYCLE_Z) this.recycle(obstacle);
-    }
-
-    if (!this.ended) this.checkCollision();
-
-    if (this.shake > 0) {
-      const amount = this.shake * this.shake * 0.7;
-      this.camera.position.set(
-        this.cameraHome.x + (Math.random() - 0.5) * 2 * amount,
-        this.cameraHome.y + (Math.random() - 0.5) * 2 * amount,
-        this.cameraHome.z,
-      );
-    }
+    const simDt = dt * (this.speed2 ? 2 : 1);
+    this.updateWaves(simDt);
+    this.updateHeroes(simDt);
+    this.monsters.update(simDt, _time, this.events, this.heroes);
+    this.projectiles.update(simDt, this.events);
+    this.updateLava(simDt);
+    this.refreshScore();
   }
 
   dispose(): void {
-    for (const item of this.disposables) item.dispose();
+    window.removeEventListener('keydown', this.keyHandler);
+    window.removeEventListener('pointerdown', this.pointerHandler);
+    this.sfx.dispose();
+    this.fx.dispose();
+    this.hud.dispose();
+    this.deploy.dispose();
+    this.pick3.dispose();
+    this.registry.dispose();
+    this.rootLayer.remove();
   }
 
-  /** 按画布的宽高比取景：竖屏时视野更宽、相机更高更远 */
-  private frameCamera(): void {
-    const portrait = this.camera.aspect < 1;
-    this.cameraHome.copy(portrait ? this.cameraPortrait : this.cameraLandscape);
-    this.camera.fov = portrait ? 88 : 60;
-    this.camera.position.copy(this.cameraHome);
-    this.camera.lookAt(0, 0, portrait ? -4 : -8);
-    this.camera.updateProjectionMatrix();
+  // ---------- 布阵 → 开战 ----------
+
+  private startBattle(ids: readonly string[]): void {
+    // 清掉上一局的英雄模型
+    for (const hero of this.heroes) this.scene.remove(hero.group);
+    this.heroes = [];
+    this.sfx.play('button');
+
+    ids.forEach((id, slot) => {
+      const def = heroById(id);
+      const group = buildHero(def, this.registry);
+      group.position.set(HERO_SLOTS_X[slot], 0.18, HERO_Z);
+      this.scene.add(group);
+      const levels = new Map<SkillDef, number>();
+      const hero: HeroUnit = {
+        def,
+        stats: computeStats(def, levels),
+        slot,
+        x: HERO_SLOTS_X[slot],
+        group,
+        cooldown: 0.3 + slot * 0.12,
+        stopT: 0,
+        levels,
+        levelsTotal: 0,
+        healTimer: 3,
+      };
+      this.projectiles.setHeroColor(hero);
+      this.heroes.push(hero);
+    });
+
+    this.hud.setHeroes(this.heroes);
+    this.hud.show();
+    this.hud.setLevel(this.level, chapterForLevel(this.level).name);
+    this.phase = 'battle';
+    this.wave = 0;
+    this.waveTotal = wavesPerLevel(this.level);
+    this.beginWave(1);
+    this.sfx.startBgm();
   }
 
-  /** 键盘左右移动；按住画布时朝指针所在的横坐标移动，手机上靠这个操作 */
-  private movePlayer(dt: number): void {
-    const { input } = this.ctx;
-    const limit = ARENA_HALF_WIDTH - PLAYER_HALF;
-    const previous = this.player.position.x;
-    let x: number;
+  // ---------- 波次 ----------
 
-    if (input.pointer.down) {
-      const target = THREE.MathUtils.clamp(this.pointerToWorldX(input.pointer.x), -limit, limit);
-      const maxStep = PLAYER_SPEED * 1.6 * dt;
-      x = previous + THREE.MathUtils.clamp(target - previous, -maxStep, maxStep);
-      this.velocity = dt > 0 ? (x - previous) / dt : 0;
-    } else {
-      this.velocity += (input.axisX() * PLAYER_SPEED - this.velocity) * Math.min(1, dt * 14);
-      x = THREE.MathUtils.clamp(previous + this.velocity * dt, -limit, limit);
-      // 贴到边界时把速度清零，否则方块会一直保持倾斜
-      if (x === limit || x === -limit) this.velocity = 0;
+  private buildWaveQueue(level: number, wave: number): SpawnEntry[] {
+    const chapter = chapterForLevel(level);
+    const last = wavesPerLevel(level);
+    const queue: SpawnEntry[] = [];
+
+    const normalHp = (typeId: string, elite: boolean) => {
+      const def = monsterDefById(typeId);
+      return monsterHp(def, level, wave, elite);
+    };
+
+    if (wave === last) {
+      // 末波：BOSS + 少量护卫
+      const boss = bossForLevel(level);
+      queue.push({ typeId: boss.id, x: 0, elite: false, hp: monsterHp(boss, level, wave, false) });
+      const escortCount = 4 + Math.min(8, level);
+      for (let i = 0; i < escortCount; i += 1) {
+        const typeId = chapter.pool[Math.floor(Math.random() * chapter.pool.length)];
+        queue.push({
+          typeId,
+          x: (Math.random() * 2 - 1) * (ARENA_HALF_WIDTH - 0.6),
+          elite: false,
+          hp: normalHp(typeId, false),
+        });
+      }
+      return queue;
     }
 
-    this.player.position.x = x;
-    // 随速度轻微倾斜，看起来更有动感
-    const lean = this.velocity / PLAYER_SPEED;
-    this.player.rotation.z = -lean * 0.35;
-    this.player.rotation.y = -lean * 0.4;
+    const count = waveMonsterCount(level, wave);
+    // 1-1 前 3 波只出冲锋崽（教学）
+    const pool: readonly string[] = level === 1 && wave <= 3 ? ['rusher'] : chapter.pool;
+    const primary = pool[Math.floor(Math.random() * pool.length)];
+    const secondary = pool.length > 1 ? pool[Math.floor(Math.random() * pool.length)] : primary;
+    const eliteCount = wave % 5 === 0 ? 2 : 0;
+    for (let i = 0; i < count; i += 1) {
+      const typeId = Math.random() < 0.6 ? primary : secondary;
+      const elite = eliteCount > 0 && count - i <= eliteCount;
+      const def = monsterDefById(typeId);
+      // 虫群聚成一团，其余散开
+      const x =
+        def.behavior === 'swarm'
+          ? THREE.MathUtils.clamp((Math.random() * 2 - 1) * (ARENA_HALF_WIDTH - 0.6) + (Math.random() - 0.5) * 2, -ARENA_HALF_WIDTH + 0.4, ARENA_HALF_WIDTH - 0.4)
+          : (Math.random() * 2 - 1) * (ARENA_HALF_WIDTH - 0.6);
+      queue.push({ typeId, x, elite, hp: normalHp(typeId, elite) });
+    }
+    return queue;
   }
 
-  /** 指针的横向归一化坐标，对应玩家所在纵深处的世界坐标 x */
-  private pointerToWorldX(ndcX: number): number {
-    const origin = this.camera.position;
-    // 从相机出发、经过指针位置的一条射线，取它到达玩家纵深时的 x
-    this.ray.set(ndcX, 0, 0.5).unproject(this.camera).sub(origin);
-    if (Math.abs(this.ray.z) < 1e-6) return 0;
-    const t = (PLAYER_Z - origin.z) / this.ray.z;
-    return origin.x + t * this.ray.x;
+  private beginWave(wave: number): void {
+    this.wave = wave;
+    this.spawnQueue = this.buildWaveQueue(this.level, wave);
+    this.spawnTimer = 0.6;
+    this.waveActive = true;
+    this.hud.setWave(wave, this.waveTotal);
+    if (wave === this.waveTotal) {
+      this.sfx.play('boss');
+      this.showBanner(`首领来袭 · 第${this.level}关`);
+    }
   }
 
-  private spawn(): void {
-    const obstacle = this.obstacles.find((item) => !item.active);
-    if (!obstacle) return;
+  private updateWaves(dt: number): void {
+    // 生成
+    if (this.spawnQueue.length > 0) {
+      this.spawnTimer -= dt;
+      if (this.spawnTimer <= 0) {
+        const entry = this.spawnQueue.shift();
+        if (entry) {
+          const monster = this.monsters.spawn(entry.typeId, entry.x, SPAWN_Z, entry.hp, entry.elite);
+          if (monster) {
+            if (monster.def.boss) this.bossMonster = monster;
+            this.spawnTimer = 0.4 + Math.random() * 0.4;
+          } else {
+            // 池满：稍后重试
+            this.spawnQueue.unshift(entry);
+            this.spawnTimer = 0.25;
+          }
+        }
+      }
+    }
 
-    obstacle.width = 1.2 + Math.random() * 1.4;
-    obstacle.height = 1 + Math.random() * 1.5;
-    obstacle.depth = 1.2 + Math.random() * 1.2;
-    obstacle.active = true;
-    obstacle.age = 0;
-    obstacle.spin = (Math.random() - 0.5) * 1.6;
+    // BOSS 血条
+    if (this.bossMonster) {
+      if (!this.bossMonster.active) {
+        this.bossMonster = null;
+        this.hud.setBoss(null, 0);
+      } else {
+        this.hud.setBoss(this.bossMonster.def.name, Math.max(0, this.bossMonster.hp / this.bossMonster.maxHp));
+      }
+    }
 
-    obstacle.mesh.position.set(
-      (Math.random() * 2 - 1) * (ARENA_HALF_WIDTH - obstacle.width / 2),
-      obstacle.height / 2,
-      SPAWN_Z,
-    );
-    obstacle.mesh.rotation.set(0, Math.random() * Math.PI, 0);
-    obstacle.mesh.visible = true;
-  }
-
-  private recycle(obstacle: Obstacle): void {
-    obstacle.active = false;
-    obstacle.mesh.visible = false;
-  }
-
-  private checkCollision(): void {
-    const playerX = this.player.position.x;
-    for (const obstacle of this.obstacles) {
-      // 还在从小长大的障碍物离玩家很远，不用检查
-      if (!obstacle.active || obstacle.age < GROW_TIME) continue;
-      const { x, z } = obstacle.mesh.position;
-      const hitX = Math.abs(x - playerX) < (obstacle.width / 2) * HITBOX_SCALE + PLAYER_HALF;
-      const hitZ = Math.abs(z - PLAYER_Z) < (obstacle.depth / 2) * HITBOX_SCALE + PLAYER_HALF;
-      if (hitX && hitZ) {
-        this.crash();
-        return;
+    // 波次完成：队列清空且场上无怪
+    if (this.waveActive && this.spawnQueue.length === 0 && this.monsters.count === 0) {
+      this.waveActive = false;
+      this.wavesCleared += 1;
+      if (this.wave >= this.waveTotal) {
+        // 过关：自动进入下一关（不回选关界面）
+        this.levelsCleared += 1;
+        this.sfx.play('win');
+        this.level += 1;
+        this.waveTotal = wavesPerLevel(this.level);
+        this.applyChapter();
+        this.hud.setLevel(this.level, chapterForLevel(this.level).name);
+        this.hud.setWave(0, this.waveTotal);
+        this.showBanner(`第${this.level}关 · ${chapterForLevel(this.level).name}`);
+        this.beginWave(1);
+      } else {
+        this.beginWave(this.wave + 1);
       }
     }
   }
 
-  private crash(): void {
+  private applyChapter(): void {
+    const chapter = chapterForLevel(this.level);
+    this.battlefield.applyTheme(this.scene, chapter);
+    this.eruptions = [];
+    this.eruptionTimer = LAVA_INTERVAL;
+  }
+
+  // ---------- 英雄 ----------
+
+  private updateHeroes(dt: number): void {
+    for (const hero of this.heroes) {
+      if (hero.stopT > 0) {
+        hero.stopT -= dt;
+        hero.group.scale.setScalar(0.9);
+        continue;
+      }
+      hero.group.scale.setScalar(1);
+
+      // 蔓蔓：修复防线（不受射程限制）
+      if (hero.def.id === 'manman') {
+        hero.healTimer -= dt;
+        if (hero.healTimer <= 0 && this.lineHp < LINE_HP_MAX) {
+          hero.healTimer = Math.max(0.8, hero.stats.healInterval);
+          const before = this.lineHp;
+          this.lineHp = Math.min(LINE_HP_MAX, this.lineHp + hero.stats.heal);
+          if (this.lineHp > before) {
+            this.sfx.play('heal');
+            this.fx.ring(new THREE.Vector3(hero.x, 0.3, LINE_Z), 0x6fe08a, 2, 0.5);
+          }
+          if (hero.stats.flags.has('cleanse')) {
+            for (const other of this.heroes) other.stopT = 0;
+          }
+        } else if (hero.healTimer <= 0) {
+          hero.healTimer = Math.max(0.8, hero.stats.healInterval);
+        }
+        continue;
+      }
+
+      hero.cooldown -= dt;
+      if (hero.cooldown > 0) continue;
+      const target = this.pickTarget(hero);
+      if (!target) continue;
+      hero.cooldown = hero.stats.interval;
+      this.projectiles.fire(hero, [target]);
+      this.events.shoot(hero);
+    }
+  }
+
+  /** 索敌：射程内「离防线最近」；鸣雷优先血量最高 */
+  private pickTarget(hero: HeroUnit): Monster | null {
+    let best: Monster | null = null;
+    let bestScore = -Infinity;
+    const range = hero.stats.range;
+    for (const monster of this.monsters.active) {
+      if (!monster.active) continue;
+      const dx = monster.root.position.x - hero.x;
+      const dz = monster.root.position.z - HERO_Z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > range) continue;
+      const score = hero.def.id === 'minlei' ? monster.hp : monster.root.position.z;
+      if (score > bestScore) {
+        bestScore = score;
+        best = monster;
+      }
+    }
+    return best;
+  }
+
+  // ---------- 事件 ----------
+
+  private onKill(monster: Monster): void {
+    this.kills += 1;
+    const xp = monster.elite ? ELITE.xp : monster.def.boss ? 40 : 3;
+    this.gainXp(xp);
+    if (monster.def.boss) {
+      this.sfx.play('bossDie');
+      this.fx.ring(monster.root.position, 0xffa03c, 3.2, 0.7);
+    } else {
+      this.sfx.play('kill');
+    }
+  }
+
+  private onLeak(monster: Monster): void {
+    const damage = monster.elite ? ELITE.lineDamage : monster.def.lineDamage;
+    this.lineHp -= damage;
+    this.hud.setLineHp(this.lineHp, LINE_HP_MAX);
+    this.sfx.play('leak');
+    this.fx.ring(new THREE.Vector3(monster.root.position.x, 0.3, LINE_Z), 0xff5d5d, 1.6, 0.35);
+    if (this.lineHp <= 0 && !this.ended) this.defeat();
+  }
+
+  private onBomberExplode(x: number, z: number, radius: number, duration: number): void {
+    this.sfx.play('boom');
+    this.fx.ring(new THREE.Vector3(x, 0.4, z), 0xb46ad8, radius, 0.4);
+    for (const hero of this.heroes) {
+      const dx = hero.x - x;
+      const dz = HERO_Z - z;
+      if (dx * dx + dz * dz < radius * radius) hero.stopT = duration;
+    }
+  }
+
+  private onSummon(typeId: string, count: number, x: number, z: number): void {
+    const def = monsterDefById(typeId);
+    const hp = monsterHp(def, this.level, this.wave, false);
+    for (let i = 0; i < count; i += 1) {
+      this.monsters.spawn(
+        typeId,
+        THREE.MathUtils.clamp(x + (i - (count - 1) / 2) * 0.9, -ARENA_HALF_WIDTH + 0.4, ARENA_HALF_WIDTH - 0.4),
+        Math.max(SPAWN_Z, z - 1.5),
+        hp,
+        false,
+      );
+    }
+    this.sfx.play('boss');
+  }
+
+  private onStomp(x: number, z: number): void {
+    this.sfx.play('stomp');
+    this.fx.ring(new THREE.Vector3(x, 0.3, z), 0xd8a06a, 2.4, 0.5);
+    let nearest: HeroUnit | null = null;
+    let bestDist = Infinity;
+    for (const hero of this.heroes) {
+      const dist = Math.hypot(hero.x - x, HERO_Z - z);
+      if (dist < bestDist) {
+        bestDist = dist;
+        nearest = hero;
+      }
+    }
+    if (nearest) nearest.stopT = 1;
+  }
+
+  private defeat(): void {
     this.ended = true;
-    this.shake = 1;
-    this.velocity = 0;
-    this.playerMaterial.color.setHex(0xff5577);
-    this.playerMaterial.emissive.setHex(0xff2244);
+    this.sfx.stopBgm();
+    this.sfx.play('lose');
+    this.refreshScore();
     this.ctx.end();
   }
 
-  /** 把得分和最高分写到 HUD 上。数字没变时不碰 DOM */
-  private refreshScore(): void {
-    const score = Math.floor(this.time * 10);
-    if (score !== this.shownScore) {
-      this.shownScore = score;
-      this.scoreStat.set(String(score));
+  // ---------- 经验与三选一 ----------
+
+  private gainXp(amount: number): void {
+    this.teamXp += amount;
+    let need = this.xpNeed();
+    while (this.teamXp >= need) {
+      this.teamXp -= need;
+      this.teamLevel += 1;
+      this.pendingPicks += 1;
+      need = this.xpNeed();
     }
-    this.bestStat.set(String(Math.max(this.ctx.best, score)));
+    if (this.pendingPicks > 0 && this.phase === 'battle') this.openPick();
   }
 
-  /** 创建一个网格，并把它的几何体和材质记下来，dispose 时一起释放 */
-  private mesh<TGeometry extends THREE.BufferGeometry, TMaterial extends THREE.Material>(
-    geometry: TGeometry,
-    material: TMaterial,
-  ): THREE.Mesh<TGeometry, TMaterial> {
-    this.disposables.push(geometry, material);
-    return new THREE.Mesh(geometry, material);
+  private xpNeed(): number {
+    return Math.round(XP_BASE * Math.pow(XP_GROWTH, this.teamLevel - 1));
   }
+
+  private openPick(): void {
+    const cards = rollCards({
+      entries: this.heroes.map((hero) => ({ hero: hero.def, levels: hero.levels })),
+    });
+    if (cards.length === 0) {
+      this.pendingPicks = 0;
+      return;
+    }
+    this.sfx.play('pick');
+    this.pick3.show(cards, (card) => this.applyPick(card));
+    if (this.autoMode) {
+      this.autoPickTimer = 0.5;
+    } else {
+      this.autoPickTimer = 0;
+    }
+    this.phase = 'pick';
+  }
+
+  private applyPick(card: PickCard): void {
+    const hero = this.heroes.find((item) => item.def.id === card.hero.id);
+    if (hero) {
+      hero.levels.set(card.skill, card.to);
+      hero.stats = computeStats(hero.def, hero.levels);
+      hero.levelsTotal = [...hero.levels.values()].reduce((sum, level) => sum + level, 0);
+      this.hud.setHeroes(this.heroes);
+    }
+    this.sfx.play('confirm');
+    this.pendingPicks = Math.max(0, this.pendingPicks - 1);
+    this.phase = 'battle';
+    if (this.pendingPicks > 0) {
+      this.openPick();
+    }
+  }
+
+  private toggleSpeed(): void {
+    this.speed2 = !this.speed2;
+    this.hud.setSpeed(this.speed2);
+    this.sfx.play('button');
+  }
+
+  private toggleAuto(): void {
+    this.autoMode = !this.autoMode;
+    this.hud.setAuto(this.autoMode);
+    this.sfx.play('button');
+    if (this.autoMode && this.phase === 'pick' && this.pick3.visible) {
+      this.autoPickTimer = 0.2;
+    }
+  }
+
+  // ---------- 熔岩章 ----------
+
+  private updateLava(dt: number): void {
+    if (!chapterForLevel(this.level).lava) return;
+    this.eruptionTimer -= dt;
+    if (this.eruptionTimer <= 0) {
+      this.eruptionTimer = LAVA_INTERVAL;
+      const eruption: Eruption = {
+        x: (Math.random() * 2 - 1) * (ARENA_HALF_WIDTH - 1),
+        z: SPAWN_Z + 2 + Math.random() * 11,
+        warnT: LAVA_WARN,
+      };
+      this.eruptions.push(eruption);
+      this.fx.ring(new THREE.Vector3(eruption.x, 0.1, eruption.z), 0xff3808, 1.4, LAVA_WARN);
+      this.sfx.play('lavaWarn');
+    }
+    for (let i = this.eruptions.length - 1; i >= 0; i -= 1) {
+      const eruption = this.eruptions[i];
+      eruption.warnT -= dt;
+      if (eruption.warnT > 0) continue;
+      this.eruptions.splice(i, 1);
+      this.sfx.play('lavaBoom');
+      this.fx.ring(new THREE.Vector3(eruption.x, 0.4, eruption.z), 0xff6a20, 2.2, 0.5);
+      // 怪物受灼烧（15% 最大 HP）；英雄格被覆盖则停火 1.5 秒
+      for (const monster of [...this.monsters.active]) {
+        if (!monster.active) continue;
+        const dx = monster.root.position.x - eruption.x;
+        const dz = monster.root.position.z - eruption.z;
+        if (dx * dx + dz * dz > 1.4 * 1.4) continue;
+        this.monsters.damage(monster, monster.maxHp * 0.15, true, 0);
+        if (monster.hp <= 0) this.monsters.killMonster(monster, this.events);
+      }
+      for (const hero of this.heroes) {
+        const dx = hero.x - eruption.x;
+        const dz = HERO_Z - eruption.z;
+        if (dx * dx + dz * dz < 1.4 * 1.4) hero.stopT = 1.5;
+      }
+    }
+  }
+
+  // ---------- 杂项 ----------
+
+  private showBanner(text: string): void {
+    this.banner.textContent = text;
+    this.banner.classList.add('is-on');
+    this.bannerTimer = 1.6;
+  }
+
+  private refreshScore(): void {
+    // 分数走外壳（结束面板 / 最高分），战斗中的实时数据由自定义 HUD 展示
+    const score =
+      this.wavesCleared * 1000 + this.kills * 10 + Math.max(0, Math.round(this.lineHp)) * 10 + this.levelsCleared * 5000;
+    this.ctx.setScore(score);
+  }
+
+  private frameCamera(): void {
+    const aspect = this.ctx.size.width / Math.max(1, this.ctx.size.height);
+    this.battlefield.frameCamera(this.camera, aspect);
+  }
+}
+
+/** 怪物定义查询（data/monsters.ts 的 MONSTERS 表） */
+function monsterDefById(typeId: string): MonsterDef {
+  const def = MONSTERS[typeId];
+  if (!def) throw new Error(`未知怪物类型：${typeId}`);
+  return def;
 }
