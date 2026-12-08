@@ -9,7 +9,7 @@ import { createBuildingMaterial, createFadeableVertexMaterial, createVertexMater
 import { loadGeometries } from './Models';
 import { Particles } from './Particles';
 import { Shockwaves } from './Shockwaves';
-import { Props, type PropItem } from './Props';
+import { Props, PED_AI, type PropItem } from './Props';
 import {
   BOTS,
   BOT_AI,
@@ -142,7 +142,7 @@ export class HoleFeast implements GameModule {
   private readonly point = new THREE.Vector3();
   private readonly tagViews: MutableTag[] = [];
   private readonly warnView: MutableWarn = { x: 0, y: 0, angle: 0, text: '' };
-  private debugHandle: { __holeFeast?: unknown; __holeFeastAI?: unknown } | null = null;
+  private debugHandle: { __holeFeast?: unknown; __holeFeastAI?: unknown; __holeFeastPed?: unknown } | null = null;
 
   constructor(ctx: GameContext, geometries: ReadonlyMap<string, VertexGeometry>) {
     this.ctx = ctx;
@@ -191,10 +191,11 @@ export class HoleFeast implements GameModule {
 
     // 带上 ?debug 时把游戏挂到 window 上，方便自动试玩和查问题
     if (new URLSearchParams(location.search).has('debug')) {
-      this.debugHandle = window as unknown as { __holeFeast?: unknown; __holeFeastAI?: unknown };
+      this.debugHandle = window as unknown as { __holeFeast?: unknown; __holeFeastAI?: unknown; __holeFeastPed?: unknown };
       this.debugHandle.__holeFeast = this;
-      // AI 的手感数值也挂出来，方便不动代码就试不同的 AI 强度
+      // AI 和行人的手感数值也挂出来，方便不动代码就试不同的强度
       this.debugHandle.__holeFeastAI = BOT_AI;
+      this.debugHandle.__holeFeastPed = PED_AI;
     }
   }
 
@@ -629,8 +630,8 @@ export class HoleFeast implements GameModule {
     // 往前进方向稍微看过去一点
     const speed = Math.hypot(this.player.vx, this.player.vz);
     const lead = speed > 0.01 ? Math.min(5, this.player.radius * 0.9) / speed : 0;
-    this.lookX = damp(this.lookX, this.player.x + this.player.vx * lead, 0.5, dt);
-    this.lookZ = damp(this.lookZ, this.player.z + this.player.vz * lead, 0.5, dt);
+    this.lookX = damp(this.lookX, this.player.x + this.player.vx * lead, 0.36, dt);
+    this.lookZ = damp(this.lookZ, this.player.z + this.player.vz * lead, 0.36, dt);
     this.shake = Math.max(0, this.shake - dt * 2.2);
     const jitter = this.shake * this.shake * 0.4;
     this.camera.position.set(this.lookX + (Math.random() - 0.5) * jitter, height, this.lookZ + horizontal + (Math.random() - 0.5) * jitter * 0.5);

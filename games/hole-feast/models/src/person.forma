@@ -1,8 +1,17 @@
 # 行人：大头小身子的小人，正面朝 -y。上衣（shirt）跟实例颜色变。
+#
+# 胳膊和腿都在关节处断开、留 1.5 厘米的缝：游戏里小腿绕膝盖转、整条腿绕髋转，小臂和整条胳膊同理。
+# 关节的位置写在 Models.ts 的 PERSON_JOINTS 里，这里的尺寸改了要一起改。
+# 胳膊竖直垂在身体两侧，肩膀埋进躯干 2 厘米，抬手、摆臂的时候肩膀和身体连着。
 
-leg_l = box(0.14, 0.15, 0.62, at=(-0.09, 0, 0.39))
+thigh_l = box(0.14, 0.15, 0.29, at=(-0.09, 0, 0.545))
   | mat("pants", color=hex("#35435a"), roughness=0.85, metallic=0.0)
-leg_r = box(0.14, 0.15, 0.62, at=(0.09, 0, 0.39))
+thigh_r = box(0.14, 0.15, 0.29, at=(0.09, 0, 0.545))
+  | mat("pants", color=hex("#35435a"), roughness=0.85, metallic=0.0)
+
+shin_l = box(0.13, 0.14, 0.345, at=(-0.09, 0, 0.2125))
+  | mat("pants", color=hex("#35435a"), roughness=0.85, metallic=0.0)
+shin_r = box(0.13, 0.14, 0.345, at=(0.09, 0, 0.2125))
   | mat("pants", color=hex("#35435a"), roughness=0.85, metallic=0.0)
 
 shoe_l = box(0.15, 0.25, 0.09, at=(-0.09, -0.04, 0.045))
@@ -13,16 +22,19 @@ shoe_r = box(0.15, 0.25, 0.09, at=(0.09, -0.04, 0.045))
 torso = box(0.42, 0.25, 0.52, z0=0.68)
   | mat("shirt", color=hex("#e85d4a"), roughness=0.8, metallic=0.0)
 
-arm_l = box(0.09, 0.11, 0.46, at=(-0.265, 0, 0.94))
-  | rot(0, 7, 0)
+upper_l = box(0.09, 0.11, 0.24, at=(-0.235, 0, 1.065))
   | mat("shirt", color=hex("#e85d4a"), roughness=0.8, metallic=0.0)
-arm_r = box(0.09, 0.11, 0.46, at=(0.265, 0, 0.94))
-  | rot(0, -7, 0)
+upper_r = box(0.09, 0.11, 0.24, at=(0.235, 0, 1.065))
   | mat("shirt", color=hex("#e85d4a"), roughness=0.8, metallic=0.0)
 
-hand_l = box(0.09, 0.11, 0.1, at=(-0.295, 0, 0.69))
+fore_l = box(0.085, 0.10, 0.21, at=(-0.235, 0, 0.825))
+  | mat("shirt", color=hex("#e85d4a"), roughness=0.8, metallic=0.0)
+fore_r = box(0.085, 0.10, 0.21, at=(0.235, 0, 0.825))
+  | mat("shirt", color=hex("#e85d4a"), roughness=0.8, metallic=0.0)
+
+hand_l = box(0.09, 0.11, 0.10, at=(-0.235, 0, 0.675))
   | mat("skin", color=hex("#f0c49b"), roughness=0.75, metallic=0.0)
-hand_r = box(0.09, 0.11, 0.1, at=(0.295, 0, 0.69))
+hand_r = box(0.09, 0.11, 0.10, at=(0.235, 0, 0.675))
   | mat("skin", color=hex("#f0c49b"), roughness=0.75, metallic=0.0)
 
 head = sphere(0.165, segs=8)

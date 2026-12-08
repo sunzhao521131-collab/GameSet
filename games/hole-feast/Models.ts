@@ -28,7 +28,7 @@ const LEAF_COLORS = ['#4fa84a', '#6cc25a', '#8fd06a', '#3f9a5a'] as const;
 const UMBRELLA_COLORS = ['#ff6b6b', '#ffd93d', '#4dabf7', '#ff9f43', '#8ce99a', '#f78fb3'] as const;
 
 export const MODELS: readonly ModelDef[] = [
-  { kind: 'person', size: 0.3, points: 2, tints: SHIRT_COLORS, height: 1.25 },
+  { kind: 'person', size: 0.3, points: 2, tints: SHIRT_COLORS, height: 1.6 },
   { kind: 'car', size: 1.4, points: 11, tints: CAR_COLORS, height: 1.5, length: 4.5 },
   { kind: 'van', size: 1.4, points: 12, tints: CAR_COLORS, height: 2.1, length: 5 },
   { kind: 'pickup', size: 1.4, points: 12, tints: CAR_COLORS, height: 1.8, length: 5 },
@@ -86,6 +86,36 @@ const FILES: Readonly<Record<string, string>> = {
 /** GLB 里材质名（或部件名）以这些开头的部分跟实例颜色变：车漆、上衣、树叶、伞面、车身、雨篷 */
 const TINT_PREFIXES = ['paint', 'shirt', 'leaf', 'canopy', 'body', 'roof'];
 
+/**
+ * 行人身上会动的部件（见 models/src/person.forma）：1、2 是两条腿，3、4 是两条胳膊，1 和 3 在同一侧（x < 0）。
+ * 身子、头、头发是 0，跟着整个身子动。
+ */
+const PERSON_LIMBS: Readonly<Record<string, number>> = {
+  thigh_l: 1,
+  shin_l: 1,
+  shoe_l: 1,
+  upper_l: 3,
+  fore_l: 3,
+  hand_l: 3,
+  thigh_r: 2,
+  shin_r: 2,
+  shoe_r: 2,
+  upper_r: 4,
+  fore_r: 4,
+  hand_r: 4,
+};
+
+/**
+ * 行人的四个关节在哪（米，模型的静止姿势，正面的方向是 +z）。着色器里小腿、小臂按这几个点转。
+ * 改了 person.forma 里手脚的尺寸，这里要一起改。
+ */
+export const PERSON_JOINTS = {
+  hip: [0.09, 0.69, 0],
+  knee: [0.09, 0.3925, 0],
+  shoulder: [0.235, 1.16, 0],
+  elbow: [0.235, 0.9375, 0],
+} as const;
+
 export const MODEL_BY_KIND: ReadonlyMap<string, ModelDef> = new Map(MODELS.map((model) => [model.kind, model]));
 
 export function tintCount(kind: string): number {
@@ -98,6 +128,8 @@ interface PieceOptions {
   readonly metallic?: number;
   readonly roughness?: number;
   readonly tint?: boolean;
+  /** 行人的手脚：哪一截会动（见 PERSON_LIMBS） */
+  readonly limb?: number;
 }
 
 class Shape {
@@ -111,6 +143,7 @@ class Shape {
       metallic: options.metallic ?? 0,
       roughness: options.roughness ?? 0.75,
       tintable: options.tint ?? false,
+      limb: options.limb ?? 0,
     });
     return this;
   }
@@ -165,14 +198,19 @@ const PLACEHOLDERS: Readonly<Record<string, () => VertexGeometry>> = {
   person: () => {
     const shape = new Shape();
     const pants = '#33404f';
-    for (const x of [-0.09, 0.09]) {
-      shape.box(0.14, 0.42, 0.16, x, 0.21, 0, pants);
-      shape.box(0.15, 0.07, 0.24, x, 0.035, 0.03, DARK);
+    for (const [x, limb] of [[-0.09, 1], [0.09, 2]] as const) {
+      shape.box(0.14, 0.29, 0.15, x, 0.545, 0, pants, { limb });
+      shape.box(0.13, 0.345, 0.14, x, 0.2125, 0, pants, { limb });
+      shape.box(0.15, 0.09, 0.25, x, 0.045, 0.04, DARK, { limb });
     }
-    shape.box(0.4, 0.5, 0.24, 0, 0.67, 0, '#ffffff', { tint: true, roughness: 0.9 });
-    for (const x of [-0.25, 0.25]) shape.box(0.1, 0.42, 0.12, x, 0.68, 0, '#ffffff', { tint: true, roughness: 0.9 });
-    shape.ball(0.17, 0, 1.08, 0, SKIN, { roughness: 0.85 });
-    shape.ball(0.175, 0, 1.13, -0.03, '#4a2f22', { roughness: 0.95 }, 1, [1, 0.7, 1]);
+    shape.box(0.42, 0.52, 0.25, 0, 0.94, 0, '#ffffff', { tint: true, roughness: 0.9 });
+    for (const [x, limb] of [[-0.235, 3], [0.235, 4]] as const) {
+      shape.box(0.09, 0.24, 0.11, x, 1.065, 0, '#ffffff', { tint: true, roughness: 0.9, limb });
+      shape.box(0.085, 0.21, 0.1, x, 0.825, 0, '#ffffff', { tint: true, roughness: 0.9, limb });
+      shape.box(0.09, 0.1, 0.11, x, 0.675, 0, SKIN, { limb });
+    }
+    shape.ball(0.165, 0, 1.4, 0, SKIN, { roughness: 0.85 });
+    shape.ball(0.175, 0, 1.43, -0.012, '#4a2f22', { roughness: 0.95 }, 1, [1, 0.97, 1.02]);
     return shape.build();
   },
   car: () => {
@@ -393,6 +431,7 @@ export function bakeGltf(scene: THREE.Object3D): VertexGeometry {
       metallic: material.metalness ?? 0,
       roughness: material.roughness ?? 0.8,
       tintable: TINT_PREFIXES.some((prefix) => material.name.startsWith(prefix) || mesh.name.startsWith(prefix)),
+      limb: PERSON_LIMBS[mesh.name] ?? 0,
     });
   });
   return bake(parts);

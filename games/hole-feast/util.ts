@@ -236,6 +236,11 @@ export interface BakedPart {
   readonly roughness?: number;
   /** 这一部分跟随实例颜色变（车漆、衣服），其余部分保持原色 */
   readonly tintable?: boolean;
+  /**
+   * 会动的手脚：0 是身子，1、2 是两条腿，3、4 是两条胳膊（1 和 3 在同一侧）。
+   * 着色器按它决定这一截绕哪个关节转（见 Materials.ts 的行人步态）。
+   */
+  readonly limb?: number;
 }
 
 /** 顶点色的模型几何体：position / normal / aColor / aMat / aTint，没有分组，一个材质画完 */
@@ -243,6 +248,8 @@ export interface VertexGeometry extends THREE.BufferGeometry {
   readonly aColor: THREE.Float32BufferAttribute;
   readonly aMat: THREE.Float32BufferAttribute;
   readonly aTint: THREE.Float32BufferAttribute;
+  /** 只有带手脚的模型（行人）才有：每个顶点属于哪一截 */
+  readonly aLimb?: THREE.Float32BufferAttribute;
 }
 
 export function bake(parts: readonly BakedPart[]): VertexGeometry {
@@ -251,6 +258,7 @@ export function bake(parts: readonly BakedPart[]): VertexGeometry {
   const colors: number[] = [];
   const mats: number[] = [];
   const tints: number[] = [];
+  const limbs: number[] = [];
   const normalMatrix = new THREE.Matrix3();
   const point = new THREE.Vector3();
   const normal = new THREE.Vector3();
@@ -261,15 +269,19 @@ export function bake(parts: readonly BakedPart[]): VertexGeometry {
     normalMatrix.getNormalMatrix(part.matrix);
     const index = part.geometry.getIndex();
     const count = index ? index.count : positionAttribute.count;
-    for (let i = 0; i < count; i++) {
-      const vertex = index ? index.getX(i) : i;
-      point.fromBufferAttribute(positionAttribute, vertex).applyMatrix4(part.matrix);
-      normal.fromBufferAttribute(normalAttribute, vertex).applyMatrix3(normalMatrix).normalize();
-      positions.push(point.x, point.y, point.z);
+    const push = (x: number, y: number, z: number) => {
+      positions.push(x, y, z);
       normals.push(normal.x, normal.y, normal.z);
       colors.push(part.color.r, part.color.g, part.color.b);
       mats.push(part.metallic ?? 0, part.roughness ?? 0.8);
       tints.push(part.tintable ? 1 : 0);
+      limbs.push(part.limb ?? 0);
+    };
+    for (let i = 0; i < count; i++) {
+      const vertex = index ? index.getX(i) : i;
+      point.fromBufferAttribute(positionAttribute, vertex).applyMatrix4(part.matrix);
+      normal.fromBufferAttribute(normalAttribute, vertex).applyMatrix3(normalMatrix).normalize();
+      push(point.x, point.y, point.z);
     }
   }
   const geometry = new THREE.BufferGeometry() as VertexGeometry;
@@ -281,11 +293,17 @@ export function bake(parts: readonly BakedPart[]): VertexGeometry {
   geometry.setAttribute('aColor', aColor);
   geometry.setAttribute('aMat', aMat);
   geometry.setAttribute('aTint', aTint);
-  geometry.computeBoundingSphere();
-  geometry.boundingBox = new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position') as THREE.BufferAttribute);
   Object.defineProperty(geometry, 'aColor', { value: aColor });
   Object.defineProperty(geometry, 'aMat', { value: aMat });
   Object.defineProperty(geometry, 'aTint', { value: aTint });
+  // 会动的手脚：只有行人这一种模型带
+  if (parts.some((part) => (part.limb ?? 0) > 0)) {
+    const aLimb = new THREE.Float32BufferAttribute(limbs, 1);
+    geometry.setAttribute('aLimb', aLimb);
+    Object.defineProperty(geometry, 'aLimb', { value: aLimb });
+  }
+  geometry.computeBoundingSphere();
+  geometry.boundingBox = new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position') as THREE.BufferAttribute);
   return geometry;
 }
 

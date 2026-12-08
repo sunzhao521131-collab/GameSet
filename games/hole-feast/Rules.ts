@@ -30,9 +30,12 @@ export const HOLE_EAT_OVERLAP = 0.55;
 /** 吃掉对手时拿到对方分数的多少 */
 export const RIVAL_BONUS = 0.3;
 
-/** 速度：越大越快，有上限 */
+/**
+ * 速度：越大越快。屏幕上横穿一遍的时间：最小的时候四秒多，满级十来秒（之前是五秒到二十秒，越大越显得笨重）。
+ * 上限只是兜底，正常玩到不了。
+ */
 export function speedForRadius(radius: number): number {
-  return Math.min(14, 6 + 0.5 * radius);
+  return Math.min(30, 8.2 + 1.0 * radius);
 }
 
 export interface LevelDef {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GRID, PITCH, isLand, roadCenter, type CarSpawn, type PedSpawn, type PropSpawn } from './City';
 import type { Hole } from './Hole';
+import { createWalkerDepthMaterial, createWalkerMaterial } from './Materials';
 import { MODEL_BY_KIND, placeholderGeometry } from './Models';
 import { EAT_RATIO, type DeviceLimits } from './Rules';
 import { damp, easeIn, type VertexGeometry } from './util';
@@ -30,9 +31,37 @@ const STOP_LINE = 8;
 /** 跟车：车头离前车车尾近到这个距离开始减速，再近到 FOLLOW_STOP 就停住 */
 const FOLLOW_NEAR = 14;
 const FOLLOW_STOP = 3.5;
-/** 行人看到黑洞多远开始跑，跑多快 */
-const PANIC_RANGE = 3;
-const PANIC_SPEED = 3.9;
+/**
+ * 行人的胆子和腿脚：黑洞靠近多远、跑多快、惊慌怎么传染、被洞口拖住时多难挣开。
+ * 要调「行人好不好吃、慌不慌」只改这里；数值来历见 DESIGN.md 第 5、6 节。
+ */
+export const PED_AI = {
+  /** 离洞口边缘还有这么远（米）就看见黑洞，开始逃 */
+  panicRange: 4.2,
+  /** 逃命的速度（米/秒） */
+  panicSpeed: 4.6,
+  /** 躲的是黑洞这么多秒以后要到的地方：它开得比人快，光躲现在的位置会被迎头吞掉 */
+  panicLook: 0.25,
+  /** 离洞口边缘这么近（米）就站不住，被一边拖着一边挣扎；拖的速度最里面是 dragSpeed 米/秒 */
+  dragRange: 1.1,
+  dragSpeed: 6,
+  /** 一个人吓跑起来，周围这么远的人跟着跑；离黑洞超过 alarmReach 米的不受影响 */
+  alarmRange: 5,
+  alarmReach: 16,
+  /** 听别人喊的，惊慌续 alarmSeconds 秒；自己看得见黑洞的，一直续着 sightSeconds 秒 */
+  alarmSeconds: 0.9,
+  sightSeconds: 1.2,
+  /** 过这么久把自己的惊慌告诉周围的人（秒）：越小，人群炸开得越快 */
+  gossipSeconds: 0.25,
+  /** 黑洞正朝自己压过来时，慌不择路绊一跤的概率，以及一个人最多多久绊一次 */
+  tripChance: 0.18,
+  tripCooldown: 10,
+} as const;
+
+/** 惊吓/摔倒的身体动作（秒） */
+const HOP_SECONDS = 0.3;
+const TRIP_FALL_SECONDS = 0.16;
+const TRIP_UP_SECONDS = 0.4;
 
 /** 空间网格：每个格子 8 米，用来快速找「黑洞附近有什么」 */
 const CELL = 8;
@@ -109,6 +138,31 @@ export interface PropItem {
   targetX: number;
   targetZ: number;
   wait: number;
+  /** 沿人行道走的行人：走的是哪条线（固定的那个坐标），被吓跑以后要回到线上 */
+  line: number;
+  /** 惊慌程度 0 到 1：举手、步子变碎、身子前倾都看它 */
+  panic: number;
+  /** 还要慌多久（秒）：看得见黑洞的时候一直续着，听别人喊的跑一小段就平静下来 */
+  alarm: number;
+  /** 在躲的那个洞上一次看到在哪（黑洞在往前开，要躲它下一步的位置） */
+  threatX: number;
+  threatZ: number;
+  /** 各人逃命往哪边偏（弧度），以及左右绕的相位 */
+  swerve: number;
+  wobble: number;
+  /** 自己的时钟（秒）：左右绕、乱挥的相位 */
+  clock: number;
+  /** 吓一跳的小跳还剩多久（秒） */
+  hop: number;
+  /** 摔倒：还有多久摔倒（> 0 倒计时）、趴着还剩多久、这样一跤趴多久、下次能再摔要等多久 */
+  tripIn: number;
+  trip: number;
+  tripMax: number;
+  tripCooldown: number;
+  /** 被洞口拖着走的程度 0 到 1（腿在刨、身子往前够） */
+  drag: number;
+  /** 多久以后把自己的惊慌告诉周围的人（秒） */
+  gossip: number;
 }
 
 interface Placement {
@@ -148,12 +202,18 @@ export class Props {
   readonly group = new THREE.Group();
   private readonly meshes: THREE.InstancedMesh[] = [];
   private readonly items: PropItem[] = [];
+  /** 场上所有行人：惊慌会传染，要单独遍历 */
+  private readonly peds: PropItem[] = [];
   /** 每条车道上有哪些车，跟车用 */
   private readonly laneCars: PropItem[][] = [];
   private readonly lanes: readonly { axis: 'x' | 'z'; fixed: number; dir: 1 | -1 }[];
   private readonly cells: PropItem[][] = [];
   private readonly events: PropEvents;
   private readonly onMobile: boolean;
+  /** 行人那两份材质（带手脚摆动的主材质和影子材质） */
+  private readonly walkerMaterials: THREE.Material[] = [];
+  /** 行人的步态数据：每个实例 相位、步幅、惊慌、跑的程度 */
+  private gait: THREE.InstancedBufferAttribute | null = null;
   /** 每种不动的东西一个全城网格 */
   private readonly mergedMeshes: THREE.InstancedMesh[] = [];
   private readonly chunkMeshes: THREE.InstancedMesh[] = [];
@@ -169,6 +229,7 @@ export class Props {
   private readonly scale = new THREE.Vector3();
   private readonly quaternion = new THREE.Quaternion();
   private readonly yawQuaternion = new THREE.Quaternion();
+  private readonly localQuaternion = new THREE.Quaternion();
   private readonly tiltEuler = new THREE.Euler();
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly matrix = new THREE.Matrix4();
@@ -208,10 +269,23 @@ export class Props {
         geometry = geometries.get(kind) ?? placeholderGeometry(kind);
         geometryByKind.set(kind, geometry);
       }
-      return geometry;
+      return geometry as VertexGeometry;
     };
-    const makeMesh = (kind: string, capacity: number) => {
-      const mesh = new THREE.InstancedMesh(geometryFor(kind), material, capacity);
+    // 行人的手脚会动：单独一份带步态的材质，影子也用同一套动作
+    const personGeometry = geometryFor('person');
+    const walker = personGeometry.aLimb ? { material: createWalkerMaterial(), depth: createWalkerDepthMaterial() } : null;
+    if (walker) this.walkerMaterials.push(walker.material, walker.depth);
+    const makeMesh = (kind: string, capacity: number, gait = false) => {
+      const jointed = gait && walker !== null;
+      const mesh = new THREE.InstancedMesh(geometryFor(kind), jointed ? walker.material : material, capacity);
+      if (jointed) {
+        // 每个行人自己的步态：相位、步幅、惊慌、跑的程度
+        const attribute = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+        attribute.setUsage(THREE.DynamicDrawUsage);
+        mesh.geometry.setAttribute('aGait', attribute);
+        mesh.customDepthMaterial = walker.depth;
+        this.gait = attribute;
+      }
       // 手机上只有大件才投影，省一半阴影开销
       mesh.castShadow = !mobile || (MODEL_BY_KIND.get(kind)?.size ?? 0) >= 0.7;
       mesh.receiveShadow = true;
@@ -241,7 +315,7 @@ export class Props {
     for (const [key, capacity] of counts) {
       const kind = key.slice(0, key.lastIndexOf(':'));
       const chunk = Number(key.slice(key.lastIndexOf(':') + 1));
-      const mesh = makeMesh(kind, capacity);
+      const mesh = makeMesh(kind, capacity, kind === 'person');
       // 分块网格不交给 three 裁剪（它用包围球，方块太大裁不干净），每帧自己按包围盒判断
       mesh.frustumCulled = false;
       meshByKey.set(key, mesh);
@@ -304,6 +378,21 @@ export class Props {
         targetX: 0,
         targetZ: 0,
         wait: 0,
+        line: 0,
+        panic: 0,
+        alarm: 0,
+        threatX: 0,
+        threatZ: 0,
+        swerve: 0,
+        wobble: 0,
+        clock: 0,
+        hop: 0,
+        tripIn: 0,
+        trip: 0,
+        tripMax: 0,
+        tripCooldown: 0,
+        drag: 0,
+        gossip: 0,
       };
       this.items.push(item);
       if (item.mode === 'car') this.laneCars[item.lane] ??= [];
@@ -320,6 +409,7 @@ export class Props {
       this.writeMatrix(item);
     }
     for (const item of this.items) if (item.mode === 'car') this.laneCars[item.lane].push(item);
+    for (const item of this.items) if (item.mode === 'ped') this.peds.push(item);
     for (const mesh of this.meshes) {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -405,11 +495,28 @@ export class Props {
       item.x = ped.x;
       item.z = ped.z;
       item.dir = ped.dir;
+      item.axis = ped.axis;
+      // 沿人行道走的那条线的坐标：被吓跑以后要绕回线上
+      item.line = ped.axis === 'x' ? ped.z : ped.x;
       item.targetX = ped.x;
       item.targetZ = ped.z;
       item.wait = Math.random() * 2;
       item.rot = Math.random() * Math.PI * 2;
       item.phase = Math.random() * 6;
+      item.panic = 0;
+      item.alarm = 0;
+      item.threatX = ped.x;
+      item.threatZ = ped.z;
+      item.swerve = (Math.random() - 0.5) * 0.9;
+      item.wobble = Math.random() * Math.PI * 2;
+      item.clock = Math.random() * 10;
+      item.hop = 0;
+      item.tripIn = 0;
+      item.trip = 0;
+      item.tripMax = 0;
+      item.tripCooldown = 0;
+      item.drag = 0;
+      item.gossip = 0;
     }
     item.y = 0;
   }
@@ -462,12 +569,43 @@ export class Props {
       else continue;
       this.writeMatrix(item);
     }
+    this.spreadPanic(dt);
+  }
+
+  /**
+   * 惊慌会传染：一个行人跑起来，隔几米的人看见他跑也跟着跑，一圈圈传开。
+   * 只在黑洞附近三十米内传，不然半座城的人会因为远处一个洞莫名其妙地跑。
+   */
+  private spreadPanic(dt: number): void {
+    for (const item of this.peds) {
+      if (item.state !== 'idle' || item.alarm <= 0 || item.gossip > 0) continue;
+      item.gossip = PED_AI.gossipSeconds;
+      const threatX = item.threatX;
+      const threatZ = item.threatZ;
+      this.forEachNear(item.x, item.z, PED_AI.alarmRange, (other) => {
+        if (other === item || other.mode !== 'ped' || other.state !== 'idle' || other.alarm > 0.6) return;
+        if (Math.hypot(other.x - threatX, other.z - threatZ) > PED_AI.alarmReach) return;
+        other.threatX = threatX;
+        other.threatZ = threatZ;
+        other.alarm = Math.max(other.alarm, PED_AI.alarmSeconds);
+        other.gossip = PED_AI.gossipSeconds;
+      });
+    }
+    for (const item of this.peds) if (item.gossip > 0) item.gossip -= dt;
   }
 
   private startFall(item: PropItem, hole: Hole): void {
     item.state = 'falling';
     item.fallT = 0;
     item.hole = hole;
+    if (item.mode === 'ped') {
+      // 掉进去的时候手还举着、腿还在蹬
+      item.panic = 1;
+      item.drag = 1;
+      item.trip = 0;
+      item.tripIn = 0;
+      item.hop = 0;
+    }
     item.offX = item.x - hole.x;
     item.offZ = item.z - hole.z;
     const length = Math.hypot(item.offX, item.offZ) || 1;
@@ -501,6 +639,8 @@ export class Props {
     item.y = -hole.depth * 1.15 * p * p;
     item.tilt = easeIn(Math.min(1, p * 1.4)) * 1.1;
     item.rot += item.swirl * dt * 2;
+    // 人掉进去的时候腿还在蹬
+    if (item.mode === 'ped') item.phase += dt * 9;
     item.shrink = p > 0.55 ? 1 - ((p - 0.55) / 0.45) * 0.85 : 1;
   }
 
@@ -555,36 +695,92 @@ export class Props {
 
   private movePed(item: PropItem, dt: number, holes: readonly Hole[]): void {
     const spawn = item.spawn as PedSpawn;
-    let dirX = 0;
-    let dirZ = 0;
-    let want = item.cruise;
+    item.clock += dt;
+    if (item.hop > 0) item.hop = Math.max(0, item.hop - dt);
+    if (item.tripCooldown > 0) item.tripCooldown -= dt;
 
-    // 黑洞靠近就跑：离哪个近就躲哪个
+    // 看得见黑洞吗：离哪个洞的洞口最近就躲哪个
+    let seen = false;
     let nearest = Infinity;
     let threat: Hole | null = null;
     for (const hole of holes) {
-      if (!hole.active) continue;
+      if (!hole.active || hole.dying) continue;
       const dx = item.x - hole.x;
       const dz = item.z - hole.z;
-      const reach = hole.radius + PANIC_RANGE;
+      const reach = hole.radius + PED_AI.panicRange;
       const distance = dx * dx + dz * dz;
       if (distance < reach * reach && distance < nearest) {
         nearest = distance;
         threat = hole;
+        seen = true;
       }
     }
-    if (threat) {
-      const length = Math.sqrt(nearest) || 1;
-      dirX = (item.x - threat.x) / length;
-      dirZ = (item.z - threat.z) / length;
-      want = PANIC_SPEED;
+    if (seen && threat) {
+      const first = item.alarm <= 0;
+      item.alarm = PED_AI.sightSeconds;
+      // 躲的是黑洞下一步要到的地方：它开得比人快，光躲现在的位置会被迎头吞掉
+      item.threatX = threat.x + threat.vx * PED_AI.panicLook;
+      item.threatZ = threat.z + threat.vz * PED_AI.panicLook;
+      if (first) {
+        item.hop = HOP_SECONDS;
+        // 黑洞正朝自己压过来、又躲不开：慌不择路绊一跤
+        const closing = (threat.x - item.x) * threat.vx + (threat.z - item.z) * threat.vz > 0;
+        if (closing && item.tripCooldown <= 0 && Math.random() < PED_AI.tripChance) {
+          item.tripIn = 0.22 + Math.random() * 0.45;
+          item.tripCooldown = PED_AI.tripCooldown;
+        }
+      }
+    } else {
+      item.alarm = Math.max(0, item.alarm - dt);
+    }
+
+    // 摔倒：先往前一扑，趴一会儿，爬起来才能接着跑（姿态在 writeMatrix 里画）
+    if (item.trip > 0) {
+      item.trip -= dt;
+    } else if (item.tripIn > 0) {
+      item.tripIn -= dt;
+      if (item.tripIn <= 0) {
+        item.trip = item.tripMax = 0.85 + Math.random() * 0.5;
+        item.tripIn = 0;
+        item.vx *= 0.25;
+        item.vz *= 0.25;
+      }
+    }
+    const lying = item.trip > 0;
+
+    // 往哪走、走多快
+    let dirX = 0;
+    let dirZ = 0;
+    let want = item.cruise;
+    if (item.alarm > 0) {
+      // 逃：离黑洞越远越好。各人有各人的偏向，跑起来还一左一右地绕
+      const ax = item.x - item.threatX;
+      const az = item.z - item.threatZ;
+      const length = Math.hypot(ax, az) || 1;
+      const angle = item.swerve + Math.sin(item.clock * 6 + item.wobble) * 0.35;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      dirX = (ax * cos - az * sin) / length;
+      dirZ = (ax * sin + az * cos) / length;
+      want = PED_AI.panicSpeed;
     } else if (spawn.mode === 'sidewalk') {
-      // 沿着人行道走，到头折返
+      // 沿着人行道走，到头折返；被吓跑过就斜着绕回自己那条线
       const along = item.axis === 'x' ? item.x : item.z;
       if (along > 168) item.dir = -1;
       else if (along < -168) item.dir = 1;
-      dirX = item.axis === 'x' ? item.dir : 0;
-      dirZ = item.axis === 'z' ? item.dir : 0;
+      const cross = item.axis === 'x' ? item.z : item.x;
+      const off = item.line - cross;
+      if (Math.abs(off) > 0.3) {
+        const back = Math.sign(off);
+        dirX = item.axis === 'x' ? item.dir : back;
+        dirZ = item.axis === 'x' ? back : item.dir;
+        const length = Math.hypot(dirX, dirZ);
+        dirX /= length;
+        dirZ /= length;
+      } else {
+        dirX = item.axis === 'x' ? item.dir : 0;
+        dirZ = item.axis === 'x' ? 0 : item.dir;
+      }
     } else {
       // 在一块地方里溜达：走到目标点，歇一会儿，再挑个新目标
       item.wait -= dt;
@@ -602,21 +798,50 @@ export class Props {
         }
       }
     }
+    // 趴在地上的人跑不动
+    if (lying) want = 0;
+
+    // 洞口的吸力：贴着洞边的人站不住，一边拼命迈腿一边往洞心滑
+    let drag = 0;
+    let dragX = 0;
+    let dragZ = 0;
+    if (seen && threat && !lying && item.size <= threat.radius * EAT_RATIO) {
+      const dx = item.x - threat.x;
+      const dz = item.z - threat.z;
+      const distance = Math.sqrt(nearest) || 1;
+      const gap = distance - threat.radius;
+      if (gap < PED_AI.dragRange) {
+        const pull = 1 - Math.max(0, gap) / PED_AI.dragRange;
+        // 越贴洞口吸得越狠：最里面 6 米/秒，跑到逃命速度就挣脱了
+        drag = PED_AI.dragSpeed * pull * (0.55 + 0.45 * pull);
+        dragX = -dx / distance;
+        dragZ = -dz / distance;
+        item.alarm = Math.max(item.alarm, 0.8);
+      }
+    }
+    item.drag = damp(item.drag, drag > 0 ? 1 : 0, 0.12, dt);
 
     item.vx = damp(item.vx, dirX * want, 0.12, dt);
     item.vz = damp(item.vz, dirZ * want, 0.12, dt);
-    const nextX = item.x + item.vx * dt;
-    const nextZ = item.z + item.vz * dt;
+    const totalX = item.vx + dragX * drag;
+    const totalZ = item.vz + dragZ * drag;
+    const nextX = item.x + totalX * dt;
+    const nextZ = item.z + totalZ * dt;
     // 不能跑进海里
     if (isLand(nextX, nextZ)) {
       item.x = nextX;
       item.z = nextZ;
     }
-    item.speed = Math.hypot(item.vx, item.vz);
-    if (item.speed > 0.05) {
-      item.rot += wrapAngle(Math.atan2(item.vx, item.vz) - item.rot) * Math.min(1, dt * 10);
-    }
-    item.phase += item.speed * 5.5 * dt;
+    item.speed = Math.hypot(totalX, totalZ);
+    // 面朝自己使劲的方向：被拖着倒滑的时候也朝着逃跑的方向，不回头
+    const effort = Math.max(Math.hypot(item.vx, item.vz), drag > 0 ? PED_AI.panicSpeed : 0);
+    if (effort > 0.05) item.rot += wrapAngle(Math.atan2(item.vx, item.vz) - item.rot) * Math.min(1, dt * 10);
+    item.panic = damp(item.panic, item.alarm > 0 ? 1 : 0, item.alarm > 0 ? 0.09 : 0.5, dt);
+
+    // 步子：走的时候一秒一个来回，跑起来快一倍多；原地挣扎的时候腿刨得最快
+    const run = THREE.MathUtils.smoothstep(effort, 2, 3.6);
+    const cadence = 1 + 0.45 * run + 0.25 * item.panic + 0.5 * item.drag;
+    item.phase += dt * cadence * Math.PI * 2;
   }
 
   /** 把一件东西的摆法写进实例矩阵 */
@@ -631,13 +856,30 @@ export class Props {
       this.yawQuaternion.setFromAxisAngle(this.up, item.rot);
       if (item.state === 'falling') {
         scale *= item.shrink;
-        // 朝洞心歪过去：绕 x 轴让顶朝 +z 倒，绕 z 轴让顶朝 -x 倒
-        this.quaternion.setFromEuler(this.tiltEuler.set(item.tilt * item.dirZ, 0, -item.tilt * item.dirX)).multiply(this.yawQuaternion);
+        // 朝洞心歪过去：绕 x 轴让顶朝 -z 倒，绕 z 轴让顶朝 -x 倒
+        this.quaternion.setFromEuler(this.tiltEuler.set(-item.tilt * item.dirZ, 0, item.tilt * item.dirX)).multiply(this.yawQuaternion);
+        if (item.mode === 'ped') this.writeGait(item, 1, 1);
       } else if (item.mode === 'ped') {
-        // 走路时一颠一颠、左右轻晃
-        const step = Math.min(1, item.speed / 1.2);
-        y += Math.abs(Math.sin(item.phase)) * 0.07 * step;
-        this.quaternion.setFromEuler(this.tiltEuler.set(0.06 * step, Math.sin(item.phase) * 0.1 * step, 0)).multiply(this.yawQuaternion);
+        // 走路时一颠一颠、左右轻晃；跑起来身子往前倾；惊慌时几乎扑着跑，被拖着的时候还在使劲往前够
+        const speedy = Math.max(item.speed, item.drag * PED_AI.panicSpeed);
+        const stride = Math.min(1, speedy / 1.1);
+        const run = THREE.MathUtils.smoothstep(speedy, 2, 3.6);
+        // 摔倒：往前一扑趴下，最后四成秒撑起来
+        let lie = 0;
+        if (item.trip > 0) {
+          const down = Math.min(1, (item.tripMax - item.trip) / TRIP_FALL_SECONDS);
+          const up = Math.min(1, item.trip / TRIP_UP_SECONDS);
+          lie = Math.min(down, up);
+        }
+        const bob = Math.abs(Math.sin(item.phase)) * (0.05 + 0.05 * run) * stride;
+        const hop = item.hop > 0 ? Math.sin((1 - item.hop / HOP_SECONDS) * Math.PI) * 0.22 : 0;
+        y += (bob + hop) * (1 - lie);
+        const lean = stride * (0.05 + 0.15 * run) + (0.2 * item.panic + 0.22 * item.drag) * stride;
+        // 前倾、摔倒都是在自己面朝的方向上，先转到朝向再歪身子
+        this.localQuaternion.setFromEuler(this.tiltEuler.set(lean + lie * 1.45, 0, Math.sin(item.phase) * 0.1 * stride * (1 - lie)));
+        this.quaternion.copy(this.yawQuaternion).multiply(this.localQuaternion);
+        // 趴下的时候手不再举着，跟着身子贴到地上
+        this.writeGait(item, stride, run, item.panic * (1 - lie * 0.85));
       } else {
         this.quaternion.copy(this.yawQuaternion);
       }
@@ -653,6 +895,13 @@ export class Props {
     }
   }
 
+  /** 把这一帧的步态写给着色器：相位、步幅、惊慌、跑的程度 */
+  private writeGait(item: PropItem, stride: number, run: number, panic = item.panic): void {
+    if (!this.gait) return;
+    this.gait.setXYZW(item.index, item.phase, stride, panic, run);
+    this.gait.needsUpdate = true;
+  }
+
   dispose(): void {
     const disposed = new Set<THREE.BufferGeometry>();
     for (const mesh of this.meshes) {
@@ -660,5 +909,6 @@ export class Props {
       disposed.add(mesh.geometry);
       mesh.geometry.dispose();
     }
+    for (const material of this.walkerMaterials) material.dispose();
   }
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PERSON_JOINTS } from './Models';
 
 /**
  * 黑洞吞城用到的全部材质和着色器。
@@ -201,6 +202,154 @@ function createVertex(fadeable: boolean): THREE.MeshStandardMaterial {
     shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.y;');
   };
   material.customProgramCacheKey = () => (fadeable ? 'hole-feast-vertex-fade' : 'hole-feast-vertex');
+  return material;
+}
+
+// ---------------------------------------------------------------- 行人（手脚会摆的顶点材质）
+
+/**
+ * 行人的步态，全部在顶点着色器里算，不增加绘制调用。
+ * 顶点带 aLimb：0 是身子，1、2 是两条腿，3、4 是两条胳膊（1 和 3 在同一侧，x < 0）。
+ * 实例带 aGait：走路的相位（弧度）、步幅（0 站着，1 正常走）、惊慌（0 到 1）、跑的程度（0 走，1 跑）。
+ * 都是硬关节：小腿绕膝盖、小臂绕手肘先转，整条腿再绕髋、整条胳膊再绕肩转。正角度是往前抬（+z 是正面）。
+ */
+const GAIT_PARS = /* glsl */ `
+attribute float aLimb;
+attribute vec4 aGait;
+const vec3 HF_HIP = vec3(${[...PERSON_JOINTS.hip].map((value) => value.toFixed(4)).join(', ')});
+const vec3 HF_KNEE = vec3(${[...PERSON_JOINTS.knee].map((value) => value.toFixed(4)).join(', ')});
+const vec3 HF_SHOULDER = vec3(${[...PERSON_JOINTS.shoulder].map((value) => value.toFixed(4)).join(', ')});
+const vec3 HF_ELBOW = vec3(${[...PERSON_JOINTS.elbow].map((value) => value.toFixed(4)).join(', ')});
+
+bool hfIsLeg() {
+  return aLimb < 2.5;
+}
+
+float hfSide() {
+  return (aLimb == 1.0 || aLimb == 3.0) ? -1.0 : 1.0;
+}
+
+vec3 hfSwingX(vec3 p, vec3 pivot, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  float y = p.y - pivot.y;
+  float z = p.z - pivot.z;
+  return vec3(p.x, pivot.y + c * y - s * z, pivot.z + s * y + c * z);
+}
+
+vec3 hfTurnX(vec3 n, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z);
+}
+
+vec3 hfSwingZ(vec3 p, vec3 pivot, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  float x = p.x - pivot.x;
+  float y = p.y - pivot.y;
+  return vec3(pivot.x + c * x - s * y, pivot.y + s * x + c * y, p.z);
+}
+
+vec3 hfTurnZ(vec3 n, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(c * n.x - s * n.y, s * n.x + c * n.y, n.z);
+}
+
+/** 根上的关节（髋、肩）转多少，中间的关节（膝盖、手肘）弯多少，胳膊往外张多少 */
+void hfJoints(out float root, out float joint, out float splay) {
+  float side = hfSide();
+  float s = sin(aGait.x) * side;
+  float c = cos(aGait.x) * side;
+  float stride = aGait.y;
+  float panic = aGait.z;
+  float run = aGait.w;
+  float lift = 1.0 + 0.4 * panic;
+  if (hfIsLeg()) {
+    // 腿：往前摆，往前迈的那半圈把小腿折起来；跑起来步子大、膝盖抬得高
+    root = s * mix(0.45, 0.95 * lift, run) * stride;
+    joint = -stride * (max(0.0, c) * mix(0.6, 1.35 * lift, run) + 0.08);
+    splay = 0.0;
+  } else {
+    // 胳膊：平时和同侧的腿反着摆；惊慌时两只手举过头顶，小臂一开一合地乱挥
+    float swing = -s * mix(0.35, 0.85, run) * stride;
+    float bend = stride * mix(0.6, 1.0, run) * (0.2 + 0.5 * max(0.0, -c));
+    float flap = sin(aGait.x * 2.0 + side * 1.3);
+    root = mix(swing, -(2.3 + 0.3 * s), panic);
+    joint = mix(bend, 0.6 + 0.5 * flap, panic);
+    splay = side * mix(0.1 * stride, 0.38, panic);
+  }
+}
+
+vec3 hfGaitPoint(vec3 p, float root, float joint, float splay) {
+  float side = hfSide();
+  vec3 mirror = vec3(side, 1.0, 1.0);
+  if (hfIsLeg()) {
+    if (p.y < HF_KNEE.y) p = hfSwingX(p, HF_KNEE * mirror, joint);
+    return hfSwingX(p, HF_HIP * mirror, root);
+  }
+  if (p.y < HF_ELBOW.y) p = hfSwingX(p, HF_ELBOW * mirror, joint);
+  vec3 shoulder = HF_SHOULDER * mirror;
+  p = hfSwingX(p, shoulder, root);
+  return hfSwingZ(p, shoulder, splay);
+}
+
+/** 法线跟着同一套关节转：bend 是已经决定要不要弯的那一截（小腿、小臂才弯） */
+vec3 hfGaitNormal(vec3 n, float root, float bend, float splay) {
+  if (hfIsLeg()) return hfTurnX(n, bend + root);
+  return hfTurnZ(hfTurnX(n, bend + root), splay);
+}
+`;
+
+const GAIT_BEGIN_NORMAL = /* glsl */ `
+vec3 objectNormal = vec3(normal);
+if (aLimb > 0.5) {
+  float hfRoot;
+  float hfJoint;
+  float hfSplay;
+  hfJoints(hfRoot, hfJoint, hfSplay);
+  float hfBend = position.y < (hfIsLeg() ? HF_KNEE.y : HF_ELBOW.y) ? hfJoint : 0.0;
+  objectNormal = hfGaitNormal(objectNormal, hfRoot, hfBend, hfSplay);
+}
+`;
+
+const GAIT_BEGIN_VERTEX = /* glsl */ `
+vec3 transformed = vec3(position);
+if (aLimb > 0.5) {
+  float hfRoot;
+  float hfJoint;
+  float hfSplay;
+  hfJoints(hfRoot, hfJoint, hfSplay);
+  transformed = hfGaitPoint(position, hfRoot, hfJoint, hfSplay);
+}
+`;
+
+/** 行人用的顶点材质：共用顶点材质 + 手脚摆动 */
+export function createWalkerMaterial(): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = inject(shader.vertexShader, '#include <common>', `${GAIT_PARS}\n${VERTEX_PARS}`);
+    shader.vertexShader = inject(shader.vertexShader, '#include <color_vertex>', VERTEX_MAIN);
+    shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', GAIT_BEGIN_NORMAL);
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', GAIT_BEGIN_VERTEX);
+    shader.fragmentShader = inject(shader.fragmentShader, '#include <common>', FRAGMENT_PARS);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = vBaseColor * vTint;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.x;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.y;');
+  };
+  material.customProgramCacheKey = () => 'hole-feast-vertex-walker';
+  return material;
+}
+
+/** 行人的影子也用同一套步态，不然跑起来地上是一个立正的小人 */
+export function createWalkerDepthMaterial(): THREE.MeshDepthMaterial {
+  const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = inject(shader.vertexShader, '#include <common>', GAIT_PARS);
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', GAIT_BEGIN_VERTEX);
+  };
+  material.customProgramCacheKey = () => 'hole-feast-walker-depth';
   return material;
 }
 

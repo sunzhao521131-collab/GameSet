@@ -174,7 +174,8 @@ export class Bots {
   /** 朝这个方向走一小段会不会顶楼、会不会下海 */
   private walkable(bot: Bot, world: BotWorld, angle: number): boolean {
     const { hole } = bot;
-    const ahead = hole.radius + LOOK_AHEAD;
+    // 越大越快，拐弯要花的时间也越长：往前多看一点，免得一头撞进吞不动的楼里
+    const ahead = hole.radius + LOOK_AHEAD + hole.speed * 0.12;
     const x = hole.x + Math.cos(angle) * ahead;
     const z = hole.z + Math.sin(angle) * ahead;
     return isLand(x, z) && !world.blocked(hole, x, z);
