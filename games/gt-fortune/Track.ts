@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   LANE_X,
   ROAD_HALF,
@@ -12,6 +13,7 @@ export interface GateView {
   readonly film: THREE.Mesh;
   readonly filmMaterial: THREE.MeshBasicMaterial;
   readonly frameMaterial: THREE.MeshStandardMaterial;
+  readonly accentMaterial: THREE.MeshBasicMaterial;
   readonly label: THREE.Mesh;
   /** 同一次路书里的门：wide 门有两扇，共享这个索引 */
   planIndex: number;
@@ -42,6 +44,9 @@ const SKY_LOW = '#a62f6b';
 const SKY_HORIZON = '#ff7a55';
 const SAND = 0xc9825a;
 const SAND_DARK = 0xa35f42;
+const CYAN = 0x4fe6ff;
+const PINK = 0xff5bb0;
+const GOLD = 0xffd45c;
 
 /**
  * 静态场景：天空、沙漠、公路、护栏、路边景物、起点/终点转盘、门和钞票的池。
@@ -60,10 +65,11 @@ export class Track {
   private readonly textures: THREE.Texture[] = [];
   private readonly filmMaterials: THREE.MeshBasicMaterial[] = [];
   private readonly frameMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly accentMaterials: THREE.MeshBasicMaterial[] = [];
   private readonly startArch: THREE.Group;
   private readonly pickupMaterials: THREE.Material[] = [];
-  private readonly gatePostGeometry: THREE.BoxGeometry;
-  private readonly gateBeamGeometry: THREE.BoxGeometry;
+  private readonly gatePostGeometry: THREE.BufferGeometry;
+  private readonly gateBeamGeometry: THREE.BufferGeometry;
   private readonly gateFilmGeometry: THREE.PlaneGeometry;
   private readonly gateLabelGeometry: THREE.PlaneGeometry;
   private readonly glowTexture: THREE.Texture;
@@ -172,13 +178,17 @@ export class Track {
     this.track(roadGeometry, roadMaterial);
     this.group.add(road);
 
-    // 护栏：两条长条 + 顶上的暖色灯带 + 立柱
+    // 护栏：W 型梁 + 反光柱帽 + 灯带，路面补上减速带和反光道钉
     this.buildGuardrails();
+    this.buildRoadDetails();
 
-    // 远山、台地、仙人掌、棕榈、岩石、广告牌
+    // 地貌与路侧设施：台地、山脊、仙人掌、棕榈、广告牌、充电站、金币雕塑、远景城市
     this.buildDesert();
     this.buildNeonProps();
     this.buildBillboards();
+    this.buildRoadsideStations();
+    this.buildCashMonuments();
+    this.buildCityscape();
 
     // ---------- 起点与终点的转盘 ----------
     this.startTurntable = this.buildTurntable(0);
@@ -188,11 +198,21 @@ export class Track {
     this.buildArch(-RUN_LENGTH + 2, '终点', 0xffcf6a, true);
 
     // ---------- 门和钞票的池 ----------
-    this.gatePostGeometry = new THREE.BoxGeometry(0.2, 4.4, 0.26);
-    this.gateBeamGeometry = new THREE.BoxGeometry(3.5, 0.26, 0.28);
-    this.gateFilmGeometry = new THREE.PlaneGeometry(3.0, 4.0);
-    this.gateLabelGeometry = new THREE.PlaneGeometry(3.1, 1.55);
-    this.geometries.push(this.gatePostGeometry, this.gateBeamGeometry, this.gateFilmGeometry, this.gateLabelGeometry);
+    this.gatePostGeometry = new RoundedBoxGeometry(0.28, 4.4, 0.34, 3, 0.07);
+    this.gateBeamGeometry = new RoundedBoxGeometry(3.7, 0.32, 0.42, 3, 0.08);
+    this.gateFilmGeometry = new THREE.PlaneGeometry(3.0, 3.9);
+    this.gateLabelGeometry = new THREE.PlaneGeometry(3.15, 1.55);
+    const gateFootGeometry = new THREE.CylinderGeometry(0.38, 0.5, 0.3, 12);
+    const gateCapGeometry = new RoundedBoxGeometry(0.44, 0.26, 0.5, 2, 0.05);
+    const gateStripGeometry = new THREE.BoxGeometry(0.06, 3.9, 0.06);
+    const gatePlateGeometry = new RoundedBoxGeometry(3.55, 1.95, 0.14, 3, 0.08);
+    const gateStudGeometry = new THREE.SphereGeometry(0.075, 10, 8);
+    this.geometries.push(
+      this.gatePostGeometry, this.gateBeamGeometry, this.gateFilmGeometry, this.gateLabelGeometry,
+      gateFootGeometry, gateCapGeometry, gateStripGeometry, gatePlateGeometry, gateStudGeometry,
+    );
+    const plateMaterial = new THREE.MeshStandardMaterial({ color: 0x191522, metalness: 0.6, roughness: 0.35 });
+    this.materials.push(plateMaterial);
 
     const postGeometry = this.gatePostGeometry;
     const beamGeometry = this.gateBeamGeometry;
@@ -201,27 +221,43 @@ export class Track {
         color: 0x3ddc97,
         map: this.scanTexture,
         transparent: true,
-        opacity: 0.2,
+        opacity: 0.18,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
       this.filmMaterials.push(filmMaterial);
-      const frameMaterial = new THREE.MeshStandardMaterial({ color: 0x241c2e, metalness: 0.55, roughness: 0.4 });
+      const frameMaterial = new THREE.MeshStandardMaterial({ color: 0x241c2e, metalness: 0.65, roughness: 0.32 });
+      const accentMaterial = new THREE.MeshBasicMaterial({ color: 0x3ddc97, toneMapped: false });
       this.frameMaterials.push(frameMaterial);
+      this.accentMaterials.push(accentMaterial);
       const group = new THREE.Group();
-      const left = new THREE.Mesh(postGeometry, frameMaterial);
-      left.position.set(-1.62, 2.2, 0);
-      const right = new THREE.Mesh(postGeometry, frameMaterial);
-      right.position.set(1.62, 2.2, 0);
+      for (const side of [-1, 1]) {
+        const foot = new THREE.Mesh(gateFootGeometry, frameMaterial);
+        foot.position.set(side * 1.62, 0.15, 0);
+        const post = new THREE.Mesh(postGeometry, frameMaterial);
+        post.position.set(side * 1.62, 2.2, 0);
+        const cap = new THREE.Mesh(gateCapGeometry, frameMaterial);
+        cap.position.set(side * 1.62, 4.5, 0);
+        const strip = new THREE.Mesh(gateStripGeometry, accentMaterial);
+        strip.position.set(side * 1.46, 2.2, 0.18);
+        group.add(foot, post, cap, strip);
+      }
       const beam = new THREE.Mesh(beamGeometry, frameMaterial);
-      beam.position.set(0, 4.45, 0);
+      beam.position.set(0, 4.55, 0);
       const film = new THREE.Mesh(this.gateFilmGeometry, filmMaterial);
       film.position.set(0, 2.15, 0);
+      const plate = new THREE.Mesh(gatePlateGeometry, plateMaterial);
+      plate.position.set(0, 5.25, 0);
       const label = new THREE.Mesh(this.gateLabelGeometry, this.labelMaterial('×2', 'good'));
-      label.position.set(0, 5.25, 0);
+      label.position.set(0, 5.25, 0.09);
       label.renderOrder = 3;
-      group.add(left, right, beam, film, label);
+      group.add(beam, film, plate, label);
+      for (const x of [-1.1, 0, 1.1]) {
+        const stud = new THREE.Mesh(gateStudGeometry, accentMaterial);
+        stud.position.set(x, 4.55, 0.23);
+        group.add(stud);
+      }
       group.visible = false;
       this.group.add(group);
       this.gates.push({
@@ -229,6 +265,7 @@ export class Track {
         film,
         filmMaterial,
         frameMaterial,
+        accentMaterial,
         label,
         planIndex: -1,
         distance: 0,
@@ -240,31 +277,51 @@ export class Track {
       });
     }
 
-    // 钞票池
-    const billGeometry = new THREE.BoxGeometry(0.95, 0.1, 0.55);
-    const bandGeometry = new THREE.BoxGeometry(0.26, 0.13, 0.58);
-    this.geometries.push(billGeometry, bandGeometry);
+    // 钞票池：带面额的钞票捆、封条、金币和柔光
+    const billGeometry = new THREE.BoxGeometry(0.92, 0.055, 0.54);
+    const strapGeometry = new RoundedBoxGeometry(0.22, 0.38, 0.58, 2, 0.03);
+    const coinGeometry = new THREE.CylinderGeometry(0.18, 0.18, 0.05, 18);
+    coinGeometry.rotateX(Math.PI / 2);
+    this.geometries.push(billGeometry, strapGeometry, coinGeometry);
     const billMaterial = new THREE.MeshStandardMaterial({
-      color: 0x3fbf5a,
+      map: this.makeBillTexture(),
+      color: 0xd8ffe2,
       emissive: 0x1e7a34,
-      emissiveIntensity: 0.6,
+      emissiveIntensity: 0.45,
       roughness: 0.55,
-      metalness: 0.1,
+      metalness: 0.05,
     });
-    const bandMaterial = new THREE.MeshStandardMaterial({ color: 0xf3f0d8, roughness: 0.6 });
-    this.pickupMaterials.push(billMaterial, bandMaterial);
-    this.materials.push(billMaterial, bandMaterial);
+    const strapMaterial = new THREE.MeshStandardMaterial({ color: 0xf5efd6, roughness: 0.5, metalness: 0.1 });
+    const coinMaterial = new THREE.MeshStandardMaterial({
+      color: GOLD, emissive: 0xa86614, emissiveIntensity: 0.4, metalness: 0.85, roughness: 0.25,
+    });
+    const haloMaterial = new THREE.SpriteMaterial({
+      map: this.glowTexture, color: 0x63ff9a, transparent: true, opacity: 0.42,
+      depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.pickupMaterials.push(billMaterial, strapMaterial, coinMaterial, haloMaterial);
+    this.materials.push(billMaterial, strapMaterial, coinMaterial, haloMaterial);
     for (let i = 0; i < 26; i++) {
       const stack = new THREE.Group();
-      for (let layer = 0; layer < 3; layer++) {
+      for (let layer = 0; layer < 5; layer++) {
         const bill = new THREE.Mesh(billGeometry, billMaterial);
-        bill.position.set((layer - 1) * 0.03, 0.28 + layer * 0.11, (layer - 1) * 0.02);
-        bill.rotation.y = (layer - 1) * 0.06;
+        bill.position.set((layer - 2) * 0.022, 0.22 + layer * 0.07, (layer - 2) * 0.018);
+        bill.rotation.y = (layer - 2) * 0.05;
         stack.add(bill);
       }
-      const band = new THREE.Mesh(bandGeometry, bandMaterial);
-      band.position.set(0, 0.42, 0);
-      stack.add(band);
+      const strap = new THREE.Mesh(strapGeometry, strapMaterial);
+      strap.position.set(0, 0.4, 0);
+      stack.add(strap);
+      for (const side of [-1, 1]) {
+        const coin = new THREE.Mesh(coinGeometry, coinMaterial);
+        coin.position.set(side * 0.32, 0.78 + side * 0.06, 0);
+        coin.rotation.y = side * 0.35;
+        stack.add(coin);
+      }
+      const halo = new THREE.Sprite(haloMaterial);
+      halo.position.y = 0.42;
+      halo.scale.set(2.2, 1.5, 1);
+      stack.add(halo);
       const group = new THREE.Group();
       group.add(stack);
       group.visible = false;
@@ -304,9 +361,10 @@ export class Track {
         view.group.position.set(x, 0, -gatePlan.distance);
         view.group.visible = true;
         view.label.material = this.labelMaterial(op.label, op.tone);
-        view.filmMaterial.color.setHex(op.tone === 'good' ? 0x3ddc97 : 0xff5d5d);
-        view.filmMaterial.opacity = 0.2;
         const good = op.tone === 'good';
+        view.filmMaterial.color.setHex(good ? 0x3ddc97 : 0xff5d5d);
+        view.filmMaterial.opacity = 0.18;
+        view.accentMaterial.color.setHex(good ? 0x6dffc0 : 0xff7b6b);
         view.frameMaterial.color.setHex(good ? 0x1d4a3a : 0x4a1d24);
         view.frameMaterial.emissive.setHex(good ? 0x0f6a45 : 0x6a1f2a);
         view.frameMaterial.emissiveIntensity = 0.55;
@@ -364,7 +422,7 @@ export class Track {
       }
       if (gate.flash > 0) {
         gate.flash = Math.max(0, gate.flash - dt * 2.2);
-        gate.filmMaterial.opacity = 0.2 + Math.sin(gate.flash * Math.PI) * 0.36;
+        gate.filmMaterial.opacity = 0.18 + Math.sin(gate.flash * Math.PI) * 0.38;
       }
     }
     for (const pickup of this.pickups) {
@@ -409,6 +467,7 @@ export class Track {
     for (const material of this.labelCache.values()) material.dispose();
     for (const material of this.filmMaterials) material.dispose();
     for (const material of this.frameMaterials) material.dispose();
+    for (const material of this.accentMaterials) material.dispose();
     this.labelCache.clear();
   }
 
@@ -521,18 +580,29 @@ export class Track {
     return texture;
   }
 
-  /** 全息门膜上的扫描线 */
+  /** 全息门膜：细网格 + 扫描线，配合 offset.y 滚动 */
   private makeScanTexture(): THREE.Texture {
     const canvas = document.createElement('canvas');
-    canvas.width = 8;
-    canvas.height = 64;
+    canvas.width = 64;
+    canvas.height = 128;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.clearRect(0, 0, 8, 64);
-      ctx.fillStyle = 'rgba(255,255,255,0.6)';
-      for (let y = 2; y < 64; y += 8) ctx.fillRect(0, y, 8, 2);
+      ctx.clearRect(0, 0, 64, 128);
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 1;
+      for (let x = 8; x < 64; x += 16) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 128);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.62)';
+      for (let y = 2; y < 128; y += 16) ctx.fillRect(0, y, 64, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      for (let y = 9; y < 128; y += 16) ctx.fillRect(0, y, 64, 1);
     }
     const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(1, 3);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -546,29 +616,82 @@ export class Track {
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
     if (ctx) {
+      const random = mulberry32(48019);
       ctx.fillStyle = '#2b2a31';
       ctx.fillRect(0, 0, 512, 512);
+      // 两道被轮胎磨亮的车辙
+      for (const x of [150, 356]) {
+        const track = ctx.createLinearGradient(x - 38, 0, x + 38, 0);
+        track.addColorStop(0, 'rgba(90,86,96,0)');
+        track.addColorStop(0.5, 'rgba(105,100,112,0.16)');
+        track.addColorStop(1, 'rgba(90,86,96,0)');
+        ctx.fillStyle = track;
+        ctx.fillRect(x - 38, 0, 76, 512);
+      }
+      // 补丁和细裂纹
+      for (let i = 0; i < 14; i++) {
+        ctx.fillStyle = `rgba(38,36,44,${0.18 + random() * 0.22})`;
+        const x = 40 + random() * 432;
+        const y = random() * 512;
+        roundRect(ctx, x, y, 18 + random() * 54, 10 + random() * 30, 6);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(18,18,23,0.45)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 24; i++) {
+        let x = 30 + random() * 450;
+        let y = random() * 512;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let step = 0; step < 4; step++) {
+          x += (random() - 0.5) * 26;
+          y += 10 + random() * 22;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
       // 细碎颗粒
-      for (let i = 0; i < 900; i++) {
-        const shade = 30 + Math.floor(Math.random() * 22);
-        ctx.fillStyle = `rgba(${shade},${shade},${shade + 4},0.55)`;
-        ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+      for (let i = 0; i < 1600; i++) {
+        const shade = 32 + Math.floor(random() * 26);
+        ctx.fillStyle = `rgba(${shade},${shade},${shade + 5},0.5)`;
+        ctx.fillRect(random() * 512, random() * 512, 2, 2);
       }
       // 车道边线（世界 ±6.4m → 画布 22 / 490）
       ctx.fillStyle = '#f1e6cf';
-      ctx.fillRect(20, 0, 5, 512);
-      ctx.fillRect(487, 0, 5, 512);
-      // 车道分隔虚线：三条
+      ctx.fillRect(20, 0, 6, 512);
+      ctx.fillRect(486, 0, 6, 512);
+      // 车道分隔虚线：三条，边角略带磨损
       for (const x of [139, 256, 373]) {
-        ctx.fillStyle = '#efe4cc';
-        for (let y = 0; y < 512; y += 128) ctx.fillRect(x - 2, y, 5, 64);
+        ctx.fillStyle = 'rgba(239,228,204,0.92)';
+        for (let y = 0; y < 512; y += 128) ctx.fillRect(x - 3, y + 6, 6, 58);
       }
       // 路肩
-      ctx.fillStyle = 'rgba(90,64,52,0.55)';
-      ctx.fillRect(0, 0, 18, 512);
-      ctx.fillRect(494, 0, 18, 512);
+      ctx.fillStyle = 'rgba(92,64,52,0.6)';
+      ctx.fillRect(0, 0, 16, 512);
+      ctx.fillRect(496, 0, 16, 512);
     }
     const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(texture);
+    return texture;
+  }
+
+  /** 红白相间的震荡减速带 */
+  private makeRumbleTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 16;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#b8403c';
+      ctx.fillRect(0, 0, 16, 32);
+      ctx.fillStyle = '#efe1c6';
+      ctx.fillRect(0, 0, 16, 16);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(1, ROAD_LENGTH / 3);
     texture.colorSpace = THREE.SRGBColorSpace;
     this.textures.push(texture);
     return texture;
@@ -626,6 +749,86 @@ export class Track {
       }
     }
     const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(texture);
+    return texture;
+  }
+
+  /** 钞票正面的面额与花纹 */
+  private makeBillTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 160;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#56c96f';
+      ctx.fillRect(0, 0, 256, 160);
+      ctx.strokeStyle = 'rgba(230,255,220,0.75)';
+      ctx.lineWidth = 3;
+      roundRect(ctx, 8, 8, 240, 144, 14);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+      roundRect(ctx, 15, 15, 226, 130, 10);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(20,90,42,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(128, 80, 64, 46, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#eaffd8';
+      ctx.font = '700 58px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('$100', 128, 82);
+      ctx.font = '600 20px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('发财公路', 128, 128);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(texture);
+    return texture;
+  }
+
+  /** 硬币 / 徽章上的符号 */
+  private makeSymbolTexture(symbol: string, color: string): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 128, 128);
+      ctx.fillStyle = color;
+      ctx.font = '800 88px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(symbol, 64, 68);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.textures.push(texture);
+    return texture;
+  }
+
+  /** 远景楼宇的窗户，用一张贴图重复铺满整栋楼 */
+  private makeWindowTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#271a3d';
+      ctx.fillRect(0, 0, 64, 128);
+      const random = mulberry32(7331);
+      for (let y = 8; y < 128; y += 14) {
+        for (let x = 6; x < 64; x += 12) {
+          const lit = random();
+          ctx.fillStyle = lit > 0.72 ? '#ffd58a' : lit > 0.48 ? '#7b5bb5' : '#1b1330';
+          ctx.fillRect(x, y, 7, 8);
+        }
+      }
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
     texture.colorSpace = THREE.SRGBColorSpace;
     this.textures.push(texture);
     return texture;
@@ -840,170 +1043,301 @@ export class Track {
     this.group.add(this.dust);
   }
 
-  private buildGuardrails(): void {
-    const railGeometry = new THREE.BoxGeometry(0.26, 0.42, ROAD_LENGTH);
-    const glowGeometry = new THREE.BoxGeometry(0.1, 0.08, ROAD_LENGTH);
-    this.geometries.push(railGeometry, glowGeometry);
-    const railMaterial = new THREE.MeshStandardMaterial({ color: 0x3c3448, metalness: 0.55, roughness: 0.45 });
-    const glowMaterial = new THREE.MeshBasicMaterial({ color: 0x6ff2ff });
-    this.materials.push(railMaterial, glowMaterial);
+  /** 路肩震荡带与嵌入路面的反光道钉 */
+  private buildRoadDetails(): void {
+    const rumbleGeometry = new THREE.PlaneGeometry(0.34, ROAD_LENGTH);
+    const rumbleMaterial = new THREE.MeshStandardMaterial({ map: this.makeRumbleTexture(), roughness: 0.85 });
+    this.track(rumbleGeometry, rumbleMaterial);
     for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(railGeometry, railMaterial);
-      rail.position.set(side * (ROAD_HALF + 0.16), 0.5, ROAD_CENTER_Z);
-      rail.receiveShadow = true;
-      this.group.add(rail);
-      const glow = new THREE.Mesh(glowGeometry, glowMaterial);
-      glow.position.set(side * (ROAD_HALF + 0.16), 0.73, ROAD_CENTER_Z);
-      this.group.add(glow);
+      const rumble = new THREE.Mesh(rumbleGeometry, rumbleMaterial);
+      rumble.rotation.x = -Math.PI / 2;
+      rumble.position.set(side * (ROAD_HALF - 0.34), 0.012, ROAD_CENTER_Z);
+      this.group.add(rumble);
     }
-    const postGeometry = new THREE.BoxGeometry(0.16, 1.05, 0.16);
-    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x2c2838, metalness: 0.55, roughness: 0.5 });
-    this.geometries.push(postGeometry);
-    this.materials.push(postMaterial);
-    const count = Math.floor(ROAD_LENGTH / 18);
+
+    const studGeometry = new THREE.BoxGeometry(0.13, 0.04, 0.3);
+    const studMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    this.track(studGeometry, studMaterial);
+    const lanes = [-6.55, -3.2, 0, 3.2, 6.55];
+    const rows = Math.floor(ROAD_LENGTH / 18);
+    const studs = new THREE.InstancedMesh(studGeometry, studMaterial, lanes.length * rows);
+    const dummy = new THREE.Object3D();
+    const white = new THREE.Color(0xfff2c8);
+    const cyan = new THREE.Color(0x8df2ff);
+    let index = 0;
+    for (let row = 0; row < rows; row++) {
+      for (const x of lanes) {
+        dummy.position.set(x, 0.035, 22 - row * 18);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        studs.setMatrixAt(index, dummy.matrix);
+        studs.setColorAt(index, Math.abs(x) > 6 ? cyan : white);
+        index++;
+      }
+    }
+    studs.instanceMatrix.needsUpdate = true;
+    if (studs.instanceColor) studs.instanceColor.needsUpdate = true;
+    this.group.add(studs);
+  }
+
+  private buildGuardrails(): void {
+    const x = ROAD_HALF + 0.18;
+    // W 型护栏：上唇、内凹腹板、下唇叠出立体折面
+    const lipGeometry = new THREE.BoxGeometry(0.3, 0.1, ROAD_LENGTH);
+    const webGeometry = new THREE.BoxGeometry(0.17, 0.22, ROAD_LENGTH);
+    const glowGeometry = new THREE.BoxGeometry(0.08, 0.07, ROAD_LENGTH);
+    const railMaterial = new THREE.MeshStandardMaterial({ color: 0x51485d, metalness: 0.72, roughness: 0.34 });
+    const webMaterial = new THREE.MeshStandardMaterial({ color: 0x393244, metalness: 0.65, roughness: 0.45 });
+    const glowMaterial = new THREE.MeshBasicMaterial({ color: 0x7cf4ff, toneMapped: false });
+    this.track(lipGeometry, railMaterial);
+    this.track(webGeometry, webMaterial);
+    this.track(glowGeometry, glowMaterial);
+    for (const side of [-1, 1]) {
+      for (const [geometry, material, y] of [
+        [lipGeometry, railMaterial, 0.85],
+        [webGeometry, webMaterial, 0.68],
+        [lipGeometry, railMaterial, 0.51],
+        [glowGeometry, glowMaterial, 0.93],
+      ] as const) {
+        const beam = new THREE.Mesh(geometry, material);
+        beam.position.set(side * x, y, ROAD_CENTER_Z);
+        if (material === railMaterial) beam.receiveShadow = true;
+        this.group.add(beam);
+      }
+    }
+
+    const postGeometry = new RoundedBoxGeometry(0.17, 1.05, 0.17, 2, 0.03);
+    const footGeometry = new THREE.BoxGeometry(0.3, 0.1, 0.34);
+    const braceGeometry = new THREE.BoxGeometry(0.09, 0.09, 0.72);
+    const reflectorGeometry = new RoundedBoxGeometry(0.16, 0.14, 0.06, 2, 0.02);
+    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x2c2838, metalness: 0.6, roughness: 0.45 });
+    const reflectorMaterial = new THREE.MeshBasicMaterial({ color: 0xffc857, toneMapped: false });
+    this.track(postGeometry, postMaterial);
+    this.track(footGeometry);
+    this.track(braceGeometry);
+    this.track(reflectorGeometry, reflectorMaterial);
+    const count = Math.floor(ROAD_LENGTH / 12);
     const posts = new THREE.InstancedMesh(postGeometry, postMaterial, count * 2);
+    const feet = new THREE.InstancedMesh(footGeometry, postMaterial, count * 2);
+    const braces = new THREE.InstancedMesh(braceGeometry, postMaterial, count * 2);
+    const reflectors = new THREE.InstancedMesh(reflectorGeometry, reflectorMaterial, count * 2);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < count; i++) {
       for (let side = 0; side < 2; side++) {
-        dummy.position.set((side === 0 ? -1 : 1) * (ROAD_HALF + 0.16), 0.52, -18 * i + 20);
+        const id = i * 2 + side;
+        const px = (side === 0 ? -1 : 1) * x;
+        const pz = 20 - i * 12;
+        dummy.position.set(px, 0.52, pz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
-        posts.setMatrixAt(i * 2 + side, dummy.matrix);
+        posts.setMatrixAt(id, dummy.matrix);
+        dummy.position.set(px, 0.06, pz);
+        dummy.updateMatrix();
+        feet.setMatrixAt(id, dummy.matrix);
+        dummy.position.set(px + (side === 0 ? 0.16 : -0.16), 0.3, pz);
+        dummy.rotation.set(0, 0, side === 0 ? -0.85 : 0.85);
+        dummy.updateMatrix();
+        braces.setMatrixAt(id, dummy.matrix);
+        dummy.position.set(px + (side === 0 ? 0.17 : -0.17), 0.74, pz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        reflectors.setMatrixAt(id, dummy.matrix);
       }
     }
-    posts.instanceMatrix.needsUpdate = true;
-    this.group.add(posts);
+    for (const mesh of [posts, feet, braces, reflectors]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      this.group.add(mesh);
+    }
   }
 
   private buildDesert(): void {
     const random = mulberry32(20261207);
     const dummy = new THREE.Object3D();
 
-    // 远处的台地
-    const mesaGeometry = new THREE.CylinderGeometry(0.72, 1, 1, 6);
-    const mesaMaterial = new THREE.MeshStandardMaterial({ color: 0x8a4a42, roughness: 0.95 });
-    this.geometries.push(mesaGeometry);
+    // 分层台地：三个岩层变体交替，远处还有两排山脊
+    const mesaMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
     this.materials.push(mesaMaterial);
-    const mesas = new THREE.InstancedMesh(mesaGeometry, mesaMaterial, 16);
-    for (let i = 0; i < 16; i++) {
+    const mesaLimit = 6;
+    const mesas = [0, 1, 2].map((variant) => {
+      const geometry = makeMesaGeometry(variant);
+      this.geometries.push(geometry);
+      const mesh = new THREE.InstancedMesh(geometry, mesaMaterial, mesaLimit);
+      mesh.count = 0;
+      return mesh;
+    });
+    for (let i = 0; i < 18; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      const x = side * (70 + random() * 180);
+      const x = side * (70 + random() * 190);
       const z = 80 - random() * (RUN_LENGTH + 260);
       const height = 18 + random() * 44;
       const width = 26 + random() * 52;
+      const mesh = mesas[i % mesas.length];
+      const id = mesh.count++;
       dummy.position.set(x, height / 2 - 1, z);
       dummy.scale.set(width, height, width * (0.7 + random() * 0.6));
-      dummy.rotation.y = random() * Math.PI;
+      dummy.rotation.set(0, random() * Math.PI, 0);
       dummy.updateMatrix();
-      mesas.setMatrixAt(i, dummy.matrix);
+      mesh.setMatrixAt(id, dummy.matrix);
       this.beaconPositions.push(x, height + 1.2, z);
     }
-    mesas.instanceMatrix.needsUpdate = true;
-    this.group.add(mesas);
+    for (const mesh of mesas) {
+      mesh.instanceMatrix.needsUpdate = true;
+      this.group.add(mesh);
+    }
 
-    // 更远的山脊
-    const ridgeGeometry = new THREE.ConeGeometry(1, 1, 5);
-    const ridgeMaterial = new THREE.MeshStandardMaterial({ color: 0x6b3a52, roughness: 1 });
-    this.geometries.push(ridgeGeometry);
-    this.materials.push(ridgeMaterial);
-    const ridges = new THREE.InstancedMesh(ridgeGeometry, ridgeMaterial, 12);
-    for (let i = 0; i < 12; i++) {
+    const ridgeGeometry = new THREE.ConeGeometry(1, 1, 6);
+    ridgeGeometry.translate(0, 0.5, 0);
+    const ridgeMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1 });
+    this.track(ridgeGeometry, ridgeMaterial);
+    const ridges = new THREE.InstancedMesh(ridgeGeometry, ridgeMaterial, 26);
+    const ridgeNear = new THREE.Color(0x7d4054);
+    const ridgeFar = new THREE.Color(0x543350);
+    for (let i = 0; i < 26; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      dummy.position.set(side * (220 + random() * 260), 24 + random() * 30, -260 - random() * (RUN_LENGTH + 400));
-      dummy.scale.set(120 + random() * 130, 60 + random() * 60, 120 + random() * 90);
-      dummy.rotation.y = random() * Math.PI;
+      const far = i > 13;
+      dummy.position.set(side * (220 + random() * 300), -2, -260 - random() * (RUN_LENGTH + 500));
+      dummy.scale.set(130 + random() * 140, 65 + random() * 75, 130 + random() * 100);
+      dummy.rotation.set(0, random() * Math.PI, 0);
       dummy.updateMatrix();
       ridges.setMatrixAt(i, dummy.matrix);
+      ridges.setColorAt(i, far ? ridgeFar : ridgeNear);
     }
     ridges.instanceMatrix.needsUpdate = true;
+    if (ridges.instanceColor) ridges.instanceColor.needsUpdate = true;
     this.group.add(ridges);
 
-    // 岩石
-    const rockGeometry = new THREE.DodecahedronGeometry(1, 0);
-    const rockMaterial = new THREE.MeshStandardMaterial({ color: 0x7a4a3e, roughness: 0.95 });
-    this.geometries.push(rockGeometry);
+    // 岩石：两种多面体混排，带轻微色差
+    const rockShapes = [new THREE.DodecahedronGeometry(1, 0), new THREE.IcosahedronGeometry(1, 0)];
+    const rockMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.95 });
     this.materials.push(rockMaterial);
-    const rocks = new THREE.InstancedMesh(rockGeometry, rockMaterial, 60);
-    for (let i = 0; i < 60; i++) {
+    const rocks = rockShapes.map((geometry) => {
+      this.geometries.push(geometry);
+      const mesh = new THREE.InstancedMesh(geometry, rockMaterial, 48);
+      mesh.count = 0;
+      return mesh;
+    });
+    const rockColors = [new THREE.Color(0x8a5142), new THREE.Color(0x6d413b), new THREE.Color(0xa2604a)];
+    for (let i = 0; i < 96; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      const x = side * (8.5 + random() * 26);
+      const x = side * (8.6 + random() * 28);
       const z = 40 - random() * (RUN_LENGTH + 180);
-      const scale = 0.35 + random() * 1.5;
-      dummy.position.set(x, scale * 0.45, z);
-      dummy.scale.set(scale * (0.8 + random() * 0.8), scale * 0.72, scale);
+      const scale = 0.3 + random() * 1.7;
+      const mesh = rocks[i % rocks.length];
+      const id = mesh.count++;
+      dummy.position.set(x, scale * 0.42, z);
+      dummy.scale.set(scale * (0.8 + random() * 0.9), scale * (0.5 + random() * 0.5), scale * (0.8 + random() * 0.7));
       dummy.rotation.set(random() * Math.PI, random() * Math.PI, random() * Math.PI);
       dummy.updateMatrix();
-      rocks.setMatrixAt(i, dummy.matrix);
+      mesh.setMatrixAt(id, dummy.matrix);
+      mesh.setColorAt(id, rockColors[Math.floor(random() * rockColors.length)]);
     }
-    rocks.instanceMatrix.needsUpdate = true;
-    this.group.add(rocks);
+    for (const mesh of rocks) {
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      this.group.add(mesh);
+    }
 
-    // 仙人掌：一根主干 + 两根手臂
-    const cactusGeometry = new THREE.CylinderGeometry(0.18, 0.24, 1, 7);
-    const cactusMaterial = new THREE.MeshStandardMaterial({ color: 0x3d7a4a, roughness: 0.8 });
-    this.geometries.push(cactusGeometry);
-    this.materials.push(cactusMaterial);
-    const cactusCount = 30 * 3;
-    const cacti = new THREE.InstancedMesh(cactusGeometry, cactusMaterial, cactusCount);
-    for (let i = 0; i < 30; i++) {
+    // 仙人掌：圆头主干 + 两条上举的手臂，少量顶花
+    const cactusGeometry = new THREE.CapsuleGeometry(0.19, 1, 4, 10);
+    const cactusMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, flatShading: true });
+    this.track(cactusGeometry, cactusMaterial);
+    const cacti = new THREE.InstancedMesh(cactusGeometry, cactusMaterial, 34 * 3);
+    const flowerGeometry = new THREE.SphereGeometry(0.12, 8, 6);
+    const flowerMaterial = new THREE.MeshBasicMaterial({ color: 0xff78b6 });
+    this.track(flowerGeometry, flowerMaterial);
+    const flowers = new THREE.InstancedMesh(flowerGeometry, flowerMaterial, 34);
+    flowers.count = 0;
+    const cactusColors = [new THREE.Color(0x3d7a4a), new THREE.Color(0x4b8a54), new THREE.Color(0x356b46)];
+    for (let i = 0; i < 34; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      const x = side * (10 + random() * 26);
+      const x = side * (10 + random() * 28);
       const z = 30 - random() * (RUN_LENGTH + 160);
-      const height = 1.4 + random() * 2.2;
+      const height = 1.5 + random() * 2.4;
+      const bodyCenter = 0.19 + height * 0.69;
+      const bodyTop = bodyCenter + height * 0.69;
+      const shade = cactusColors[Math.floor(random() * cactusColors.length)];
       const base = i * 3;
-      dummy.position.set(x, height / 2, z);
+      dummy.position.set(x, bodyCenter, z);
       dummy.scale.set(1, height, 1);
       dummy.rotation.set(0, random() * Math.PI, 0);
       dummy.updateMatrix();
       cacti.setMatrixAt(base, dummy.matrix);
-      dummy.position.set(x + 0.42, height * 0.62, z);
-      dummy.scale.set(0.7, height * 0.42, 0.7);
-      dummy.rotation.set(0, 0, -0.5);
+      cacti.setColorAt(base, shade);
+      dummy.position.set(x + 0.46, bodyTop * 0.62, z);
+      dummy.scale.set(0.68, height * 0.38, 0.68);
+      dummy.rotation.set(0, 0, -0.62);
       dummy.updateMatrix();
       cacti.setMatrixAt(base + 1, dummy.matrix);
-      dummy.position.set(x - 0.38, height * 0.55, z);
-      dummy.scale.set(0.65, height * 0.34, 0.65);
-      dummy.rotation.set(0, 0, 0.6);
+      cacti.setColorAt(base + 1, shade);
+      dummy.position.set(x - 0.42, bodyTop * 0.54, z);
+      dummy.scale.set(0.62, height * 0.32, 0.62);
+      dummy.rotation.set(0, 0, 0.66);
       dummy.updateMatrix();
       cacti.setMatrixAt(base + 2, dummy.matrix);
+      cacti.setColorAt(base + 2, shade);
+      if (random() > 0.55) {
+        dummy.position.set(x, bodyTop + 0.1, z);
+        dummy.scale.set(1, 1, 1);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        flowers.setMatrixAt(flowers.count++, dummy.matrix);
+      }
     }
     cacti.instanceMatrix.needsUpdate = true;
-    this.group.add(cacti);
+    if (cacti.instanceColor) cacti.instanceColor.needsUpdate = true;
+    flowers.instanceMatrix.needsUpdate = true;
+    this.group.add(cacti, flowers);
 
-    // 棕榈树：树干实例 + 叶子实例
-    const trunkGeometry = new THREE.CylinderGeometry(0.17, 0.3, 5.4, 7);
-    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6a4a32, roughness: 0.9 });
-    this.geometries.push(trunkGeometry);
-    this.materials.push(trunkMaterial);
-    const leafGeometry = new THREE.ConeGeometry(0.52, 2.6, 4);
-    leafGeometry.translate(0, 1.3, 0);
-    const leafMaterial = new THREE.MeshStandardMaterial({ color: 0x2f6b46, roughness: 0.8 });
-    this.geometries.push(leafGeometry);
-    this.materials.push(leafMaterial);
-    const palms = 16;
+    // 棕榈：分段锥度树干 + 弧形叶片 + 椰果
+    const trunkGeometry = new THREE.CylinderGeometry(0.12, 0.29, 5.4, 9);
+    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x6a4a32, roughness: 0.9, flatShading: true });
+    this.track(trunkGeometry, trunkMaterial);
+    const leafGeometry = makeFrondGeometry();
+    const leafMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide, flatShading: true });
+    this.track(leafGeometry, leafMaterial);
+    const nutGeometry = new THREE.IcosahedronGeometry(0.2, 0);
+    const nutMaterial = new THREE.MeshStandardMaterial({ color: 0x7b5636, roughness: 1 });
+    this.track(nutGeometry, nutMaterial);
+    const palms = 18;
     const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, palms);
     const leaves = new THREE.InstancedMesh(leafGeometry, leafMaterial, palms * 7);
+    const nuts = new THREE.InstancedMesh(nutGeometry, nutMaterial, palms * 3);
+    const leafColors = [new THREE.Color(0x4e9c58), new THREE.Color(0x65ad62), new THREE.Color(0x3d8b52)];
     for (let i = 0; i < palms; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      const x = side * (9.5 + random() * 6);
+      const x = side * (9.6 + random() * 6);
       const z = -10 - (i / palms) * (RUN_LENGTH + 120) - random() * 20;
+      const lean = (random() - 0.5) * 0.22;
       dummy.position.set(x, 2.7, z);
-      dummy.rotation.set(0, random() * Math.PI, 0);
+      dummy.rotation.set(0, random() * Math.PI, lean);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
-      const lean = (random() - 0.5) * 0.24;
       for (let leaf = 0; leaf < 7; leaf++) {
         const angle = (leaf / 7) * Math.PI * 2 + random() * 0.3;
-        dummy.position.set(x, 5.3, z);
-        dummy.rotation.set(0.95 + random() * 0.35, angle, lean);
-        dummy.scale.set(1, 0.9 + random() * 0.4, 1);
+        dummy.position.set(x, 5.35, z);
+        dummy.rotation.order = 'YXZ';
+        dummy.rotation.set(Math.PI / 2 - 0.25 - random() * 0.22, angle, lean);
+        dummy.scale.set(0.85 + random() * 0.35, 0.9 + random() * 0.32, 1);
         dummy.updateMatrix();
         leaves.setMatrixAt(i * 7 + leaf, dummy.matrix);
+        leaves.setColorAt(i * 7 + leaf, leafColors[Math.floor(random() * leafColors.length)]);
+      }
+      for (let nut = 0; nut < 3; nut++) {
+        const angle = (nut / 3) * Math.PI * 2;
+        dummy.position.set(x + Math.cos(angle) * 0.22, 5.18, z + Math.sin(angle) * 0.22);
+        dummy.rotation.set(0, angle, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        nuts.setMatrixAt(i * 3 + nut, dummy.matrix);
       }
     }
     trunks.instanceMatrix.needsUpdate = true;
     leaves.instanceMatrix.needsUpdate = true;
-    this.group.add(trunks, leaves);
+    nuts.instanceMatrix.needsUpdate = true;
+    if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
+    this.group.add(trunks, leaves, nuts);
   }
 
   private buildBillboards(): void {
@@ -1015,105 +1349,427 @@ export class Track {
       { title: '过了这村', sub: '还有下一村', bg: '#243a20', fg: '#d8ffb0' },
       { title: '车库在等你', sub: '8 辆超跑 · 集齐算你狠', bg: '#2a1a3a', fg: '#ffd0f0' },
     ];
-    const panelGeometry = new THREE.BoxGeometry(5.6, 2.8, 0.16);
-    const postGeometry = new THREE.BoxGeometry(0.2, 4.4, 0.2);
-    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x3a3038, metalness: 0.4, roughness: 0.6 });
-    this.geometries.push(panelGeometry, postGeometry);
-    this.materials.push(postMaterial);
+    const panelGeometry = new RoundedBoxGeometry(5.9, 3.0, 0.2, 3, 0.08);
+    const postGeometry = new RoundedBoxGeometry(0.24, 4.6, 0.24, 2, 0.04);
+    const braceGeometry = new THREE.BoxGeometry(0.1, 0.1, 3.4);
+    const lampGeometry = new THREE.BoxGeometry(0.65, 0.14, 0.26);
+    const faceGeometry = new THREE.PlaneGeometry(5.4, 2.6);
+    const borderGeometry = new THREE.PlaneGeometry(5.7, 2.9);
+    const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x1c1424, metalness: 0.35, roughness: 0.6 });
+    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x3a3038, metalness: 0.55, roughness: 0.45 });
+    const lampMaterial = new THREE.MeshBasicMaterial({ color: 0xffe6a8 });
+    this.track(panelGeometry, panelMaterial);
+    this.track(postGeometry, postMaterial);
+    this.track(braceGeometry, postMaterial);
+    this.track(lampGeometry, lampMaterial);
+    this.track(faceGeometry);
+    this.track(borderGeometry);
+
     slogans.forEach((slogan, index) => {
       const side = index % 2 === 0 ? -1 : 1;
+      const color = index % 2 === 0 ? CYAN : PINK;
+      const borderMaterial = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false });
+      const faceMaterial = new THREE.MeshBasicMaterial({
+        map: this.makeTextTexture(slogan.title, slogan.bg, slogan.fg, slogan.sub), transparent: true,
+      });
+      this.materials.push(borderMaterial, faceMaterial);
       const group = new THREE.Group();
-      const post = new THREE.Mesh(postGeometry, postMaterial);
-      post.position.set(0, 2.2, 0);
-      const panel = new THREE.Mesh(panelGeometry, new THREE.MeshStandardMaterial({ color: 0x1c1424, roughness: 0.7 }));
-      panel.position.set(0, 5.2, 0);
-      const texture = this.makeTextTexture(slogan.title, slogan.bg, slogan.fg, slogan.sub);
-      const faceMaterial = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
-      this.materials.push(panel.material as THREE.Material, faceMaterial);
-      const faceRotation = side === -1 ? Math.PI / 2 - 0.32 : -Math.PI / 2 + 0.32;
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(5.3, 2.55), faceMaterial);
-      face.position.set(0, 5.2, 0.1);
-      face.rotation.y = faceRotation;
-      const borderGeometry = new THREE.PlaneGeometry(5.46, 2.7);
-      const borderMaterial = new THREE.MeshBasicMaterial({ color: index % 2 === 0 ? 0x4fe8ff : 0xff5bb0, side: THREE.DoubleSide });
+      for (const x of [-1.9, 1.9]) {
+        const post = new THREE.Mesh(postGeometry, postMaterial);
+        post.position.set(x, 2.3, 0);
+        post.castShadow = true;
+        group.add(post);
+        const brace = new THREE.Mesh(braceGeometry, postMaterial);
+        brace.position.set(x, 1.4, 0);
+        brace.rotation.x = x < 0 ? 0.5 : -0.5;
+        group.add(brace);
+        const lamp = new THREE.Mesh(lampGeometry, lampMaterial);
+        lamp.position.set(x * 0.72, 6.85, 0.3);
+        group.add(lamp);
+      }
+      const panel = new THREE.Mesh(panelGeometry, panelMaterial);
+      panel.position.set(0, 5.25, 0);
+      panel.castShadow = true;
       const border = new THREE.Mesh(borderGeometry, borderMaterial);
-      border.rotation.y = faceRotation;
-      border.position.set(
-        Math.sin(faceRotation) * -0.012,
-        5.2,
-        0.1 + Math.cos(faceRotation) * -0.012,
-      );
-      this.geometries.push(borderGeometry);
-      this.materials.push(borderMaterial);
-      group.add(post, panel, border, face);
+      border.position.set(0, 5.25, 0.12);
+      const face = new THREE.Mesh(faceGeometry, faceMaterial);
+      face.position.set(0, 5.25, 0.14);
+      group.add(panel, border, face);
       group.position.set(side * 12.8, 0, 60 - index * 260);
+      group.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
       this.group.add(group);
     });
   }
 
+  /** 路侧现金补给站：雨棚、立柱、两台加油/充电泵和发光招牌 */
+  private buildRoadsideStations(): void {
+    const canopyGeometry = new RoundedBoxGeometry(4.2, 0.32, 6.4, 3, 0.12);
+    const columnGeometry = new RoundedBoxGeometry(0.26, 3.2, 0.26, 2, 0.05);
+    const pumpGeometry = new RoundedBoxGeometry(0.72, 1.55, 0.64, 3, 0.08);
+    const baseGeometry = new THREE.BoxGeometry(5.2, 0.12, 7.4);
+    const stripGeometry = new THREE.BoxGeometry(0.1, 0.09, 5.8);
+    const signGeometry = new THREE.PlaneGeometry(2.7, 1.35);
+    const screenGeometry = new THREE.PlaneGeometry(0.5, 0.32);
+    const canopyMaterial = new THREE.MeshStandardMaterial({ color: 0x33283f, metalness: 0.55, roughness: 0.38 });
+    const frameMaterial = new THREE.MeshStandardMaterial({ color: 0x57465c, metalness: 0.6, roughness: 0.35 });
+    const pumpMaterial = new THREE.MeshStandardMaterial({ color: 0xe8ded0, metalness: 0.25, roughness: 0.5 });
+    const neonMaterial = new THREE.MeshBasicMaterial({ color: CYAN, toneMapped: false });
+    const signMaterial = new THREE.MeshBasicMaterial({
+      map: this.makeTextTexture('现金补给', '#151029', '#ffe6a0', 'CASH · GO'), transparent: true,
+    });
+    const screenMaterial = new THREE.MeshBasicMaterial({
+      map: this.makeTextTexture('PAY', '#102238', '#8ff5ff'), transparent: true,
+    });
+    this.track(canopyGeometry, canopyMaterial);
+    this.track(columnGeometry, frameMaterial);
+    this.track(pumpGeometry, pumpMaterial);
+    this.track(baseGeometry, frameMaterial);
+    this.track(stripGeometry, neonMaterial);
+    this.track(signGeometry, signMaterial);
+    this.track(screenGeometry, screenMaterial);
+
+    [-260, -820, -1360].forEach((z, index) => {
+      const group = new THREE.Group();
+      const base = new THREE.Mesh(baseGeometry, frameMaterial);
+      base.position.y = 0.06;
+      base.receiveShadow = true;
+      group.add(base);
+      for (const x of [-1.55, 1.55]) {
+        for (const dz of [-2.5, 2.5]) {
+          const column = new THREE.Mesh(columnGeometry, frameMaterial);
+          column.position.set(x, 1.65, dz);
+          column.castShadow = true;
+          group.add(column);
+        }
+      }
+      const canopy = new THREE.Mesh(canopyGeometry, canopyMaterial);
+      canopy.position.y = 3.35;
+      canopy.castShadow = true;
+      group.add(canopy);
+      const strip = new THREE.Mesh(stripGeometry, neonMaterial);
+      strip.position.set(2.02, 3.12, 0);
+      group.add(strip);
+      const sign = new THREE.Mesh(signGeometry, signMaterial);
+      sign.position.set(0, 4.18, 3.26);
+      group.add(sign);
+      const side = index % 2 === 0 ? -1 : 1;
+      const facing = side > 0 ? -1 : 1;
+      for (const dz of [-1.4, 1.4]) {
+        const pump = new THREE.Mesh(pumpGeometry, pumpMaterial);
+        pump.position.set(1.25 * facing, 0.78, dz);
+        pump.castShadow = true;
+        const screen = new THREE.Mesh(screenGeometry, screenMaterial);
+        screen.position.set((1.63) * facing, 1.06, dz);
+        screen.rotation.y = facing * Math.PI / 2;
+        group.add(pump, screen);
+      }
+      group.position.set(side * 16.5, 0, z);
+      group.scale.setScalar(index === 1 ? 1.12 : 1);
+      this.group.add(group);
+    });
+  }
+
+  /** 路侧的巨型金币：金色轮缘 + 正反两面 $ 徽章 + 柔光 */
+  private buildCashMonuments(): void {
+    const coinGeometry = new THREE.CylinderGeometry(1.45, 1.45, 0.24, 28);
+    coinGeometry.rotateX(Math.PI / 2);
+    const rimGeometry = new THREE.TorusGeometry(1.45, 0.1, 8, 32);
+    const pedestalGeometry = new THREE.CylinderGeometry(0.8, 1.1, 0.6, 14);
+    const emblemGeometry = new THREE.PlaneGeometry(1.9, 1.9);
+    const coinMaterial = new THREE.MeshStandardMaterial({
+      color: GOLD, metalness: 0.88, roughness: 0.24, emissive: 0x70400d, emissiveIntensity: 0.28,
+    });
+    const rimMaterial = new THREE.MeshBasicMaterial({ color: 0xffe9a0, toneMapped: false });
+    const pedestalMaterial = new THREE.MeshStandardMaterial({ color: 0x3a2d3c, metalness: 0.45, roughness: 0.5 });
+    const emblemMaterial = new THREE.MeshBasicMaterial({
+      map: this.makeSymbolTexture('$', '#fff1b8'), transparent: true, side: THREE.DoubleSide,
+    });
+    const haloMaterial = new THREE.SpriteMaterial({
+      map: this.glowTexture, color: 0xffc861, transparent: true, opacity: 0.3,
+      depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.track(coinGeometry, coinMaterial);
+    this.track(rimGeometry, rimMaterial);
+    this.track(pedestalGeometry, pedestalMaterial);
+    this.track(emblemGeometry, emblemMaterial);
+    this.materials.push(haloMaterial);
+    [-420, -900, -1380].forEach((z, index) => {
+      const group = new THREE.Group();
+      const pedestal = new THREE.Mesh(pedestalGeometry, pedestalMaterial);
+      pedestal.position.y = 0.3;
+      pedestal.receiveShadow = true;
+      const coin = new THREE.Mesh(coinGeometry, coinMaterial);
+      coin.position.y = 2.4;
+      coin.castShadow = true;
+      const rim = new THREE.Mesh(rimGeometry, rimMaterial);
+      rim.position.y = 2.4;
+      const halo = new THREE.Sprite(haloMaterial);
+      halo.position.set(0, 2.4, 0);
+      halo.scale.set(5.4, 5.4, 1);
+      group.add(pedestal, coin, rim, halo);
+      for (const side of [-1, 1]) {
+        const emblem = new THREE.Mesh(emblemGeometry, emblemMaterial);
+        emblem.position.set(0, 2.4, side * 0.14);
+        emblem.rotation.y = side > 0 ? 0 : Math.PI;
+        group.add(emblem);
+      }
+      const roadSide = index % 2 === 0 ? -1 : 1;
+      group.position.set(roadSide * 11.5, 0, z);
+      this.group.add(group);
+    });
+  }
+
+  /** 地平线后的霓虹城市剪影，给直路增加纵深 */
+  private buildCityscape(): void {
+    const random = mulberry32(86420);
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    const material = new THREE.MeshBasicMaterial({ map: this.makeWindowTexture(), color: 0xb9a4dd });
+    this.track(geometry, material);
+    const buildings = new THREE.InstancedMesh(geometry, material, 40);
+    const dummy = new THREE.Object3D();
+    const tints = [new THREE.Color(0x8f76b8), new THREE.Color(0x6d5a96), new THREE.Color(0xa476a4)];
+    for (let i = 0; i < 40; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const width = 16 + random() * 26;
+      const height = 45 + random() * 95;
+      dummy.position.set(side * (260 + random() * 260), height / 2 - 2, 120 - random() * (RUN_LENGTH + 600));
+      dummy.scale.set(width, height, 14 + random() * 26);
+      dummy.rotation.set(0, (random() - 0.5) * 0.4, 0);
+      dummy.updateMatrix();
+      buildings.setMatrixAt(i, dummy.matrix);
+      buildings.setColorAt(i, tints[Math.floor(random() * tints.length)]);
+    }
+    buildings.instanceMatrix.needsUpdate = true;
+    if (buildings.instanceColor) buildings.instanceColor.needsUpdate = true;
+    this.group.add(buildings);
+  }
+
   private buildTurntable(z: number): THREE.Group {
     const group = new THREE.Group();
-    const baseGeometry = new THREE.CylinderGeometry(4.3, 4.55, 0.32, 48);
-    const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x2a2230, metalness: 0.5, roughness: 0.45 });
-    const rimGeometry = new THREE.TorusGeometry(4.3, 0.07, 8, 64);
-    const rimMaterial = new THREE.MeshBasicMaterial({ color: 0xffcf6a });
-    const haloGeometry = new THREE.TorusGeometry(4.78, 0.055, 8, 64);
-    const haloMaterial = new THREE.MeshBasicMaterial({ color: 0x63f0ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
-    const discGeometry = new THREE.CylinderGeometry(3.7, 3.7, 0.06, 40);
-    const discMaterial = new THREE.MeshStandardMaterial({ color: 0x3a2e3c, metalness: 0.4, roughness: 0.5 });
-    this.geometries.push(baseGeometry, rimGeometry, haloGeometry, discGeometry);
-    this.materials.push(baseMaterial, rimMaterial, haloMaterial, discMaterial);
+    const baseGeometry = new THREE.CylinderGeometry(4.3, 4.6, 0.34, 48);
+    const baseMaterial = new THREE.MeshStandardMaterial({ color: 0x2a2230, metalness: 0.6, roughness: 0.35 });
+    const rimGeometry = new THREE.TorusGeometry(4.3, 0.08, 8, 64);
+    const rimMaterial = new THREE.MeshBasicMaterial({ color: GOLD, toneMapped: false });
+    const haloGeometry = new THREE.TorusGeometry(4.85, 0.055, 8, 64);
+    const haloMaterial = new THREE.MeshBasicMaterial({
+      color: 0x63f0ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const innerGeometry = new THREE.TorusGeometry(2.9, 0.04, 8, 48);
+    const innerMaterial = new THREE.MeshBasicMaterial({
+      color: 0xff8bc4, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const discGeometry = new THREE.CylinderGeometry(3.7, 3.7, 0.06, 48);
+    const discMaterial = new THREE.MeshStandardMaterial({ color: 0x3a2e3c, metalness: 0.5, roughness: 0.42 });
+    const barGeometry = new THREE.BoxGeometry(0.1, 0.04, 1.15);
+    const barMaterial = new THREE.MeshBasicMaterial({ color: 0x9ef7ff, toneMapped: false });
+    const studGeometry = new THREE.CylinderGeometry(0.09, 0.09, 0.07, 8);
+    const emblemGeometry = new THREE.PlaneGeometry(2.0, 2.0);
+    const emblemMaterial = new THREE.MeshBasicMaterial({
+      map: this.makeSymbolTexture('$', '#ffe9a0'), transparent: true, depthWrite: false,
+    });
+    this.track(baseGeometry, baseMaterial);
+    this.track(rimGeometry, rimMaterial);
+    this.track(haloGeometry, haloMaterial);
+    this.track(innerGeometry, innerMaterial);
+    this.track(discGeometry, discMaterial);
+    this.track(barGeometry, barMaterial);
+    this.track(studGeometry);
+    this.track(emblemGeometry, emblemMaterial);
+
     const base = new THREE.Mesh(baseGeometry, baseMaterial);
-    base.position.y = 0.16;
+    base.position.y = 0.17;
     base.receiveShadow = true;
     const rim = new THREE.Mesh(rimGeometry, rimMaterial);
     rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.32;
+    rim.position.y = 0.35;
     const halo = new THREE.Mesh(haloGeometry, haloMaterial);
     halo.rotation.x = Math.PI / 2;
     halo.position.y = 0.03;
+    const inner = new THREE.Mesh(innerGeometry, innerMaterial);
+    inner.rotation.x = Math.PI / 2;
+    inner.position.y = 0.39;
     const disc = new THREE.Mesh(discGeometry, discMaterial);
-    disc.position.y = 0.35;
+    disc.position.y = 0.36;
     disc.receiveShadow = true;
-    group.add(base, rim, halo, disc);
+    const emblem = new THREE.Mesh(emblemGeometry, emblemMaterial);
+    emblem.rotation.x = -Math.PI / 2;
+    emblem.position.y = 0.4;
+    group.add(base, rim, halo, inner, disc, emblem);
+
+    const bars = new THREE.InstancedMesh(barGeometry, barMaterial, 24);
+    const studs = new THREE.InstancedMesh(studGeometry, rimMaterial, 24);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < 24; i++) {
+      const angle = (i / 24) * Math.PI * 2;
+      dummy.position.set(Math.cos(angle) * 3.35, 0.4, Math.sin(angle) * 3.35);
+      dummy.rotation.set(0, -angle, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      bars.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(Math.cos(angle) * 4.55, 0.22, Math.sin(angle) * 4.55);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      studs.setMatrixAt(i, dummy.matrix);
+    }
+    bars.instanceMatrix.needsUpdate = true;
+    studs.instanceMatrix.needsUpdate = true;
+    group.add(bars, studs);
     group.position.set(0, 0, z);
     return group;
   }
 
   private buildArch(z: number, label: string, color: number, finish = false): THREE.Group {
     const group = new THREE.Group();
-    const pillarGeometry = new THREE.BoxGeometry(0.55, 7.4, 0.55);
-    const beamGeometry = new THREE.BoxGeometry(14.4, 0.7, 0.7);
-    const pillarMaterial = new THREE.MeshStandardMaterial({ color: finish ? 0xd8b25c : 0x4a3a4a, metalness: 0.6, roughness: 0.35 });
-    const beamMaterial = new THREE.MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.4, emissive: color, emissiveIntensity: 0.18 });
+    const pillarGeometry = new RoundedBoxGeometry(0.66, 7.4, 0.66, 3, 0.09);
+    const plinthGeometry = new THREE.BoxGeometry(1.15, 0.5, 1.15);
+    const beamGeometry = new RoundedBoxGeometry(14.6, 0.78, 0.78, 3, 0.1);
+    const trussGeometry = new THREE.BoxGeometry(0.16, 0.16, 2.2);
+    const labelGeometry = new THREE.PlaneGeometry(5.4, 2.7);
+    const plateGeometry = new RoundedBoxGeometry(5.7, 3.0, 0.16, 3, 0.08);
+    const neonGeometry = new THREE.BoxGeometry(0.08, 7.0, 0.08);
+    const beaconGeometry = new THREE.SphereGeometry(0.17, 12, 8);
+    const pillarMaterial = new THREE.MeshStandardMaterial({
+      color: finish ? 0xd8b25c : 0x4a3a4a, metalness: 0.65, roughness: 0.32,
+    });
+    const beamMaterial = new THREE.MeshStandardMaterial({
+      color, metalness: 0.55, roughness: 0.35, emissive: color, emissiveIntensity: 0.24,
+    });
     const labelMaterial = new THREE.MeshBasicMaterial({
-      map: this.makeTextTexture(label, finish ? '#2a1a0a' : '#231a2e', finish ? '#ffe6a0' : '#ffe0a0', finish ? 'SALE · CASH · GLORY' : '1500 M'),
+      map: this.makeTextTexture(
+        label, finish ? '#2a1a0a' : '#231a2e', finish ? '#ffe6a0' : '#ffe0a0',
+        finish ? 'SALE · CASH · GLORY' : '1500 M',
+      ),
       transparent: true,
     });
-    const labelGeometry = new THREE.PlaneGeometry(5.4, 2.7);
-    const neonGeometry = new THREE.BoxGeometry(0.06, 7.2, 0.06);
-    const neonMaterial = new THREE.MeshBasicMaterial({ color: finish ? 0xffd45c : 0x66f0ff });
-    this.geometries.push(pillarGeometry, beamGeometry, labelGeometry, neonGeometry);
-    this.materials.push(pillarMaterial, beamMaterial, labelMaterial, neonMaterial);
+    const plateMaterial = new THREE.MeshStandardMaterial({ color: 0x201828, metalness: 0.5, roughness: 0.4 });
+    const neonMaterial = new THREE.MeshBasicMaterial({ color: finish ? 0xffd45c : 0x66f0ff, toneMapped: false });
+    const beaconMaterial = new THREE.MeshBasicMaterial({ color: 0xffe4a8, toneMapped: false });
+    this.track(pillarGeometry, pillarMaterial);
+    this.track(plinthGeometry);
+    this.track(beamGeometry, beamMaterial);
+    this.track(trussGeometry);
+    this.track(labelGeometry, labelMaterial);
+    this.track(plateGeometry, plateMaterial);
+    this.track(neonGeometry, neonMaterial);
+    this.track(beaconGeometry, beaconMaterial);
+
     for (const side of [-1, 1]) {
+      const plinth = new THREE.Mesh(plinthGeometry, pillarMaterial);
+      plinth.position.set(side * 7.15, 0.25, 0);
+      plinth.receiveShadow = true;
       const pillar = new THREE.Mesh(pillarGeometry, pillarMaterial);
       pillar.position.set(side * 7.15, 3.7, 0);
       pillar.castShadow = true;
-      group.add(pillar);
       const neonStrip = new THREE.Mesh(neonGeometry, neonMaterial);
-      neonStrip.position.set(side * 6.86, 3.7, 0.29);
-      group.add(neonStrip);
+      neonStrip.position.set(side * 6.8, 3.7, 0.35);
+      const beacon = new THREE.Mesh(beaconGeometry, beaconMaterial);
+      beacon.position.set(side * 7.15, 7.55, 0);
+      group.add(plinth, pillar, neonStrip, beacon);
+      for (const dz of [-0.6, 0.6]) {
+        const brace = new THREE.Mesh(trussGeometry, pillarMaterial);
+        brace.position.set(side * 7.15, 1.4, dz * 0.3);
+        brace.rotation.x = dz > 0 ? 0.6 : -0.6;
+        group.add(brace);
+      }
     }
     const beam = new THREE.Mesh(beamGeometry, beamMaterial);
-    beam.position.set(0, 7.6, 0);
+    beam.position.set(0, 7.65, 0);
     beam.castShadow = true;
+    const plate = new THREE.Mesh(plateGeometry, plateMaterial);
+    plate.position.set(0, 6.1, 0.18);
     const labelMesh = new THREE.Mesh(labelGeometry, labelMaterial);
-    labelMesh.position.set(0, 6.1, 0.38);
-    group.add(beam, labelMesh);
+    labelMesh.position.set(0, 6.1, 0.29);
+    group.add(beam, plate, labelMesh);
+    for (const x of [-4.6, -2.3, 0, 2.3, 4.6]) {
+      const light = new THREE.Mesh(beaconGeometry, beaconMaterial);
+      light.position.set(x, 8.08, 0);
+      light.scale.setScalar(0.7);
+      group.add(light);
+    }
     group.position.set(0, 0, z);
     this.group.add(group);
     return group;
   }
+}
+
+/** 带岩层的台地：平顶、斜壁、分层色带，三个变体交替摆放 */
+function makeMesaGeometry(variant: number): THREE.BufferGeometry {
+  const random = mulberry32(9000 + variant * 137);
+  const sides = 9;
+  const rings = [
+    { y: 0, r: 1 },
+    { y: 0.2, r: 0.95 },
+    { y: 0.38, r: 1.01 },
+    { y: 0.55, r: 0.89 },
+    { y: 0.72, r: 0.95 },
+    { y: 0.88, r: 0.82 },
+    { y: 1, r: 0.8 },
+  ];
+  const angles = Array.from({ length: sides }, (_, i) => (i / sides) * Math.PI * 2 + (random() - 0.5) * 0.14);
+  const wobble = angles.map(() => 0.9 + random() * 0.2);
+  const strata = [
+    new THREE.Color(0x8c4a42),
+    new THREE.Color(0xa15a4a),
+    new THREE.Color(0x7d403d),
+    new THREE.Color(0xb06a52),
+    new THREE.Color(0x874343),
+    new THREE.Color(0x9c594a),
+  ];
+  const topColor = new THREE.Color(0xc2795b);
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const point = (index: number, ring: { y: number; r: number }, color: THREE.Color) => {
+    positions.push(Math.cos(angles[index]) * ring.r * wobble[index], ring.y, Math.sin(angles[index]) * ring.r * wobble[index]);
+    colors.push(color.r, color.g, color.b);
+  };
+  for (let r = 0; r < rings.length - 1; r++) {
+    const color = strata[(r + variant) % strata.length];
+    for (let i = 0; i < sides; i++) {
+      const next = (i + 1) % sides;
+      point(i, rings[r], color);
+      point(next, rings[r], color);
+      point(next, rings[r + 1], color);
+      point(i, rings[r], color);
+      point(next, rings[r + 1], color);
+      point(i, rings[r + 1], color);
+    }
+  }
+  for (let i = 0; i < sides; i++) {
+    const next = (i + 1) % sides;
+    point(0, rings[rings.length - 1], topColor);
+    point(i, rings[rings.length - 1], topColor);
+    point(next, rings[rings.length - 1], topColor);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** 棕榈叶：沿弧线收窄的带状叶片 */
+function makeFrondGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const segments = 8;
+  const point = (t: number, side: number, step: number) => {
+    const bend = Math.sin(t * Math.PI) * 0.8;
+    const serration = step % 2 === 0 ? 1 : 0.76;
+    const width = Math.sin(Math.PI * (0.04 + t * 0.94)) * 0.42 * serration;
+    return [side * width, t * 2.8, bend] as const;
+  };
+  for (let i = 0; i < segments; i++) {
+    const t0 = i / segments;
+    const t1 = (i + 1) / segments;
+    const a = point(t0, -1, i);
+    const b = point(t0, 1, i);
+    const c = point(t1, 1, i + 1);
+    const d = point(t1, -1, i + 1);
+    positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number): void {
