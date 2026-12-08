@@ -170,11 +170,13 @@ export class Player {
     new GLTFLoader().load(
       url,
       (gltf) => {
+        // Forma 导出是 Z 朝上、+Y 朝前；侧视要「上=屏幕上方、前=屏幕右方」
+        // 先绕 X 轴 -90° 把 Z 立起来（Z→Y），再绕 Y 轴 -90° 把前方转到 +X
         const inner = gltf.scene;
-        inner.rotation.z = -Math.PI / 2;
+        inner.rotation.x = -Math.PI / 2;
         const outer = new THREE.Group();
         outer.add(inner);
-        outer.rotation.x = -Math.PI / 2;
+        outer.rotation.y = -Math.PI / 2;
         outer.position.y = -0.62;
         // 模型到位后藏掉占位几何，喷气/钻头/枪口这些动态件留着
         for (const child of this.body.children) {

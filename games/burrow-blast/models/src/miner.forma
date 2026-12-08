@@ -23,23 +23,23 @@ hips = box(0.66,0.46,0.22) | bevel(all,0.07,segs=1) | mat("suit", color=SUIT, ro
 
 belt = box(0.72,0.5,0.1) | bevel(all,0.03,segs=1) | mat("metal", color=METAL, metallic=0.7, roughness=0.3) | move(0.16, 0, 0.64)
 
-torso = box(0.86,0.6,0.62) | bevel(all,0.14,segs=1) | mat("body", color=BR, metallic=0.3, roughness=0.45) | move(0.16, 0, 1.0)
+torso = box(0.78,0.56,0.58) | bevel(all,0.2,segs=1) | mat("body", color=BR, metallic=0.3, roughness=0.45) | move(0.16, 0, 1.0)
 
 chest = box(0.46,0.1,0.34) | bevel(all,0.04,segs=1) | mat("metal", color=STEEL, metallic=0.8, roughness=0.25) | move(0.16, 0.31, 1.05)
 
-pad_l = box(0.26,0.4,0.3) | bevel(all,0.1,segs=1) | mat("body", color=BR_D, metallic=0.3, roughness=0.5) | move(-0.14, 0, 1.19)
+pad_l = box(0.3,0.44,0.34) | bevel(all,0.14,segs=1) | mat("body", color=BR_D, metallic=0.3, roughness=0.5) | move(-0.14, 0, 1.19)
 
-pad_r = box(0.26,0.4,0.3) | bevel(all,0.1,segs=1) | mat("body", color=BR_D, metallic=0.3, roughness=0.5) | move(0.46, 0, 1.19)
+pad_r = box(0.3,0.44,0.34) | bevel(all,0.14,segs=1) | mat("body", color=BR_D, metallic=0.3, roughness=0.5) | move(0.46, 0, 1.19)
 
-head = box(0.62,0.56,0.54) | bevel(all,0.16,segs=1) | mat("body", color=BR, metallic=0.3, roughness=0.45) | move(0.16, 0, 1.53)
+head = box(0.76,0.68,0.64) | bevel(all,0.26,segs=1) | mat("body", color=BR, metallic=0.3, roughness=0.45) | move(0.16, 0, 1.53)
 
-helmet = sphere(0.34) | scale(1.0,1.0,0.42) | mat("body", color=BR_D, metallic=0.3, roughness=0.5) | move(0.16, 0, 1.69)
+helmet = sphere(0.4) | scale(1.0,1.0,0.45) | mat("body", color=BR_D, metallic=0.3, roughness=0.5) | move(0.16, 0, 1.69)
 
-visor = box(0.4,0.14,0.2) | bevel(all,0.06,segs=1) | mat("glass", color=GLASS, roughness=0.1) | move(0.16, 0.29, 1.55)
+visor = box(0.48,0.16,0.24) | bevel(all,0.08,segs=1) | mat("glass", color=GLASS, roughness=0.1) | move(0.16, 0.29, 1.55)
 
-eye_l = sphere(0.055) | mat("lamp", color=LAMP, roughness=0.3) | move(0.07, 0.33, 1.57)
+eye_l = sphere(0.082) | mat("lamp", color=LAMP, roughness=0.3) | move(0.07, 0.33, 1.57)
 
-eye_r = sphere(0.055) | mat("lamp", color=LAMP, roughness=0.3) | move(0.25, 0.33, 1.57)
+eye_r = sphere(0.082) | mat("lamp", color=LAMP, roughness=0.3) | move(0.25, 0.33, 1.57)
 
 snout = cone(0.14,0.1,0.22) | rot(90,0,0) | mat("metal", color=METAL, metallic=0.5, roughness=0.4) | move(0.16, 0.4, 1.45)
 
