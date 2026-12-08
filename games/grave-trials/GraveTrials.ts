@@ -23,9 +23,9 @@ import {
   type ZoneDef,
 } from './Rules';
 
-const ARENA_HALF = 16;
+const ARENA_HALF = 24;
 const CELL = 4;
-const START = new THREE.Vector3(0, 0, 10);
+const START = new THREE.Vector3(0, 0, 18);
 const FOLLOW_OFFSETS = [
   new THREE.Vector3(0, 0, 0),
   new THREE.Vector3(-1.6, 0, 1.5),
@@ -37,9 +37,9 @@ const FOLLOW_OFFSETS = [
   new THREE.Vector3(0, 0, 4),
 ];
 const NEST_POSITIONS = [
-  new THREE.Vector3(-9, 0, 3),
-  new THREE.Vector3(9, 0, 3),
-  new THREE.Vector3(0, 0, -2),
+  new THREE.Vector3(-15, 0, 6),
+  new THREE.Vector3(15, 0, 6),
+  new THREE.Vector3(0, 0, -4),
 ];
 
 interface PartyMember {
@@ -78,6 +78,7 @@ interface Enemy {
   tauntTimer: number;
   nest: Nest | null;
   isBoss: boolean;
+  bobPhase: number;
 }
 
 interface Nest {
@@ -138,6 +139,14 @@ export class GraveTrials implements GameModule {
   private readonly controlsRoot = el('div', 'gt-controls');
   private readonly skillButton = el('button', 'gt-btn', '技能');
   private readonly switchButton = el('button', 'gt-btn gt-btn-alt', '切换');
+  private readonly stickRoot = el('div', 'gt-stick');
+  private readonly stickBase = el('div', 'gt-stick-base');
+  private readonly stickKnob = el('div', 'gt-stick-knob');
+  private stickVec: { x: number; y: number } | null = null;
+  private stickPointerId: number | null = null;
+  private readonly coarsePointer =
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
   private gateBarrier: THREE.Mesh | null = null;
   private readonly tmp = new THREE.Vector3();
   private readonly effectGeometry = new THREE.TorusGeometry(1, 0.09, 8, 28);
@@ -164,6 +173,8 @@ export class GraveTrials implements GameModule {
   private victory = false;
   private bossSummoned = false;
   private runZone = 0;
+  private time = 0;
+  private moving = false;
   private readonly visited = new Set<string>();
   private lastCell = '';
 
@@ -172,7 +183,7 @@ export class GraveTrials implements GameModule {
     this.progress = loadProgress();
 
     this.scene.background = new THREE.Color(0x10261c);
-    this.scene.fog = new THREE.Fog(0x10261c, 26, 58);
+    this.scene.fog = new THREE.Fog(0x10261c, 30, 80);
 
     const hemi = new THREE.HemisphereLight(0xd7f5dd, 0x15251d, 1.7);
     const sun = new THREE.DirectionalLight(0xffe6bf, 2.2);
@@ -232,7 +243,7 @@ export class GraveTrials implements GameModule {
     this.buildZone(this.runZone);
     this.resetParty();
     this.bossWrap.hidden = true;
-    this.controlsRoot.hidden = false;
+    this.setControlsVisible(true);
     this.markCell();
     const zone = ZONES[this.runZone] ?? ZONES[0];
     this.setStatus(`${zone.name}：清掉 3 个腐化巢穴，打开区域首领门`, 3);
@@ -240,6 +251,7 @@ export class GraveTrials implements GameModule {
   }
 
   update(dt: number): void {
+    this.time += dt;
     if (this.ended) {
       this.tickEnd(dt);
       return;
@@ -267,21 +279,22 @@ export class GraveTrials implements GameModule {
   }
 
   onPause(): void {
-    this.controlsRoot.hidden = true;
+    this.setControlsVisible(false);
   }
 
   onResume(): void {
-    if (!this.ended) this.controlsRoot.hidden = false;
+    if (!this.ended) this.setControlsVisible(true);
   }
 
   onEnd(): void {
-    this.controlsRoot.hidden = true;
+    this.setControlsVisible(false);
   }
 
   dispose(): void {
     this.offResize();
     this.hudRoot.remove();
     this.controlsRoot.remove();
+    this.stickRoot.remove();
     for (const item of this.zoneDisposables) item.dispose();
     this.zoneDisposables.length = 0;
     for (const item of this.disposables) item.dispose();
@@ -318,8 +331,56 @@ export class GraveTrials implements GameModule {
     this.skillButton.addEventListener('click', () => this.useSkill());
     this.switchButton.addEventListener('click', () => this.switchToNext());
     this.controlsRoot.append(this.skillButton, this.switchButton);
-    this.controlsRoot.hidden = true;
-    (this.ctx.canvas.parentElement ?? document.body).append(this.controlsRoot);
+
+    // 虚拟摇杆：触屏设备左下角，控制移动
+    this.stickBase.append(this.stickKnob);
+    this.stickRoot.append(this.stickBase);
+    this.stickBase.addEventListener('pointerdown', (event) => {
+      if (this.stickPointerId !== null) return;
+      this.stickPointerId = event.pointerId;
+      try {
+        this.stickBase.setPointerCapture(event.pointerId);
+      } catch {
+        // 合成事件或指针已释放时捕获会失败，忽略即可
+      }
+      this.updateStick(event);
+    });
+    this.stickBase.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== this.stickPointerId) return;
+      this.updateStick(event);
+    });
+    const releaseStick = (event: PointerEvent) => {
+      if (event.pointerId !== this.stickPointerId) return;
+      this.stickPointerId = null;
+      this.stickVec = null;
+      this.stickKnob.style.transform = 'translate(0, 0)';
+    };
+    this.stickBase.addEventListener('pointerup', releaseStick);
+    this.stickBase.addEventListener('pointercancel', releaseStick);
+    this.stickRoot.hidden = true;
+
+    this.setControlsVisible(false);
+    (this.ctx.canvas.parentElement ?? document.body).append(this.controlsRoot, this.stickRoot);
+  }
+
+  private updateStick(event: PointerEvent): void {
+    const rect = this.stickBase.getBoundingClientRect();
+    const radius = rect.width / 2;
+    let dx = event.clientX - (rect.left + radius);
+    let dy = event.clientY - (rect.top + radius);
+    const distance = Math.hypot(dx, dy);
+    const max = radius - 6;
+    if (distance > max) {
+      dx = (dx / distance) * max;
+      dy = (dy / distance) * max;
+    }
+    this.stickVec = { x: dx / max, y: dy / max };
+    this.stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+
+  private setControlsVisible(visible: boolean): void {
+    this.controlsRoot.hidden = !visible;
+    this.stickRoot.hidden = !visible || !this.coarsePointer;
   }
 
   private buildZone(zoneIndex: number): void {
@@ -331,13 +392,13 @@ export class GraveTrials implements GameModule {
 
     const zone = ZONES[zoneIndex] ?? ZONES[0];
     if (this.scene.background instanceof THREE.Color) this.scene.background.setHex(zone.fog);
-    this.scene.fog = new THREE.Fog(zone.fog, 26, 58);
+    this.scene.fog = new THREE.Fog(zone.fog, 30, 80);
     this.buildArena(zone, zoneIndex);
     this.buildNests(zone);
   }
 
   private buildArena(zone: ZoneDef, zoneIndex: number): void {
-    const groundGeometry = new THREE.PlaneGeometry(40, 40);
+    const groundGeometry = new THREE.PlaneGeometry(56, 56);
     const groundMaterial = new THREE.MeshStandardMaterial({ color: zone.ground, roughness: 0.96 });
     const ground = new THREE.Mesh(groundGeometry, groundMaterial);
     ground.rotation.x = -Math.PI / 2;
@@ -345,22 +406,27 @@ export class GraveTrials implements GameModule {
     this.zoneDisposables.push(groundGeometry, groundMaterial);
     this.zoneGroup.add(ground);
 
-    this.addBox(40, 0.04, 4.2, zone.path, 0, 0.03, 0);
-    this.addBox(4.2, 0.04, 40, zone.path, 0, 0.03, 0);
+    this.addBox(56, 0.04, 4.2, zone.path, 0, 0.03, 0);
+    this.addBox(4.2, 0.04, 56, zone.path, 0, 0.03, 0);
 
+    // 墓碑 / 石碑：全域散布
     const stones: [number, number, number][] = [
-      [-8, -7, 0.15],
-      [-6.4, -6.1, -0.25],
-      [-4.8, -7.3, 0.35],
-      [5.2, -6.8, -0.2],
-      [6.8, -5.6, 0.3],
-      [8.2, -7.2, -0.1],
-      [-7.6, 4.8, 0.1],
-      [-6.1, 6.3, -0.35],
-      [6.4, 5.2, 0.2],
-      [8.1, 6.8, -0.25],
-      [2.8, 9.2, 0.4],
-      [-2.9, 9.4, -0.3],
+      [-12, -10, 0.15],
+      [-10, -8.5, -0.25],
+      [-7.5, -11, 0.35],
+      [6, -9.5, -0.2],
+      [9, -8, 0.3],
+      [11.5, -10.5, -0.1],
+      [-10, 12, 0.1],
+      [-8, 14.5, -0.35],
+      [9.5, 11, 0.2],
+      [12, 13.5, -0.25],
+      [4, 21.5, 0.4],
+      [-4.5, 21, -0.3],
+      [-18, 2, 0.2],
+      [18, 0.5, -0.3],
+      [-14, 16, 0.35],
+      [14, -14, -0.15],
     ];
     if (zoneIndex === 0 || zoneIndex === 3) {
       for (const [x, z, rot] of stones) {
@@ -368,37 +434,97 @@ export class GraveTrials implements GameModule {
       }
     }
 
+    // 边界栅栏：适配 24 半径
     const fenceColor = zoneIndex === 4 ? 0x5a2b2b : 0x6b5a7a;
-    for (let i = -3; i <= 3; i++) {
-      const x = i * 4;
-      this.addBox(3.2, 0.8, 0.14, fenceColor, x, 0.4, -15.2);
-      this.addBox(3.2, 0.8, 0.14, fenceColor, x, 0.4, 15.2);
-    }
-    for (let i = -3; i <= 3; i++) {
-      const z = i * 4;
-      this.addBox(0.14, 0.8, 3.2, fenceColor, -15.2, 0.4, z);
-      this.addBox(0.14, 0.8, 3.2, fenceColor, 15.2, 0.4, z);
+    for (let i = -5; i <= 5; i++) {
+      const x = i * 4.3;
+      this.addBox(3.9, 0.8, 0.14, fenceColor, x, 0.4, -23.8);
+      this.addBox(3.9, 0.8, 0.14, fenceColor, x, 0.4, 23.8);
+      const z = i * 4.3;
+      this.addBox(0.14, 0.8, 3.9, fenceColor, -23.8, 0.4, z);
+      this.addBox(0.14, 0.8, 3.9, fenceColor, 23.8, 0.4, z);
     }
 
+    // 区域标志性建筑
     if (zoneIndex === 0 || zoneIndex === 1) {
-      this.addBox(4, 2.6, 4, 0x7d5b4a, -11, 1.3, -6.5);
-      this.addBox(2.6, 3.4, 2.6, 0xd9cfc2, -11, 4.3, -6.5);
-      this.addCone(2.1, 1.8, 0xb84a3a, -11, 6.9, -6.5);
+      this.addBox(4, 2.6, 4, 0x7d5b4a, -17, 1.3, -10);
+      this.addBox(2.6, 3.4, 2.6, 0xd9cfc2, -17, 4.3, -10);
+      this.addCone(2.1, 1.8, 0xb84a3a, -17, 6.9, -10);
+      if (zoneIndex === 1) {
+        // 营火堆
+        this.addBox(1.6, 0.5, 1.6, 0x4a3222, 14, 0.25, 14, 0.4);
+        this.addCone(0.5, 1.1, 0xe08040, 14, 1, 14);
+      }
     } else if (zoneIndex === 2) {
-      this.addBox(2.4, 3.4, 2.4, zone.prop, -11, 1.7, -6.5, 0.2);
-      this.addBox(1.8, 2.2, 1.8, zone.prop, 11, 1.1, 2.5, -0.3);
+      this.addBox(2.4, 4.4, 2.4, zone.prop, -17, 2.2, -9, 0.2);
+      this.addBox(1.8, 2.8, 1.8, zone.prop, 17, 1.4, 4, -0.3);
+      this.addBox(1.5, 2.2, 1.5, zone.prop, 0, 1.1, -14, 0.5);
     } else if (zoneIndex === 3) {
-      this.addBox(3.2, 0.8, 3.2, 0x9bb7c4, 0, 0.4, -5.2);
-      this.addBox(1.6, 2.4, 1.6, zone.prop, 0, 1.6, -5.2);
-      this.addCone(1.1, 1.8, 0xd8f4ff, 0, 3.4, -5.2);
+      this.addBox(3.2, 0.8, 3.2, 0x9bb7c4, 0, 0.4, -9);
+      this.addBox(1.6, 2.4, 1.6, zone.prop, 0, 1.6, -9);
+      this.addCone(1.1, 1.8, 0xd8f4ff, 0, 3.4, -9);
     } else {
-      this.addBox(2.6, 3.2, 2.6, 0x3f2525, -11, 1.6, -6.5, 0.15);
-      this.addCone(1.7, 1.6, zone.accent, -11, 4.6, -6.5);
+      this.addBox(2.6, 3.2, 2.6, 0x3f2525, -17, 1.6, -10, 0.15);
+      this.addCone(1.7, 1.6, zone.accent, -17, 4.6, -10);
+      this.addBox(1.4, 2.2, 1.4, 0x4a2828, 16, 1.1, 8, -0.4);
     }
 
-    this.addRock(-12, 0.7, 4, zone.prop);
-    this.addRock(11, 0.6, 2, zone.prop);
-    this.addRock(3.4, 0.55, -10, zone.prop);
+    this.addRock(-18, 0.7, 8, zone.prop);
+    this.addRock(16, 0.6, 2, zone.prop);
+    this.addRock(5, 0.55, -16, zone.prop);
+    this.addRock(-8, 0.6, 18, zone.prop);
+    this.addRock(20, 0.7, -18, zone.prop);
+    this.addRock(-20, 0.65, -2, zone.prop);
+
+    // 主题植被 / 晶柱：让大地图不空旷
+    if (zoneIndex === 0 || zoneIndex === 1) {
+      for (const [x, z] of [
+        [-20, 14],
+        [-14, -16],
+        [10, -12],
+        [20, 12],
+        [-6, 14],
+        [7, 16],
+        [18, -8],
+        [-21, -4],
+      ] as const) {
+        this.addTree(x, z, zoneIndex === 1);
+      }
+    } else if (zoneIndex === 2) {
+      for (const [x, z] of [
+        [-14, -6],
+        [12, 14],
+        [18, -14],
+        [-19, 8],
+        [6, -18],
+        [-8, 19],
+      ] as const) {
+        this.addRock(x, 0.9, z, zone.prop);
+      }
+    } else if (zoneIndex === 3) {
+      for (const [x, z] of [
+        [-14, -8],
+        [12, 12],
+        [-19, 10],
+        [17, -6],
+        [6, 17],
+        [-7, -17],
+      ] as const) {
+        this.addSpike(x, z, 0xcfe9f5, 1.4 + ((x + z) % 2) * 0.6);
+      }
+    } else {
+      for (const [x, z] of [
+        [-14, -8],
+        [12, 12],
+        [-19, 10],
+        [17, -6],
+        [6, 17],
+        [-7, -17],
+      ] as const) {
+        this.addRock(x, 0.8, z, 0x2f1a1a);
+        this.addSpike(x + 1.2, z + 0.8, zone.accent, 0.7);
+      }
+    }
 
     const portalGeometry = new THREE.TorusGeometry(1.55, 0.12, 8, 28);
     const portalMaterial = new THREE.MeshStandardMaterial({
@@ -409,13 +535,57 @@ export class GraveTrials implements GameModule {
     });
     const portal = new THREE.Mesh(portalGeometry, portalMaterial);
     portal.rotation.x = -Math.PI / 2;
-    portal.position.set(0, 0.08, 12.4);
+    portal.position.set(0, 0.08, 21.5);
     this.zoneDisposables.push(portalGeometry, portalMaterial);
     this.zoneGroup.add(portal);
 
-    this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, -4.4, 1.4, -10.3);
-    this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, 4.4, 1.4, -10.3);
-    this.gateBarrier = this.addBox(7.6, 2.3, 0.34, zoneIndex === 4 ? 0xb33939 : 0x8f3544, 0, 1.15, -10.3);
+    this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, -4.4, 1.4, -20.3);
+    this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, 4.4, 1.4, -20.3);
+    this.gateBarrier = this.addBox(7.6, 2.3, 0.34, zoneIndex === 4 ? 0xb33939 : 0x8f3544, 0, 1.15, -20.3);
+  }
+
+  /** 松树或枯树。 */
+  private addTree(x: number, z: number, dead: boolean): void {
+    const trunkGeometry = new THREE.CylinderGeometry(0.16, 0.24, 1.4, 6);
+    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 0.9 });
+    const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
+    trunk.position.set(x, 0.7, z);
+    trunk.castShadow = true;
+    this.zoneGroup.add(trunk);
+    this.zoneDisposables.push(trunkGeometry, trunkMaterial);
+
+    const foliageColor = dead ? 0x6a5a3a : 0x2f6a44;
+    const foliageGeometry = new THREE.ConeGeometry(0.85, 1.5, 7);
+    const foliageMaterial = new THREE.MeshStandardMaterial({ color: foliageColor, roughness: 0.85 });
+    const foliage = new THREE.Mesh(foliageGeometry, foliageMaterial);
+    foliage.position.set(x, 1.9, z);
+    foliage.castShadow = true;
+    this.zoneGroup.add(foliage);
+    if (!dead) {
+      const topGeometry = new THREE.ConeGeometry(0.6, 1.1, 7);
+      const top = new THREE.Mesh(topGeometry, foliageMaterial);
+      top.position.set(x, 2.6, z);
+      this.zoneGroup.add(top);
+      this.zoneDisposables.push(topGeometry);
+    }
+    this.zoneDisposables.push(foliageGeometry, foliageMaterial);
+  }
+
+  /** 冰柱 / 熔岩尖刺等锥形装饰。 */
+  private addSpike(x: number, z: number, color: number, height: number): void {
+    const geometry = new THREE.ConeGeometry(0.35, height, 6);
+    const material = new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.25,
+      roughness: 0.5,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, height / 2, z);
+    mesh.rotation.y = x * 0.7;
+    mesh.castShadow = true;
+    this.zoneGroup.add(mesh);
+    this.zoneDisposables.push(geometry, material);
   }
 
   private buildNests(zone: ZoneDef): void {
@@ -465,11 +635,13 @@ export class GraveTrials implements GameModule {
   private buildParty(): void {
     for (const def of CHARACTERS) {
       const group = new THREE.Group();
-      const bodyGeometry = new THREE.CylinderGeometry(0.3, 0.42, 0.9, 10);
+
+      // 躯干：上窄下宽，加腰带分层
+      const bodyGeometry = new THREE.CylinderGeometry(0.24, 0.42, 0.85, 10);
       const bodyMaterial = new THREE.MeshStandardMaterial({
         color: def.color,
         emissive: def.accent,
-        emissiveIntensity: 0.35,
+        emissiveIntensity: 0.3,
         roughness: 0.55,
       });
       const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
@@ -477,19 +649,37 @@ export class GraveTrials implements GameModule {
       body.castShadow = true;
       group.add(body);
 
-      const headGeometry = new THREE.SphereGeometry(0.28, 12, 8);
+      const beltGeometry = new THREE.CylinderGeometry(0.4, 0.44, 0.12, 10);
+      const beltMaterial = new THREE.MeshStandardMaterial({ color: 0x3a2d22, roughness: 0.85 });
+      const belt = new THREE.Mesh(beltGeometry, beltMaterial);
+      belt.position.y = 0.36;
+      group.add(belt);
+
+      // 肩甲
+      const padGeometry = new THREE.SphereGeometry(0.13, 8, 6);
+      const padMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.6 });
+      const padLeft = new THREE.Mesh(padGeometry, padMaterial);
+      padLeft.position.set(-0.32, 0.86, 0);
+      group.add(padLeft);
+      const padRight = padLeft.clone();
+      padRight.position.x = 0.32;
+      group.add(padRight);
+
+      // 头 + 兜帽
+      const headGeometry = new THREE.SphereGeometry(0.26, 12, 8);
       const headMaterial = new THREE.MeshStandardMaterial({ color: 0xf0d7b5, roughness: 0.7 });
       const head = new THREE.Mesh(headGeometry, headMaterial);
-      head.position.y = 1.22;
+      head.position.y = 1.2;
       head.castShadow = true;
       group.add(head);
 
-      const hatGeometry = new THREE.ConeGeometry(0.35, 0.55, 8);
-      const hatMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.8 });
-      const hat = new THREE.Mesh(hatGeometry, hatMaterial);
-      hat.position.y = 1.66;
-      hat.castShadow = true;
-      group.add(hat);
+      const hoodGeometry = new THREE.SphereGeometry(0.3, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.6);
+      const hoodMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.75 });
+      const hood = new THREE.Mesh(hoodGeometry, hoodMaterial);
+      hood.position.y = 1.24;
+      group.add(hood);
+
+      this.addRoleProps(group, def);
 
       group.visible = false;
       this.scene.add(group);
@@ -509,8 +699,123 @@ export class GraveTrials implements GameModule {
         gearDef: 0,
         gearSkill: 0,
       });
-      this.disposables.push(bodyGeometry, bodyMaterial, headGeometry, headMaterial, hatGeometry, hatMaterial);
+      this.disposables.push(
+        bodyGeometry,
+        bodyMaterial,
+        beltGeometry,
+        beltMaterial,
+        padGeometry,
+        padMaterial,
+        headGeometry,
+        headMaterial,
+        hoodGeometry,
+        hoodMaterial,
+      );
     }
+  }
+
+  /** 按角色添加职业专属配件，让每个角色剪影可区分。 */
+  private addRoleProps(group: THREE.Group, def: CharacterDef): void {
+    const woodMaterial = new THREE.MeshStandardMaterial({ color: 0x6a4a30, roughness: 0.85 });
+    const glowMaterial = new THREE.MeshStandardMaterial({
+      color: def.accent,
+      emissive: def.accent,
+      emissiveIntensity: 1.1,
+      roughness: 0.35,
+    });
+    const metalMaterial = new THREE.MeshStandardMaterial({ color: 0xaeb8bd, roughness: 0.35, metalness: 0.5 });
+    let geometries: (THREE.BufferGeometry | THREE.Material)[] = [];
+
+    switch (def.id) {
+      case 'warden': {
+        // 守灯人：右手提灯
+        const poleGeometry = new THREE.CylinderGeometry(0.03, 0.03, 0.7, 6);
+        const pole = new THREE.Mesh(poleGeometry, woodMaterial);
+        pole.position.set(0.5, 0.85, 0.1);
+        pole.rotation.z = -0.25;
+        group.add(pole);
+        const lampGeometry = new THREE.BoxGeometry(0.2, 0.26, 0.2);
+        const lamp = new THREE.Mesh(lampGeometry, glowMaterial);
+        lamp.position.set(0.62, 0.52, 0.1);
+        group.add(lamp);
+        geometries = [poleGeometry, lampGeometry];
+        break;
+      }
+      case 'archer':
+      case 'star': {
+        // 弓手：左手长弓，猎人加背箭筒
+        const bowGeometry = new THREE.TorusGeometry(0.42, 0.035, 6, 14, Math.PI * 1.1);
+        const bowMaterial = woodMaterial;
+        const bow = new THREE.Mesh(bowGeometry, bowMaterial);
+        bow.position.set(-0.45, 0.8, 0);
+        bow.rotation.set(0, Math.PI / 2, Math.PI / 2.4);
+        group.add(bow);
+        geometries = [bowGeometry];
+        if (def.id === 'star') {
+          const quiverGeometry = new THREE.CylinderGeometry(0.09, 0.09, 0.5, 6);
+          const quiver = new THREE.Mesh(quiverGeometry, woodMaterial);
+          quiver.position.set(0.18, 0.95, -0.3);
+          quiver.rotation.z = 0.4;
+          group.add(quiver);
+          geometries.push(quiverGeometry);
+        }
+        break;
+      }
+      case 'mage':
+      case 'healer':
+      case 'frost': {
+        // 法系：右手法杖 + 顶端宝石
+        const staffGeometry = new THREE.CylinderGeometry(0.035, 0.045, 1.5, 6);
+        const staff = new THREE.Mesh(staffGeometry, woodMaterial);
+        staff.position.set(0.45, 0.85, 0.05);
+        staff.rotation.z = -0.12;
+        group.add(staff);
+        const tipGeometry =
+          def.id === 'frost'
+            ? new THREE.IcosahedronGeometry(0.12, 0)
+            : new THREE.OctahedronGeometry(0.13, 0);
+        const tip = new THREE.Mesh(tipGeometry, glowMaterial);
+        tip.position.set(0.54, 1.66, 0.05);
+        group.add(tip);
+        geometries = [staffGeometry, tipGeometry];
+        break;
+      }
+      case 'shadow': {
+        // 影刃：双手短匕
+        const daggerGeometry = new THREE.BoxGeometry(0.07, 0.34, 0.03);
+        const daggerLeft = new THREE.Mesh(daggerGeometry, metalMaterial);
+        daggerLeft.position.set(-0.42, 0.6, 0.15);
+        daggerLeft.rotation.z = 0.3;
+        group.add(daggerLeft);
+        const daggerRight = daggerLeft.clone();
+        daggerRight.position.x = 0.42;
+        daggerRight.rotation.z = -0.3;
+        group.add(daggerRight);
+        geometries = [daggerGeometry];
+        break;
+      }
+      case 'iron': {
+        // 铁誓卫士：左手大盾 + 右手短剑
+        const shieldGeometry = new THREE.BoxGeometry(0.12, 0.72, 0.5);
+        const shieldMaterial = new THREE.MeshStandardMaterial({
+          color: def.accent,
+          roughness: 0.4,
+          metalness: 0.4,
+        });
+        const shield = new THREE.Mesh(shieldGeometry, shieldMaterial);
+        shield.position.set(-0.5, 0.7, 0);
+        group.add(shield);
+        const swordGeometry = new THREE.BoxGeometry(0.05, 0.8, 0.09);
+        const sword = new THREE.Mesh(swordGeometry, metalMaterial);
+        sword.position.set(0.5, 0.95, 0.1);
+        sword.rotation.z = -0.35;
+        group.add(sword);
+        geometries = [shieldGeometry, shieldMaterial, swordGeometry];
+        break;
+      }
+    }
+
+    this.disposables.push(woodMaterial, glowMaterial, metalMaterial, ...geometries);
   }
 
   private buildEnemyTemplates(): void {
@@ -531,7 +836,18 @@ export class GraveTrials implements GameModule {
     const wispHat = new THREE.Mesh(wispHatGeometry, wispHatMaterial);
     wispHat.position.y = 1.08;
     wisp.add(wispHat);
-    this.disposables.push(wispBodyGeometry, wispBodyMaterial, wispHatGeometry, wispHatMaterial);
+    // 底部幽光圈
+    const wispRingGeometry = new THREE.TorusGeometry(0.42, 0.05, 6, 18);
+    const wispRingMaterial = new THREE.MeshBasicMaterial({
+      color: ENEMIES.wisp.accent,
+      transparent: true,
+      opacity: 0.7,
+    });
+    const wispRing = new THREE.Mesh(wispRingGeometry, wispRingMaterial);
+    wispRing.rotation.x = -Math.PI / 2;
+    wispRing.position.y = 0.16;
+    wisp.add(wispRing);
+    this.disposables.push(wispBodyGeometry, wispBodyMaterial, wispHatGeometry, wispHatMaterial, wispRingGeometry, wispRingMaterial);
 
     const wraith = new THREE.Group();
     const wraithBodyGeometry = new THREE.ConeGeometry(0.55, 1.45, 9);
@@ -608,7 +924,26 @@ export class GraveTrials implements GameModule {
       rightArm.rotation.z = 0.2;
       boss.add(rightArm);
 
-      this.disposables.push(bodyGeometry, bodyMaterial, headGeometry, headMaterial, armGeometry, armMaterial);
+      // 冠部尖刺 + 发光独眼，让首领更有威慑感
+      const spikeGeometry = new THREE.ConeGeometry(0.18, 0.6, 5);
+      const spikeMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.7 });
+      for (const [sx, sz, tilt] of [
+        [-0.45, 0, -0.35],
+        [0.45, 0, 0.35],
+        [0, -0.5, 0],
+      ] as const) {
+        const spike = new THREE.Mesh(spikeGeometry, spikeMaterial);
+        spike.position.set(sx, 2.95, sz);
+        spike.rotation.z = tilt;
+        boss.add(spike);
+      }
+      const eyeGeometry = new THREE.SphereGeometry(0.14, 10, 8);
+      const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0xffe08a });
+      const eye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+      eye.position.set(0, 2.8, 0.4);
+      boss.add(eye);
+
+      this.disposables.push(bodyGeometry, bodyMaterial, headGeometry, headMaterial, armGeometry, armMaterial, spikeGeometry, spikeMaterial, eyeGeometry, eyeMaterial);
       this.templates.set(bossType, boss);
     }
 
@@ -702,7 +1037,11 @@ export class GraveTrials implements GameModule {
     let ix = input.axisX();
     let iz = -input.axisY();
 
-    if (input.pointer.down) {
+    // 虚拟摇杆优先；其余区域拖动作为兜底
+    if (this.stickVec && Math.hypot(this.stickVec.x, this.stickVec.y) > 0.15) {
+      ix = this.stickVec.x;
+      iz = -this.stickVec.y;
+    } else if (input.pointer.down) {
       if (!this.pointerOrigin) this.pointerOrigin = { x: input.pointer.x, y: input.pointer.y };
       const dx = input.pointer.x - this.pointerOrigin.x;
       const dy = input.pointer.y - this.pointerOrigin.y;
@@ -715,7 +1054,8 @@ export class GraveTrials implements GameModule {
     }
 
     const length = Math.hypot(ix, iz);
-    if (length < 0.01 || !this.active) return;
+    this.moving = length > 0.12 && Boolean(this.active);
+    if (length < 0.12 || !this.active) return;
     this.moveMember(this.active, ix / length, iz / length, dt);
   }
 
@@ -742,12 +1082,22 @@ export class GraveTrials implements GameModule {
     member.mesh.rotation.y = Math.atan2(dx, dz);
   }
 
+  private updateMemberBob(member: PartyMember, index: number): void {
+    if (!member.alive || !member.unlocked) {
+      member.mesh.position.y = 0;
+      return;
+    }
+    const bob = this.moving ? Math.abs(Math.sin(this.time * 7 + index * 1.7)) * 0.1 : 0;
+    member.mesh.position.y = bob;
+  }
+
   private updateParty(dt: number): void {
-    for (const member of this.members) {
+    for (const [index, member] of this.members.entries()) {
       if (!member.unlocked || !member.alive) continue;
       member.cooldown = Math.max(0, member.cooldown - dt);
       member.skillCooldown = Math.max(0, member.skillCooldown - dt);
       member.shield = Math.max(0, member.shield - dt);
+      this.updateMemberBob(member, index);
 
       if (this.active && member !== this.active) {
         this.tmp.copy(this.active.mesh.position).add(member.followOffset);
@@ -762,6 +1112,11 @@ export class GraveTrials implements GameModule {
   private updateEnemies(dt: number): void {
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
+
+      // 浮空敌人轻微上下漂浮
+      if (enemy.type === 'wisp') {
+        enemy.mesh.position.y = 0.18 + Math.sin(this.time * 3 + enemy.bobPhase) * 0.12;
+      }
 
       enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
       enemy.tauntTimer = Math.max(0, enemy.tauntTimer - dt);
@@ -1070,6 +1425,7 @@ export class GraveTrials implements GameModule {
       tauntTimer: 0,
       nest,
       isBoss,
+      bobPhase: Math.random() * Math.PI * 2,
     };
     this.enemies.push(enemy);
     if (enemy.isBoss) {
@@ -1168,7 +1524,7 @@ export class GraveTrials implements GameModule {
     this.gateOpen = true;
     if (this.gateBarrier) this.gateBarrier.visible = false;
     const zone = ZONES[this.runZone] ?? ZONES[0];
-    this.spawnEnemy(zone.boss, new THREE.Vector3(0, 0, -12.5), null);
+    this.spawnEnemy(zone.boss, new THREE.Vector3(0, 0, -22.5), null);
     this.setStatus(`区域首领出现：${ENEMIES[zone.boss].name}`, 3);
   }
 
@@ -1262,7 +1618,7 @@ export class GraveTrials implements GameModule {
     if (this.ended) return;
     this.ended = true;
     this.victory = victory;
-    this.controlsRoot.hidden = true;
+    this.setControlsVisible(false);
     this.bossWrap.hidden = true;
     this.score = this.computeScore();
     this.ctx.setScore(this.score);

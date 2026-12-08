@@ -167,6 +167,53 @@
   color: #ffe0a8;
 }
 
+.gt-stick {
+  position: absolute;
+  left: max(24px, env(safe-area-inset-left));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  z-index: 3;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.gt-stick[hidden] {
+  display: none;
+}
+
+.gt-stick-base {
+  position: relative;
+  width: 116px;
+  height: 116px;
+  border: 1px solid rgba(155, 231, 184, 0.42);
+  border-radius: 50%;
+  background: rgba(8, 24, 17, 0.45);
+  backdrop-filter: blur(4px);
+}
+
+.gt-stick-base::after {
+  content: '';
+  position: absolute;
+  inset: 22px;
+  border: 1px dashed rgba(155, 231, 184, 0.22);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.gt-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 50px;
+  height: 50px;
+  margin: -25px 0 0 -25px;
+  border: 1px solid rgba(232, 246, 236, 0.6);
+  border-radius: 50%;
+  background: rgba(155, 231, 184, 0.5);
+  pointer-events: none;
+  transition: transform 40ms linear;
+}
+
 @media (max-width: 900px) {
   .gs-toast {
     display: none;
