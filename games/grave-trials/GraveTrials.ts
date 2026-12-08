@@ -25,6 +25,9 @@ import {
 
 const ARENA_HALF = 24;
 const CELL = 4;
+const AGGRO_RADIUS = 8;
+const AGGRO_RADIUS_BOSS = 12;
+const DEAGGRO_RADIUS = 16;
 const START = new THREE.Vector3(0, 0, 18);
 const FOLLOW_OFFSETS = [
   new THREE.Vector3(0, 0, 0),
@@ -87,6 +90,10 @@ interface Enemy {
   nest: Nest | null;
   isBoss: boolean;
   bobPhase: number;
+  /** 出生点，巡逻围绕它进行，脱战后走回这里 */
+  readonly home: THREE.Vector3;
+  patrolTarget: THREE.Vector3 | null;
+  patrolTimer: number;
 }
 
 interface Nest {
@@ -105,11 +112,23 @@ interface Projectile {
   readonly target: Enemy | PartyMember;
   readonly damage: number;
   readonly speed: number;
+  readonly color: number;
   life: number;
+  trailTimer: number;
 }
 
 interface Effect {
   readonly mesh: THREE.Mesh;
+  life: number;
+  readonly maxLife: number;
+  readonly base: number;
+  readonly growth: number;
+  readonly spin: number;
+}
+
+interface Spark {
+  readonly mesh: THREE.Mesh;
+  readonly velocity: THREE.Vector3;
   life: number;
   readonly maxLife: number;
 }
@@ -161,6 +180,8 @@ export class GraveTrials implements GameModule {
   private readonly tmp = new THREE.Vector3();
   private readonly effectGeometry = new THREE.TorusGeometry(1, 0.09, 8, 28);
   private readonly effectMaterials = new Map<number, THREE.MeshBasicMaterial>();
+  private readonly sparkGeometry = new THREE.SphereGeometry(0.09, 6, 4);
+  private readonly sparks: Spark[] = [];
   private readonly projectileGeometry = new THREE.SphereGeometry(0.14, 8, 6);
   private readonly playerProjectileMaterial = new THREE.MeshBasicMaterial({ color: 0xffd98a });
   private readonly enemyProjectileMaterial = new THREE.MeshBasicMaterial({ color: 0xc37bff });
@@ -211,6 +232,7 @@ export class GraveTrials implements GameModule {
     this.scene.add(hemi, sun, sun.target);
     this.disposables.push(
       this.effectGeometry,
+      this.sparkGeometry,
       this.projectileGeometry,
       this.playerProjectileMaterial,
       this.enemyProjectileMaterial,
@@ -275,6 +297,7 @@ export class GraveTrials implements GameModule {
     this.updateResources(dt);
     this.updateProjectiles(dt);
     this.updateEffects(dt);
+    this.updateNestVisuals(dt);
     this.updateCamera(dt);
     this.markCell();
 
@@ -1169,22 +1192,56 @@ export class GraveTrials implements GameModule {
 
   private buildEnemyTemplates(): void {
     const wisp = new THREE.Group();
-    const wispBodyGeometry = new THREE.SphereGeometry(0.62, 12, 8);
+    // 幽火主体：圆润灯笼形，微微自发光
+    const wispBodyGeometry = new THREE.SphereGeometry(0.55, 14, 10);
     const wispBodyMaterial = new THREE.MeshStandardMaterial({
       color: ENEMIES.wisp.color,
       emissive: ENEMIES.wisp.accent,
-      emissiveIntensity: 0.35,
-      roughness: 0.7,
+      emissiveIntensity: 0.45,
+      roughness: 0.55,
     });
     const wispBody = new THREE.Mesh(wispBodyGeometry, wispBodyMaterial);
-    wispBody.position.y = 0.62;
+    wispBody.position.y = 0.68;
     wispBody.castShadow = true;
     wisp.add(wispBody);
-    const wispHatGeometry = new THREE.ConeGeometry(0.42, 0.5, 7);
+
+    // 破旧尖帽：歪戴的帽尖 + 帽檐
+    const wispHatGeometry = new THREE.ConeGeometry(0.38, 0.62, 8);
     const wispHatMaterial = new THREE.MeshStandardMaterial({ color: ENEMIES.wisp.accent, roughness: 0.8 });
     const wispHat = new THREE.Mesh(wispHatGeometry, wispHatMaterial);
-    wispHat.position.y = 1.08;
+    wispHat.position.set(0.04, 1.24, 0);
+    wispHat.rotation.z = 0.14;
     wisp.add(wispHat);
+    const wispBrimGeometry = new THREE.TorusGeometry(0.42, 0.055, 6, 14);
+    const wispBrim = new THREE.Mesh(wispBrimGeometry, wispHatMaterial);
+    wispBrim.rotation.x = Math.PI / 2;
+    wispBrim.position.y = 1.0;
+    wisp.add(wispBrim);
+
+    // 发光双眼
+    const wispEyeGeometry = new THREE.SphereGeometry(0.075, 8, 6);
+    const wispEyeMaterial = new THREE.MeshBasicMaterial({ color: 0xd9ffe8 });
+    const wispEyeLeft = new THREE.Mesh(wispEyeGeometry, wispEyeMaterial);
+    wispEyeLeft.position.set(-0.17, 0.78, 0.48);
+    wisp.add(wispEyeLeft);
+    const wispEyeRight = wispEyeLeft.clone();
+    wispEyeRight.position.x = 0.17;
+    wisp.add(wispEyeRight);
+
+    // 下摆破布条：三片倒挂小锥
+    const wispSkirtGeometry = new THREE.ConeGeometry(0.15, 0.42, 5);
+    for (const [dx, dz, tilt] of [
+      [-0.22, 0.12, 0.3],
+      [0.2, 0.18, -0.25],
+      [0, -0.26, 0],
+    ] as const) {
+      const skirt = new THREE.Mesh(wispSkirtGeometry, wispHatMaterial);
+      skirt.position.set(dx, 0.22, dz);
+      skirt.rotation.x = Math.PI;
+      skirt.rotation.z = tilt;
+      wisp.add(skirt);
+    }
+
     // 底部幽光圈
     const wispRingGeometry = new THREE.TorusGeometry(0.42, 0.05, 6, 18);
     const wispRingMaterial = new THREE.MeshBasicMaterial({
@@ -1196,10 +1253,15 @@ export class GraveTrials implements GameModule {
     wispRing.rotation.x = -Math.PI / 2;
     wispRing.position.y = 0.16;
     wisp.add(wispRing);
-    this.disposables.push(wispBodyGeometry, wispBodyMaterial, wispHatGeometry, wispHatMaterial, wispRingGeometry, wispRingMaterial);
+    this.disposables.push(
+      wispBodyGeometry, wispBodyMaterial, wispHatGeometry, wispHatMaterial,
+      wispBrimGeometry, wispEyeGeometry, wispEyeMaterial, wispSkirtGeometry,
+      wispRingGeometry, wispRingMaterial,
+    );
 
     const wraith = new THREE.Group();
-    const wraithBodyGeometry = new THREE.ConeGeometry(0.55, 1.45, 9);
+    // 锥形躯干 + 兜帽罩头
+    const wraithBodyGeometry = new THREE.ConeGeometry(0.55, 1.5, 10);
     const wraithBodyMaterial = new THREE.MeshStandardMaterial({
       color: ENEMIES.wraith.color,
       emissive: ENEMIES.wraith.accent,
@@ -1207,21 +1269,57 @@ export class GraveTrials implements GameModule {
       roughness: 0.45,
     });
     const wraithBody = new THREE.Mesh(wraithBodyGeometry, wraithBodyMaterial);
-    wraithBody.position.y = 0.8;
+    wraithBody.position.y = 0.85;
     wraithBody.castShadow = true;
     wraith.add(wraithBody);
+
+    const wraithHoodGeometry = new THREE.SphereGeometry(0.33, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
+    const wraithHoodMaterial = new THREE.MeshStandardMaterial({ color: ENEMIES.wraith.accent, roughness: 0.75 });
+    const wraithHood = new THREE.Mesh(wraithHoodGeometry, wraithHoodMaterial);
+    wraithHood.position.y = 1.3;
+    wraith.add(wraithHood);
+
+    // 幽蓝双眼
     const wraithEyeGeometry = new THREE.SphereGeometry(0.08, 8, 6);
     const wraithEyeMaterial = new THREE.MeshBasicMaterial({ color: 0xe8d7ff });
     const eye = new THREE.Mesh(wraithEyeGeometry, wraithEyeMaterial);
-    eye.position.set(-0.16, 1.12, 0.3);
+    eye.position.set(-0.16, 1.14, 0.3);
     wraith.add(eye);
     const eyeRight = eye.clone();
     eyeRight.position.x = 0.16;
     wraith.add(eyeRight);
-    this.disposables.push(wraithBodyGeometry, wraithBodyMaterial, wraithEyeGeometry, wraithEyeMaterial);
+
+    // 前伸的幽灵手臂
+    const wraithArmGeometry = new THREE.ConeGeometry(0.09, 0.55, 5);
+    const wraithArmLeft = new THREE.Mesh(wraithArmGeometry, wraithBodyMaterial);
+    wraithArmLeft.position.set(-0.48, 0.95, 0.18);
+    wraithArmLeft.rotation.z = 1.15;
+    wraith.add(wraithArmLeft);
+    const wraithArmRight = wraithArmLeft.clone();
+    wraithArmRight.position.x = 0.48;
+    wraithArmRight.rotation.z = -1.15;
+    wraith.add(wraithArmRight);
+
+    // 底部飘散的雾尾
+    const wraithTailGeometry = new THREE.ConeGeometry(0.12, 0.34, 5);
+    for (const [dx, dz] of [
+      [-0.18, 0.1],
+      [0.16, -0.08],
+      [0, 0.2],
+    ] as const) {
+      const tail = new THREE.Mesh(wraithTailGeometry, wraithHoodMaterial);
+      tail.position.set(dx, 0.14, dz);
+      tail.rotation.x = Math.PI;
+      wraith.add(tail);
+    }
+    this.disposables.push(
+      wraithBodyGeometry, wraithBodyMaterial, wraithHoodGeometry, wraithHoodMaterial,
+      wraithEyeGeometry, wraithEyeMaterial, wraithArmGeometry,
+    );
 
     const thrower = new THREE.Group();
-    const throwerBodyGeometry = new THREE.BoxGeometry(0.7, 0.9, 0.45);
+    // 粗壮躯干 + 双腿
+    const throwerBodyGeometry = new THREE.BoxGeometry(0.72, 0.9, 0.46);
     const throwerBodyMaterial = new THREE.MeshStandardMaterial({
       color: ENEMIES.thrower.color,
       emissive: ENEMIES.thrower.accent,
@@ -1229,15 +1327,70 @@ export class GraveTrials implements GameModule {
       roughness: 0.8,
     });
     const throwerBody = new THREE.Mesh(throwerBodyGeometry, throwerBodyMaterial);
-    throwerBody.position.y = 0.75;
+    throwerBody.position.y = 0.8;
     throwerBody.castShadow = true;
     thrower.add(throwerBody);
+
+    const throwerLegGeometry = new THREE.BoxGeometry(0.17, 0.42, 0.17);
+    const throwerLegLeft = new THREE.Mesh(throwerLegGeometry, throwerBodyMaterial);
+    throwerLegLeft.position.set(-0.19, 0.21, 0);
+    thrower.add(throwerLegLeft);
+    const throwerLegRight = throwerLegLeft.clone();
+    throwerLegRight.position.x = 0.19;
+    thrower.add(throwerLegRight);
+
+    // 骷髅头 + 空洞眼窝 + 下颌
     const skullGeometry = new THREE.SphereGeometry(0.28, 10, 8);
     const skullMaterial = new THREE.MeshStandardMaterial({ color: 0xf1ead6, roughness: 0.7 });
     const skull = new THREE.Mesh(skullGeometry, skullMaterial);
-    skull.position.y = 1.4;
+    skull.position.y = 1.5;
+    skull.castShadow = true;
     thrower.add(skull);
-    this.disposables.push(throwerBodyGeometry, throwerBodyMaterial, skullGeometry, skullMaterial);
+    const socketGeometry = new THREE.SphereGeometry(0.065, 6, 4);
+    const socketMaterial = new THREE.MeshBasicMaterial({ color: 0x1c1620 });
+    const socketLeft = new THREE.Mesh(socketGeometry, socketMaterial);
+    socketLeft.position.set(-0.11, 1.55, 0.23);
+    thrower.add(socketLeft);
+    const socketRight = socketLeft.clone();
+    socketRight.position.x = 0.11;
+    thrower.add(socketRight);
+    const jawGeometry = new THREE.BoxGeometry(0.3, 0.1, 0.2);
+    const jaw = new THREE.Mesh(jawGeometry, skullMaterial);
+    jaw.position.set(0, 1.3, 0.08);
+    thrower.add(jaw);
+
+    // 左臂前举，右手托着待掷的头骨弹丸
+    const throwerArmGeometry = new THREE.BoxGeometry(0.14, 0.52, 0.14);
+    const throwerArmLeft = new THREE.Mesh(throwerArmGeometry, throwerBodyMaterial);
+    throwerArmLeft.position.set(-0.5, 0.92, 0.14);
+    throwerArmLeft.rotation.z = 0.45;
+    thrower.add(throwerArmLeft);
+    const throwerArmRight = throwerArmLeft.clone();
+    throwerArmRight.position.set(0.52, 0.78, 0.1);
+    throwerArmRight.rotation.z = -0.7;
+    thrower.add(throwerArmRight);
+    const orbGeometry = new THREE.SphereGeometry(0.14, 8, 6);
+    const orbMaterial = new THREE.MeshBasicMaterial({ color: 0xc37bff, transparent: true, opacity: 0.85 });
+    const orb = new THREE.Mesh(orbGeometry, orbMaterial);
+    orb.position.set(0.64, 1.02, 0.16);
+    thrower.add(orb);
+
+    // 肩部骨刺
+    const shoulderGeometry = new THREE.ConeGeometry(0.11, 0.3, 5);
+    const shoulderMaterial = new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.75 });
+    const shoulderLeft = new THREE.Mesh(shoulderGeometry, shoulderMaterial);
+    shoulderLeft.position.set(-0.42, 1.3, 0);
+    shoulderLeft.rotation.z = -0.3;
+    thrower.add(shoulderLeft);
+    const shoulderRight = shoulderLeft.clone();
+    shoulderRight.position.x = 0.42;
+    shoulderRight.rotation.z = 0.3;
+    thrower.add(shoulderRight);
+    this.disposables.push(
+      throwerBodyGeometry, throwerBodyMaterial, throwerLegGeometry, skullGeometry, skullMaterial,
+      socketGeometry, socketMaterial, jawGeometry, throwerArmGeometry, orbGeometry, orbMaterial,
+      shoulderGeometry, shoulderMaterial,
+    );
 
     const bossTypes = ['boss1', 'boss2', 'boss3', 'boss4', 'boss5'] as const;
     for (const bossType of bossTypes) {
@@ -1292,7 +1445,47 @@ export class GraveTrials implements GameModule {
       eye.position.set(0, 2.8, 0.4);
       boss.add(eye);
 
-      this.disposables.push(bodyGeometry, bodyMaterial, headGeometry, headMaterial, armGeometry, armMaterial, spikeGeometry, spikeMaterial, eyeGeometry, eyeMaterial);
+      // 弯角 + 胸口熔光裂缝 + 背部骨刺，强化首领压迫感
+      const hornGeometry = new THREE.ConeGeometry(0.14, 0.7, 6);
+      const hornMaterial = new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.7 });
+      const hornLeft = new THREE.Mesh(hornGeometry, hornMaterial);
+      hornLeft.position.set(-0.42, 3.15, 0);
+      hornLeft.rotation.z = -0.55;
+      boss.add(hornLeft);
+      const hornRight = hornLeft.clone();
+      hornRight.position.x = 0.42;
+      hornRight.rotation.z = 0.55;
+      boss.add(hornRight);
+
+      const crackGeometry = new THREE.BoxGeometry(0.1, 1.0, 0.06);
+      const crackMaterial = new THREE.MeshBasicMaterial({ color: def.accent });
+      const crack = new THREE.Mesh(crackGeometry, crackMaterial);
+      crack.position.set(0, 1.6, 0.62);
+      crack.rotation.z = 0.18;
+      boss.add(crack);
+      const crackShort = new THREE.Mesh(crackGeometry, crackMaterial);
+      crackShort.scale.setScalar(0.55);
+      crackShort.position.set(0.18, 1.25, 0.6);
+      crackShort.rotation.z = -0.7;
+      boss.add(crackShort);
+
+      const backSpikeGeometry = new THREE.ConeGeometry(0.13, 0.5, 5);
+      for (const [bx, by, bz] of [
+        [-0.3, 2.35, -0.5],
+        [0.3, 2.35, -0.5],
+        [0, 2.6, -0.65],
+      ] as const) {
+        const backSpike = new THREE.Mesh(backSpikeGeometry, spikeMaterial);
+        backSpike.position.set(bx, by, bz);
+        backSpike.rotation.x = -0.6;
+        boss.add(backSpike);
+      }
+
+      this.disposables.push(
+        bodyGeometry, bodyMaterial, headGeometry, headMaterial, armGeometry, armMaterial,
+        spikeGeometry, spikeMaterial, eyeGeometry, eyeMaterial, hornGeometry, hornMaterial,
+        crackGeometry, crackMaterial, backSpikeGeometry,
+      );
       this.templates.set(bossType, boss);
     }
 
@@ -1370,6 +1563,8 @@ export class GraveTrials implements GameModule {
     this.projectiles.length = 0;
     for (const effect of this.effects) effect.mesh.removeFromParent();
     this.effects.length = 0;
+    for (const spark of this.sparks) spark.mesh.removeFromParent();
+    this.sparks.length = 0;
   }
 
   private handleInput(): void {
@@ -1477,15 +1672,32 @@ export class GraveTrials implements GameModule {
 
       let target = this.findNearestMember(enemy.mesh.position);
       if (enemy.tauntTimer > 0 && enemy.tauntTarget?.alive) target = enemy.tauntTarget;
+      const distance = target ? enemy.mesh.position.distanceTo(target.mesh.position) : Infinity;
+
+      // 未激活：绕出生点巡逻，玩家进入警戒半径才追击
+      if (!enemy.aggro) {
+        this.updatePatrol(enemy, dt);
+        const aggroRadius = enemy.isBoss ? AGGRO_RADIUS_BOSS : AGGRO_RADIUS;
+        if (target && distance < aggroRadius) {
+          enemy.aggro = true;
+          this.addEffect(enemy.mesh.position, 0xff6a4a, 0.55);
+        }
+        continue;
+      }
+
+      // 追击中但玩家跑远：脱战，走回出生点继续巡逻
+      if (distance > DEAGGRO_RADIUS && !(enemy.tauntTimer > 0)) {
+        enemy.aggro = false;
+        enemy.patrolTimer = 0;
+        this.moveEnemyToward(enemy, enemy.home, dt);
+        if (enemy.mesh.position.distanceTo(enemy.home) < 0.6) {
+          enemy.mesh.rotation.y += dt * 1.5;
+        }
+        continue;
+      }
       if (!target) continue;
 
       const speedScale = enemy.slowTimer > 0 ? 0.5 : 1;
-      const distance = enemy.mesh.position.distanceTo(target.mesh.position);
-      if (!enemy.aggro) {
-        if (distance < 9) enemy.aggro = true;
-        else continue;
-      }
-
       enemy.attackTimer = Math.max(0, enemy.attackTimer - dt);
       const def = ENEMIES[enemy.type];
 
@@ -1515,7 +1727,33 @@ export class GraveTrials implements GameModule {
     }
   }
 
-  /** 开局即在场：每个巢穴的守卫直接布好，玩家远远就能看到。 */
+  /** 巡逻：围绕出生点慢速游走，定时换目标。 */
+  private updatePatrol(enemy: Enemy, dt: number): void {
+    enemy.patrolTimer -= dt;
+    if (enemy.patrolTimer <= 0 || !enemy.patrolTarget) {
+      const angle = Math.random() * Math.PI * 2;
+      const radius = enemy.isBoss ? 2.2 + Math.random() * 2.4 : 1.4 + Math.random() * 2.2;
+      enemy.patrolTarget = new THREE.Vector3(
+        enemy.home.x + Math.cos(angle) * radius,
+        0,
+        enemy.home.z + Math.sin(angle) * radius,
+      );
+      enemy.patrolTimer = 2.5 + Math.random() * 2.5;
+    }
+    if (enemy.mesh.position.distanceTo(enemy.patrolTarget) < 0.4) return;
+    this.moveEnemyToward(enemy, enemy.patrolTarget, dt, enemy.isBoss ? 0.5 : 0.4);
+  }
+
+  /** 巢穴水晶：未净化时旋转 + 浮动，远远就能看出"还活着"。 */
+  private updateNestVisuals(dt: number): void {
+    for (const nest of this.nests) {
+      if (nest.cleared) continue;
+      nest.crystal.rotation.y += dt * 0.9;
+      nest.crystal.position.y = 1.15 + Math.sin(this.time * 2 + nest.index * 2.1) * 0.09;
+    }
+  }
+
+  /** 开局即在场：每个巢穴的守卫直接布好，平时巡逻，靠近才追。 */
   private spawnAllNestEnemies(): void {
     for (const nest of this.nests) {
       if (nest.spawned || nest.cleared) continue;
@@ -1540,8 +1778,17 @@ export class GraveTrials implements GameModule {
     );
     mesh.position.copy(from);
     mesh.position.y += 0.75;
+    mesh.scale.setScalar(1.25);
     this.scene.add(mesh);
-    this.projectiles.push({ mesh, target, damage, speed: 11, life: 3 });
+    this.projectiles.push({
+      mesh,
+      target,
+      damage,
+      speed: 11,
+      color: fromPlayer ? 0xffd98a : 0xc37bff,
+      life: 3,
+      trailTimer: 0,
+    });
   }
 
   private updateProjectiles(dt: number): void {
@@ -1558,6 +1805,7 @@ export class GraveTrials implements GameModule {
       const direction = this.tmp.sub(projectile.mesh.position);
       const distance = direction.length();
       if (distance < 0.65) {
+        this.spawnSparks(projectile.mesh.position, projectile.color, 4, 2.6);
         if (target.kind === 'enemy') this.damageEnemy(target, projectile.damage);
         else this.damageMember(target, projectile.damage);
         projectile.mesh.removeFromParent();
@@ -1565,6 +1813,12 @@ export class GraveTrials implements GameModule {
         continue;
       }
       projectile.mesh.position.addScaledVector(direction.normalize(), projectile.speed * dt);
+      // 弹道拖尾：高速飞行时沿途洒下小火花
+      projectile.trailTimer -= dt;
+      if (projectile.trailTimer <= 0) {
+        projectile.trailTimer = 0.05;
+        this.spawnSparks(projectile.mesh.position, projectile.color, 1, 0.5);
+      }
       projectile.life -= dt;
       if (projectile.life <= 0) {
         projectile.mesh.removeFromParent();
@@ -1578,11 +1832,24 @@ export class GraveTrials implements GameModule {
       const effect = this.effects[index];
       effect.life -= dt;
       const progress = 1 - effect.life / effect.maxLife;
-      effect.mesh.scale.setScalar(0.5 + progress * 1.8);
-      effect.mesh.rotation.z += dt * 2;
+      effect.mesh.scale.setScalar(effect.base + progress * effect.growth);
+      effect.mesh.rotation.z += dt * effect.spin;
       if (effect.life <= 0) {
         effect.mesh.removeFromParent();
         this.effects.splice(index, 1);
+      }
+    }
+    for (let index = this.sparks.length - 1; index >= 0; index--) {
+      const spark = this.sparks[index];
+      spark.life -= dt;
+      spark.mesh.position.addScaledVector(spark.velocity, dt);
+      spark.velocity.y -= 7 * dt;
+      spark.velocity.multiplyScalar(1 - 1.6 * dt);
+      const scale = Math.max(0.05, spark.life / spark.maxLife);
+      spark.mesh.scale.setScalar(scale);
+      if (spark.life <= 0) {
+        spark.mesh.removeFromParent();
+        this.sparks.splice(index, 1);
       }
     }
   }
@@ -1622,6 +1889,7 @@ export class GraveTrials implements GameModule {
     if (member.def.range > 3) {
       this.spawnProjectile(member.mesh.position, target, damage, true);
     } else {
+      this.spawnSparks(target.mesh.position, 0xffe9b0, 4, 2.8);
       this.damageEnemy(target, damage);
     }
   }
@@ -1709,6 +1977,7 @@ export class GraveTrials implements GameModule {
           if (enemy.mesh.position.distanceTo(member.mesh.position) <= 7) {
             enemy.tauntTarget = member;
             enemy.tauntTimer = 4;
+            enemy.aggro = true;
           }
         }
         member.shield = 2;
@@ -1765,14 +2034,17 @@ export class GraveTrials implements GameModule {
       attackTimer: Math.random() * 0.8,
       hitFlash: 0,
       alive: true,
-      // 首领与巢穴守卫常驻激活；野生敌人靠近 9 格才追击
-      aggro: isBoss || nest !== null,
+      // 所有敌人开局巡逻，玩家进入警戒半径才追击
+      aggro: false,
       slowTimer: 0,
       tauntTarget: null,
       tauntTimer: 0,
       nest,
       isBoss,
       bobPhase: Math.random() * Math.PI * 2,
+      home: position.clone(),
+      patrolTarget: null,
+      patrolTimer: Math.random() * 2,
     };
     this.enemies.push(enemy);
     if (enemy.isBoss) {
@@ -1832,6 +2104,12 @@ export class GraveTrials implements GameModule {
     this.kills += 1;
     this.gainXp(ENEMIES[enemy.type].xp);
 
+    // 死亡爆裂：专属色冲击环 + 火花
+    const accent = ENEMIES[enemy.type].accent;
+    this.addEffect(enemy.mesh.position, accent, enemy.isBoss ? 2.6 : 1.1);
+    this.spawnSparks(enemy.mesh.position, 0xfff3c8, enemy.isBoss ? 18 : 6, enemy.isBoss ? 6 : 3.4);
+    if (enemy.isBoss) this.shake = Math.max(this.shake, 0.9);
+
     if (enemy.nest) {
       enemy.nest.enemiesAlive = Math.max(0, enemy.nest.enemiesAlive - 1);
       if (enemy.nest.enemiesAlive === 0 && !enemy.nest.cleared) this.clearNest(enemy.nest);
@@ -1849,6 +2127,7 @@ export class GraveTrials implements GameModule {
     const defenseReduction = Math.min(0.35, (member.def.def + member.gearDef + this.progress.level - 1) * 0.015);
     const actual = Math.max(1, Math.round(damage * (1 - shieldReduction - defenseReduction)));
     member.hp -= actual;
+    this.spawnSparks(member.mesh.position, 0xff8a70, 3, 2.2);
     this.shake = Math.max(this.shake, 0.25);
 
     if (member.hp > 0) return;
@@ -1942,23 +2221,62 @@ export class GraveTrials implements GameModule {
         member.maxHp = newMax;
       }
       this.setStatus(`等级提升 Lv.${this.progress.level}`, 2.4);
+      if (this.active?.alive) this.addEffect(this.active.mesh.position, 0xffd76a, 1.5);
     }
     saveProgress(this.progress);
   }
 
-  private addEffect(position: THREE.Vector3, color: number): void {
+  private getEffectMaterial(color: number): THREE.MeshBasicMaterial {
     let material = this.effectMaterials.get(color);
     if (!material) {
-      material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
+      material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 });
       this.effectMaterials.set(color, material);
       this.disposables.push(material);
     }
-    const mesh = new THREE.Mesh(this.effectGeometry, material);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.copy(position);
-    mesh.position.y = 0.12;
-    this.scene.add(mesh);
-    this.effects.push({ mesh, life: 0.45, maxLife: 0.45 });
+    return material;
+  }
+
+  /** 技能/事件主特效：内圈快炸 + 外圈慢散 + 一圈火花。 */
+  private addEffect(position: THREE.Vector3, color: number, scale = 1): void {
+    const material = this.getEffectMaterial(color);
+
+    const inner = new THREE.Mesh(this.effectGeometry, material);
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.copy(position);
+    inner.position.y = 0.12;
+    this.scene.add(inner);
+    this.effects.push({ mesh: inner, life: 0.4, maxLife: 0.4, base: 0.35 * scale, growth: 1.7 * scale, spin: 3.5 });
+
+    const outer = new THREE.Mesh(this.effectGeometry, material);
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.copy(position);
+    outer.position.y = 0.08;
+    this.scene.add(outer);
+    this.effects.push({ mesh: outer, life: 0.62, maxLife: 0.62, base: 0.12 * scale, growth: 2.7 * scale, spin: -5 });
+
+    this.spawnSparks(position, color, Math.round(7 * scale), 3.6 * scale);
+  }
+
+  /** 向四周溅射的小火花，用于命中、弹道拖尾等高频场合。 */
+  private spawnSparks(position: THREE.Vector3, color: number, count: number, speed: number): void {
+    if (this.sparks.length > 150) return;
+    const material = this.getEffectMaterial(color);
+    for (let index = 0; index < count; index++) {
+      const mesh = new THREE.Mesh(this.sparkGeometry, material);
+      mesh.position.copy(position);
+      mesh.position.y += 0.7;
+      const angle = Math.random() * Math.PI * 2;
+      const elevation = Math.random() * 0.9 + 0.15;
+      const power = speed * (0.45 + Math.random() * 0.55);
+      const velocity = new THREE.Vector3(
+        Math.cos(angle) * Math.cos(elevation) * power,
+        Math.sin(elevation) * power * 1.3,
+        Math.sin(angle) * Math.cos(elevation) * power,
+      );
+      const life = 0.28 + Math.random() * 0.3;
+      this.scene.add(mesh);
+      this.sparks.push({ mesh, velocity, life, maxLife: life });
+    }
   }
 
   private finish(victory: boolean): void {
