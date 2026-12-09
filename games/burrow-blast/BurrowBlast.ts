@@ -20,6 +20,7 @@ import { TouchControls } from './Touch';
 import { Hud } from './Hud';
 import { Boss } from './Boss';
 import { Crate } from './Crates';
+import { Drop } from './Drops';
 import { rollUpgrades, UPGRADES } from './Upgrades';
 import { BANK_RATE, DROP_CHANCE, PARTS, WEAPONS, type WeaponKind } from './Rules';
 
@@ -95,8 +96,8 @@ export class BurrowBlast implements GameModule {
   private readonly owned = new Set<string>();
   private pendingUpgrades: ReturnType<typeof rollUpgrades> = [];
   private crateClock = 0;
-  private readonly drops: { mesh: THREE.Mesh; x: number; y: number; kind: WeaponKind; life: number; dead: boolean }[] = [];
-  private readonly dropGeometry = new THREE.BoxGeometry(0.46, 0.46, 0.46);
+  private readonly drops: Drop[] = [];
+  private dropClock = 0;
   private debugAim = false;
 
   constructor(ctx: GameContext) {
@@ -107,7 +108,7 @@ export class BurrowBlast implements GameModule {
     this.ambient = new THREE.HemisphereLight(0xc8d8ff, 0x3a3040, 1.25);
     this.keyLight = new THREE.DirectionalLight(0xffd8a8, 1.9);
     this.keyLight.position.set(12, 18, 16);
-    this.lampLight = new THREE.PointLight(0xffd9a0, 11, 24, 2);
+    this.lampLight = new THREE.PointLight(0xffd9a0, 4.5, 16, 2);
     this.lampLight.position.set(0, 0, 2.4);
     this.scene.add(this.ambient, this.keyLight, this.lampLight);
 
@@ -208,12 +209,18 @@ export class BurrowBlast implements GameModule {
             alive: this.player.alive,
             upgrade: this.hud.upgradeOpen,
             blocks: this.cave.remainingBlocks(),
+            px: +this.player.x.toFixed(1),
+            py: +this.player.y.toFixed(1),
           }),
           clearWave: () => {
             for (const enemy of this.enemies) enemy.dead = true;
             this.waveSpawned = WAVE_QUOTA(this.wave);
           },
           hurt: () => this.player.hurt(1),
+          heal: () => {
+            this.player.hearts = this.player.heartsMax;
+            return this.player.hearts;
+          },
           aim: (on: boolean) => {
             this.debugAim = on;
           },
@@ -462,8 +469,7 @@ export class BurrowBlast implements GameModule {
       crate.dispose();
     }
     for (const crystal of this.crystals) (crystal.mesh.material as THREE.Material).dispose();
-    for (const drop of this.drops) (drop.mesh.material as THREE.Material).dispose();
-    this.dropGeometry.dispose();
+    for (const drop of this.drops) drop.dispose();
     this.crystalGeometry.dispose();
     this.crystalMaterial.dispose();
     this.backdropTexture.dispose();
@@ -503,8 +509,8 @@ export class BurrowBlast implements GameModule {
     this.bullets.reset();
 
     for (const drop of this.drops) {
-      this.scene.remove(drop.mesh);
-      (drop.mesh.material as THREE.Material).dispose();
+      this.scene.remove(drop.group);
+      drop.dispose();
     }
     this.drops.length = 0;
 
@@ -795,33 +801,31 @@ export class BurrowBlast implements GameModule {
   private spawnDrop(x: number, y: number, forced?: WeaponKind): void {
     const pool: WeaponKind[] = ['shotgun', 'nail', 'grenade', 'frost'];
     const kind = forced ?? pool[Math.floor(Math.random() * pool.length)];
-    const mesh = new THREE.Mesh(this.dropGeometry, new THREE.MeshBasicMaterial({ color: WEAPONS[kind].color, toneMapped: false }));
-    mesh.position.set(x, y, 0.6);
-    this.scene.add(mesh);
-    this.drops.push({ mesh, x, y, kind, life: 18, dead: false });
+    const drop = new Drop(x, y, kind);
+    this.scene.add(drop.group);
+    this.drops.push(drop);
   }
 
   private updateDrops(dt: number): void {
+    this.dropClock += dt;
     for (const drop of this.drops) {
       if (drop.dead) continue;
-      drop.life -= dt;
-      drop.mesh.rotation.y += dt * 2;
-      drop.mesh.rotation.x += dt * 1.3;
-      drop.mesh.position.set(drop.x, drop.y + Math.sin(drop.life * 2.4) * 0.12, 0.6);
+      drop.update(dt, this.dropClock);
       if (drop.life <= 0) {
         drop.dead = true;
-        this.scene.remove(drop.mesh);
-        (drop.mesh.material as THREE.Material).dispose();
+        this.scene.remove(drop.group);
+        drop.dispose();
         continue;
       }
-      if (this.player.alive && Math.hypot(this.player.x - drop.x, this.player.y - drop.y) < 1.3) {
+      if (this.player.alive && Math.hypot(this.player.x - drop.x, this.player.y - drop.y) < 1.4) {
         drop.dead = true;
-        this.scene.remove(drop.mesh);
-        (drop.mesh.material as THREE.Material).dispose();
+        this.scene.remove(drop.group);
+        drop.dispose();
         this.player.equip(drop.kind);
         this.sfx.play('pick');
         this.hud.toast(`拾取：${WEAPONS[drop.kind].name}`);
         this.hud.setWeapon(WEAPONS[drop.kind].name, this.player.ammo);
+        this.fx.burst(drop.x, drop.y, 8, WEAPONS[drop.kind].color, 7, 0.35, 0.12, 5);
       }
     }
     for (let i = this.drops.length - 1; i >= 0; i -= 1) {

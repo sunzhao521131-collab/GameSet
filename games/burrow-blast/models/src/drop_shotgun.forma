@@ -1,0 +1,23 @@
+# 掉落-燧发霰弹：双管 + 木质枪托 + 金属箍
+# Forma 坐标：Z 朝上、枪口朝 +Y、原点在枪身中心
+
+WOOD = (0.74, 0.48, 0.22)
+WOOD_D = (0.58, 0.34, 0.16)
+STEEL = (0.86, 0.9, 0.96)
+GOLD = (1.0, 0.76, 0.32)
+
+barrel_hi = cyl(0.052, 0.46, segs=10) | rot(90,0,0) | mat("steel", color=STEEL, metallic=0.9, roughness=0.18) | move(0.055, 0.16, 0.1)
+
+barrel_lo = cyl(0.052, 0.46, segs=10) | rot(90,0,0) | mat("steel", color=STEEL, metallic=0.9, roughness=0.18) | move(-0.055, 0.16, 0.1)
+
+receiver = box(0.19, 0.24, 0.19) | bevel(all, 0.04, segs=1) | mat("steel", color=STEEL, metallic=0.85, roughness=0.25) | move(0, -0.1, 0.06)
+
+band = cyl(0.11, 0.06, segs=12) | rot(90,0,0) | mat("gold", color=GOLD, metallic=0.8, roughness=0.25) | move(0, 0.34, 0.1)
+
+stock = box(0.16, 0.34, 0.2) | bevel(all, 0.06, segs=1) | mat("wood", color=WOOD, roughness=0.7) | move(0, -0.38, 0.0)
+
+grip = box(0.11, 0.13, 0.2) | bevel(all, 0.04, segs=1) | mat("wood_dark", color=WOOD_D, roughness=0.75) | move(0, -0.2, -0.08)
+
+trigger = box(0.04, 0.05, 0.1) | mat("gold", color=GOLD, metallic=0.8, roughness=0.3) | move(0, -0.16, -0.12)
+
+sight = box(0.04, 0.1, 0.05) | mat("gold", color=GOLD, metallic=0.8, roughness=0.3) | move(0, 0.3, 0.2)

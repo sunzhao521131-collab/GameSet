@@ -66,6 +66,11 @@ export class Enemy {
   /** 模型容器：负责左右翻转（蠕虫负责对齐速度方向） */
   private readonly modelPivot = new THREE.Group();
   private modelMaterials: THREE.MeshStandardMaterial[] = [];
+  /** 卡住自愈：离玩家越来越远（或在原地打转）就短暂穿墙脱困 */
+  private lastDist = Number.POSITIVE_INFINITY;
+  private sampleClock = 0;
+  private phaseTimer = 0;
+  private ghostOn = false;
 
 
   constructor(kind: EnemyKind, x: number, y: number, layer: number) {
@@ -133,6 +138,7 @@ export class Enemy {
     this.group.add(this.fallback, this.modelPivot);
     this.group.position.set(x, y, 0.9);
     this.group.scale.setScalar(0.25);
+    this.lastDist = Number.POSITIVE_INFINITY;
     this.loadModel();
   }
 
@@ -200,6 +206,7 @@ export class Enemy {
       return;
     }
     this.group.scale.setScalar(1);
+    this.tickStuck(dt, world.cave, world.player.x, world.player.y);
     if (this.slowTimer > 0) this.bodyMaterial.emissive = new THREE.Color(0x5ec8ff);
     if (this.hitFlash > 0) {
       this.hitFlash -= dt;
@@ -223,7 +230,7 @@ export class Enemy {
         const wobble = Math.sin(this.timer * 3 + this.phase) * 0.9;
         this.vx += ((dx / dist) * this.speed * slowScale - this.vx) * Math.min(1, dt * 2.4);
         this.vy += ((dy / dist) * this.speed * slowScale + wobble - this.vy) * Math.min(1, dt * 2.4);
-        this.fly(dt, world.cave, true);
+        this.fly(dt, world.cave, true, px, py);
         break;
       }
       case 'grub': {
@@ -276,7 +283,7 @@ export class Enemy {
         const slow = Math.min(1, dt * 1.6);
         this.vx += ((dx / dist) * this.speed * slowScale * away - this.vx) * slow;
         this.vy += ((dy / dist) * this.speed * slowScale * away + Math.sin(this.timer * 1.8) * 0.6 - this.vy) * slow;
-        this.fly(dt, world.cave, false);
+        this.fly(dt, world.cave, false, px, py);
         if (this.timer > 1.4 && dist < 18) {
           this.timer = 0;
           world.spawnEnemyBullet(this.x, this.y, dx / dist, dy / dist, 9);
@@ -330,23 +337,97 @@ export class Enemy {
     }
   }
 
-  /** 会跟岩块碰撞的飞行：撞墙就沿墙滑 */
-  private fly(dt: number, cave: Cave, bounce: boolean): void {
+  /**
+   * 会跟岩块碰撞的飞行：正前方被挡就按 ±30°/±60°/±90° 绕行，
+   * 实在被围住（phaseTimer > 0）就短暂穿岩，绝不会贴着墙原地打转。
+   */
+  private fly(dt: number, cave: Cave, bounce: boolean, targetX: number, targetY: number): void {
+    const r = this.radius * 0.8;
+    const ax = this.x + this.vx * 0.35;
+    const ay = this.y + this.vy * 0.35;
+    if (cave.boxHits(ax, ay, r, r)) {
+      const speed = Math.hypot(this.vx, this.vy);
+      if (speed > 0.05) {
+        const angleTo = Math.atan2(targetY - this.y, targetX - this.x);
+        for (const off of [0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.1, -2.1]) {
+          const a = angleTo + off;
+          if (!cave.boxHits(this.x + Math.cos(a) * 1.0, this.y + Math.sin(a) * 1.0, r, r)) {
+            this.vx = Math.cos(a) * speed;
+            this.vy = Math.sin(a) * speed;
+            break;
+          }
+        }
+      }
+    }
+
+    if (this.phaseTimer > 0) {
+      // 脱困：直接穿过岩块，保持在世界范围内
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      this.clampToWorld(cave);
+      return;
+    }
+
     const nx = this.x + this.vx * dt;
-    if (!cave.boxHits(nx, this.y, this.radius * 0.8, this.radius * 0.8)) this.x = nx;
+    if (!cave.boxHits(nx, this.y, r, r)) this.x = nx;
     else if (bounce) {
       this.vx *= -0.6;
       this.x += Math.sign(this.vx) * 0.05;
     } else this.vx *= -0.2;
     const ny = this.y + this.vy * dt;
-    if (!cave.boxHits(this.x, ny, this.radius * 0.8, this.radius * 0.8)) this.y = ny;
+    if (!cave.boxHits(this.x, ny, r, r)) this.y = ny;
     else {
       this.vy *= bounce ? -0.55 : -0.2;
     }
   }
 
+  private clampToWorld(cave: Cave): void {
+    this.x = Math.max(2.5, Math.min(cave.width - 2.5, this.x));
+    this.y = Math.max(2.5, Math.min(cave.height - 2.5, this.y));
+  }
+
+  /**
+   * 卡住自愈：每 0.9 秒看一次「和玩家的距离有没有缩短」。
+   * 没缩短就进入 1.2 秒穿岩状态——近战怪（岩壳虫）在坑里原地跳也能脱身。
+   */
+  private tickStuck(dt: number, cave: Cave, px: number, py: number): void {
+    if (this.kind === 'turret' || this.kind === 'worm') return;
+    if (this.wake > 0) return;
+    if (this.phaseTimer > 0) this.phaseTimer -= dt;
+    this.sampleClock += dt;
+    if (this.sampleClock >= 0.9) {
+      this.sampleClock = 0;
+      const dist = Math.hypot(px - this.x, py - this.y);
+      // 离玩家还远、而且这 0.9 秒没靠近，就当卡住了
+      if (dist > 2.6 && this.lastDist - dist < 0.3 && this.phaseTimer <= 0) this.phaseTimer = 1.2;
+      this.lastDist = dist;
+    }
+    const ghost = this.phaseTimer > 0;
+    if (ghost !== this.ghostOn) this.setGhost(ghost);
+    void cave;
+  }
+
+  private setGhost(on: boolean): void {
+    this.ghostOn = on;
+    for (const material of this.modelMaterials) {
+      material.transparent = on;
+      material.opacity = on ? 0.45 : 1;
+      material.needsUpdate = true;
+    }
+    this.bodyMaterial.transparent = on;
+    this.bodyMaterial.opacity = on ? 0.45 : 1;
+    this.bodyMaterial.needsUpdate = true;
+  }
+
   /** 地面行走：返回是否被墙挡住 */
   private walk(dt: number, cave: Cave): boolean {
+    if (this.phaseTimer > 0) {
+      // 脱困：岩壳虫钻进岩块、贴着岩壁往上爬，从另一侧出来
+      this.x += this.vx * dt;
+      this.y += Math.max(this.vy, 2.6) * dt;
+      this.clampToWorld(cave);
+      return false;
+    }
     let blocked = false;
     const nx = this.x + this.vx * dt;
     if (!cave.boxHits(nx, this.y, this.radius * 0.8, this.radius * 0.8)) this.x = nx;

@@ -1,0 +1,21 @@
+# 掉落-穿岩钉：钉盘 + 超长钢钉 + 握把
+# Forma 坐标：Z 朝上、钉子朝 +Y、原点在枪身中心
+
+METAL = (0.74, 0.78, 0.86)
+METAL_D = (0.48, 0.52, 0.6)
+STEEL = (0.9, 0.93, 0.98)
+GOLD = (1.0, 0.76, 0.32)
+
+body = box(0.22, 0.3, 0.22) | bevel(all, 0.05, segs=1) | mat("metal", color=METAL, metallic=0.8, roughness=0.3) | move(0, -0.06, 0)
+
+drum = cyl(0.15, 0.14, segs=12) | rot(0,0,90) | mat("metal_dark", color=METAL_D, metallic=0.7, roughness=0.35) | move(0, -0.06, 0)
+
+ring = cyl(0.06, 0.05, segs=10) | rot(90,0,0) | mat("gold", color=GOLD, metallic=0.85, roughness=0.25) | move(0, 0.16, 0)
+
+nail = cone(0.05, 0.004, 0.62) | rot(270,0,0) | mat("steel", color=STEEL, metallic=0.95, roughness=0.12) | move(0, 0.44, 0)
+
+nail_cap = cyl(0.07, 0.05, segs=10) | rot(90,0,0) | mat("gold", color=GOLD, metallic=0.85, roughness=0.25) | move(0, 0.9, 0)
+
+handle = box(0.1, 0.12, 0.24) | bevel(all, 0.03, segs=1) | mat("metal_dark", color=METAL_D, metallic=0.7, roughness=0.4) | move(0, -0.24, -0.04)
+
+sight = box(0.03, 0.08, 0.05) | mat("gold", color=GOLD, metallic=0.8, roughness=0.3) | move(0, 0.1, 0.14)

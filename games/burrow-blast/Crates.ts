@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cloneModel, collectMaterials, loadModel } from './ModelLoader';
+import { glowTexture } from './Glow';
 
 const CRATE_HP = 90;
 const CRATE_RADIUS = 0.7;
@@ -25,26 +26,6 @@ function buildFallback(): THREE.Group {
   core.position.z = 0.48;
   group.add(core);
   return group;
-}
-
-/** 光晕贴图：一圈径向渐变，补给箱在暗洞里也能被一眼看到 */
-function glowTexture(): THREE.Texture {
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    gradient.addColorStop(0, 'rgba(180, 255, 255, 0.95)');
-    gradient.addColorStop(0.45, 'rgba(90, 220, 255, 0.35)');
-    gradient.addColorStop(1, 'rgba(60, 180, 255, 0)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
 }
 
 /** 漂浮补给箱：能被射爆，打碎后掉强力武器 */

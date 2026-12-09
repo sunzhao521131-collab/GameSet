@@ -1,0 +1,25 @@
+# 掉落-冻结射线：冷凝罐 + 喇叭口 + 冰晶散热片
+# Forma 坐标：Z 朝上、喷口朝 +Y、原点在枪身中心
+
+ICE = (0.55, 0.86, 1.0)
+ICE_D = (0.3, 0.6, 0.82)
+STEEL = (0.88, 0.92, 0.98)
+GLOW = (0.72, 0.95, 1.0)
+
+tank = cyl(0.15, 0.44, segs=12) | mat("ice", color=ICE, roughness=0.22) | move(0, -0.06, 0)
+
+tank_cap = sphere(0.15) | scale(1.0, 0.6, 1.0) | mat("steel", color=STEEL, metallic=0.9, roughness=0.2) | move(0, -0.06, 0.22)
+
+nozzle = cone(0.13, 0.06, 0.34) | rot(270,0,0) | mat("steel", color=STEEL, metallic=0.9, roughness=0.18) | move(0, 0.34, 0.06)
+
+nozzle_lip = cyl(0.14, 0.05, segs=12) | rot(270,0,0) | mat("ice_dark", color=ICE_D, roughness=0.25) | move(0, 0.5, 0.06)
+
+core = sphere(0.07) | mat("glow", color=GLOW, roughness=0.08) | move(0, 0.52, 0.06)
+
+fin_a = box(0.04, 0.2, 0.14) | bevel(all, 0.02, segs=1) | mat("ice", color=ICE, roughness=0.25) | move(0.15, -0.2, 0.02)
+
+fin_b = box(0.04, 0.2, 0.14) | bevel(all, 0.02, segs=1) | mat("ice", color=ICE, roughness=0.25) | move(-0.15, -0.2, 0.02)
+
+fin_top = box(0.14, 0.2, 0.04) | bevel(all, 0.02, segs=1) | mat("ice", color=ICE, roughness=0.25) | move(0, -0.2, 0.16)
+
+grip = box(0.09, 0.12, 0.2) | bevel(all, 0.03, segs=1) | mat("ice_dark", color=ICE_D, roughness=0.3) | move(0, -0.3, -0.06)
