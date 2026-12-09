@@ -65,6 +65,8 @@ export class Enemy {
   private readonly fallback = new THREE.Group();
   /** 模型容器：负责左右翻转（蠕虫负责对齐速度方向） */
   private readonly modelPivot = new THREE.Group();
+  /** 动作容器（世界对齐，不跟翻转）：起伏、侧倾、压扁这些程序化小动作 */
+  private readonly tilt = new THREE.Group();
   private modelMaterials: THREE.MeshStandardMaterial[] = [];
   /** 卡住自愈：离玩家越来越远（或在原地打转）就短暂穿墙脱困 */
   private lastDist = Number.POSITIVE_INFINITY;
@@ -135,7 +137,8 @@ export class Enemy {
       }
     }
 
-    this.group.add(this.fallback, this.modelPivot);
+    this.tilt.add(this.fallback, this.modelPivot);
+    this.group.add(this.tilt);
     this.group.position.set(x, y, 0.9);
     this.group.scale.setScalar(0.25);
     this.lastDist = Number.POSITIVE_INFINITY;
@@ -188,15 +191,6 @@ export class Enemy {
   update(dt: number, world: EnemyWorld): void {
     if (this.dead) return;
     this.timer += dt;
-    if (this.wake > 0) {
-      this.wake -= dt;
-      const grow = 0.25 + (1 - Math.max(0, this.wake) / 1.0) * 0.75;
-      this.group.scale.setScalar(grow);
-      this.body.rotation.y += dt * 6;
-      this.group.position.set(this.x, this.y, 0.9);
-      return;
-    }
-    this.group.scale.setScalar(1);
     if (this.wake > 0) {
       this.wake -= dt;
       const grow = 0.25 + (1 - Math.max(0, this.wake) / 1.0) * 0.75;
@@ -292,9 +286,13 @@ export class Enemy {
       }
     }
 
+    // 陷进岩块就弹回最近空腔：否则边缘的怪子弹永远够不着
+    if (this.kind !== 'worm' && this.phaseTimer <= 0) this.unstick(world.cave);
+
     this.group.position.set(this.x, this.y, 0.9);
     this.body.rotation.x = Math.sin(this.timer * 4 + this.phase) * 0.2;
-    this.updateModel(world);
+    this.updateModel(dt, world);
+    this.animate();
 
     // 接触伤害
     const hitDist = this.radius + 0.42;
@@ -305,16 +303,92 @@ export class Enemy {
     }
   }
 
-  /** 模型朝向：普通敌人左右翻转面向玩家，蠕虫对齐游动方向 */
-  private updateModel(world: EnemyWorld): void {
+  /** 模型朝向：普通敌人平滑转身面向玩家，蠕虫对齐游动方向 */
+  private updateModel(dt: number, world: EnemyWorld): void {
     if (this.modelMaterials.length === 0) return;
     if (this.kind === 'worm') {
       // 蠕虫模型额外转 90°，让 group.rotation.z（已有的速度朝向）继续生效
       this.modelPivot.rotation.y = 0;
       this.modelPivot.rotation.z = Math.PI / 2;
-    } else {
-      this.modelPivot.rotation.z = 0;
-      this.modelPivot.rotation.y = world.player.x >= this.x ? 0 : Math.PI;
+      return;
+    }
+    // 平滑转身：不再瞬间 180° 掉头，而是快速转过去，动作更自然
+    const want = world.player.x >= this.x ? 0 : Math.PI;
+    let diff = want - this.modelPivot.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.modelPivot.rotation.y += diff * Math.min(1, dt * 14);
+  }
+
+  /**
+   * 程序化动作：模型是整块 GLB，动不了骨骼，
+   * 就在外层 pivot 上做起伏、侧倾、压扁回弹，让怪看起来是「活」的。
+   */
+  private animate(): void {
+    const t = this.timer + this.phase;
+    const p = this.tilt;
+    let bob = 0;
+    let bank = 0;
+    let sway = 0;
+    let squash = 1;
+    switch (this.kind) {
+      case 'bat': {
+        // 高频扑翼：上下颠 + 左右滚转 + 朝横移方向压低身体
+        bob = Math.sin(t * 9) * 0.08;
+        sway = Math.sin(t * 9 + 0.7) * 0.16;
+        bank = THREE.MathUtils.clamp(this.vx * 0.045, -0.32, 0.32);
+        break;
+      }
+      case 'grub': {
+        // 蠕动爬行：身体一压一伸
+        squash = 1 + Math.sin(t * 6.5) * 0.08;
+        sway = Math.sin(t * 6.5) * 0.05;
+        break;
+      }
+      case 'worm': {
+        // 游动摆动
+        sway = Math.sin(t * 8) * 0.2;
+        break;
+      }
+      case 'spitter': {
+        // 悬停漂浮：慢频上下 + 轻微摇晃
+        bob = Math.sin(t * 2.4) * 0.07;
+        sway = Math.sin(t * 1.9) * 0.07;
+        bank = THREE.MathUtils.clamp(this.vx * 0.03, -0.2, 0.2);
+        break;
+      }
+      case 'turret': {
+        // 呼吸式起伏
+        squash = 1 + Math.sin(t * 2.1) * 0.04;
+        break;
+      }
+    }
+    p.position.y = bob;
+    p.rotation.z = bank;
+    p.rotation.x = sway;
+    const wide = 1 / Math.sqrt(squash);
+    p.scale.set(wide, squash, 1);
+  }
+
+  /** 边缘卡死修复：身体陷进岩块（子弹会被岩壁挡住够不着）就弹回最近的空腔 */
+  private unstick(cave: Cave): void {
+    const r = this.radius * 0.6;
+    if (!cave.boxHits(this.x, this.y, r, r)) return;
+    for (let ring = 1; ring <= 8; ring += 1) {
+      const steps = 4 + ring * 4;
+      for (let i = 0; i < steps; i += 1) {
+        const a = (i / steps) * Math.PI * 2;
+        const nx = this.x + Math.cos(a) * ring * 0.45;
+        const ny = this.y + Math.sin(a) * ring * 0.45;
+        if (nx < 1.5 || ny < 1.5 || nx > cave.width - 1.5 || ny > cave.height - 1.5) continue;
+        if (!cave.boxHits(nx, ny, r, r)) {
+          this.x = nx;
+          this.y = ny;
+          this.vx *= 0.25;
+          this.vy *= 0.25;
+          return;
+        }
+      }
     }
   }
 
@@ -395,11 +469,11 @@ export class Enemy {
     if (this.wake > 0) return;
     if (this.phaseTimer > 0) this.phaseTimer -= dt;
     this.sampleClock += dt;
-    if (this.sampleClock >= 0.9) {
+    if (this.sampleClock >= 0.7) {
       this.sampleClock = 0;
       const dist = Math.hypot(px - this.x, py - this.y);
-      // 离玩家还远、而且这 0.9 秒没靠近，就当卡住了
-      if (dist > 2.6 && this.lastDist - dist < 0.3 && this.phaseTimer <= 0) this.phaseTimer = 1.2;
+      // 离玩家还远、而且这 0.7 秒没怎么靠近，就当卡住了
+      if (dist > 2.2 && this.lastDist - dist < 0.18 && this.phaseTimer <= 0) this.phaseTimer = 1.2;
       this.lastDist = dist;
     }
     const ghost = this.phaseTimer > 0;

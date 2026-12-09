@@ -22,6 +22,7 @@ interface Bullet {
   color: number;
   root: THREE.Group;
   core: THREE.Mesh;
+  trail: THREE.Mesh;
   glow: THREE.Sprite;
 }
 
@@ -50,32 +51,48 @@ const PLAYER_COLOR = 0x7ff2ff;
 const ENEMY_COLOR = 0xff7a6a;
 
 /**
- * 子弹池：每颗子弹 = 一条拉长的发光弹体 + 一团贴脸光晕（Sprite 永远面向相机）。
+ * 子弹池：每颗子弹 = 胶囊弹体（内芯白热）+ 后拖光带 + 一团圆形光晕。
  * 颜色按武器区分，形状按 stretch 区分（矿枪短、钉枪长、榴弹圆、冰霜细）。
  */
 export class Bullets {
   readonly group = new THREE.Group();
   private readonly pool: Bullet[] = [];
-  private readonly dartGeometry = new THREE.ConeGeometry(1, 2, 8); // 尖端朝 +Y
+  private readonly capsuleGeometry = new THREE.CapsuleGeometry(1, 1.6, 4, 10); // 轴向 +Y
   private readonly orbGeometry = new THREE.SphereGeometry(1, 10, 8);
+  private readonly trailGeometry = new THREE.PlaneGeometry(1, 1);
+  private readonly hotMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    toneMapped: false,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  });
   private readonly glowMap = glowTexture();
   private readonly coreMaterials = new Map<number, THREE.MeshBasicMaterial>();
+  private readonly trailMaterials = new Map<number, THREE.MeshBasicMaterial>();
   private readonly glowMaterials = new Map<number, THREE.SpriteMaterial>();
 
   constructor(size = 140) {
     for (let i = 0; i < size; i += 1) {
       const root = new THREE.Group();
-      const core = new THREE.Mesh(this.dartGeometry, this.coreMaterial(PLAYER_COLOR));
+      const core = new THREE.Mesh(this.capsuleGeometry, this.coreMaterial(PLAYER_COLOR));
       core.frustumCulled = false;
+      // 白热内芯：继承弹体拉伸，能量弹中间发白、边缘带武器色
+      const hot = new THREE.Mesh(this.orbGeometry, this.hotMaterial);
+      hot.scale.setScalar(0.55);
+      core.add(hot);
+      const trail = new THREE.Mesh(this.trailGeometry, this.trailMaterial(PLAYER_COLOR));
+      trail.frustumCulled = false;
       const glow = new THREE.Sprite(this.glowMaterial(PLAYER_COLOR));
       glow.scale.set(1.4, 0.7, 1);
-      root.add(core, glow);
+      root.add(core, trail, glow);
       root.visible = false;
       this.group.add(root);
       this.pool.push({
         active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, dmg: 0, radius: 0.14,
         friendly: true, pierce: 0, explode: 0, slow: 0, flat: false, color: PLAYER_COLOR,
-        root, core, glow,
+        root, core, trail, glow,
       });
     }
   }
@@ -89,8 +106,26 @@ export class Bullets {
         blending: THREE.AdditiveBlending,
         transparent: true,
         opacity: 0.95,
+        depthWrite: false,
       });
       this.coreMaterials.set(color, material);
+    }
+    return material;
+  }
+
+  private trailMaterial(color: number): THREE.MeshBasicMaterial {
+    let material = this.trailMaterials.get(color);
+    if (!material) {
+      material = new THREE.MeshBasicMaterial({
+        map: this.glowMap,
+        color,
+        toneMapped: false,
+        blending: THREE.AdditiveBlending,
+        transparent: true,
+        opacity: 0.4,
+        depthWrite: false,
+      });
+      this.trailMaterials.set(color, material);
     }
     return material;
   }
@@ -157,18 +192,32 @@ export class Bullets {
     const visual = Math.min(radius, 0.16);
     const halo = Math.min(0.42, visual * 2.6);
     const orb = stretch <= 1.3;
-    bullet.core.geometry = orb ? this.orbGeometry : this.dartGeometry;
+    bullet.core.geometry = orb ? this.orbGeometry : this.capsuleGeometry;
+    const inv = 1 / (Math.hypot(dx, dy) || 1);
+    const dirX = dx * inv;
+    const dirY = dy * inv;
     if (flat) {
       bullet.core.scale.set(radius * 3.2, radius * 0.85, radius * 0.85);
       bullet.core.rotation.z = 0;
-    } else if (orb) {
-      // 圆弹（榴弹）：一颗发光的球
-      bullet.core.scale.setScalar(visual * 1.5);
-      bullet.core.rotation.z = 0;
+      bullet.trail.visible = false;
     } else {
-      // 锥形弹体：尖端朝速度方向，stretch 越大越长
-      bullet.core.scale.set(visual * 0.5, visual * stretch * 1.3, visual * 0.5);
-      bullet.core.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
+      const angle = Math.atan2(dy, dx) - Math.PI / 2;
+      if (orb) {
+        // 圆弹（榴弹）：一颗中间发白的发光球
+        bullet.core.scale.setScalar(visual * 1.5);
+        bullet.core.rotation.z = 0;
+      } else {
+        // 胶囊弹体（几何总高 3.6）：顺着速度方向拉长，总长 ≈ visual*stretch*1.2
+        bullet.core.scale.set(visual * 0.5, visual * stretch * 0.34, visual * 0.5);
+        bullet.core.rotation.z = angle;
+      }
+      // 拖尾：贴在弹体后方的一条渐隐光带
+      const len = orb ? visual * 3.2 : visual * stretch * 2.4;
+      bullet.trail.visible = true;
+      bullet.trail.rotation.z = angle;
+      bullet.trail.scale.set(visual * 2.0, len, 1);
+      const back = len * 0.5 + visual * 0.7;
+      bullet.trail.position.set(-dirX * back, -dirY * back, -0.02);
     }
     bullet.glow.scale.set(halo, halo, 1);
   }
@@ -276,10 +325,13 @@ export class Bullets {
   }
 
   dispose(): void {
-    this.dartGeometry.dispose();
+    this.capsuleGeometry.dispose();
     this.orbGeometry.dispose();
+    this.trailGeometry.dispose();
+    this.hotMaterial.dispose();
     this.glowMap.dispose();
     for (const material of this.coreMaterials.values()) material.dispose();
+    for (const material of this.trailMaterials.values()) material.dispose();
     for (const material of this.glowMaterials.values()) material.dispose();
     this.group.clear();
   }
