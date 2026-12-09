@@ -17,11 +17,32 @@
 }
 
 /* ---------- 伤害数字 ---------- */
-
 .wt-numbers {
   position: absolute;
   inset: 0;
   overflow: hidden;
+}
+
+/* 全屏闪光（BOSS 死亡 / 过关 / 漏怪） */
+.wt-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: #fff;
+}
+
+.wt-flash.is-on {
+  animation: wt-flash 0.45s ease-out;
+}
+
+@keyframes wt-flash {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .wt-dmg {

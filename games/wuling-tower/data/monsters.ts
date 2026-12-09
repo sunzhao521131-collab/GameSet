@@ -65,7 +65,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     name: '潮涌虫',
     behavior: 'swarm',
     hp: 8,
-    speed: 1.8,
+    speed: 1.6,
     xp: 3,
     lineDamage: 5,
     size: 0.46,
@@ -186,7 +186,8 @@ export const CHAPTERS: readonly ChapterDef[] = [
     fog: 0x16241a,
     accent: 0x4a7a3c,
     hpFactor: 1.0,
-    pool: ['rusher', 'vinery', 'swarm', 'bomber'],
+    // 第一章只出轻装怪：藤甲兵（护甲）放到第二章再上，保证第一关能通关
+    pool: ['rusher', 'rusher', 'rusher', 'swarm', 'swarm', 'bomber'],
   },
   {
     index: 2,
@@ -195,7 +196,7 @@ export const CHAPTERS: readonly ChapterDef[] = [
     fog: 0x3a4a5c,
     accent: 0x8aa8c0,
     hpFactor: 2.2,
-    pool: ['rusher', 'swarm', 'flyer', 'caster', 'bomber'],
+    pool: ['rusher', 'rusher', 'vinery', 'swarm', 'flyer', 'caster', 'bomber'],
   },
   {
     index: 3,
@@ -228,18 +229,19 @@ export function bossForLevel(level: number): MonsterDef {
   return MONSTERS.bossMagma;
 }
 
-/** 怪物 HP：基础 × 章节系数 × 关卡系数 × 波次成长 */
+/** 怪物 HP：普通怪 = 基础 × 章节系数 × 关卡系数 × 波次成长；BOSS 不吃波次成长（否则末波必崩） */
 export function monsterHp(def: MonsterDef, level: number, wave: number, elite: boolean): number {
   const chapter = chapterForLevel(level);
   const levelFactor = 1 + 0.12 * (level - 1);
-  const waveFactor = Math.pow(1.18, wave - 1);
-  const bossFactor = def.boss ? Math.max(1, 1 + 0.35 * (level - 1)) : 1;
-  const base = def.hp * chapter.hpFactor * levelFactor * waveFactor * bossFactor;
+  const waveFactor = Math.pow(1.07, wave - 1);
+  const base = def.boss
+    ? def.hp * chapter.hpFactor * levelFactor * 2.2
+    : def.hp * chapter.hpFactor * levelFactor * waveFactor;
   return Math.round(base * (elite ? ELITE.hpMul : 1));
 }
 
-/** 每波怪数：12 + 波次 × 4 + 连续推关序号 × 3；前 3 波只上 80%，保证起手顺畅 */
+/** 每波怪数：12 + 波次 × 4 + 连续推关序号 × 3（上限 60，保持密集但不压垮性能）；前 3 波 ×0.8 */
 export function waveMonsterCount(level: number, wave: number): number {
-  const base = 12 + wave * 4 + (level - 1) * 3;
+  const base = Math.min(44, 12 + wave * 4 + (level - 1) * 3);
   return wave <= 3 ? Math.round(base * 0.8) : base;
 }

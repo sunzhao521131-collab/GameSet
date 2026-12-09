@@ -417,7 +417,7 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
   const base = new THREE.Color(def.color);
   const main = base.getHex();
   const dark = base.clone().multiplyScalar(0.55).getHex();
-  const light = base.clone().lerp(new THREE.Color(0xffffff), 0.35).getHex();
+  const light = base.clone().lerp(new THREE.Color(0xffffff), 0.18).getHex();
   const parts: Part[] = [];
 
   switch (def.behavior) {

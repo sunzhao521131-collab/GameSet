@@ -170,7 +170,7 @@ export const HEROES: readonly HeroDef[] = [
     role: '溅射输出',
     color: 0xff7a3c,
     weapon: '火球，命中小范围溅射',
-    base: { dmg: 18, interval: 1 / 1.2, range: 7.2 },
+    base: { dmg: 22, interval: 1 / 1.2, range: 7.2 },
     skills: [
       { name: '火舌蔓延', tag: '引燃', max: 5, add: { splash: 0.18 }, text: '溅射范围 +0.18 格' },
       { name: '灼烧印记', tag: '引燃', max: 5, add: { burn: 0.25 }, text: '命中附加灼烧（每级灼烧伤害提升）' },
@@ -193,7 +193,7 @@ export const HEROES: readonly HeroDef[] = [
     role: '单体爆发',
     color: 0xffd94a,
     weapon: '雷矢，高单体，优先血量最高',
-    base: { dmg: 44, interval: 1 / 0.6, range: 9.0 },
+    base: { dmg: 52, interval: 1 / 0.6, range: 9.0 },
     skills: [
       { name: '连击', tag: '连击', max: 3, add: { hits: 1 }, text: '每次攻击追加一击' },
       { name: '破军', tag: '连击', max: 5, add: { elite: 0.25 }, text: '对精英与 BOSS 伤害 +25%' },
@@ -225,7 +225,7 @@ export const HEROES: readonly HeroDef[] = [
     role: '控制',
     color: 0x7cc8ff,
     weapon: '冰锥，命中减速 40% / 1.5 秒',
-    base: { dmg: 12, interval: 1 / 0.9, range: 6.8 },
+    base: { dmg: 15, interval: 1 / 0.9, range: 6.8 },
     skills: [
       { name: '凝霜', tag: '凝霜', max: 5, add: { slow: 0.06 }, text: '减速幅度 +6%' },
       { name: '严寒', tag: '凝霜', max: 4, add: { slowDur: 0.4 }, text: '减速持续 +0.4 秒' },
@@ -241,7 +241,7 @@ export const HEROES: readonly HeroDef[] = [
     role: '控制',
     color: 0xc79bff,
     weapon: '光弹，10% 眩晕 0.8 秒',
-    base: { dmg: 15, interval: 1.0, range: 7.4 },
+    base: { dmg: 18, interval: 1.0, range: 7.4 },
     skills: [
       { name: '圣光震荡', tag: '圣辉', max: 5, add: { stun: 0.05 }, text: '眩晕概率 +5%' },
       { name: '长明', tag: '圣辉', max: 3, add: { stunDur: 0.3 }, text: '眩晕持续 +0.3 秒' },
@@ -257,7 +257,7 @@ export const HEROES: readonly HeroDef[] = [
     role: 'AOE 重炮',
     color: 0xff9d5c,
     weapon: '迫击弹，低攻速高伤 AOE',
-    base: { dmg: 66, interval: 1 / 0.35, range: 8.6 },
+    base: { dmg: 80, interval: 1 / 0.35, range: 8.6 },
     skills: [
       { name: '重装药膛', tag: '轰天', max: 5, add: { dmg: 11.25 }, text: '伤害 +25%' },
       { name: '扩容弹坑', tag: '轰天', max: 5, add: { aoe: 0.2 }, text: '爆炸范围 +0.2 格' },
@@ -280,7 +280,7 @@ export const HEROES: readonly HeroDef[] = [
     role: '持续毒伤',
     color: 0x9be05a,
     weapon: '毒刺，叠毒（每层 10% 攻击 / 秒，最多 5 层）',
-    base: { dmg: 13, interval: 1 / 0.8, range: 7.2 },
+    base: { dmg: 16, interval: 1 / 0.8, range: 7.2 },
     skills: [
       { name: '浓缩毒液', tag: '蚀毒', max: 5, add: { poisonDmg: 0.02 }, text: '每层毒伤 +2% 攻击 / 秒' },
       {
@@ -303,7 +303,7 @@ export const HEROES: readonly HeroDef[] = [
     role: '连锁',
     color: 0x66e6d0,
     weapon: '电球，弹射 3 目标（每跳 60% 伤害）',
-    base: { dmg: 21, interval: 1 / 0.9, range: 7.8 },
+    base: { dmg: 26, interval: 1 / 0.9, range: 7.8 },
     skills: [
       { name: '雷链延伸', tag: '雷暴', max: 3, add: { chain: 1 }, text: '弹射目标 +1' },
       { name: '导电', tag: '雷暴', max: 5, add: { bounce: 0.06 }, text: '每跳伤害衰减降低 6%' },

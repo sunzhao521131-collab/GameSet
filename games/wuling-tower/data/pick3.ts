@@ -14,6 +14,8 @@ export interface PickCard {
   readonly from: number;
   readonly to: number;
   readonly talent: boolean;
+  /** 该英雄当前技能总等级（供「补强落后英雄」策略用） */
+  readonly heroLevels: number;
 }
 
 interface PickContext {
@@ -29,10 +31,11 @@ function isAvailable(levels: Map<SkillDef, number>, skill: SkillDef): boolean {
   return levelOf(levels, skill) < skill.max;
 }
 
-/** 生成 3 张不重复卡片；天赋技能（质变）天然是天赋卡，出现权重更高 */
+/** 生成 3 张不重复卡片；天赋技能（质变）天然是天赋卡，出现权重更高；落后英雄更容易上榜 */
 export function rollCards(ctx: PickContext): PickCard[] {
   const candidates: PickCard[] = [];
   for (const { hero, levels } of ctx.entries) {
+    const heroLevels = [...levels.values()].reduce((sum, level) => sum + level, 0);
     for (const skill of hero.skills) {
       if (!isAvailable(levels, skill)) continue;
       const from = levelOf(levels, skill);
@@ -42,18 +45,20 @@ export function rollCards(ctx: PickContext): PickCard[] {
         from,
         to: from + 1,
         talent: skill.talent === true,
+        heroLevels,
       });
     }
   }
   if (candidates.length === 0) return [];
 
-  // 天赋卡提前入池：把「候选中的天赋技能」按概率重新洗一次权重
+  // 加权：天赋 ×3；英雄技能总等级越低权重越高（1 / (1 + 总等级)），避免升级全砸在一个英雄身上
   const picked: PickCard[] = [];
   const used = new Set<SkillDef>();
   while (picked.length < 3 && used.size < candidates.length) {
     const remaining = candidates.filter((card) => !used.has(card.skill));
-    // 加权：天赋技能出现概率更高（对标「先看到天赋」的体验）
-    const weights = remaining.map((card) => (card.talent ? TALENT_WEIGHT : 1));
+    const weights = remaining.map(
+      (card) => (card.talent ? TALENT_WEIGHT : 1) / (1 + card.heroLevels),
+    );
     const total = weights.reduce((sum, weight) => sum + weight, 0);
     let roll = Math.random() * total;
     let chosen = remaining[remaining.length - 1];
@@ -70,12 +75,12 @@ export function rollCards(ctx: PickContext): PickCard[] {
   return picked;
 }
 
-/** 「自动」代选策略：先天赋、后当前等级最高 */
+/** 「自动」代选策略：先天赋、后补强技能等级最低的英雄（均匀成长比堆单核更稳） */
 export function autoPick(cards: readonly PickCard[]): PickCard | null {
   if (cards.length === 0) return null;
   const sorted = [...cards].sort((a, b) => {
     if (a.talent !== b.talent) return a.talent ? -1 : 1;
-    return b.from - a.from;
+    return a.heroLevels - b.heroLevels;
   });
   return sorted[0];
 }

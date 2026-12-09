@@ -13,6 +13,7 @@ interface Beam {
   material: THREE.LineBasicMaterial;
   active: boolean;
   life: number;
+  total: number;
 }
 
 interface Ring {
@@ -78,6 +79,14 @@ function makeGlowTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(canvas);
 }
 
+let glowTexture: THREE.CanvasTexture | null = null;
+
+/** 全局共享的径向渐变贴图（弹道光晕与命中闪光共用，dispose 时统一释放） */
+export function getGlowTexture(): THREE.CanvasTexture {
+  if (!glowTexture) glowTexture = makeGlowTexture();
+  return glowTexture;
+}
+
 export class Fx {
   private readonly beams: Beam[] = [];
   private readonly rings: Ring[] = [];
@@ -100,7 +109,7 @@ export class Fx {
       line.visible = false;
       line.frustumCulled = false;
       scene.add(line);
-      this.beams.push({ line, material, active: false, life: 0 });
+      this.beams.push({ line, material, active: false, life: 0, total: 0.12 });
       this.disposables.push(material);
     }
 
@@ -118,7 +127,7 @@ export class Fx {
     }
 
     // 命中闪光：柔和光晕贴图（Billboard，永远面向相机）
-    const glowTex = makeGlowTexture();
+    const glowTex = getGlowTexture();
     this.disposables.push(glowTex);
     for (let i = 0; i < FLASH_COUNT; i += 1) {
       const material = new THREE.SpriteMaterial({
@@ -179,6 +188,7 @@ export class Fx {
     item.line.visible = true;
     item.active = true;
     item.life = life;
+    item.total = life;
   }
 
   /** 爆炸 / 践踏 / 喷发预警的光环 */
@@ -248,9 +258,10 @@ export class Fx {
 
   /** 命中 / 击杀爆发：光环 + 闪光 + 火花三件套 */
   burst(position: THREE.Vector3, color: number, scale = 1): void {
-    this.ring(position, color, scale * 1.25, 0.28);
-    this.flash(position, color, scale * 0.75, 0.18);
-    this.sparks(position, color, scale > 1.3 ? 9 : 4, scale * 0.9);
+    this.ring(position, color, scale * 1.5, 0.3);
+    if (scale > 1.1) this.ring(position, color, scale * 2.1, 0.42);
+    this.flash(position, color, scale * 0.8, 0.18);
+    this.sparks(position, color, scale > 1.3 ? 11 : 6, scale * 1.15);
   }
 
   /** 伤害数字：投影一次，CSS 上浮动画 */
@@ -281,7 +292,7 @@ export class Fx {
     for (const beam of this.beams) {
       if (!beam.active) continue;
       beam.life -= dt;
-      beam.material.opacity = Math.max(0, (beam.life / 0.12) * 0.9);
+      beam.material.opacity = Math.max(0, (beam.life / beam.total) * 0.9);
       if (beam.life <= 0) {
         beam.active = false;
         beam.line.visible = false;

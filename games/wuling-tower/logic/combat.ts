@@ -7,6 +7,7 @@ import type { HeroDef, HeroStats, SkillDef } from '../data/heroes';
 import { ELITE, MONSTERS, type MonsterDef } from '../data/monsters';
 import { ARENA_HALF_WIDTH, LINE_Z, SPAWN_Z } from './battlefield';
 import type { Fx } from './fx';
+import { getGlowTexture } from './fx';
 import { Pool } from './pool';
 import { buildHealthBar, buildMonster } from './models';
 import type { Registry } from './models';
@@ -360,7 +361,7 @@ export class MonsterManager {
             const dx = hero.x - monster.root.position.x;
             const dz = 6.3 - monster.root.position.z;
             if (dx * dx + dz * dz < 1.2 * 1.2) {
-              events.bomberExplode(monster.root.position.x, monster.root.position.z, 1.6, 1.2);
+              events.bomberExplode(monster.root.position.x, monster.root.position.z, 1.6, 0.7);
               this.recycle(monster, i);
               break;
             }
@@ -515,6 +516,8 @@ interface PendingBlast {
 
 interface Projectile {
   mesh: THREE.Mesh;
+  /** 光晕（单独挂在场景里，避免继承弹体的非等比缩放） */
+  sprite: THREE.Sprite;
   active: boolean;
   bolt: boolean;
   hero: HeroUnit;
@@ -546,6 +549,7 @@ export class ProjectileManager {
   private readonly projectileGeo: THREE.BufferGeometry;
   private readonly pool: Pool<Projectile>;
   private readonly materials = new Map<string, THREE.MeshBasicMaterial>();
+  private readonly spriteMaterials = new Map<string, THREE.SpriteMaterial>();
   private readonly pending: PendingBlast[] = [];
   private readonly tmp = new THREE.Vector3();
   private readonly tmpTo = new THREE.Vector3();
@@ -565,8 +569,12 @@ export class ProjectileManager {
     const mesh = new THREE.Mesh(this.projectileGeo, this.materialFor('zhuozhuo'));
     mesh.visible = false;
     this.scene.add(mesh);
+    const sprite = new THREE.Sprite(this.spriteMaterialFor('zhuozhuo'));
+    sprite.visible = false;
+    this.scene.add(sprite);
     return {
       mesh,
+      sprite,
       active: false,
       bolt: true,
       hero: null as unknown as HeroUnit,
@@ -603,6 +611,26 @@ export class ProjectileManager {
 
   setHeroColor(hero: HeroUnit): void {
     this.materialFor(hero.def.id).color.setHex(hero.def.color);
+    this.spriteMaterialFor(hero.def.id).color.setHex(hero.def.color);
+  }
+
+  private spriteMaterialFor(heroId: string): THREE.SpriteMaterial {
+    let material = this.spriteMaterials.get(heroId);
+    if (!material) {
+      material = this.registry.track(
+        new THREE.SpriteMaterial({
+          map: getGlowTexture(),
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+          depthTest: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      this.spriteMaterials.set(heroId, material);
+    }
+    return material;
   }
 
   /** 英雄开火：多重射击时分散到多个目标 */
@@ -635,6 +663,10 @@ export class ProjectileManager {
       projectile.mesh.material = this.materialFor(hero.def.id);
       projectile.mesh.visible = true;
       projectile.mesh.position.set(hero.x, 0.9, 6.3);
+      projectile.sprite.material = this.spriteMaterialFor(hero.def.id);
+      projectile.sprite.visible = true;
+      projectile.sprite.position.set(hero.x, 0.95, 6.3);
+      projectile.sprite.scale.setScalar(projectile.bolt ? 0.9 : 1.4);
       if (projectile.bolt) {
         projectile.mesh.scale.set(1.35, 1.35, 3.6);
         const dx = target.root.position.x - hero.x;
@@ -699,6 +731,7 @@ export class ProjectileManager {
     }
       projectile.mesh.position.x += projectile.vx * dt;
       projectile.mesh.position.z += projectile.vz * dt;
+      projectile.sprite.position.copy(projectile.mesh.position);
       // 拖尾光点
       projectile.trailT -= dt;
       if (projectile.trailT <= 0) {
@@ -722,6 +755,7 @@ export class ProjectileManager {
     const z = projectile.fromZ + (projectile.destZ - projectile.fromZ) * t;
     const arc = Math.sin(t * Math.PI) * 2.6;
     projectile.mesh.position.set(x, 0.9 + arc, z);
+    projectile.sprite.position.copy(projectile.mesh.position);
     // 迫击弹拖着更大的火光
     projectile.trailT -= dt;
     if (projectile.trailT <= 0) {
@@ -772,26 +806,31 @@ export class ProjectileManager {
     // 职业专属命中表现
     switch (hero.def.id) {
       case 'minlei': {
-        // 天雷：从天而降的落雷
+        // 天雷：从天而降的落雷 + 命中白闪 + 地面金环
         this.tmpTo.set(point.x, 3.4, point.z);
         this.fx.beam(this.tmpTo, point, 0xfff3a0, 0.14);
+        this.fx.flash(this.tmp, 0xfff8c8, 1.3, 0.2);
+        this.fx.ring(point, 0xffd76a, 1.7, 0.3);
         break;
       }
       case 'alin':
-        this.fx.ring(point, 0x9fe8ff, 1.8, 0.34);
+        this.fx.ring(point, 0x9fe8ff, 2.1, 0.36);
         break;
       case 'xiaoji':
-        this.fx.ring(point, 0x9be05a, 1.4, 0.4);
+        this.fx.ring(point, 0x9be05a, 1.7, 0.42);
         break;
       case 'xixi':
-        this.fx.ring(point, 0xffe08a, 1.6, 0.34);
+        this.fx.ring(point, 0xffe08a, 2.0, 0.36);
         break;
       case 'zhuozhuo':
-        this.fx.ring(point, 0xff8a3c, 1.5, 0.3);
+        this.fx.ring(point, 0xff8a3c, 1.9, 0.32);
         break;
       default:
         break;
     }
+    // 落点光柱：让每次命中有「技能打在怪身上」的竖向光感
+    this.tmpTo.set(point.x, 2.4, point.z);
+    this.fx.beam(this.tmpTo, point, hero.def.color, 0.09);
 
     // 主目标伤害（连击 = 伤害倍数）
     const raw = stats.dmg * Math.max(1, stats.hits);
@@ -826,9 +865,17 @@ export class ProjectileManager {
       for (let hop = 0; hop < stats.chain; hop += 1) {
         const next = this.nearestMonster(from, 2.6, hitIds);
         if (!next) break;
-        tmpA.set(from.x, 0.8, from.z);
-        tmpB.set(next.root.position.x, 0.8, next.root.position.z);
-        this.fx.beam(tmpA, tmpB, hero.def.color);
+        // 三股抖动光束叠出「电弧」质感
+        for (let k = 0; k < 3; k += 1) {
+          tmpA.set(from.x + (Math.random() - 0.5) * 0.16, 0.8 + Math.random() * 0.22, from.z + (Math.random() - 0.5) * 0.16);
+          tmpB.set(
+            next.root.position.x + (Math.random() - 0.5) * 0.16,
+            0.8 + Math.random() * 0.22,
+            next.root.position.z + (Math.random() - 0.5) * 0.16,
+          );
+          this.fx.beam(tmpA, tmpB, hero.def.color, 0.1);
+        }
+        this.fx.flash(tmpB, hero.def.color, 0.7, 0.16);
         this.monsters.damage(next, damage, false, stats.elite);
         this.applyStatus(hero, next);
         this.fx.number(next.root.position, damage);
@@ -898,12 +945,14 @@ export class ProjectileManager {
   private recycle(projectile: Projectile): void {
     projectile.active = false;
     projectile.mesh.visible = false;
+    projectile.sprite.visible = false;
   }
 
   reset(): void {
     for (const projectile of this.pool.items) {
       projectile.active = false;
       projectile.mesh.visible = false;
+      projectile.sprite.visible = false;
     }
     this.pending.length = 0;
   }

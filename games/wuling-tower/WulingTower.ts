@@ -30,7 +30,7 @@ import './style.css';
 
 const LINE_HP_MAX = 100;
 const XP_BASE = 18;
-const XP_GROWTH = 1.35;
+const XP_GROWTH = 1.22;
 const LAVA_INTERVAL = 8;
 const LAVA_WARN = 1;
 /** 攻击动作时长（秒） */
@@ -91,6 +91,7 @@ export class WulingTower implements GameModule {
   private readonly events: CombatEvents;
   private readonly rootLayer: HTMLElement;
   private readonly numberLayer: HTMLElement;
+  private readonly flashEl: HTMLElement;
   private readonly banner: HTMLElement;
   private readonly keyHandler: (event: KeyboardEvent) => void;
   private readonly pointerHandler: () => void;
@@ -154,6 +155,9 @@ export class WulingTower implements GameModule {
     const layer = document.createElement('div');
     layer.className = 'wt-layer';
     layer.append(this.numberLayer);
+    this.flashEl = document.createElement('div');
+    this.flashEl.className = 'wt-flash';
+    layer.append(this.flashEl);
     document.body.append(layer);
     this.rootLayer = layer;
 
@@ -471,6 +475,7 @@ export class WulingTower implements GameModule {
         // 过关：自动进入下一关（不回选关界面）
         this.levelsCleared += 1;
         this.sfx.play('win');
+        this.screenFlash('rgba(255, 226, 150, 0.4)');
         this.level += 1;
         this.waveTotal = wavesPerLevel(this.level);
         this.applyChapter();
@@ -608,15 +613,23 @@ export class WulingTower implements GameModule {
 
   private onKill(monster: Monster): void {
     this.kills += 1;
-    const xp = monster.elite ? ELITE.xp : monster.def.boss ? 40 : 3;
+    const xp = monster.elite ? ELITE.xp : monster.def.boss ? 40 : 5;
     this.gainXp(xp);
     const pos = monster.root.position;
     this.tmpVec.set(pos.x, 0.7, pos.z);
     this.fx.burst(this.tmpVec, monster.def.color, monster.def.boss ? 2.8 : monster.elite ? 1.4 : 0.8);
+    // 击杀光柱：一道竖直亮线收尾
+    this.tmpVec.set(pos.x, 2.8, pos.z);
+    this.fx.beam(this.tmpVec, pos, monster.def.color, 0.12);
     if (monster.def.boss) {
       this.sfx.play('bossDie');
-      this.fx.ring(new THREE.Vector3(pos.x, 0.6, pos.z), 0xffa03c, 4, 0.8);
+      // 双层冲击环（外橙内白）+ 大闪光 + 迸射火花，配屏幕震动与全屏闪光
+      this.fx.ring(new THREE.Vector3(pos.x, 0.6, pos.z), 0xffa03c, 4.5, 0.9);
+      this.fx.ring(new THREE.Vector3(pos.x, 0.45, pos.z), 0xfff3d0, 2.6, 0.5);
+      this.fx.flash(new THREE.Vector3(pos.x, 1.1, pos.z), 0xffc88a, 3.4, 0.4);
+      this.fx.sparks(new THREE.Vector3(pos.x, 0.8, pos.z), 0xffb060, 14, 3.2);
       this.addShake(1.8);
+      this.screenFlash('rgba(255, 190, 120, 0.55)');
     } else {
       this.sfx.play('kill');
       if (monster.elite) this.addShake(0.3);
@@ -630,8 +643,17 @@ export class WulingTower implements GameModule {
     this.sfx.play('leak');
     this.fx.ring(new THREE.Vector3(monster.root.position.x, 0.3, LINE_Z), 0xff5d5d, 1.6, 0.35);
     this.fx.flash(new THREE.Vector3(monster.root.position.x, 0.5, LINE_Z), 0xff4a3a, 1.2, 0.3);
+    this.screenFlash('rgba(255, 66, 52, 0.32)');
     this.addShake(0.5);
     if (this.lineHp <= 0 && !this.ended) this.defeat();
+  }
+
+  /** 全屏闪光：BOSS 死亡 / 过关 / 漏怪时的瞬时反馈 */
+  private screenFlash(color: string): void {
+    this.flashEl.style.background = color;
+    this.flashEl.classList.remove('is-on');
+    void this.flashEl.offsetWidth;
+    this.flashEl.classList.add('is-on');
   }
 
   /** 屏幕震动：爆炸 / 踏板 / BOSS 技能 / 首领死亡时调用 */
@@ -769,6 +791,14 @@ export class WulingTower implements GameModule {
       hero.stats = computeStats(hero.def, hero.levels);
       hero.levelsTotal = [...hero.levels.values()].reduce((sum, level) => sum + level, 0);
       this.hud.setHeroes(this.heroes);
+      // 成长反馈：脚下双层光环 + 上升光柱 + 火花
+      this.tmpVec.set(hero.x, 0.5, hero.group.position.z);
+      this.fx.ring(this.tmpVec, hero.def.color, 1.8, 0.5);
+      this.fx.ring(this.tmpVec, 0xffffff, 1.1, 0.35);
+      this.fx.flash(new THREE.Vector3(hero.x, 0.9, hero.group.position.z), hero.def.color, 1.4, 0.3);
+      this.tmpVec.set(hero.x, 2.8, hero.group.position.z);
+      this.fx.beam(this.tmpVec, new THREE.Vector3(hero.x, 0.1, hero.group.position.z), hero.def.color, 0.35);
+      this.fx.sparks(new THREE.Vector3(hero.x, 0.8, hero.group.position.z), hero.def.color, 8, 1.6);
     }
     this.sfx.play('confirm');
     this.pendingPicks = Math.max(0, this.pendingPicks - 1);
