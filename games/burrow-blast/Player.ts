@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { cloneModel, loadModel } from './ModelLoader';
 import { RULES, WEAPONS, type WeaponKind } from './Rules';
 import type { Cave } from './Cave';
 import type { Fx } from './Fx';
@@ -43,6 +44,14 @@ export interface PlayerHooks {
 
 const HW = RULES.bodyHalfW;
 const HH = RULES.bodyHalfH;
+
+/** 手持武器模型：矿枪用鼹鼠模型自带的，特殊武器用对应掉落 GLB 缩小版 */
+const HELD_FILES: Partial<Record<WeaponKind, string>> = {
+  shotgun: 'drop_shotgun',
+  nail: 'drop_nail',
+  grenade: 'drop_grenade',
+  frost: 'drop_frost',
+};
 
 /** 机械鼹鼠矿工：移动、喷气、冲刺、开火、凿岩 */
 export class Player {
@@ -89,6 +98,10 @@ export class Player {
   private readonly muzzleMaterial: THREE.MeshBasicMaterial;
   private muzzleTimer = 0;
   private modelPivot: THREE.Group | null = null;
+  /** 手持武器挂点：特殊武器时显示对应模型，矿枪时隐藏（鼹鼠模型自带矿枪） */
+  private readonly mount = new THREE.Group();
+  private readonly heldTemplates = new Map<WeaponKind, THREE.Group>();
+  private held: THREE.Group | null = null;
   private time = 0;
 
   constructor(hooks: PlayerHooks) {
@@ -146,6 +159,18 @@ export class Player {
 
     this.body.add(torso, head, visor, pack, nozzle, this.flame, this.drill, this.gun, this.muzzle);
     this.group.add(this.body);
+    this.body.add(this.mount);
+
+    // 预载四种特殊武器的手持模型，加载完若是当前武器立即挂上
+    for (const [kind, file] of Object.entries(HELD_FILES)) {
+      const url = new URL(`./models/out/${file}.glb`, import.meta.url).href;
+      loadModel(url)
+        .then((template) => {
+          this.heldTemplates.set(kind as WeaponKind, template);
+          if (this.weapon === kind) this.applyHeld(kind as WeaponKind);
+        })
+        .catch(() => console.warn(`手持模型 ${file} 加载失败`));
+    }
 
     this.loadModel();
   }
@@ -187,9 +212,9 @@ export class Player {
         outer.scale.setScalar(0.62);
         outer.position.y = -0.55;
         // GLB 自带钻头和枪，藏掉占位的钻头/枪（占位是低多边形棱锥，会叠在模型上穿模）；
-        // 喷气火焰和枪口光效是动态件，保留
+        // 喷气火焰、枪口光效和手持武器挂点是动态件，保留
         for (const child of this.body.children) {
-          if (child !== this.flame && child !== this.muzzle) {
+          if (child !== this.flame && child !== this.muzzle && child !== this.mount) {
             child.visible = false;
           }
         }
@@ -230,6 +255,7 @@ export class Player {
     this.weapon = 'gun';
     this.ammo = Number.POSITIVE_INFINITY;
     this.muzzleMaterial.color.setHex(WEAPONS.gun.color);
+    this.applyHeld('gun');
     this.aimX = 1;
     this.aimY = 0;
     this.group.position.set(x, y, 0.9);
@@ -263,6 +289,33 @@ export class Player {
     this.muzzleMaterial.color.setHex(WEAPONS[kind].color);
     this.weapon = kind;
     this.ammo = WEAPONS[kind].ammo;
+    this.applyHeld(kind);
+  }
+
+  /** 切换手上拿的武器：矿枪藏挂点（模型自带），特殊武器挂对应 GLB 缩小版 */
+  private applyHeld(kind: WeaponKind): void {
+    if (this.held) {
+      this.mount.remove(this.held);
+      this.held = null;
+    }
+    this.mount.visible = false;
+    if (kind === 'gun') return;
+    const template = this.heldTemplates.get(kind);
+    if (!template) return;
+    const model = cloneModel(template);
+    model.rotation.y = -Math.PI / 2; // 枪口朝屏幕右；body.scale.x 随朝向翻转，向左也自动正确
+    const box = new THREE.Box3().setFromObject(model);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    const scale = 0.55 / Math.max(size.x, size.y, size.z, 0.001);
+    model.scale.setScalar(scale);
+    model.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
+    this.held = model;
+    this.mount.position.set(0.5, -0.06, 0.2);
+    this.mount.add(model);
+    this.mount.visible = true;
   }
 
   heal(amount: number): void {
@@ -369,6 +422,7 @@ export class Player {
           this.weapon = 'gun';
           this.ammo = Number.POSITIVE_INFINITY;
           this.muzzleMaterial.color.setHex(WEAPONS.gun.color);
+          this.applyHeld('gun');
         }
       }
     }
@@ -438,6 +492,8 @@ export class Player {
     if (this.modelPivot && this.modelPivot.rotation.z === 0) {
       this.modelPivot.rotation.z = tilt * 0.25;
     }
+    // 手持武器跟着瞄准一起俯仰
+    this.mount.rotation.z = tilt * 0.25;
     this.body.rotation.z = this.alive ? Math.sin(this.time * 6) * 0.02 : -1.1;
     this.group.visible = this.alive || Math.floor(this.time * 20) % 2 === 0;
     // 无敌帧不做频闪：去掉光晕后，角色忽隐忽现反而更晃眼，受击反馈交给 HUD 红闪与击退
