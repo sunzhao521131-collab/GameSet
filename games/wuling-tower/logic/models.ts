@@ -134,6 +134,7 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
         [0.3, 0.58, 0.1],
         [0.1, 0, -0.08],
       );
+      staff.name = 'weapon';
       group.add(staff);
       group.add(mesh(registry, new THREE.ConeGeometry(0.1, 0.24, 8), glowMat, [0.27, 1.0, 0.08]));
       group.add(mesh(registry, new THREE.SphereGeometry(0.05, 8, 6), glowMat, [-0.22, 0.55, 0.14]));
@@ -151,7 +152,9 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
       group.add(mesh(registry, new THREE.ConeGeometry(0.05, 0.2, 6), goldMat, [-0.16, 1.04, 0], [0, 0, 0.9]));
       group.add(mesh(registry, new THREE.ConeGeometry(0.05, 0.2, 6), goldMat, [0.16, 1.04, 0], [0, 0, -0.9]));
       // 手弩：托身 + 弓臂
-      group.add(mesh(registry, new THREE.BoxGeometry(0.07, 0.07, 0.4), darkMat, [0.24, 0.62, 0.16]));
+      const crossbow = mesh(registry, new THREE.BoxGeometry(0.07, 0.07, 0.4), darkMat, [0.24, 0.62, 0.16]);
+      crossbow.name = 'weapon';
+      group.add(crossbow);
       group.add(mesh(registry, new THREE.CylinderGeometry(0.024, 0.024, 0.4, 6), goldMat, [0.24, 0.62, 0.36], [0, 0, Math.PI / 2]));
       group.add(mesh(registry, new THREE.SphereGeometry(0.05, 8, 6), glowMat, [0.24, 0.62, 0.38]));
       break;
@@ -174,7 +177,9 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
           1.02,
         ),
       );
-      group.add(mesh(registry, new THREE.OctahedronGeometry(0.09), glowMat, [0.28, 0.58, 0.16]));
+      const leaf = mesh(registry, new THREE.OctahedronGeometry(0.09), glowMat, [0.28, 0.58, 0.16]);
+      leaf.name = 'orb';
+      group.add(leaf);
       group.add(
         mesh(registry, new THREE.ConeGeometry(0.05, 0.16, 5), darkMat, [-0.13, 1.0, 0], [0, 0, 1.1]),
       );
@@ -194,6 +199,7 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
         [0.29, 0.56, 0.1],
         [0.08, 0, -0.06],
       );
+      staff.name = 'weapon';
       group.add(staff);
       group.add(mesh(registry, new THREE.OctahedronGeometry(0.12), glowMat, [0.26, 0.98, 0.08]));
       group.add(mesh(registry, new THREE.OctahedronGeometry(0.06), glowMat, [0.42, 0.86, 0.06]));
@@ -209,7 +215,9 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
       group.add(mesh(registry, headGeo(), headMat, [0, 0.8, 0]));
       heroEyes(group, registry, 0.8);
       group.add(mesh(registry, new THREE.TorusGeometry(0.13, 0.026, 6, 16), goldMat, [0, 1.12, 0], [Math.PI / 2, 0, 0]));
-      group.add(mesh(registry, new THREE.SphereGeometry(0.1, 10, 8), goldMat, [0, 0.62, 0.24]));
+      const orb = mesh(registry, new THREE.SphereGeometry(0.1, 10, 8), goldMat, [0, 0.62, 0.24]);
+      orb.name = 'orb';
+      group.add(orb);
       group.add(mesh(registry, new THREE.SphereGeometry(0.08, 8, 6), robeMat, [-0.24, 0.66, 0]));
       group.add(mesh(registry, new THREE.SphereGeometry(0.08, 8, 6), robeMat, [0.24, 0.66, 0]));
       break;
@@ -225,7 +233,9 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
       group.add(mesh(registry, new THREE.SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), darkMat, [0, 0.9, 0]));
       group.add(mesh(registry, new THREE.CylinderGeometry(0.015, 0.015, 0.16, 5), goldMat, [0.1, 1.08, 0]));
       // 迫击炮管：斜扛在右肩
-      group.add(mesh(registry, new THREE.CylinderGeometry(0.13, 0.15, 0.52, 10), darkMat, [0.32, 0.74, -0.05], [-0.9, 0, 0]));
+      const mortar = mesh(registry, new THREE.CylinderGeometry(0.13, 0.15, 0.52, 10), darkMat, [0.32, 0.74, -0.05], [-0.9, 0, 0]);
+      mortar.name = 'weapon';
+      group.add(mortar);
       group.add(mesh(registry, new THREE.TorusGeometry(0.13, 0.03, 6, 12), goldMat, [0.32, 0.94, -0.2], [-0.9 + Math.PI / 2, 0, 0]));
       group.add(mesh(registry, new THREE.SphereGeometry(0.08, 8, 6), glowMat, [0.32, 0.56, 0.1]));
       // 胸前弹带
@@ -245,7 +255,9 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
       for (let i = 0; i < 3; i += 1) {
         group.add(mesh(registry, new THREE.ConeGeometry(0.06, 0.2, 5), darkMat, [0, 0.62 + i * 0.14, -0.2 + i * 0.03], [-0.5, 0, 0]));
       }
-      group.add(mesh(registry, new THREE.ConeGeometry(0.05, 0.3, 6), darkMat, [0, 0.42, -0.3], [1.1, 0, 0]));
+      const tail = mesh(registry, new THREE.ConeGeometry(0.05, 0.3, 6), darkMat, [0, 0.42, -0.3], [1.1, 0, 0]);
+      tail.name = 'tail';
+      group.add(tail);
       group.add(mesh(registry, new THREE.SphereGeometry(0.06, 8, 6), glowMat, [0, 0.3, -0.42]));
       break;
     }
@@ -260,8 +272,11 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
       group.add(mesh(registry, new THREE.CylinderGeometry(0.018, 0.018, 0.26, 5), darkMat, [0.08, 1.0, 0]));
       group.add(mesh(registry, new THREE.SphereGeometry(0.05, 8, 6), glowMat, [-0.08, 1.15, 0]));
       group.add(mesh(registry, new THREE.SphereGeometry(0.05, 8, 6), glowMat, [0.08, 1.15, 0]));
-      group.add(mesh(registry, new THREE.SphereGeometry(0.075, 8, 6), glowMat, [-0.26, 0.6, 0.14]));
-      group.add(mesh(registry, new THREE.SphereGeometry(0.075, 8, 6), glowMat, [0.26, 0.6, 0.14]));
+      const orbL = mesh(registry, new THREE.SphereGeometry(0.075, 8, 6), glowMat, [-0.26, 0.6, 0.14]);
+      orbL.name = 'orb';
+      const orbR = mesh(registry, new THREE.SphereGeometry(0.075, 8, 6), glowMat, [0.26, 0.6, 0.14]);
+      orbR.name = 'orb';
+      group.add(orbL, orbR);
       break;
     }
 
@@ -272,6 +287,15 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
       break;
     }
   }
+
+  // 记录可动件的基准变换，攻击动作结束后按它回位
+  group.traverse((child) => {
+    if (child.name === 'weapon' || child.name === 'tail' || child.name === 'orb') {
+      child.userData.basePos = child.position.clone();
+      child.userData.baseRot = child.rotation.clone();
+      child.userData.baseScale = child.scale.clone();
+    }
+  });
 
   return group;
 }

@@ -45,6 +45,14 @@ export interface HeroUnit {
   /** 技能总等级（HUD 显示） */
   levelsTotal: number;
   healTimer: number;
+  /** 攻击动作剩余时间（开火时置满，逐帧衰减） */
+  attackT: number;
+  /** 可动件：武器 / 尾巴 / 法球（攻击动作的摆件） */
+  rig: {
+    weapon: THREE.Object3D | null;
+    tail: THREE.Object3D | null;
+    orbs: THREE.Object3D[];
+  };
 }
 
 export interface Monster {
@@ -591,6 +599,9 @@ export class ProjectileManager {
     // 炮口闪光
     this.tmp.set(hero.x, 1.0, 6.15);
     this.fx.flash(this.tmp, hero.def.color, hero.def.id === 'honglong' ? 0.6 : 0.45, 0.12);
+    // 出手光环：脚下亮一下，强化「开火」的节拍感
+    this.tmp.set(hero.x, 0.06, 6.2);
+    this.fx.ring(this.tmp, hero.def.color, 0.95, 0.18);
     // 出手瞬间：炮口到目标的短促光束（激光感）
     const first = targets[0];
     if (first) {
@@ -733,6 +744,29 @@ export class ProjectileManager {
     // 命中迸发：比之前的光环更有冲击力
     this.tmp.set(point.x, 0.7, point.z);
     this.fx.burst(this.tmp, hero.def.color, stats.hits > 1 ? 1.3 : 0.85);
+    // 职业专属命中表现
+    switch (hero.def.id) {
+      case 'minlei': {
+        // 天雷：从天而降的落雷
+        this.tmpTo.set(point.x, 3.4, point.z);
+        this.fx.beam(this.tmpTo, point, 0xfff3a0, 0.14);
+        break;
+      }
+      case 'alin':
+        this.fx.ring(point, 0x9fe8ff, 1.8, 0.34);
+        break;
+      case 'xiaoji':
+        this.fx.ring(point, 0x9be05a, 1.4, 0.4);
+        break;
+      case 'xixi':
+        this.fx.ring(point, 0xffe08a, 1.6, 0.34);
+        break;
+      case 'zhuozhuo':
+        this.fx.ring(point, 0xff8a3c, 1.5, 0.3);
+        break;
+      default:
+        break;
+    }
 
     // 主目标伤害（连击 = 伤害倍数）
     const raw = stats.dmg * Math.max(1, stats.hits);

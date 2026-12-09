@@ -98,6 +98,7 @@
 
 .wt-hp small {
   color: rgba(226, 238, 255, 0.75);
+  white-space: nowrap;
 }
 
 .wt-hp-bar {
@@ -139,6 +140,7 @@
 .wt-wave-label {
   font-size: 12px;
   letter-spacing: 0.08em;
+  white-space: nowrap;
   color: rgba(226, 238, 255, 0.85);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
 }
@@ -177,6 +179,7 @@
   font-family: inherit;
   font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
   backdrop-filter: blur(2px);

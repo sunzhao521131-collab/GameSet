@@ -33,6 +33,20 @@ const XP_BASE = 20;
 const XP_GROWTH = 1.35;
 const LAVA_INTERVAL = 8;
 const LAVA_WARN = 1;
+/** 攻击动作时长（秒） */
+const ATTACK_ANIM = 0.28;
+
+/** 每名英雄的攻击动作类型与身体前倾量 */
+const HERO_ATTACK: Record<string, { kind: 'thrust' | 'recoil' | 'raise' | 'pulse' | 'whip'; lean: number }> = {
+  zhuozhuo: { kind: 'thrust', lean: 0.1 },
+  minlei: { kind: 'recoil', lean: -0.12 },
+  manman: { kind: 'pulse', lean: 0.05 },
+  alin: { kind: 'raise', lean: 0.06 },
+  xixi: { kind: 'pulse', lean: 0.06 },
+  honglong: { kind: 'recoil', lean: -0.16 },
+  xiaoji: { kind: 'whip', lean: 0.12 },
+  qiqi: { kind: 'pulse', lean: 0.06 },
+};
 const SHOOT_SOUND: Record<string, SoundName> = {
   zhuozhuo: 'shoot-fire',
   minlei: 'shoot-thunder',
@@ -170,8 +184,7 @@ export class WulingTower implements GameModule {
     };
 
     // 键盘：F 倍速、1/2/3 选卡（空格 / P / Esc 由外壳处理）
-    this.keyHandler = (event) => {
-      if (this.phase === 'pick' && this.pick3.visible) {
+    this.keyHandler = (event) => {      if (this.phase === 'pick' && this.pick3.visible) {
         const index = ['Digit1', 'Digit2', 'Digit3'].indexOf(event.code);
         if (index >= 0 && this.pick3.cards[index]) {
           this.sfx.play('confirm');
@@ -310,7 +323,17 @@ export class WulingTower implements GameModule {
       const def = heroById(id);
       const group = this.heroModel(def);
       group.position.set(HERO_SLOTS_X[slot], 0.18, HERO_Z);
+      group.rotation.x = 0;
       group.visible = true;
+      // 可动件：武器 / 尾巴 / 法球，攻击动作摆它们
+      let weapon: THREE.Object3D | null = null;
+      let tail: THREE.Object3D | null = null;
+      const orbs: THREE.Object3D[] = [];
+      group.traverse((child) => {
+        if (child.name === 'weapon') weapon = child;
+        else if (child.name === 'tail') tail = child;
+        else if (child.name === 'orb') orbs.push(child);
+      });
       const levels = new Map<SkillDef, number>();
       const hero: HeroUnit = {
         def,
@@ -323,6 +346,8 @@ export class WulingTower implements GameModule {
         levels,
         levelsTotal: 0,
         healTimer: 3,
+        attackT: 0,
+        rig: { weapon, tail, orbs },
       };
       this.projectiles.setHeroColor(hero);
       this.heroes.push(hero);
@@ -470,26 +495,31 @@ export class WulingTower implements GameModule {
       if (hero.stopT > 0) {
         hero.stopT -= dt;
         hero.group.scale.setScalar(0.9);
+        hero.group.rotation.x = 0;
         continue;
       }
       hero.group.scale.setScalar(1);
+      this.animateHero(hero, dt);
 
       // 蔓蔓：修复防线（不受射程限制）
       if (hero.def.id === 'manman') {
         hero.healTimer -= dt;
         if (hero.healTimer <= 0 && this.lineHp < LINE_HP_MAX) {
           hero.healTimer = Math.max(0.8, hero.stats.healInterval);
+          hero.attackT = ATTACK_ANIM;
           const before = this.lineHp;
           this.lineHp = Math.min(LINE_HP_MAX, this.lineHp + hero.stats.heal);
           if (this.lineHp > before) {
             this.sfx.play('heal');
             this.fx.ring(new THREE.Vector3(hero.x, 0.3, LINE_Z), 0x6fe08a, 2, 0.5);
+            this.fx.flash(new THREE.Vector3(hero.x, 0.7, HERO_Z), 0x9be05a, 1.1, 0.3);
           }
           if (hero.stats.flags.has('cleanse')) {
             for (const other of this.heroes) other.stopT = 0;
           }
         } else if (hero.healTimer <= 0) {
           hero.healTimer = Math.max(0.8, hero.stats.healInterval);
+          hero.attackT = ATTACK_ANIM;
         }
         continue;
       }
@@ -499,8 +529,48 @@ export class WulingTower implements GameModule {
       const target = this.pickTarget(hero);
       if (!target) continue;
       hero.cooldown = hero.stats.interval;
+      hero.attackT = ATTACK_ANIM;
       this.projectiles.fire(hero, [target]);
       this.events.shoot(hero);
+    }
+  }
+
+  /** 攻击动作：武器前刺 / 后坐 / 举杖 / 法球脉冲 / 尾刺，配合身体前倾 */
+  private animateHero(hero: HeroUnit, dt: number): void {
+    if (hero.attackT > 0) hero.attackT = Math.max(0, hero.attackT - dt);
+    const progress = hero.attackT > 0 ? 1 - hero.attackT / ATTACK_ANIM : 1;
+    const s = progress < 1 ? Math.sin(progress * Math.PI) : 0;
+    const cfg = HERO_ATTACK[hero.def.id];
+    hero.group.rotation.x = cfg ? cfg.lean * s : 0;
+
+    const { weapon, tail, orbs } = hero.rig;
+    if (weapon) {
+      const baseRot = weapon.userData.baseRot as THREE.Euler | undefined;
+      const basePos = weapon.userData.basePos as THREE.Vector3 | undefined;
+      if (baseRot && basePos) {
+        if (cfg?.kind === 'thrust') {
+          weapon.rotation.x = baseRot.x - 1.0 * s;
+          weapon.position.z = basePos.z + 0.16 * s;
+        } else if (cfg?.kind === 'recoil') {
+          weapon.position.z = basePos.z + 0.13 * s;
+          weapon.rotation.x = baseRot.x + 0.4 * s;
+        } else if (cfg?.kind === 'raise') {
+          weapon.rotation.z = baseRot.z + 0.9 * s;
+          weapon.rotation.x = baseRot.x - 0.25 * s;
+        }
+      }
+    }
+    if (tail) {
+      const baseRot = tail.userData.baseRot as THREE.Euler | undefined;
+      if (baseRot) tail.rotation.x = baseRot.x - 1.6 * s;
+    }
+    if (orbs.length > 0) {
+      const scale = 1 + 0.6 * s;
+      for (const orb of orbs) {
+        const basePos = orb.userData.basePos as THREE.Vector3 | undefined;
+        orb.scale.setScalar(scale);
+        if (basePos) orb.position.z = basePos.z + 0.14 * s;
+      }
     }
   }
 
