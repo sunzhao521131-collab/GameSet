@@ -37,8 +37,8 @@ const FOG_PARALLAX_X = (13 * FOG_PLANE_Y) / 16.4;
 const FOG_PARALLAX_Z = (15 * FOG_PLANE_Y) / 16.4;
 /** 迷雾/地面视觉范围远大于可探索区域（±44），保证地图边缘永远不会出现在画面里。 */
 const FOG_HALF = 96;
-/** 迷雾画布分辨率：192 世界单位映射到 1024px，云团与雾散边缘才不会被糊成一片。 */
-const FOG_CANVAS = 1024;
+/** 迷雾画布分辨率：192 世界单位映射到 2048px，云团细节在屏幕上不糊。 */
+const FOG_CANVAS = 2048;
 const START = new THREE.Vector3(0, 0, 34);
 /** 可行走矩形表 [x1, x2, z1, z2]：主路走廊 + 各空地，其余区域是密林边界。所有连接口 ≥4 格宽。 */
 const WALKABLE: readonly [number, number, number, number][] = [
@@ -157,6 +157,10 @@ interface Effect {
   readonly base: number;
   readonly growth: number;
   readonly spin: number;
+  /** 垂直速度：正数上浮、负数下落（陨石、治疗光球等）。 */
+  readonly vy?: number;
+  /** true 时不再做缩放动画（长条光束等固定形状的特效）。 */
+  readonly fixed?: boolean;
 }
 
 interface Spark {
@@ -222,6 +226,10 @@ export class GraveTrials implements GameModule {
   private puffMask: HTMLCanvasElement | null = null;
   private readonly tmp = new THREE.Vector3();
   private readonly effectGeometry = new THREE.SphereGeometry(1, 12, 8);
+  /** 斩击痕 / 光束：细长条。 */
+  private readonly slashGeometry = new THREE.BoxGeometry(1, 0.06, 0.16);
+  /** 冰晶碎片：小锥体。 */
+  private readonly shardGeometry = new THREE.ConeGeometry(0.16, 0.55, 5);
   private readonly effectMaterials = new Map<number, THREE.MeshBasicMaterial>();
   private readonly sparkGeometry = new THREE.SphereGeometry(0.09, 6, 4);
   private readonly sparks: Spark[] = [];
@@ -231,8 +239,7 @@ export class GraveTrials implements GameModule {
     transparent: true,
   });
   private readonly projectileGeometry = new THREE.SphereGeometry(0.14, 8, 6);
-  private readonly playerProjectileMaterial = new THREE.MeshBasicMaterial({ color: 0xffd98a });
-  private readonly enemyProjectileMaterial = new THREE.MeshBasicMaterial({ color: 0xc37bff });
+  private readonly projectileMaterialCache = new Map<number, THREE.MeshBasicMaterial>();
 
   private progress: Progress;
   private active: PartyMember | null = null;
@@ -280,11 +287,11 @@ export class GraveTrials implements GameModule {
     this.scene.add(hemi, sun, sun.target);
     this.disposables.push(
       this.effectGeometry,
+      this.slashGeometry,
+      this.shardGeometry,
       this.sparkGeometry,
       this.barBackgroundMaterial,
       this.projectileGeometry,
-      this.playerProjectileMaterial,
-      this.enemyProjectileMaterial,
     );
 
     this.scene.add(this.zoneGroup);
@@ -354,6 +361,31 @@ export class GraveTrials implements GameModule {
     this.markCell();
 
     this.hudTimer += dt;
+    // TEMP DEBUG
+    (window as unknown as Record<string, unknown>).__gtDbg = {
+      x: Math.round(this.active?.mesh.position.x ?? 0),
+      z: Math.round(this.active?.mesh.position.z ?? 0),
+      nests: this.nests.map((nest) => ({
+        x: Math.round(nest.position.x),
+        z: Math.round(nest.position.z),
+        alive: nest.enemiesAlive,
+        cleared: nest.cleared,
+      })),
+      enemies: this.enemies.filter((enemy) => enemy.alive).length,
+      near: this.colliders
+        .filter((collider) => {
+          const dx = collider.x - (this.active?.mesh.position.x ?? 0);
+          const dz = collider.z - (this.active?.mesh.position.z ?? 0);
+          return Math.hypot(dx, dz) < 4;
+        })
+        .map((collider) => [Math.round(collider.x), Math.round(collider.z), collider.r]),
+      nearest: this.enemies
+        .filter((enemy) => enemy.alive)
+        .reduce((best, enemy) => {
+          const distance = enemy.mesh.position.distanceTo(this.active?.mesh.position ?? START);
+          return distance < best ? Math.round(distance) : best;
+        }, 999),
+    };
     if (this.statusTimer > 0) {
       this.statusTimer -= dt;
       if (this.statusTimer <= 0) this.statusMessage = '';
@@ -1094,47 +1126,48 @@ export class GraveTrials implements GameModule {
       this.cloudCanvas = canvas;
       return canvas;
     }
-    // 雾底：偏冷的灰蓝，作为云缝阴影
-    ctx.fillStyle = 'rgba(104, 116, 134, 0.96)';
+    // 雾底：更深的冷灰蓝，让云团的白更突出、更有厚度
+    ctx.fillStyle = 'rgba(88, 100, 118, 0.97)';
     ctx.fillRect(0, 0, size, size);
 
     const random = this.seededRandom(20261209);
     // 一朵朵积云：底影 + 大量小圆密集堆放，形成有颗粒感和体积感的云团
-    for (let cluster = 0; cluster < 42; cluster++) {
+    for (let cluster = 0; cluster < 72; cluster++) {
       const cx = random() * size;
       const cy = random() * size;
-      const clusterRadius = 45 + random() * 70;
+      const clusterRadius = 90 + random() * 140;
 
       // 底部阴影（向右下偏移），营造厚度
       const shadow = ctx.createRadialGradient(
-        cx + 9,
-        cy + 12,
+        cx + 18,
+        cy + 24,
         0,
-        cx + 9,
-        cy + 12,
+        cx + 18,
+        cy + 24,
         clusterRadius * 1.05,
       );
-      shadow.addColorStop(0, 'rgba(62, 74, 92, 0.55)');
-      shadow.addColorStop(1, 'rgba(62, 74, 92, 0)');
+      shadow.addColorStop(0, 'rgba(44, 56, 74, 0.6)');
+      shadow.addColorStop(1, 'rgba(44, 56, 74, 0)');
       ctx.fillStyle = shadow;
       ctx.beginPath();
-      ctx.arc(cx + 9, cy + 12, clusterRadius * 1.05, 0, Math.PI * 2);
+      ctx.arc(cx + 18, cy + 24, clusterRadius * 1.05, 0, Math.PI * 2);
       ctx.fill();
 
       // 云体：大量小圆从中心向外稀疏堆放，边缘自然破碎
-      const puffs = 26 + Math.floor(random() * 18);
+      const puffs = 30 + Math.floor(random() * 22);
       for (let puffIndex = 0; puffIndex < puffs; puffIndex++) {
         const angle = random() * Math.PI * 2;
         // 越靠外越稀疏：sqrt 分布让中心密、边缘散
         const distance = Math.sqrt(random()) * clusterRadius;
         const px = cx + Math.cos(angle) * distance;
         const py = cy + Math.sin(angle) * distance * 0.85 - clusterRadius * 0.15;
-        const pr = 7 + random() * 16 - (distance / clusterRadius) * 4;
-        const brightness = 0.55 + random() * 0.35 - (distance / clusterRadius) * 0.15;
-        const puff = ctx.createRadialGradient(px - pr * 0.15, py - pr * 0.2, 0, px, py, pr);
+        const pr = 14 + random() * 32 - (distance / clusterRadius) * 8;
+        const brightness = 0.6 + random() * 0.35 - (distance / clusterRadius) * 0.18;
+        // 高光偏左上、暗部偏右下：单个鼓包就带立体感
+        const puff = ctx.createRadialGradient(px - pr * 0.25, py - pr * 0.3, 0, px, py, pr);
         puff.addColorStop(0, `rgba(255, 255, 255, ${brightness.toFixed(3)})`);
-        puff.addColorStop(0.72, `rgba(246, 249, 255, ${(brightness * 0.7).toFixed(3)})`);
-        puff.addColorStop(1, 'rgba(240, 246, 255, 0)');
+        puff.addColorStop(0.78, `rgba(246, 249, 255, ${(brightness * 0.72).toFixed(3)})`);
+        puff.addColorStop(1, 'rgba(238, 244, 254, 0)');
         ctx.fillStyle = puff;
         ctx.beginPath();
         ctx.arc(px, py, pr, 0, Math.PI * 2);
@@ -1978,16 +2011,27 @@ export class GraveTrials implements GameModule {
 
   /** 复杂地形移动：整段能走就走，否则按轴分离贴着障碍物滑过去。 */
   private slideOnMap(position: THREE.Vector3, dx: number, dz: number): void {
-    if (!this.blockedAt(position.x + dx, position.z + dz)) {
-      position.x += dx;
-      position.z += dz;
+    const startX = position.x;
+    const startZ = position.z;
+    if (!this.blockedAt(startX + dx, startZ + dz)) {
+      position.x = startX + dx;
+      position.z = startZ + dz;
       return;
     }
-    if (dx !== 0 && !this.blockedAt(position.x + dx, position.z)) {
-      position.x += dx;
+    let moved = false;
+    if (dx !== 0 && !this.blockedAt(startX + dx, startZ)) {
+      position.x = startX + dx;
+      moved = true;
     }
-    if (dz !== 0 && !this.blockedAt(position.x, position.z + dz)) {
-      position.z += dz;
+    if (dz !== 0 && !this.blockedAt(position.x, startZ + dz)) {
+      position.z = startZ + dz;
+      moved = true;
+    }
+    if (moved) return;
+    // 两轴都被挡：退半步再试，避免正好卡在树缝夹角里完全动不了
+    if (!this.blockedAt(startX + dx * 0.5, startZ + dz * 0.5)) {
+      position.x = startX + dx * 0.5;
+      position.z = startZ + dz * 0.5;
     }
   }
 
@@ -2092,7 +2136,7 @@ export class GraveTrials implements GameModule {
           this.tmp.copy(enemy.mesh.position).sub(target.mesh.position).normalize();
           enemy.mesh.position.addScaledVector(this.tmp, enemy.speed * speedScale * dt * 0.8);
         } else if (enemy.attackTimer <= 0) {
-          this.spawnProjectile(enemy.mesh.position, target, enemy.atk, false);
+          this.spawnProjectile(enemy.mesh.position, target, enemy.atk, false, 0xc37bff, 1.35);
           enemy.attackTimer = enemy.cooldown;
         }
       } else if (distance > enemy.range) {
@@ -2164,24 +2208,39 @@ export class GraveTrials implements GameModule {
     }
   }
 
-  private spawnProjectile(from: THREE.Vector3, target: Enemy | PartyMember, damage: number, fromPlayer: boolean): void {
-    const mesh = new THREE.Mesh(
-      this.projectileGeometry,
-      fromPlayer ? this.playerProjectileMaterial : this.enemyProjectileMaterial,
-    );
+  private spawnProjectile(
+    from: THREE.Vector3,
+    target: Enemy | PartyMember,
+    damage: number,
+    fromPlayer: boolean,
+    color = fromPlayer ? 0xffd98a : 0xc37bff,
+    size = 1.25,
+  ): void {
+    const mesh = new THREE.Mesh(this.projectileGeometry, this.projectileMaterial(color));
     mesh.position.copy(from);
     mesh.position.y += 0.75;
-    mesh.scale.setScalar(1.25);
+    mesh.scale.setScalar(size);
     this.scene.add(mesh);
     this.projectiles.push({
       mesh,
       target,
       damage,
       speed: 11,
-      color: fromPlayer ? 0xffd98a : 0xc37bff,
+      color,
       life: 3,
       trailTimer: 0,
     });
+  }
+
+  /** 弹道材质按角色配色缓存，避免每个弹丸都新建材质。 */
+  private projectileMaterial(color: number): THREE.MeshBasicMaterial {
+    let material = this.projectileMaterialCache.get(color);
+    if (!material) {
+      material = new THREE.MeshBasicMaterial({ color });
+      this.projectileMaterialCache.set(color, material);
+      this.disposables.push(material);
+    }
+    return material;
   }
 
   private updateProjectiles(dt: number): void {
@@ -2225,9 +2284,10 @@ export class GraveTrials implements GameModule {
       const effect = this.effects[index];
       effect.life -= dt;
       const progress = 1 - effect.life / effect.maxLife;
-      effect.mesh.scale.setScalar(effect.base + progress * effect.growth);
-      effect.mesh.rotation.y += dt * effect.spin;
-      effect.material.opacity = 0.85 * (1 - progress);
+      if (!effect.fixed) effect.mesh.scale.setScalar(effect.base + progress * effect.growth);
+      if (effect.vy) effect.mesh.position.y += effect.vy * dt;
+      if (effect.spin) effect.mesh.rotation.y += dt * effect.spin;
+      effect.material.opacity = 0.9 * (1 - progress);
       if (effect.life <= 0) {
         effect.mesh.removeFromParent();
         effect.material.dispose();
@@ -2282,9 +2342,26 @@ export class GraveTrials implements GameModule {
     member.cooldown = member.def.cooldown;
     const damage = member.def.atk + member.gearAtk + (this.progress.level - 1) * 2;
     if (member.def.range > 3) {
-      this.spawnProjectile(member.mesh.position, target, damage, true);
+      // 远程：角色配色的弹丸 + 出手时枪口闪光，每个职业飞行物颜色/大小不同
+      this.spawnProjectile(
+        member.mesh.position,
+        target,
+        damage,
+        true,
+        member.def.color,
+        member.def.range > 6 ? 1.1 : 1.45,
+      );
+      this.spawnFlash(this.effectGeometry, member.def.color, member.mesh.position, {
+        base: 0.22,
+        growth: 0.18,
+        life: 0.15,
+        offsetY: 0.85,
+        opacity: 0.8,
+      });
     } else {
-      this.spawnSparks(target.mesh.position, 0xffe9b0, 4, 2.8);
+      // 近战：角色配色的斩击痕 + 火花，一眼能看出是谁在打
+      this.spawnSlash(target.mesh.position, member.def.color, 2, 1.1);
+      this.spawnSparks(target.mesh.position, member.def.color, 4, 2.8);
       this.damageEnemy(target, damage);
     }
   }
@@ -2304,17 +2381,27 @@ export class GraveTrials implements GameModule {
       if (announce) this.setStatus(text, duration);
     };
 
+    // 每个角色先播自己的专属技能视觉
+    this.spawnSkillVisual(member);
+
     switch (member.def.skill) {
       case 'shield': {
         member.shield = 4;
-        this.addEffect(member.mesh.position, 0x4fe0c0);
         speak('盾墙：4 秒内减伤 50%', 2);
         return;
       }
       case 'volley': {
         const target = this.findNearestEnemy(member.mesh.position, 12);
         if (!target) return;
-        this.addEffect(target.mesh.position, 0xe0a65a, 1.4);
+        // 三支金色箭矢先后射出（伤害由下面的范围结算）
+        for (let index = -1; index <= 1; index++) {
+          this.tmp.copy(member.mesh.position);
+          this.tmp.x += index * 0.35;
+          this.tmp.z += index * 0.2;
+          this.spawnProjectile(this.tmp, target, 0, true, 0xffc857, 1.5);
+        }
+        this.addEffect(target.mesh.position, 0xffc857, 1.4);
+        this.spawnSlash(target.mesh.position, 0xffc857, 3, 2.2);
         for (const enemy of this.enemies) {
           if (enemy.alive && enemy.mesh.position.distanceTo(target.mesh.position) <= 3.5) {
             this.damageEnemy(enemy, power * 2.2);
@@ -2324,7 +2411,6 @@ export class GraveTrials implements GameModule {
         return;
       }
       case 'meteor': {
-        this.addEffect(member.mesh.position, 0x9a7be8, 1.4);
         for (const enemy of this.enemies) {
           if (enemy.alive && enemy.mesh.position.distanceTo(member.mesh.position) <= 5) {
             this.damageEnemy(enemy, power * 2.8);
@@ -2339,7 +2425,6 @@ export class GraveTrials implements GameModule {
           if (!other.unlocked || !other.alive) continue;
           other.hp = Math.min(other.maxHp, other.hp + healed);
         }
-        this.addEffect(member.mesh.position, 0x8fd8a8, 1.3);
         speak('治疗光环：全队回复生命', 2);
         return;
       }
@@ -2351,7 +2436,6 @@ export class GraveTrials implements GameModule {
             enemy.slowTimer = 3;
           }
         }
-        this.addEffect(member.mesh.position, 0x8fe0ff, 1.3);
         speak('霜铃：减速周围敌人 3 秒', 2);
         return;
       }
@@ -2359,7 +2443,6 @@ export class GraveTrials implements GameModule {
         const target = this.findNearestEnemy(member.mesh.position, 4);
         if (!target) return;
         this.damageEnemy(target, power * 3.4);
-        this.addEffect(target.mesh.position, 0xb18fe8);
         speak('背刺：重创最近敌人', 2);
         return;
       }
@@ -2371,7 +2454,6 @@ export class GraveTrials implements GameModule {
         }
         if (!target) return;
         this.damageEnemy(target, power * 4);
-        this.addEffect(target.mesh.position, 0x8fb9ff, 1.2);
         speak('星轨射击：狙击血量最高敌人', 2);
         return;
       }
@@ -2385,7 +2467,6 @@ export class GraveTrials implements GameModule {
           }
         }
         member.shield = 2;
-        this.addEffect(member.mesh.position, 0xc2b6a2);
         speak('嘲讽：敌人被吸引 4 秒', 2);
         return;
       }
@@ -2729,6 +2810,197 @@ export class GraveTrials implements GameModule {
   }
 
   /** 向四周溅射的小火花，用于命中、弹道拖尾等高频场合。 */
+  /** 通用一次性特效：任意几何体 + 独立材质，支持缩放/上浮下落/旋转/固定形状。 */
+  private spawnFlash(
+    geometry: THREE.BufferGeometry,
+    color: number,
+    position: THREE.Vector3,
+    options: {
+      base?: number;
+      growth?: number;
+      life?: number;
+      spin?: number;
+      vy?: number;
+      offsetY?: number;
+      opacity?: number;
+      rotationX?: number;
+      rotationY?: number;
+      rotationZ?: number;
+      scaleX?: number;
+      scaleY?: number;
+      scaleZ?: number;
+    } = {},
+  ): void {
+    const material = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: options.opacity ?? 0.9,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.copy(position);
+    mesh.position.y += options.offsetY ?? 0.9;
+    mesh.rotation.set(options.rotationX ?? 0, options.rotationY ?? 0, options.rotationZ ?? 0);
+    const base = options.base ?? 1;
+    mesh.scale.set(
+      base * (options.scaleX ?? 1),
+      base * (options.scaleY ?? 1),
+      base * (options.scaleZ ?? 1),
+    );
+    this.scene.add(mesh);
+    const life = options.life ?? 0.35;
+    this.effects.push({
+      mesh,
+      material,
+      life,
+      maxLife: life,
+      base,
+      growth: options.growth ?? 0,
+      spin: options.spin ?? 0,
+      vy: options.vy,
+      // 非等比缩放的形状（光束等）不再套用等比缩放动画
+      fixed: options.scaleX !== undefined || options.scaleY !== undefined || options.scaleZ !== undefined,
+    });
+  }
+
+  /** 命中斩击痕：角色配色的细长条，随机朝向，快速消散。 */
+  private spawnSlash(position: THREE.Vector3, color: number, count = 2, length = 1.2): void {
+    for (let index = 0; index < count; index++) {
+      const angle = Math.random() * Math.PI;
+      this.spawnFlash(this.slashGeometry, color, position, {
+        base: length,
+        growth: 0.5,
+        life: 0.18 + Math.random() * 0.1,
+        offsetY: 0.5 + Math.random() * 0.8,
+        rotationY: angle,
+        rotationZ: angle * 0.9 - 0.4,
+        opacity: 0.95,
+      });
+    }
+  }
+
+  /** 技能专属视觉：每个角色一眼能区分。 */
+  private spawnSkillVisual(member: PartyMember): void {
+    const position = member.mesh.position;
+    switch (member.def.skill) {
+      case 'shield': {
+        // 守灯人：半透明护罩从脚下罩起
+        this.spawnFlash(this.effectGeometry, 0x8ff0d0, position, {
+          base: 1.4,
+          growth: 0.9,
+          life: 0.7,
+          offsetY: 0.85,
+          opacity: 0.55,
+        });
+        this.spawnSparks(position, 0x8ff0d0, 8, 2.4);
+        return;
+      }
+      case 'volley': {
+        // 棘弓手：金色贯穿箭 + 命中处三道划痕
+        return;
+      }
+      case 'meteor': {
+        // 灰烬术士：天降火球 + 落点大爆
+        this.spawnFlash(this.effectGeometry, 0xff9a4d, position, {
+          base: 1.4,
+          growth: -0.6,
+          life: 0.32,
+          offsetY: 7.5,
+          vy: -24,
+          opacity: 1,
+        });
+        this.addEffect(position, 0x9a7be8, 1.7);
+        this.spawnSparks(position, 0xff9a4d, 14, 5);
+        return;
+      }
+      case 'heal': {
+        // 苔语医师：翠绿治疗光球从队友身上升起
+        for (let index = 0; index < 6; index++) {
+          const angle = Math.random() * Math.PI * 2;
+          const radius = 0.5 + Math.random() * 1.6;
+          const target = this.members.find((other) => other.unlocked && other.alive) ?? member;
+          this.tmp.copy(target.mesh.position);
+          this.tmp.x += Math.cos(angle) * radius;
+          this.tmp.z += Math.sin(angle) * radius;
+          this.spawnFlash(this.effectGeometry, 0x9be8b4, this.tmp, {
+            base: 0.22,
+            growth: 0.1,
+            life: 0.7,
+            offsetY: 0.3,
+            vy: 2.4,
+            opacity: 0.85,
+          });
+        }
+        this.addEffect(position, 0x8fd8a8, 1.2);
+        return;
+      }
+      case 'frost': {
+        // 霜铃祭司：冰晶碎片四散
+        for (let index = 0; index < 7; index++) {
+          const angle = (index / 7) * Math.PI * 2 + Math.random() * 0.3;
+          this.tmp.copy(position);
+          this.tmp.x += Math.cos(angle) * 0.9;
+          this.tmp.z += Math.sin(angle) * 0.9;
+          this.spawnFlash(this.shardGeometry, 0xbfe9ff, this.tmp, {
+            base: 1,
+            life: 0.5,
+            offsetY: 0.5 + Math.random() * 0.6,
+            vy: 1.6,
+            rotationX: Math.random() * 0.8 - 0.4,
+            rotationZ: Math.random() * 0.8 - 0.4,
+            opacity: 0.95,
+          });
+        }
+        this.addEffect(position, 0x8fe0ff, 1.2);
+        return;
+      }
+      case 'shadow': {
+        // 影刃：目标身上的紫黑斩痕
+        const target = this.findNearestEnemy(position, 4);
+        if (target) {
+          this.spawnSlash(target.mesh.position, 0xd9b8ff, 4, 1.5);
+          this.spawnSparks(target.mesh.position, 0x8a5fd0, 8, 3.2);
+        }
+        this.addEffect(target?.mesh.position ?? position, 0xb18fe8, 1.1);
+        return;
+      }
+      case 'snipe': {
+        // 星轨猎人：一道细长星光束直连目标
+        const target = this.findNearestEnemy(position, 13);
+        if (target) {
+          const dx = target.mesh.position.x - position.x;
+          const dz = target.mesh.position.z - position.z;
+          const length = Math.hypot(dx, dz);
+          this.tmp.copy(position).add(target.mesh.position).multiplyScalar(0.5);
+          this.tmp.y = 0;
+          this.spawnFlash(this.slashGeometry, 0xbcd4ff, this.tmp, {
+            base: 1,
+            scaleX: length,
+            scaleY: 1.4,
+            scaleZ: 1.4,
+            life: 0.4,
+            offsetY: 0.9,
+            rotationY: -Math.atan2(dz, dx),
+            opacity: 0.95,
+          });
+          this.spawnSparks(target.mesh.position, 0xbcd4ff, 10, 3.6);
+        }
+        return;
+      }
+      case 'taunt': {
+        // 铁誓卫士：一圈红色战吼冲击从小队扩散
+        this.spawnFlash(this.effectGeometry, 0xff8a5c, position, {
+          base: 0.8,
+          growth: 2.6,
+          life: 0.45,
+          offsetY: 0.7,
+          opacity: 0.45,
+        });
+        this.spawnSparks(position, 0xffb27a, 10, 3.6);
+        return;
+      }
+    }
+  }
+
   private spawnSparks(position: THREE.Vector3, color: number, count: number, speed: number): void {
     if (this.sparks.length > 150) return;
     const material = this.getEffectMaterial(color);
