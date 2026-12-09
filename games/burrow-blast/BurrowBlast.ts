@@ -9,6 +9,7 @@ import {
   WAVE_QUOTA,
   paletteFor,
   type EnemyKind,
+  type Palette,
 } from './Rules';
 import { Cave } from './Cave';
 import { Fx } from './Fx';
@@ -21,6 +22,7 @@ import { Hud } from './Hud';
 import { Boss } from './Boss';
 import { Crate } from './Crates';
 import { Drop } from './Drops';
+import { glowTexture } from './Glow';
 import { rollUpgrades, UPGRADES } from './Upgrades';
 import { BANK_RATE, DROP_CHANCE, PARTS, WEAPONS, type WeaponKind } from './Rules';
 
@@ -54,7 +56,17 @@ export class BurrowBlast implements GameModule {
   private readonly touch: TouchControls;
   private readonly hud: Hud;
   private readonly backdrop: THREE.Mesh;
-  private readonly parallax: THREE.Group;
+  /** 三层岩壁剪影：每层一张画布纹理，按视差系数滚动 */
+  private readonly backLayers: { mesh: THREE.Mesh; texture: THREE.CanvasTexture; factor: number; tile: number }[] = [];
+  private readonly shafts = new THREE.Group();
+  private readonly motes: THREE.Points;
+  private beamMap: THREE.Texture | null = null;
+  /** 低处薄雾：一层贴地的柔光，画面下半部不再死板 */
+  private readonly haze: THREE.Mesh;
+  private hazeMap: THREE.Texture | null = null;
+  /** 远处洞窟微光：给画面一个“更深的地方” */
+  private readonly farGlow: THREE.Sprite;
+  private atmosTime = 0;
   private readonly dust: THREE.Points;
   private readonly backdropCanvas: HTMLCanvasElement;
   private readonly backdropTexture: THREE.CanvasTexture;
@@ -125,20 +137,100 @@ export class BurrowBlast implements GameModule {
     this.backdrop.scale.set(180, 90, 1);
     this.scene.add(this.backdrop);
 
-    // 远景：两层深色岩影，跟着相机缓慢平移，洞里就不空
-    this.parallax = new THREE.Group();
-    for (const [z, w, h, tint] of [
-      [-9, 90, 34, 0x1a2334],
-      [-6, 70, 24, 0x222c42],
-    ] as [number, number, number, number][]) {
-      const plane = new THREE.Mesh(
-        new THREE.PlaneGeometry(w, h),
-        new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.85, fog: false }),
+    // 远景：三层岩壁剪影（画布绘制：上缘挂石钟乳、下缘长石笋），逐层视差滚动
+    for (const z of [-9.5, -7.5, -5.5]) {
+      const texture = new THREE.CanvasTexture(document.createElement('canvas'));
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = THREE.RepeatWrapping;
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(160, 19),
+        new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, fog: false }),
       );
-      plane.position.z = z;
-      this.parallax.add(plane);
+      mesh.position.z = z;
+      mesh.renderOrder = -2;
+      this.scene.add(mesh);
+      this.backLayers.push({ mesh, texture, factor: 0.4, tile: 40 });
     }
-    this.scene.add(this.parallax);
+
+    // 斜射光柱：三片很淡的光带，慢慢漂移、呼吸
+    this.beamMap = this.beamTexture();
+    for (let i = 0; i < 3; i += 1) {
+      const shaft = new THREE.Mesh(
+        new THREE.PlaneGeometry(12 + i * 6, 90),
+        new THREE.MeshBasicMaterial({
+          map: this.beamMap,
+          color: 0x9fd8ff,
+          transparent: true,
+          opacity: 0.05,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          fog: false,
+        }),
+      );
+      shaft.position.set((i - 1) * 19, 0, -4.2 - i * 0.7);
+      shaft.rotation.z = 0.24 + i * 0.08;
+      this.shafts.add(shaft);
+    }
+    this.shafts.renderOrder = -1;
+    this.scene.add(this.shafts);
+
+    // 远处洞窟微光
+    this.farGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowTexture(),
+        color: 0x6fd8ff,
+        transparent: true,
+        opacity: 0.16,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    this.farGlow.scale.setScalar(46);
+    this.farGlow.position.set(0, 2, -10.5);
+    this.scene.add(this.farGlow);
+
+    // 低处薄雾
+    this.hazeMap = this.mistTexture();
+    this.haze = new THREE.Mesh(
+      new THREE.PlaneGeometry(320, 34),
+      new THREE.MeshBasicMaterial({
+        map: this.hazeMap,
+        color: 0x8fb6e0,
+        transparent: true,
+        opacity: 0.3,
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    this.haze.position.z = -6.6;
+    this.haze.renderOrder = -1;
+    this.scene.add(this.haze);
+
+    // 微光孢子：比普通尘埃大、软、带光晕
+    const moteCount = 64;
+    const motePositions = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i += 1) {
+      motePositions[i * 3] = Math.random() * RULES.caveWidth;
+      motePositions[i * 3 + 1] = Math.random() * RULES.caveHeight;
+      motePositions[i * 3 + 2] = -2 - Math.random() * 4;
+    }
+    const moteGeometry = new THREE.BufferGeometry();
+    moteGeometry.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+    this.motes = new THREE.Points(
+      moteGeometry,
+      new THREE.PointsMaterial({
+        map: glowTexture(),
+        color: 0x9fd8ff,
+        size: 0.5,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    this.motes.frustumCulled = false;
+    this.scene.add(this.motes);
 
     // 空气尘埃：一层缓慢上飘的点，画面立刻不静
     const dustCount = 160;
@@ -491,6 +583,26 @@ export class BurrowBlast implements GameModule {
     this.backdropTexture.dispose();
     (this.backdrop.material as THREE.Material).dispose();
     this.backdrop.geometry.dispose();
+    for (const layer of this.backLayers) {
+      layer.texture.dispose();
+      const material = layer.mesh.material as THREE.Material;
+      material.dispose();
+      layer.mesh.geometry.dispose();
+    }
+    for (const child of this.shafts.children) {
+      const mesh = child as THREE.Mesh;
+      (mesh.material as THREE.Material).dispose();
+      mesh.geometry.dispose();
+    }
+    this.beamMap?.dispose();
+    this.hazeMap?.dispose();
+    (this.haze.material as THREE.Material).dispose();
+    this.haze.geometry.dispose();
+    this.motes.geometry.dispose();
+    (this.motes.material as THREE.Material).dispose();
+    const glowMaterial = this.farGlow.material as THREE.SpriteMaterial;
+    glowMaterial.map?.dispose();
+    glowMaterial.dispose();
   }
 
   // ---------- 场景与层 ----------
@@ -513,6 +625,7 @@ export class BurrowBlast implements GameModule {
     this.ambient.color.setHex(layer >= 3 ? 0xffc0a0 : 0xbcd0ff);
     this.keyLight.color.setHex(layer >= 3 ? 0xffa070 : 0xffd8a8);
     this.paintBackdrop(palette.background, palette.rockDark, palette.accent);
+    this.rebuildBackdrop(palette);
     this.crystalMaterial.color.setHex(palette.accent);
 
     for (const enemy of this.enemies) {
@@ -1145,8 +1258,34 @@ export class BurrowBlast implements GameModule {
   }
 
   private updateAtmosphere(dt: number): void {
-    this.parallax.position.x = this.camera.position.x * 0.7;
-    this.parallax.position.y = this.camera.position.y * 0.7;
+    this.atmosTime += dt;
+    const cam = this.camera.position;
+
+    // 岩壁剪影：整块跟着相机走，靠纹理偏移做视差，永远不会滚出边界
+    for (const layer of this.backLayers) {
+      layer.mesh.position.x = cam.x;
+      layer.mesh.position.y = cam.y;
+      layer.texture.offset.x = (cam.x * layer.factor) / layer.tile;
+      layer.texture.offset.y = 0;
+    }
+
+    this.farGlow.position.x = cam.x * 0.9;
+    this.farGlow.position.y = cam.y * 0.9;
+
+    // 薄雾贴地，跟着相机轻微滞后
+    this.haze.position.x = cam.x;
+    this.haze.position.y = cam.y * 0.85 - 6;
+
+    // 光柱：跟着相机，缓慢左右晃、亮度呼吸
+    this.shafts.position.x = cam.x;
+    this.shafts.position.y = cam.y * 0.8;
+    this.shafts.children.forEach((child, i) => {
+      const mesh = child as THREE.Mesh;
+      mesh.position.x = (i - 1) * 19 + Math.sin(this.atmosTime * 0.17 + i * 1.3) * 2.4;
+      const material = mesh.material as THREE.MeshBasicMaterial;
+      material.opacity = 0.085 + Math.sin(this.atmosTime * 0.55 + i * 1.7) * 0.03;
+    });
+
     const attr = this.dust.geometry.getAttribute('position') as THREE.BufferAttribute;
     const array = attr.array as Float32Array;
     for (let i = 0; i < array.length; i += 3) {
@@ -1156,6 +1295,143 @@ export class BurrowBlast implements GameModule {
       if (array[i] > RULES.caveWidth) array[i] = 0;
     }
     attr.needsUpdate = true;
+
+    const moteAttr = this.motes.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const moteArray = moteAttr.array as Float32Array;
+    for (let i = 0; i < moteArray.length; i += 3) {
+      moteArray[i + 1] += dt * 0.18;
+      moteArray[i] += Math.sin(this.atmosTime * 0.4 + i) * dt * 0.05;
+      if (moteArray[i + 1] > RULES.caveHeight) moteArray[i + 1] = 0;
+    }
+    moteAttr.needsUpdate = true;
+  }
+
+  /** 竖向柔光贴图，给光柱用：边缘羽化，顶端最亮 */
+  private beamTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const vertical = ctx.createLinearGradient(0, 0, 0, 256);
+      vertical.addColorStop(0, 'rgba(255,255,255,0.95)');
+      vertical.addColorStop(0.5, 'rgba(255,255,255,0.3)');
+      vertical.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = vertical;
+      ctx.fillRect(0, 0, 64, 256);
+      const horizontal = ctx.createLinearGradient(0, 0, 64, 0);
+      horizontal.addColorStop(0, 'rgba(0,0,0,1)');
+      horizontal.addColorStop(0.5, 'rgba(0,0,0,0)');
+      horizontal.addColorStop(1, 'rgba(0,0,0,1)');
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = horizontal;
+      ctx.fillRect(0, 0, 64, 256);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }
+
+  /** 薄雾贴图：底部最浓，向上淡出 */
+  private mistTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 8;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const gradient = ctx.createLinearGradient(0, 128, 0, 0);
+      gradient.addColorStop(0, 'rgba(255,255,255,0.55)');
+      gradient.addColorStop(0.55, 'rgba(255,255,255,0.14)');
+      gradient.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 8, 128);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }
+
+  /** 画一层岩壁剪影：上缘挂石钟乳、下缘长石笋 */
+  private makeSilhouette(seed: number, color: number, spikeChance: number, columns = 0): THREE.CanvasTexture {
+    const w = 1024;
+    const h = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const rng = mulberry32(seed);
+      ctx.fillStyle = '#' + new THREE.Color(color).getHexString();
+      for (const top of [true, false]) {
+        ctx.beginPath();
+        ctx.moveTo(0, top ? 0 : h);
+        let x = 0;
+        let y = top ? h * (0.26 + rng() * 0.05) : h * (0.74 - rng() * 0.05);
+        ctx.lineTo(0, y);
+        while (x < w) {
+          const step = 14 + rng() * 30;
+          x = Math.min(w, x + step);
+          y = top ? h * (0.18 + rng() * 0.1) : h * (0.82 - rng() * 0.1);
+          ctx.lineTo(x, y);
+          if (rng() < spikeChance) {
+            const sw = 5 + rng() * 12;
+            const sh = 10 + rng() * 54;
+            ctx.lineTo(Math.min(w, x + sw * 0.45), top ? y + sh : y - sh);
+            ctx.lineTo(Math.min(w, x + sw), y);
+            x += sw;
+          }
+        }
+        ctx.lineTo(w, top ? 0 : h);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 中景岩柱：从地面立起来的一根根石柱，给空旷的洞加纵深
+      for (let i = 0; i < columns; i += 1) {
+        const cw = 26 + rng() * 46;
+        const cx = rng() * (w - cw);
+        const topY = h * (0.44 + rng() * 0.24);
+        ctx.beginPath();
+        ctx.moveTo(cx, h);
+        ctx.lineTo(cx, topY);
+        const segs = 3 + Math.floor(rng() * 3);
+        for (let sgi = 1; sgi <= segs; sgi += 1) {
+          ctx.lineTo(cx + (cw * sgi) / segs, topY + (rng() - 0.5) * 20);
+        }
+        ctx.lineTo(cx + cw, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.repeat.set(2, 1);
+    return texture;
+  }
+
+  /** 换层时按新配色重画三层剪影、光柱和孢子颜色 */
+  private rebuildBackdrop(palette: Palette): void {
+    const tints = [1.85, 1.3, 0.82];
+    const factors = [0.32, 0.58, 0.9];
+    const spikes = [0.1, 0.2, 0.3];
+    this.backLayers.forEach((layer, index) => {
+      const color = new THREE.Color(palette.rockDark).multiplyScalar(tints[index]);
+      layer.texture.dispose();
+      layer.texture = this.makeSilhouette(17 + index * 53 + this.layer * 7, color.getHex(), spikes[index], index === 2 ? 3 : 0);
+      const material = layer.mesh.material as THREE.MeshBasicMaterial;
+      material.map = layer.texture;
+      material.needsUpdate = true;
+      layer.factor = factors[index];
+    });
+    for (const child of this.shafts.children) {
+      const material = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+      material.color.setHex(palette.accent);
+    }
+    (this.motes.material as THREE.PointsMaterial).color.setHex(palette.accent);
+    (this.haze.material as THREE.MeshBasicMaterial).color.setHex(palette.rock).multiplyScalar(0.85);
+    (this.farGlow.material as THREE.SpriteMaterial).color.setHex(palette.accent);
   }
 
   private updateCamera(dt: number): void {
@@ -1175,4 +1451,16 @@ export class BurrowBlast implements GameModule {
     this.camera.position.set(this.camX + sx, this.camY + sy, this.camDistance * zoom);
     this.camera.lookAt(this.camX + sx, this.camY + sy, 0);
   }
+}
+
+/** 简单可复现随机：剪影纹理用固定种子，换层才变样 */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
