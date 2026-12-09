@@ -86,26 +86,8 @@ export class Cave {
       }
     }
 
-    // 洞里只留少量浮岩当掩体，不再做迷宫
-    const islands = 5 + Math.floor(rng() * 3);
-    for (let i = 0; i < islands; i += 1) {
-      const cx = 12 + rng() * (W - 24);
-      const cy = bottomBase + 1 + rng() * (topBase - bottomBase - 3);
-      const rx = 1.5 + rng() * 2.2;
-      const ry = 0.8 + rng() * 1.1;
-      const x0 = Math.floor(cx - rx);
-      const x1 = Math.ceil(cx + rx);
-      const y0 = Math.floor(cy - ry);
-      const y1 = Math.ceil(cy + ry);
-      for (let y = y0; y <= y1; y += 1) {
-        for (let x = x0; x <= x1; x += 1) {
-          if (x < 3 || y < 3 || x >= W - 3 || y >= H - 3) continue;
-          if (Math.abs(x - cx) <= rx && Math.abs(y - cy) <= ry) this.cells[y * W + x] = STONE;
-        }
-      }
-    }
-
-    // 深层多一点花岗岩：同样是凿，代价更高
+    // 洞窟保持空旷：不做漂浮岩岛，飞行空间完整（原版也是一条开阔的洞）
+    // 深层多一点花岗岩：只是墙面材质变化，不影响可通行性
     const graniteChance = Math.min(0.45, 0.1 + layer * 0.06);
     for (let y = 2; y < H - 2; y += 1) {
       for (let x = 2; x < W - 2; x += 1) {

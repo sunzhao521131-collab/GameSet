@@ -971,11 +971,11 @@ export class BurrowBlast implements GameModule {
     }
 
     if (picked === 'turret') {
-      // 炮台要落在岩面上：找一个空位后往下探，最多落 4 米
+      // 炮台要落在岩面上：没有浮岩之后，往下一直探到洞底
       const spot = this.cave.findSpawnNear(px, py, 10, 16, 0.8, Math.random);
       if (!spot) return false;
       let ty = spot.y;
-      for (let d = 0; d < 4; d += 0.25) {
+      for (let d = 0; d < 24; d += 0.25) {
         if (this.cave.solidAt(spot.x, ty - 0.8 - d)) {
           ty = ty - d;
           break;
