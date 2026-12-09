@@ -286,8 +286,8 @@ export class Enemy {
       }
     }
 
-    // 陷进岩块就弹回最近空腔：否则边缘的怪子弹永远够不着
-    if (this.kind !== 'worm' && this.phaseTimer <= 0) this.unstick(world.cave);
+    // 陷进岩块就弹回最近空腔（优先靠玩家侧）：否则边缘的怪子弹永远够不着
+    if (this.kind !== 'worm' && this.phaseTimer <= 0) this.unstick(world.cave, world.player.x, world.player.y);
 
     this.group.position.set(this.x, this.y, 0.9);
     this.body.rotation.x = Math.sin(this.timer * 4 + this.phase) * 0.2;
@@ -370,24 +370,35 @@ export class Enemy {
     p.scale.set(wide, squash, 1);
   }
 
-  /** 边缘卡死修复：身体陷进岩块（子弹会被岩壁挡住够不着）就弹回最近的空腔 */
-  private unstick(cave: Cave): void {
+  /** 边缘卡死修复：身体陷进岩块（子弹会被岩壁挡住够不着）就弹回最近的空腔，优先靠玩家一侧 */
+  private unstick(cave: Cave, tx: number, ty: number): void {
     const r = this.radius * 0.6;
     if (!cave.boxHits(this.x, this.y, r, r)) return;
     for (let ring = 1; ring <= 8; ring += 1) {
       const steps = 4 + ring * 4;
+      let bestX = 0;
+      let bestY = 0;
+      let bestDist = Number.POSITIVE_INFINITY;
       for (let i = 0; i < steps; i += 1) {
         const a = (i / steps) * Math.PI * 2;
         const nx = this.x + Math.cos(a) * ring * 0.45;
         const ny = this.y + Math.sin(a) * ring * 0.45;
         if (nx < 1.5 || ny < 1.5 || nx > cave.width - 1.5 || ny > cave.height - 1.5) continue;
         if (!cave.boxHits(nx, ny, r, r)) {
-          this.x = nx;
-          this.y = ny;
-          this.vx *= 0.25;
-          this.vy *= 0.25;
-          return;
+          const d = Math.hypot(tx - nx, ty - ny);
+          if (d < bestDist) {
+            bestDist = d;
+            bestX = nx;
+            bestY = ny;
+          }
         }
+      }
+      if (bestDist < Number.POSITIVE_INFINITY) {
+        this.x = bestX;
+        this.y = bestY;
+        this.vx *= 0.25;
+        this.vy *= 0.25;
+        return;
       }
     }
   }
@@ -423,13 +434,28 @@ export class Enemy {
       const speed = Math.hypot(this.vx, this.vy);
       if (speed > 0.05) {
         const angleTo = Math.atan2(targetY - this.y, targetX - this.x);
+        const curDist = Math.hypot(targetX - this.x, targetY - this.y);
+        // 绕行方向只在「真的更接近玩家」里挑：否则贴着天花板越绕越偏，
+        // 最后沿着洞顶边缘的缝隙一直钻边缘
+        let best: number | null = null;
+        let bestDist = curDist;
         for (const off of [0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.1, -2.1]) {
           const a = angleTo + off;
-          if (!cave.boxHits(this.x + Math.cos(a) * 1.0, this.y + Math.sin(a) * 1.0, r, r)) {
-            this.vx = Math.cos(a) * speed;
-            this.vy = Math.sin(a) * speed;
-            break;
+          const sx = this.x + Math.cos(a) * 1.0;
+          const sy = this.y + Math.sin(a) * 1.0;
+          if (cave.boxHits(sx, sy, r, r)) continue;
+          const d = Math.hypot(targetX - sx, targetY - sy);
+          if (d < bestDist) {
+            bestDist = d;
+            best = a;
           }
+        }
+        if (best !== null) {
+          this.vx = Math.cos(best) * speed;
+          this.vy = Math.sin(best) * speed;
+        } else {
+          // 所有绕行方向都越绕越远（贴边/死角）：短暂穿岩直接朝玩家去
+          this.phaseTimer = Math.max(this.phaseTimer, 0.5);
         }
       }
     }
