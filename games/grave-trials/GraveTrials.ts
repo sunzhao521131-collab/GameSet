@@ -39,7 +39,6 @@ const FOG_PARALLAX_Z = (15 * FOG_PLANE_Y) / 16.4;
 const FOG_HALF = 96;
 /** 迷雾画布分辨率：192 世界单位映射到 1024px，云团与雾散边缘才不会被糊成一片。 */
 const FOG_CANVAS = 1024;
-const CLOUD_TILE = 512;
 const START = new THREE.Vector3(0, 0, 34);
 /** 可行走矩形表 [x1, x2, z1, z2]：主路走廊 + 各空地，其余区域是密林边界。所有连接口 ≥4 格宽。 */
 const WALKABLE: readonly [number, number, number, number][] = [
@@ -183,6 +182,8 @@ export class GraveTrials implements GameModule {
   private readonly zoneGroup = new THREE.Group();
   private readonly zoneDisposables: { dispose(): void }[] = [];
   private readonly resourceNodes: ResourceNode[] = [];
+  /** 实际挡路的物体（树、岩石、建筑）：碰撞只看它们，不看不可见的区域边界。 */
+  private readonly colliders: { x: number; z: number; r: number }[] = [];
   private readonly effects: Effect[] = [];
   private readonly disposables: { dispose(): void }[] = [];
   private readonly templates = new Map<EnemyType, THREE.Group>();
@@ -216,7 +217,6 @@ export class GraveTrials implements GameModule {
   private fogTexture: THREE.CanvasTexture | null = null;
   private fogPlane: THREE.Mesh | null = null;
   private fogTimer = 0;
-  private fogDrift = 0;
   private cloudCanvas: HTMLCanvasElement | null = null;
   private fogPoints: { x: number; y: number; r: number; a: number }[] = [];
   private puffMask: HTMLCanvasElement | null = null;
@@ -475,6 +475,7 @@ export class GraveTrials implements GameModule {
     this.zoneDisposables.length = 0;
     this.zoneGroup.clear();
     this.nests = [];
+    this.colliders.length = 0;
     this.gateBarrier = null;
 
     const zone = ZONES[zoneIndex] ?? ZONES[0];
@@ -521,6 +522,7 @@ export class GraveTrials implements GameModule {
     if (zoneIndex === 0 || zoneIndex === 3) {
       for (const [x, z, rot] of stones) {
         this.addBox(0.72, 1.2, 0.26, zone.prop, x, 0.6, z, rot);
+        this.colliders.push({ x, z, r: 0.32 });
       }
     }
 
@@ -591,9 +593,26 @@ export class GraveTrials implements GameModule {
       this.addBox(1.4, 2.2, 1.4, 0x4a2828, 18, 1.1, 16, -0.4);
     }
 
+    // 建筑本体加入碰撞体：绕着走而不是穿模
+    if (zoneIndex === 0 || zoneIndex === 1) {
+      this.colliders.push({ x: -19, z: -18, r: 2.6 });
+      if (zoneIndex === 1) this.colliders.push({ x: 16, z: 18, r: 1.1 });
+    } else if (zoneIndex === 2) {
+      this.colliders.push(
+        { x: -19, z: -18, r: 1.7 },
+        { x: 18, z: 16, r: 1.3 },
+        { x: -4, z: -14, r: 1.1 },
+      );
+    } else if (zoneIndex === 3) {
+      this.colliders.push({ x: 0, z: -16, r: 1.9 });
+    } else {
+      this.colliders.push({ x: -19, z: -18, r: 1.9 }, { x: 18, z: 16, r: 1.1 });
+    }
+
     // 首领大门北移到地图尽头：石柱 + 封印闸门
     this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, -4.4, 1.4, -35.7);
     this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, 4.4, 1.4, -35.7);
+    this.colliders.push({ x: -4.4, z: -35.7, r: 0.6 }, { x: 4.4, z: -35.7, r: 0.6 });
     this.gateBarrier = this.addBox(7.6, 2.3, 0.34, zoneIndex === 4 ? 0xb33939 : 0x8f3544, 0, 1.15, -35.7);
 
     this.buildResourceNodes(zone);
@@ -634,14 +653,17 @@ export class GraveTrials implements GameModule {
           if (kind < 0.55) {
             mesh.position.set(px, 0.7, pz);
             mesh.rotation.set(0.3, px * 0.17, 0.1);
+            this.colliders.push({ x: px, z: pz, r: 0.75 });
           } else {
             mesh.position.set(px, 0.65, pz);
+            this.colliders.push({ x: px, z: pz, r: 0.4 });
           }
           this.zoneGroup.add(mesh);
         } else {
           const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
           trunk.position.set(px, 0.7, pz);
           this.zoneGroup.add(trunk);
+          this.colliders.push({ x: px, z: pz, r: 0.55 });
           const alive = zoneIndex !== 1 && kind > 0.35;
           const foliage = new THREE.Mesh(foliageGeometry, alive ? foliageMaterial : deadMaterial);
           foliage.position.set(px, 1.9, pz);
@@ -755,6 +777,7 @@ export class GraveTrials implements GameModule {
       // 峡谷：石拱门（首领门前）
       this.addBox(0.9, 3.6, 0.9, zone.prop, -2.4, 1.8, -16.5);
       this.addBox(0.9, 3.6, 0.9, zone.prop, 2.4, 1.8, -16.5);
+      this.colliders.push({ x: -2.4, z: -16.5, r: 0.55 }, { x: 2.4, z: -16.5, r: 0.55 });
       this.addBox(5.6, 0.8, 1.1, zone.prop, 0, 3.9, -16.5);
     } else if (zoneIndex === 3) {
       // 祭坛：冰砖矮墙
@@ -862,6 +885,7 @@ export class GraveTrials implements GameModule {
   }
 
   private addWell(x: number, z: number): void {
+    this.colliders.push({ x, z, r: 1.0 });
     const wallGeometry = new THREE.CylinderGeometry(0.8, 0.9, 0.7, 10);
     const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x8d8d84, roughness: 0.9 });
     const wall = new THREE.Mesh(wallGeometry, wallMaterial);
@@ -1014,6 +1038,7 @@ export class GraveTrials implements GameModule {
 
   /** 松树或枯树。 */
   private addTree(x: number, z: number, dead: boolean): void {
+    this.colliders.push({ x, z, r: 0.55 });
     const trunkGeometry = new THREE.CylinderGeometry(0.16, 0.24, 1.4, 6);
     const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 0.9 });
     const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
@@ -1041,6 +1066,7 @@ export class GraveTrials implements GameModule {
 
   /** 冰柱 / 熔岩尖刺等锥形装饰。 */
   private addSpike(x: number, z: number, color: number, height: number): void {
+    this.colliders.push({ x, z, r: 0.4 });
     const geometry = new THREE.ConeGeometry(0.35, height, 6);
     const material = new THREE.MeshStandardMaterial({
       color,
@@ -1059,7 +1085,7 @@ export class GraveTrials implements GameModule {
   /** 生成可无缝平铺的云团纹理（一次性）：一朵朵有明暗体积感的积云，而不是均匀灰雾。 */
   private buildCloudTexture(): HTMLCanvasElement {
     if (this.cloudCanvas) return this.cloudCanvas;
-    const size = CLOUD_TILE;
+    const size = FOG_CANVAS;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
@@ -1073,53 +1099,46 @@ export class GraveTrials implements GameModule {
     ctx.fillRect(0, 0, size, size);
 
     const random = this.seededRandom(20261209);
-    const wrap = [
-      [0, 0],
-      [-size, 0],
-      [size, 0],
-      [0, -size],
-      [0, size],
-    ] as const;
-    // 一朵朵积云：先铺底部阴影，再用多瓣白亮圆堆出花椰菜状云顶
-    for (let cluster = 0; cluster < 62; cluster++) {
+    // 一朵朵积云：底影 + 大量小圆密集堆放，形成有颗粒感和体积感的云团
+    for (let cluster = 0; cluster < 42; cluster++) {
       const cx = random() * size;
       const cy = random() * size;
-      const clusterSize = 24 + random() * 50;
+      const clusterRadius = 45 + random() * 70;
 
-      for (const [ox, oy] of wrap) {
-        const shadow = ctx.createRadialGradient(
-          cx + ox + 7,
-          cy + oy + 10,
-          0,
-          cx + ox + 7,
-          cy + oy + 10,
-          clusterSize * 0.9,
-        );
-        shadow.addColorStop(0, 'rgba(70, 82, 100, 0.5)');
-        shadow.addColorStop(1, 'rgba(70, 82, 100, 0)');
-        ctx.fillStyle = shadow;
-        ctx.beginPath();
-        ctx.arc(cx + ox + 7, cy + oy + 10, clusterSize * 0.9, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // 底部阴影（向右下偏移），营造厚度
+      const shadow = ctx.createRadialGradient(
+        cx + 9,
+        cy + 12,
+        0,
+        cx + 9,
+        cy + 12,
+        clusterRadius * 1.05,
+      );
+      shadow.addColorStop(0, 'rgba(62, 74, 92, 0.55)');
+      shadow.addColorStop(1, 'rgba(62, 74, 92, 0)');
+      ctx.fillStyle = shadow;
+      ctx.beginPath();
+      ctx.arc(cx + 9, cy + 12, clusterRadius * 1.05, 0, Math.PI * 2);
+      ctx.fill();
 
-      const lobes = 6 + Math.floor(random() * 4);
-      for (let lobe = 0; lobe < lobes; lobe++) {
+      // 云体：大量小圆从中心向外稀疏堆放，边缘自然破碎
+      const puffs = 26 + Math.floor(random() * 18);
+      for (let puffIndex = 0; puffIndex < puffs; puffIndex++) {
         const angle = random() * Math.PI * 2;
-        const distance = random() * clusterSize * 0.45;
-        const lx = cx + Math.cos(angle) * distance;
-        const ly = cy + Math.sin(angle) * distance - clusterSize * 0.12;
-        const lobeRadius = clusterSize * (0.38 + random() * 0.24);
-        for (const [ox, oy] of wrap) {
-          const puff = ctx.createRadialGradient(lx + ox, ly + oy, 0, lx + ox, ly + oy, lobeRadius);
-          puff.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-          puff.addColorStop(0.7, 'rgba(244, 248, 254, 0.75)');
-          puff.addColorStop(1, 'rgba(236, 242, 250, 0)');
-          ctx.fillStyle = puff;
-          ctx.beginPath();
-          ctx.arc(lx + ox, ly + oy, lobeRadius, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        // 越靠外越稀疏：sqrt 分布让中心密、边缘散
+        const distance = Math.sqrt(random()) * clusterRadius;
+        const px = cx + Math.cos(angle) * distance;
+        const py = cy + Math.sin(angle) * distance * 0.85 - clusterRadius * 0.15;
+        const pr = 7 + random() * 16 - (distance / clusterRadius) * 4;
+        const brightness = 0.55 + random() * 0.35 - (distance / clusterRadius) * 0.15;
+        const puff = ctx.createRadialGradient(px - pr * 0.15, py - pr * 0.2, 0, px, py, pr);
+        puff.addColorStop(0, `rgba(255, 255, 255, ${brightness.toFixed(3)})`);
+        puff.addColorStop(0.72, `rgba(246, 249, 255, ${(brightness * 0.7).toFixed(3)})`);
+        puff.addColorStop(1, 'rgba(240, 246, 255, 0)');
+        ctx.fillStyle = puff;
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
     this.cloudCanvas = canvas;
@@ -1214,27 +1233,15 @@ export class GraveTrials implements GameModule {
     }
   }
 
-  /** 整幅重绘：云团底纹（缓慢漂移）+ 已探明区域按软圆擦除，重叠处不会越擦越硬。 */
+  /** 整幅重绘：铺一次云团底图（静止），再按云形擦除已探明区域。 */
   private redrawFog(): void {
     const ctx = this.fogCanvas?.getContext('2d');
     if (!ctx || !this.fogTexture || !this.cloudCanvas) return;
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, FOG_CANVAS, FOG_CANVAS);
 
-    // 云团平铺 + 漂移：图案随时间平移，视觉上像流动的晨雾
-    const pattern = ctx.createPattern(this.cloudCanvas, 'repeat');
-    if (pattern) {
-      const driftX = this.fogDrift % CLOUD_TILE;
-      const driftY = (this.fogDrift * 0.55) % CLOUD_TILE;
-      ctx.save();
-      ctx.translate(-driftX, -driftY);
-      ctx.fillStyle = pattern;
-      ctx.fillRect(0, 0, FOG_CANVAS + CLOUD_TILE * 2, FOG_CANVAS + CLOUD_TILE * 2);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = 'rgba(118, 130, 146, 0.88)';
-      ctx.fillRect(0, 0, FOG_CANVAS, FOG_CANVAS);
-    }
+    // 云团底图直接铺满（一次性绘制，静止不漂移），细节最清晰
+    ctx.drawImage(this.cloudCanvas, 0, 0, FOG_CANVAS, FOG_CANVAS);
 
     ctx.globalCompositeOperation = 'destination-out';
     const radius = (FOG_REVEAL / (FOG_HALF * 2)) * FOG_CANVAS;
@@ -1264,11 +1271,9 @@ export class GraveTrials implements GameModule {
 
   private updateFog(dt: number): void {
     if (!this.fogPlane) return;
-    // 云团持续缓慢漂移
-    this.fogDrift += dt * 5;
     this.fogTimer -= dt;
     if (this.fogTimer > 0) return;
-    this.fogTimer = 0.24;
+    this.fogTimer = 0.2;
     const origin = this.active?.mesh.position ?? START;
     this.addExploredPoint(origin.x + FOG_PARALLAX_X, origin.z + FOG_PARALLAX_Z);
     this.redrawFog();
@@ -1956,12 +1961,32 @@ export class GraveTrials implements GameModule {
     return false;
   }
 
-  /** 复杂地形移动：按轴分离判定（先 x 后 z），斜着穿过路口也能顺畅滑过去。 */
+  /** 该点是否被实体物体挡住（树 / 岩石 / 建筑），不再用不可见的区域边界。 */
+  private blockedAt(x: number, z: number): boolean {
+    if (Math.abs(x) > MAP_HALF - 1 || Math.abs(z) > MAP_HALF - 1) return true;
+    // 首领闸门关闭时挡路，打开后可通行
+    if (!this.gateOpen && Math.abs(x) < 3.9 && Math.abs(z + 35.7) < 0.7) return true;
+    const bodyRadius = 0.42;
+    for (const collider of this.colliders) {
+      const dx = x - collider.x;
+      const dz = z - collider.z;
+      const reach = collider.r + bodyRadius;
+      if (dx * dx + dz * dz < reach * reach) return true;
+    }
+    return false;
+  }
+
+  /** 复杂地形移动：整段能走就走，否则按轴分离贴着障碍物滑过去。 */
   private slideOnMap(position: THREE.Vector3, dx: number, dz: number): void {
-    if (dx !== 0 && this.insideWalkable(position.x + dx, position.z)) {
+    if (!this.blockedAt(position.x + dx, position.z + dz)) {
+      position.x += dx;
+      position.z += dz;
+      return;
+    }
+    if (dx !== 0 && !this.blockedAt(position.x + dx, position.z)) {
       position.x += dx;
     }
-    if (dz !== 0 && this.insideWalkable(position.x, position.z + dz)) {
+    if (dz !== 0 && !this.blockedAt(position.x, position.z + dz)) {
       position.z += dz;
     }
   }
@@ -2853,6 +2878,7 @@ export class GraveTrials implements GameModule {
   }
 
   private addRock(x: number, y: number, z: number, color: number): void {
+    this.colliders.push({ x, z, r: 0.72 });
     const geometry = new THREE.DodecahedronGeometry(0.8, 0);
     const material = new THREE.MeshStandardMaterial({ color, roughness: 0.95 });
     const mesh = new THREE.Mesh(geometry, material);
