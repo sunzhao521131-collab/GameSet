@@ -360,7 +360,7 @@ export class MonsterManager {
             const dx = hero.x - monster.root.position.x;
             const dz = 6.3 - monster.root.position.z;
             if (dx * dx + dz * dz < 1.2 * 1.2) {
-              events.bomberExplode(monster.root.position.x, monster.root.position.z, 1.6, 2);
+              events.bomberExplode(monster.root.position.x, monster.root.position.z, 1.6, 1.2);
               this.recycle(monster, i);
               break;
             }

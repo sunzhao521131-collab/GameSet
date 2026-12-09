@@ -41,8 +41,8 @@ export const MONSTERS: Record<string, MonsterDef> = {
     id: 'rusher',
     name: '冲锋崽',
     behavior: 'rusher',
-    hp: 12,
-    speed: 2.0,
+    hp: 8,
+    speed: 1.9,
     xp: 3,
     lineDamage: 5,
     size: 0.6,
@@ -238,7 +238,8 @@ export function monsterHp(def: MonsterDef, level: number, wave: number, elite: b
   return Math.round(base * (elite ? ELITE.hpMul : 1));
 }
 
-/** 每波怪数：12 + 波次 × 4 + 连续推关序号 × 3（第一波 16 只，逐步加压） */
+/** 每波怪数：12 + 波次 × 4 + 连续推关序号 × 3；前 3 波只上 80%，保证起手顺畅 */
 export function waveMonsterCount(level: number, wave: number): number {
-  return 12 + wave * 4 + (level - 1) * 3;
+  const base = 12 + wave * 4 + (level - 1) * 3;
+  return wave <= 3 ? Math.round(base * 0.8) : base;
 }

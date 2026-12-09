@@ -433,8 +433,10 @@ export class WulingTower implements GameModule {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         const maxActive = 72;
+        // 前 3 波每拍只放 2 只，进场更疏，起手更顺
+        const batch = this.wave <= 3 ? 2 : 3;
         let spawned = 0;
-        while (spawned < 3 && this.spawnQueue.length > 0) {
+        while (spawned < batch && this.spawnQueue.length > 0) {
           const entry = this.spawnQueue[0];
           const isBoss = monsterDefById(entry.typeId).boss;
           if (!isBoss && this.monsters.count >= maxActive) break;
