@@ -41,8 +41,8 @@ export const MONSTERS: Record<string, MonsterDef> = {
     id: 'rusher',
     name: '冲锋崽',
     behavior: 'rusher',
-    hp: 20,
-    speed: 2.2,
+    hp: 12,
+    speed: 2.0,
     xp: 3,
     lineDamage: 5,
     size: 0.6,
@@ -52,7 +52,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     id: 'vinery',
     name: '藤甲兵',
     behavior: 'vinery',
-    hp: 60,
+    hp: 46,
     speed: 1.1,
     xp: 3,
     lineDamage: 5,
@@ -238,7 +238,7 @@ export function monsterHp(def: MonsterDef, level: number, wave: number, elite: b
   return Math.round(base * (elite ? ELITE.hpMul : 1));
 }
 
-/** 每波怪数：14 + 波次 × 5 + 连续推关序号 × 3（分批压上，同屏上限由生成端控制） */
+/** 每波怪数：12 + 波次 × 4 + 连续推关序号 × 3（第一波 16 只，逐步加压） */
 export function waveMonsterCount(level: number, wave: number): number {
-  return 14 + wave * 5 + (level - 1) * 3;
+  return 12 + wave * 4 + (level - 1) * 3;
 }

@@ -29,7 +29,7 @@ import { Sfx, type SoundName } from './Sfx';
 import './style.css';
 
 const LINE_HP_MAX = 100;
-const XP_BASE = 20;
+const XP_BASE = 18;
 const XP_GROWTH = 1.35;
 const LAVA_INTERVAL = 8;
 const LAVA_WARN = 1;
@@ -37,15 +37,15 @@ const LAVA_WARN = 1;
 const ATTACK_ANIM = 0.28;
 
 /** 每名英雄的攻击动作类型与身体前倾量 */
-const HERO_ATTACK: Record<string, { kind: 'thrust' | 'recoil' | 'raise' | 'pulse' | 'whip'; lean: number }> = {
-  zhuozhuo: { kind: 'thrust', lean: 0.1 },
-  minlei: { kind: 'recoil', lean: -0.12 },
-  manman: { kind: 'pulse', lean: 0.05 },
-  alin: { kind: 'raise', lean: 0.06 },
-  xixi: { kind: 'pulse', lean: 0.06 },
-  honglong: { kind: 'recoil', lean: -0.16 },
-  xiaoji: { kind: 'whip', lean: 0.12 },
-  qiqi: { kind: 'pulse', lean: 0.06 },
+const HERO_ATTACK: Record<string, { kind: 'thrust' | 'recoil' | 'raise' | 'pulse' | 'whip'; lean: number; lunge: number }> = {
+  zhuozhuo: { kind: 'thrust', lean: 0.18, lunge: 0.1 },
+  minlei: { kind: 'recoil', lean: -0.18, lunge: -0.05 },
+  manman: { kind: 'pulse', lean: 0.06, lunge: 0 },
+  alin: { kind: 'raise', lean: 0.1, lunge: 0.04 },
+  xixi: { kind: 'pulse', lean: 0.1, lunge: 0.05 },
+  honglong: { kind: 'recoil', lean: -0.22, lunge: -0.07 },
+  xiaoji: { kind: 'whip', lean: 0.2, lunge: 0.1 },
+  qiqi: { kind: 'pulse', lean: 0.1, lunge: 0.04 },
 };
 const SHOOT_SOUND: Record<string, SoundName> = {
   zhuozhuo: 'shoot-fire',
@@ -124,6 +124,7 @@ export class WulingTower implements GameModule {
   private eruptions: Eruption[] = [];
   private readonly camBase = new THREE.Vector3();
   private shake = 0;
+  private heroClock = 0;
   private readonly tmpVec = new THREE.Vector3();
 
   constructor(ctx: GameContext) {
@@ -491,11 +492,14 @@ export class WulingTower implements GameModule {
   // ---------- 英雄 ----------
 
   private updateHeroes(dt: number): void {
+    this.heroClock += dt;
     for (const hero of this.heroes) {
       if (hero.stopT > 0) {
         hero.stopT -= dt;
         hero.group.scale.setScalar(0.9);
         hero.group.rotation.x = 0;
+        hero.group.position.y = 0.18;
+        hero.group.position.z = HERO_Z;
         continue;
       }
       hero.group.scale.setScalar(1);
@@ -535,13 +539,17 @@ export class WulingTower implements GameModule {
     }
   }
 
-  /** 攻击动作：武器前刺 / 后坐 / 举杖 / 法球脉冲 / 尾刺，配合身体前倾 */
+  /** 攻击动作：武器前刺 / 后坐 / 举杖 / 法球脉冲 / 尾刺，配合身体前倾与呼吸 */
   private animateHero(hero: HeroUnit, dt: number): void {
     if (hero.attackT > 0) hero.attackT = Math.max(0, hero.attackT - dt);
     const progress = hero.attackT > 0 ? 1 - hero.attackT / ATTACK_ANIM : 1;
     const s = progress < 1 ? Math.sin(progress * Math.PI) : 0;
     const cfg = HERO_ATTACK[hero.def.id];
     hero.group.rotation.x = cfg ? cfg.lean * s : 0;
+    // 待机呼吸 + 出招时的小幅前冲 / 后撤
+    const bob = Math.sin(this.heroClock * 2.4 + hero.slot * 1.6) * 0.018;
+    hero.group.position.y = 0.18 + bob + 0.035 * s;
+    hero.group.position.z = HERO_Z + (cfg ? cfg.lunge * s : 0);
 
     const { weapon, tail, orbs } = hero.rig;
     if (weapon) {
@@ -549,27 +557,27 @@ export class WulingTower implements GameModule {
       const basePos = weapon.userData.basePos as THREE.Vector3 | undefined;
       if (baseRot && basePos) {
         if (cfg?.kind === 'thrust') {
-          weapon.rotation.x = baseRot.x - 1.0 * s;
-          weapon.position.z = basePos.z + 0.16 * s;
+          weapon.rotation.x = baseRot.x - 1.35 * s;
+          weapon.position.z = basePos.z + 0.2 * s;
         } else if (cfg?.kind === 'recoil') {
-          weapon.position.z = basePos.z + 0.13 * s;
-          weapon.rotation.x = baseRot.x + 0.4 * s;
+          weapon.position.z = basePos.z + 0.17 * s;
+          weapon.rotation.x = baseRot.x + 0.6 * s;
         } else if (cfg?.kind === 'raise') {
-          weapon.rotation.z = baseRot.z + 0.9 * s;
-          weapon.rotation.x = baseRot.x - 0.25 * s;
+          weapon.rotation.z = baseRot.z + 1.1 * s;
+          weapon.rotation.x = baseRot.x - 0.35 * s;
         }
       }
     }
     if (tail) {
       const baseRot = tail.userData.baseRot as THREE.Euler | undefined;
-      if (baseRot) tail.rotation.x = baseRot.x - 1.6 * s;
+      if (baseRot) tail.rotation.x = baseRot.x - 2.0 * s;
     }
     if (orbs.length > 0) {
-      const scale = 1 + 0.6 * s;
+      const scale = 1 + 0.85 * s;
       for (const orb of orbs) {
         const basePos = orb.userData.basePos as THREE.Vector3 | undefined;
         orb.scale.setScalar(scale);
-        if (basePos) orb.position.z = basePos.z + 0.14 * s;
+        if (basePos) orb.position.z = basePos.z + 0.18 * s;
       }
     }
   }

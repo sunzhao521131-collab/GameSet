@@ -33,8 +33,8 @@ interface DamageNumber {
 }
 
 interface Flash {
-  mesh: THREE.Mesh;
-  material: THREE.MeshBasicMaterial;
+  sprite: THREE.Sprite;
+  material: THREE.SpriteMaterial;
   active: boolean;
   life: number;
   total: number;
@@ -43,20 +43,52 @@ interface Flash {
   peak: number;
 }
 
+/** 弹道拖尾：沿飞行路径留下的小光点 */
+interface TrailDot {
+  sprite: THREE.Sprite;
+  material: THREE.SpriteMaterial;
+  active: boolean;
+  life: number;
+  total: number;
+  size: number;
+}
+
 const BEAM_COUNT = 72;
 const RING_COUNT = 28;
-const FLASH_COUNT = 20;
+const FLASH_COUNT = 24;
+const TRAIL_COUNT = 160;
 const NUMBER_COUNT = 40;
+
+/** 程序化径向渐变贴图：所有光晕共用，做出柔和的 Bloom 感 */
+function makeGlowTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    gradient.addColorStop(0, 'rgba(255,255,255,1)');
+    gradient.addColorStop(0.3, 'rgba(255,255,255,0.62)');
+    gradient.addColorStop(0.65, 'rgba(255,255,255,0.18)');
+    gradient.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, size, size);
+  }
+  return new THREE.CanvasTexture(canvas);
+}
 
 export class Fx {
   private readonly beams: Beam[] = [];
   private readonly rings: Ring[] = [];
   private readonly flashes: Flash[] = [];
+  private readonly trails: TrailDot[] = [];
   private readonly numbers: DamageNumber[] = [];
   private readonly camera: THREE.Camera;
   private readonly disposables: { dispose(): void }[] = [];
   private readonly projection = new THREE.Vector3();
   private readonly tmpTo = new THREE.Vector3();
+  private trailCursor = 0;
 
   constructor(scene: THREE.Scene, camera: THREE.Camera, registry: Registry, numberLayer: HTMLElement) {
     this.camera = camera;
@@ -85,22 +117,43 @@ export class Fx {
       this.disposables.push(material);
     }
 
-    // 命中闪光：加色混合的膨胀球
-    const flashGeo = registry.track(new THREE.SphereGeometry(1, 16, 12));
+    // 命中闪光：柔和光晕贴图（Billboard，永远面向相机）
+    const glowTex = makeGlowTexture();
+    this.disposables.push(glowTex);
     for (let i = 0; i < FLASH_COUNT; i += 1) {
-      const material = registry.track(
-        new THREE.MeshBasicMaterial({
-          color: 0xffe6a0,
-          transparent: true,
-          opacity: 0,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        }),
-      );
-      const mesh = new THREE.Mesh(flashGeo, material);
-      mesh.visible = false;
-      scene.add(mesh);
-      this.flashes.push({ mesh, material, active: false, life: 0, total: 0.2, fromScale: 0.3, toScale: 1.4, peak: 0.9 });
+      const material = new THREE.SpriteMaterial({
+        map: glowTex,
+        color: 0xffe6a0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        depthTest: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const sprite = new THREE.Sprite(material);
+      sprite.visible = false;
+      sprite.scale.setScalar(0.5);
+      scene.add(sprite);
+      this.flashes.push({ sprite, material, active: false, life: 0, total: 0.2, fromScale: 0.3, toScale: 1.4, peak: 0.9 });
+      this.disposables.push(material);
+    }
+
+    // 弹道拖尾光点
+    for (let i = 0; i < TRAIL_COUNT; i += 1) {
+      const material = new THREE.SpriteMaterial({
+        map: glowTex,
+        color: 0xffe0a0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        depthTest: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const sprite = new THREE.Sprite(material);
+      sprite.visible = false;
+      sprite.scale.setScalar(0.2);
+      scene.add(sprite);
+      this.trails.push({ sprite, material, active: false, life: 0, total: 0.2, size: 0.2 });
       this.disposables.push(material);
     }
 
@@ -144,25 +197,39 @@ export class Fx {
     item.mesh.scale.setScalar(item.fromScale);
   }
 
-  /** 命中闪光：加色膨胀球（炮口 / 命中点 / 爆炸核心） */
+  /** 命中闪光：柔和光晕（炮口 / 命中点 / 爆炸核心） */
   flash(position: THREE.Vector3, color: number, size = 0.5, life = 0.2): void {
     const item = this.flashes.find((f) => !f.active);
     if (!item) return;
-    item.mesh.position.set(position.x, position.y, position.z);
+    item.sprite.position.set(position.x, position.y, position.z);
     item.material.color.setHex(color);
     item.material.opacity = 0.9;
-    item.mesh.visible = true;
+    item.sprite.visible = true;
     item.active = true;
     item.life = life;
     item.total = life;
     item.fromScale = size * 0.4;
     item.toScale = size * 1.6;
-    item.peak = 0.75;
-    item.mesh.scale.set(item.fromScale, item.fromScale * 0.68, item.fromScale);
+    item.peak = 0.85;
+    item.sprite.scale.setScalar(item.fromScale);
   }
 
-  /** 迸射火花：以中心向随机方向飞的短光束 */
-  sparks(position: THREE.Vector3, color: number, count = 4, spread = 1.2): void {
+  /** 弹道拖尾光点（环形复用，O(1)） */
+  trail(position: THREE.Vector3, color: number, size = 0.2, life = 0.22): void {
+    const item = this.trails[this.trailCursor];
+    this.trailCursor = (this.trailCursor + 1) % this.trails.length;
+    item.sprite.position.set(position.x, position.y, position.z);
+    item.material.color.setHex(color);
+    item.material.opacity = 0.85;
+    item.sprite.visible = true;
+    item.sprite.scale.setScalar(size);
+    item.active = true;
+    item.life = life;
+    item.total = life;
+    item.size = size;
+  }
+
+  /** 迸射火花：以中心向随机方向飞的短光束 */  sparks(position: THREE.Vector3, color: number, count = 4, spread = 1.2): void {
     for (let i = 0; i < count; i += 1) {
       const dx = Math.random() * 2 - 1;
       const dy = Math.random() * 1.2;
@@ -235,13 +302,23 @@ export class Fx {
       if (!flash.active) continue;
       flash.life -= dt;
       const t = 1 - Math.max(0, flash.life / flash.total);
-      const s = flash.fromScale + (flash.toScale - flash.fromScale) * Math.min(1, t * 1.6);
-      // 压扁：避免大闪光球与地面相交形成「圆顶」
-      flash.mesh.scale.set(s, s * 0.68, s);
+      const s = flash.fromScale + (flash.toScale - flash.fromScale) * Math.min(1, t * 1.7);
+      flash.sprite.scale.setScalar(s);
       flash.material.opacity = Math.max(0, flash.peak * (1 - t));
       if (flash.life <= 0) {
         flash.active = false;
-        flash.mesh.visible = false;
+        flash.sprite.visible = false;
+      }
+    }
+    for (const dot of this.trails) {
+      if (!dot.active) continue;
+      dot.life -= dt;
+      const t = 1 - Math.max(0, dot.life / dot.total);
+      dot.sprite.scale.setScalar(dot.size * (1 + t * 1.8));
+      dot.material.opacity = Math.max(0, 0.85 * (1 - t));
+      if (dot.life <= 0) {
+        dot.active = false;
+        dot.sprite.visible = false;
       }
     }
     for (const number of this.numbers) {
@@ -266,7 +343,11 @@ export class Fx {
     }
     for (const flash of this.flashes) {
       flash.active = false;
-      flash.mesh.visible = false;
+      flash.sprite.visible = false;
+    }
+    for (const dot of this.trails) {
+      dot.active = false;
+      dot.sprite.visible = false;
     }
     for (const number of this.numbers) {
       number.active = false;

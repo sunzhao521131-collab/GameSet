@@ -82,7 +82,7 @@ const SKIN = 0xffe3c2;
 const EYE_DARK = 0x241a12;
 
 /** 英雄的小脸：两只深色眼珠贴在头部正面（headY 为头心高度） */
-function heroEyes(group: THREE.Group, registry: Registry, headY: number, z = 0.135): void {
+function heroEyes(group: THREE.Group, registry: Registry, headY: number, z = 0.152): void {
   const mat = stdMat(registry, EYE_DARK, { roughness: 0.3 });
   const geo = new THREE.SphereGeometry(0.026, 6, 5);
   const left = mesh(registry, geo, mat, [-0.05, headY + 0.02, z]);
@@ -116,7 +116,7 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
     mesh(registry, new THREE.TorusGeometry(0.44, 0.025, 6, 24), glowMat, [0, 0.12, 0], [Math.PI / 2, 0, 0]),
   );
 
-  const headGeo = () => new THREE.SphereGeometry(0.15, 12, 10);
+  const headGeo = () => new THREE.SphereGeometry(0.17, 12, 10);
   const headMat = stdMat(registry, SKIN, { roughness: 0.6 });
 
   switch (def.id) {

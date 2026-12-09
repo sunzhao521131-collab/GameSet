@@ -120,6 +120,8 @@ export class MonsterManager {
   private readonly pools = new Map<string, Monster[]>();
   /** 场上怪物（跨类型） */
   readonly active: Monster[] = [];
+  /** 死亡触发连锁深度（防止递归炸栈） */
+  private deathDepth = 0;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -426,19 +428,25 @@ export class MonsterManager {
     this.fx.ring(tmpA, 0x9a6ae0, 3, 0.5);
   }
 
-  /** 击杀：先结算天赋死亡触发（引燃引爆 / 毒爆），再走 kill 回调并回收 */
+  /** 击杀：先结算天赋死亡触发（引燃引爆 / 毒爆），再走 kill 回调并回收。
+   *  死亡触发会再造成范围伤害，可能连锁；用深度上限防止指数级递归炸栈。 */
   killMonster(monster: Monster, events: CombatEvents): void {
-    if (monster.burnT > 0 && monster.burnBy?.stats.flags.has('burnExplode')) {
-      const by = monster.burnBy;
-      tmpA.set(monster.root.position.x, 0.5, monster.root.position.z);
-      this.fxRing(tmpA, 0xff8a3c, 1.3);
-      this.areaDamage(tmpA, 1.3, by.stats.dmg * 2, by.stats.elite, false, events);
-    }
-    if (monster.poisonStacks >= 5 && monster.poisonBy?.stats.flags.has('poisonBurst')) {
-      const by = monster.poisonBy;
-      tmpA.set(monster.root.position.x, 0.5, monster.root.position.z);
-      this.fxRing(tmpA, 0x9be05a, 1.5);
-      this.areaDamage(tmpA, 1.5, by.stats.dmg * 1.5, by.stats.elite, false, events);
+    if (!monster.active) return;
+    if (this.deathDepth < 4) {
+      this.deathDepth += 1;
+      if (monster.burnT > 0 && monster.burnBy?.stats.flags.has('burnExplode')) {
+        const by = monster.burnBy;
+        tmpA.set(monster.root.position.x, 0.5, monster.root.position.z);
+        this.fxRing(tmpA, 0xff8a3c, 1.3);
+        this.areaDamage(tmpA, 1.3, by.stats.dmg * 2, by.stats.elite, false, events);
+      }
+      if (monster.poisonStacks >= 5 && monster.poisonBy?.stats.flags.has('poisonBurst')) {
+        const by = monster.poisonBy;
+        tmpA.set(monster.root.position.x, 0.5, monster.root.position.z);
+        this.fxRing(tmpA, 0x9be05a, 1.5);
+        this.areaDamage(tmpA, 1.5, by.stats.dmg * 1.5, by.stats.elite, false, events);
+      }
+      this.deathDepth -= 1;
     }
     events.kill(monster);
     this.recycle(monster);
@@ -485,6 +493,7 @@ export class MonsterManager {
 
   /** 清场（重开时调用） */
   reset(): void {
+    this.deathDepth = 0;
     for (let i = this.active.length - 1; i >= 0; i -= 1) {
       const monster = this.active[i];
       monster.active = false;
@@ -519,6 +528,8 @@ interface Projectile {
   destX: number;
   destZ: number;
   ttl: number;
+  /** 拖尾计时 */
+  trailT: number;
 }
 
 interface PendingBlast {
@@ -569,6 +580,7 @@ export class ProjectileManager {
       destX: 0,
       destZ: 0,
       ttl: 2,
+      trailT: 0,
     };
   }
 
@@ -619,11 +631,12 @@ export class ProjectileManager {
       projectile.hero = hero;
       projectile.target = target;
       projectile.ttl = 2;
+      projectile.trailT = 0;
       projectile.mesh.material = this.materialFor(hero.def.id);
       projectile.mesh.visible = true;
       projectile.mesh.position.set(hero.x, 0.9, 6.3);
       if (projectile.bolt) {
-        projectile.mesh.scale.set(1.1, 1.1, 3.2);
+        projectile.mesh.scale.set(1.35, 1.35, 3.6);
         const dx = target.root.position.x - hero.x;
         const dz = target.root.position.z - 6.3;
         const len = Math.hypot(dx, dz) || 1;
@@ -684,8 +697,14 @@ export class ProjectileManager {
         return;
       }
     }
-    projectile.mesh.position.x += projectile.vx * dt;
-    projectile.mesh.position.z += projectile.vz * dt;
+      projectile.mesh.position.x += projectile.vx * dt;
+      projectile.mesh.position.z += projectile.vz * dt;
+      // 拖尾光点
+      projectile.trailT -= dt;
+      if (projectile.trailT <= 0) {
+        projectile.trailT = 0.028;
+        this.fx.trail(projectile.mesh.position, projectile.hero.def.color, 0.16, 0.2);
+      }
     // 越界回收
     if (
       projectile.mesh.position.z > 7 ||
@@ -703,6 +722,12 @@ export class ProjectileManager {
     const z = projectile.fromZ + (projectile.destZ - projectile.fromZ) * t;
     const arc = Math.sin(t * Math.PI) * 2.6;
     projectile.mesh.position.set(x, 0.9 + arc, z);
+    // 迫击弹拖着更大的火光
+    projectile.trailT -= dt;
+    if (projectile.trailT <= 0) {
+      projectile.trailT = 0.05;
+      this.fx.trail(projectile.mesh.position, projectile.hero.def.color, 0.3, 0.26);
+    }
     if (t >= 1) {
       const hero = projectile.hero;
       this.explode(projectile.destX, projectile.destZ, hero.stats.aoe, hero.stats.dmg, hero, events);

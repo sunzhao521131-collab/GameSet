@@ -11,6 +11,9 @@ export interface DeployCallbacks {
 
 const SLOT_COUNT = 5;
 
+/** 一键上阵优先级：先输出核心，蔓蔓（纯治疗）最后才上 */
+const AUTO_ORDER = ['minlei', 'honglong', 'zhuozhuo', 'qiqi', 'xixi', 'xiaoji', 'alin', 'manman'];
+
 export class DeployScreen {
   readonly root: HTMLElement;
   private readonly slots: HTMLElement[] = [];
@@ -100,10 +103,10 @@ export class DeployScreen {
   }
 
   private autoFill(): void {
-    const pool = HEROES.map((hero) => hero.id).filter((id) => !this.assigned.includes(id));
+    const pool = AUTO_ORDER.filter((id) => !this.assigned.includes(id));
     for (let i = 0; i < SLOT_COUNT; i += 1) {
       if (this.assigned[i]) continue;
-      const pick = pool.pop();
+      const pick = pool.shift();
       if (!pick) break;
       this.assigned[i] = pick;
     }
