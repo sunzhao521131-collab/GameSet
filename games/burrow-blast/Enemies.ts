@@ -239,7 +239,7 @@ export class Enemy {
         this.vy -= RULES.gravity * 0.8 * dt;
         const dir = Math.sign(dx);
         this.vx += (dir * this.speed * slowScale - this.vx) * Math.min(1, dt * 3);
-        const blocked = this.walk(dt, world.cave);
+        const blocked = this.walk(dt, world.cave, px, py);
         if (blocked && this.onGroundRecently) this.vy = 7.5;
         if (this.vy < -RULES.maxFall) this.vy = -RULES.maxFall;
         break;
@@ -296,6 +296,10 @@ export class Enemy {
 
     // 陷进岩块就弹回最近空腔（优先靠玩家侧）：否则边缘的怪子弹永远够不着
     if (this.kind !== 'worm' && this.phaseTimer <= 0) this.unstick(world.cave, world.player.x, world.player.y);
+    // 穿岩脱困时的视觉反馈：扬尘代替旧版半透明
+    if (this.ghostOn && this.kind !== 'worm' && Math.random() < dt * 10) {
+      world.fx.burst(this.x, this.y, 2, 0xb08a6a, 2.5, 0.3, 0.09, 3);
+    }
 
     this.group.position.set(this.x, this.y, 0.9);
     this.body.rotation.x = Math.sin(this.timer * 4 + this.phase) * 0.2;
@@ -507,9 +511,9 @@ export class Enemy {
     if (this.sampleClock >= 0.7) {
       this.sampleClock = 0;
       const dist = Math.hypot(px - this.x, py - this.y);
-      // 离玩家还远、而且这 0.7 秒几乎没挪（蹭着墙/洞顶边缘慢慢滑也算），
+      // 离玩家超过接触范围、而且这 0.7 秒几乎没挪（蹭着墙/高台边缘打转也算），
       // 就当被地形卡住了，穿岩直扑玩家
-      if (dist > 2.0 && this.lastDist - dist < 0.12 && this.phaseTimer <= 0) this.phaseTimer = 1.0;
+      if (dist > 1.2 && this.lastDist - dist < 0.12 && this.phaseTimer <= 0) this.phaseTimer = 1.0;
       this.lastDist = dist;
     }
     const ghost = this.phaseTimer > 0;
@@ -518,23 +522,21 @@ export class Enemy {
   }
 
   private setGhost(on: boolean): void {
+    // 只记状态，不再改材质透明度——穿岩时怪物忽而半透明看起来像bug，
+    // 改由 update() 里的扬尘粒子表现「正在岩层里钻」
     this.ghostOn = on;
-    for (const material of this.modelMaterials) {
-      material.transparent = on;
-      material.opacity = on ? 0.45 : 1;
-      material.needsUpdate = true;
-    }
-    this.bodyMaterial.transparent = on;
-    this.bodyMaterial.opacity = on ? 0.45 : 1;
-    this.bodyMaterial.needsUpdate = true;
   }
 
   /** 地面行走：返回是否被墙挡住 */
-  private walk(dt: number, cave: Cave): boolean {
+  private walk(dt: number, cave: Cave, px: number, py: number): boolean {
     if (this.phaseTimer > 0) {
-      // 脱困：岩壳虫钻进岩块、贴着岩壁往上爬，从另一侧出来
-      this.x += this.vx * dt;
-      this.y += Math.max(this.vy, 2.6) * dt;
+      // 脱困：直接朝着玩家钻过去（和蠕虫同款的游动方式），
+      // 钻到玩家附近的开阔处就恢复普通行走。贴壁上爬方案在高台/洞顶下全是死角，弃用。
+      const dx = px - this.x;
+      const dy = py - this.y;
+      const d = Math.hypot(dx, dy) || 1;
+      this.x += (dx / d) * this.speed * dt;
+      this.y += (dy / d) * this.speed * dt;
       this.clampToWorld(cave);
       return false;
     }
