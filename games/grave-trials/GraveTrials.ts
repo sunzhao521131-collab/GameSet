@@ -35,9 +35,11 @@ const FOG_PLANE_Y = 3.4;
 /** 相机沿 (13, 16.4, 15) 方向俯视，迷雾层抬高后擦除点需要按视差前移，才能看起来罩在角色头顶。 */
 const FOG_PARALLAX_X = (13 * FOG_PLANE_Y) / 16.4;
 const FOG_PARALLAX_Z = (15 * FOG_PLANE_Y) / 16.4;
-/** 迷雾/地面视觉范围大于可探索区域（±44），保证地图边缘永远不会出现在画面里。 */
-const FOG_HALF = 64;
-const FOG_CANVAS = 512;
+/** 迷雾/地面视觉范围远大于可探索区域（±44），保证地图边缘永远不会出现在画面里。 */
+const FOG_HALF = 96;
+/** 迷雾画布分辨率：192 世界单位映射到 1024px，云团与雾散边缘才不会被糊成一片。 */
+const FOG_CANVAS = 1024;
+const CLOUD_TILE = 512;
 const START = new THREE.Vector3(0, 0, 34);
 /** 可行走矩形表 [x1, x2, z1, z2]：主路走廊 + 各空地，其余区域是密林边界。所有连接口 ≥4 格宽。 */
 const WALKABLE: readonly [number, number, number, number][] = [
@@ -209,11 +211,13 @@ export class GraveTrials implements GameModule {
     typeof window !== 'undefined' &&
     (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
   private gateBarrier: THREE.Mesh | null = null;
-  /** 探索迷雾：画布纹理铺在大地图上，走到哪里照亮哪里，已探明区域永久保持。 */
+  /** 探索迷雾：云团纹理铺在大地图上，走到哪里雾散到哪里，已探明区域永久保持。 */
   private fogCanvas: HTMLCanvasElement | null = null;
   private fogTexture: THREE.CanvasTexture | null = null;
   private fogPlane: THREE.Mesh | null = null;
   private fogTimer = 0;
+  private fogDrift = 0;
+  private cloudCanvas: HTMLCanvasElement | null = null;
   private fogPoints: { x: number; y: number }[] = [];
   private readonly tmp = new THREE.Vector3();
   private readonly effectGeometry = new THREE.SphereGeometry(1, 12, 8);
@@ -319,6 +323,8 @@ export class GraveTrials implements GameModule {
     this.buildZone(this.runZone);
     this.spawnAllNestEnemies();
     this.resetParty();
+    // 队伍归位后再重置迷雾，保证初始照亮圈套在出生点上
+    this.resetFog();
     this.bossWrap.hidden = true;
     this.setControlsVisible(true);
     this.markCell();
@@ -1049,7 +1055,54 @@ export class GraveTrials implements GameModule {
     this.zoneDisposables.push(geometry, material);
   }
 
-  /** 创建/重置探索迷雾：整图压暗，出生点周围先亮起来。每局重开时重新覆盖。 */
+  /** 生成可无缝平铺的云团纹理（一次性），作为迷雾的材质底。 */
+  private buildCloudTexture(): HTMLCanvasElement {
+    if (this.cloudCanvas) return this.cloudCanvas;
+    const size = CLOUD_TILE;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      this.cloudCanvas = canvas;
+      return canvas;
+    }
+    // 雾底：灰蓝，略透——未探索区仍能隐约看到地貌轮廓
+    ctx.fillStyle = 'rgba(118, 130, 146, 0.88)';
+    ctx.fillRect(0, 0, size, size);
+
+    const random = this.seededRandom(20261209);
+    const offsets = [
+      [0, 0],
+      [-size, 0],
+      [size, 0],
+      [0, -size],
+      [0, size],
+    ] as const;
+    // 云团：暗灰阴影 + 白亮高光交替，五向环绕复制保证平铺无缝
+    for (let index = 0; index < 54; index++) {
+      const x = random() * size;
+      const y = random() * size;
+      const radius = 26 + random() * 92;
+      const dark = random() > 0.42;
+      for (const [ox, oy] of offsets) {
+        const gradient = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, radius);
+        gradient.addColorStop(
+          0,
+          dark ? 'rgba(74, 86, 104, 0.26)' : 'rgba(255, 255, 255, 0.3)',
+        );
+        gradient.addColorStop(1, dark ? 'rgba(74, 86, 104, 0)' : 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    this.cloudCanvas = canvas;
+    return canvas;
+  }
+
+  /** 创建/重置探索迷雾：云团铺满全图，出生点周围先散开一块。每局重开时重新覆盖。 */
   private buildFogOfWar(): void {
     if (!this.fogPlane) {
       const canvas = document.createElement('canvas');
@@ -1071,13 +1124,14 @@ export class GraveTrials implements GameModule {
       this.scene.add(this.fogPlane);
       this.disposables.push(geometry, material, this.fogTexture);
     }
+    this.buildCloudTexture();
     this.resetFog();
   }
 
+  /** 重置迷雾：清空探索痕迹，固定以出生点为中心散开（不读 active，避免用上一局位置）。 */
   private resetFog(): void {
     this.fogPoints.length = 0;
-    const origin = this.active?.mesh.position ?? START;
-    this.addExploredPoint(origin.x + FOG_PARALLAX_X, origin.z + FOG_PARALLAX_Z);
+    this.addExploredPoint(START.x + FOG_PARALLAX_X, START.z + FOG_PARALLAX_Z);
     this.redrawFog();
   }
 
@@ -1085,40 +1139,53 @@ export class GraveTrials implements GameModule {
   private addExploredPoint(wx: number, wz: number): void {
     const px = ((wx + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
     // 画布 y 轴与纹理 v 轴相反，需要翻转才能对齐世界 z
-    const py = ((FOG_HALF - wz) / (FOG_HALF * 2)) * FOG_CANVAS;
+    const py = ((wz + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
     const last = this.fogPoints[this.fogPoints.length - 1];
     if (last && Math.hypot(last.x - px, last.y - py) < 3) return;
     this.fogPoints.push({ x: px, y: py });
-    if (this.fogPoints.length > 320) {
+    if (this.fogPoints.length > 220) {
       this.fogPoints = this.fogPoints.filter((_, index) => index % 2 === 0);
     }
   }
 
-  /** 每次整幅重绘：已探明区域 = 所有软圆的并集，重叠处不会越擦越硬。 */
+  /** 整幅重绘：云团底纹（缓慢漂移）+ 已探明区域按软圆擦除，重叠处不会越擦越硬。 */
   private redrawFog(): void {
     const ctx = this.fogCanvas?.getContext('2d');
-    if (!ctx || !this.fogTexture) return;
+    if (!ctx || !this.fogTexture || !this.cloudCanvas) return;
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, FOG_CANVAS, FOG_CANVAS);
-    ctx.fillStyle = 'rgba(12, 17, 24, 0.84)';
-    ctx.fillRect(0, 0, FOG_CANVAS, FOG_CANVAS);
+
+    // 云团平铺 + 漂移：图案随时间平移，视觉上像流动的晨雾
+    const pattern = ctx.createPattern(this.cloudCanvas, 'repeat');
+    if (pattern) {
+      const driftX = this.fogDrift % CLOUD_TILE;
+      const driftY = (this.fogDrift * 0.55) % CLOUD_TILE;
+      ctx.save();
+      ctx.translate(-driftX, -driftY);
+      ctx.fillStyle = pattern;
+      ctx.fillRect(0, 0, FOG_CANVAS + CLOUD_TILE * 2, FOG_CANVAS + CLOUD_TILE * 2);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = 'rgba(118, 130, 146, 0.88)';
+      ctx.fillRect(0, 0, FOG_CANVAS, FOG_CANVAS);
+    }
 
     ctx.globalCompositeOperation = 'destination-out';
     const radius = (FOG_REVEAL / (FOG_HALF * 2)) * FOG_CANVAS;
     for (const point of this.fogPoints) {
-      // 宽晕：外围大范围轻微擦除
-      const halo = ctx.createRadialGradient(point.x, point.y, radius * 0.4, point.x, point.y, radius * 1.6);
-      halo.addColorStop(0, 'rgba(0,0,0,0.35)');
+      // 宽晕：外围大范围轻微擦除，模拟雾被吹散
+      const halo = ctx.createRadialGradient(point.x, point.y, radius * 0.45, point.x, point.y, radius * 1.35);
+      halo.addColorStop(0, 'rgba(0,0,0,0.4)');
       halo.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(point.x, point.y, radius * 1.6, 0, Math.PI * 2);
+      ctx.arc(point.x, point.y, radius * 1.35, 0, Math.PI * 2);
       ctx.fill();
 
-      // 核心：中心较强、向外快速柔化
+      // 核心：中心几乎完全散开、向外快速柔化
       const core = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
-      core.addColorStop(0, 'rgba(0,0,0,0.85)');
-      core.addColorStop(0.5, 'rgba(0,0,0,0.45)');
+      core.addColorStop(0, 'rgba(0,0,0,0.95)');
+      core.addColorStop(0.55, 'rgba(0,0,0,0.6)');
       core.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = core;
       ctx.beginPath();
@@ -1130,9 +1197,11 @@ export class GraveTrials implements GameModule {
 
   private updateFog(dt: number): void {
     if (!this.fogPlane) return;
+    // 云团持续缓慢漂移
+    this.fogDrift += dt * 5;
     this.fogTimer -= dt;
     if (this.fogTimer > 0) return;
-    this.fogTimer = 0.15;
+    this.fogTimer = 0.24;
     const origin = this.active?.mesh.position ?? START;
     this.addExploredPoint(origin.x + FOG_PARALLAX_X, origin.z + FOG_PARALLAX_Z);
     this.redrawFog();
