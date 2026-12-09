@@ -23,12 +23,32 @@ import {
   type ZoneDef,
 } from './Rules';
 
-const ARENA_HALF = 24;
+/** 地图视觉尺寸（地面绘制范围），可行走区域由 WALKABLE 矩形组合定义。 */
+const MAP_HALF = 44;
 const CELL = 4;
 const AGGRO_RADIUS = 8;
 const AGGRO_RADIUS_BOSS = 12;
 const DEAGGRO_RADIUS = 16;
-const START = new THREE.Vector3(0, 0, 18);
+const FOG_REVEAL = 9.5;
+const START = new THREE.Vector3(0, 0, 34);
+/** 可行走矩形表 [x1, x2, z1, z2]：主路走廊 + 各空地，其余区域是密林边界。 */
+const WALKABLE: readonly [number, number, number, number][] = [
+  [-38, 38, -4, 4], // 东西主路
+  [-4, 4, -38, 38], // 南北主路
+  [-11, 11, -11, 11], // 中央广场
+  [-9, 9, 22, 38], // 出生空地（南）
+  [-11, 11, -38, -11], // 首领门前（北）
+  [-23, -9, -1, 13], // 西巢穴空地
+  [9, 23, -1, 13], // 东巢穴空地
+  [-30, -12, 12, 30], // 西南密林空地（木）
+  [12, 30, 12, 28], // 东南空地
+  [-30, -12, -30, -10], // 西北空地
+  [12, 30, -30, -12], // 东北采石场（石）
+  [-14, -11, 4, 14], // 西南连接路
+  [11, 14, 4, 14], // 东南连接路
+  [-14, -11, -14, -4], // 西北连接路
+  [11, 14, -14, -4], // 东北连接路
+];
 const FOLLOW_OFFSETS = [
   new THREE.Vector3(0, 0, 0),
   new THREE.Vector3(-1.6, 0, 1.5),
@@ -181,6 +201,11 @@ export class GraveTrials implements GameModule {
     typeof window !== 'undefined' &&
     (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
   private gateBarrier: THREE.Mesh | null = null;
+  /** 探索迷雾：画布纹理铺在大地图上，走到哪里照亮哪里，已探明区域永久保持。 */
+  private fogCanvas: HTMLCanvasElement | null = null;
+  private fogTexture: THREE.CanvasTexture | null = null;
+  private fogPlane: THREE.Mesh | null = null;
+  private fogTimer = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly effectGeometry = new THREE.SphereGeometry(1, 12, 8);
   private readonly effectMaterials = new Map<number, THREE.MeshBasicMaterial>();
@@ -308,6 +333,7 @@ export class GraveTrials implements GameModule {
     this.updateProjectiles(dt);
     this.updateEffects(dt);
     this.updateNestVisuals(dt);
+    this.updateFog(dt);
     this.updateCamera(dt);
     this.markCell();
 
@@ -443,7 +469,7 @@ export class GraveTrials implements GameModule {
   }
 
   private buildArena(zone: ZoneDef, zoneIndex: number): void {
-    const groundGeometry = new THREE.PlaneGeometry(56, 56);
+    const groundGeometry = new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2);
     const groundMaterial = new THREE.MeshStandardMaterial({ color: zone.ground, roughness: 0.96 });
     const ground = new THREE.Mesh(groundGeometry, groundMaterial);
     ground.rotation.x = -Math.PI / 2;
@@ -451,27 +477,30 @@ export class GraveTrials implements GameModule {
     this.zoneDisposables.push(groundGeometry, groundMaterial);
     this.zoneGroup.add(ground);
 
-    this.addBox(56, 0.04, 4.2, zone.path, 0, 0.03, 0);
-    this.addBox(4.2, 0.04, 56, zone.path, 0, 0.03, 0);
+    // 两条贯穿全图的主路 + 南北两端空地的延伸路面
+    this.addBox(76, 0.04, 4.2, zone.path, 0, 0.03, 0);
+    this.addBox(4.2, 0.04, 76, zone.path, 0, 0.03, 0);
+    this.addBox(16, 0.04, 3, zone.path, 0, 0.03, 30);
+    this.addBox(16, 0.04, 3, zone.path, 0, 0.03, -30);
 
-    // 墓碑 / 石碑：全域散布
+    // 墓碑 / 石碑：各空地散布
     const stones: [number, number, number][] = [
-      [-12, -10, 0.15],
-      [-10, -8.5, -0.25],
-      [-7.5, -11, 0.35],
-      [6, -9.5, -0.2],
-      [9, -8, 0.3],
-      [11.5, -10.5, -0.1],
-      [-10, 12, 0.1],
-      [-8, 14.5, -0.35],
-      [9.5, 11, 0.2],
-      [12, 13.5, -0.25],
-      [4, 21.5, 0.4],
-      [-4.5, 21, -0.3],
-      [-18, 2, 0.2],
-      [18, 0.5, -0.3],
-      [-14, 16, 0.35],
-      [14, -14, -0.15],
+      [-18, -16, 0.15],
+      [-15.5, -13.5, -0.25],
+      [-12.5, -17, 0.35],
+      [13, -14, -0.2],
+      [16, -12, 0.3],
+      [19, -17, -0.1],
+      [-18, 18, 0.1],
+      [-15, 22, -0.35],
+      [14, 17, 0.2],
+      [17, 22, -0.25],
+      [6, 32, 0.4],
+      [-6, 31, -0.3],
+      [-27, 2, 0.2],
+      [27, 2, -0.3],
+      [-21, 14, 0.35],
+      [21, 14, -0.15],
     ];
     if (zoneIndex === 0 || zoneIndex === 3) {
       for (const [x, z, rot] of stones) {
@@ -479,128 +508,169 @@ export class GraveTrials implements GameModule {
       }
     }
 
-    // 边界栅栏：适配 24 半径
-    const fenceColor = zoneIndex === 4 ? 0x5a2b2b : 0x6b5a7a;
-    for (let i = -5; i <= 5; i++) {
-      const x = i * 4.3;
-      this.addBox(3.9, 0.8, 0.14, fenceColor, x, 0.4, -23.8);
-      this.addBox(3.9, 0.8, 0.14, fenceColor, x, 0.4, 23.8);
-      const z = i * 4.3;
-      this.addBox(0.14, 0.8, 3.9, fenceColor, -23.8, 0.4, z);
-      this.addBox(0.14, 0.8, 3.9, fenceColor, 23.8, 0.4, z);
-    }
+    // 不规则边界：不可行走区域铺满密林 / 岩石 / 尖刺，替代旧方形栅栏
+    this.buildBoundaryForest(zone, zoneIndex);
 
-    // 区域标志性建筑
-    if (zoneIndex === 0 || zoneIndex === 1) {
-      this.addBox(4, 2.6, 4, 0x7d5b4a, -17, 1.3, -10);
-      this.addBox(2.6, 3.4, 2.6, 0xd9cfc2, -17, 4.3, -10);
-      this.addCone(2.1, 1.8, 0xb84a3a, -17, 6.9, -10);
-      if (zoneIndex === 1) {
-        // 营火堆
-        this.addBox(1.6, 0.5, 1.6, 0x4a3222, 14, 0.25, 14, 0.4);
-        this.addCone(0.5, 1.1, 0xe08040, 14, 1, 14);
-      }
-    } else if (zoneIndex === 2) {
-      this.addBox(2.4, 4.4, 2.4, zone.prop, -17, 2.2, -9, 0.2);
-      this.addBox(1.8, 2.8, 1.8, zone.prop, 17, 1.4, 4, -0.3);
-      this.addBox(1.5, 2.2, 1.5, zone.prop, 0, 1.1, -14, 0.5);
-    } else if (zoneIndex === 3) {
-      this.addBox(3.2, 0.8, 3.2, 0x9bb7c4, 0, 0.4, -9);
-      this.addBox(1.6, 2.4, 1.6, zone.prop, 0, 1.6, -9);
-      this.addCone(1.1, 1.8, 0xd8f4ff, 0, 3.4, -9);
-    } else {
-      this.addBox(2.6, 3.2, 2.6, 0x3f2525, -17, 1.6, -10, 0.15);
-      this.addCone(1.7, 1.6, zone.accent, -17, 4.6, -10);
-      this.addBox(1.4, 2.2, 1.4, 0x4a2828, 16, 1.1, 8, -0.4);
-    }
-
-    this.addRock(-18, 0.7, 8, zone.prop);
-    this.addRock(16, 0.6, 2, zone.prop);
-    this.addRock(5, 0.55, -16, zone.prop);
-    this.addRock(-8, 0.6, 18, zone.prop);
-    this.addRock(20, 0.7, -18, zone.prop);
-    this.addRock(-20, 0.65, -2, zone.prop);
-
-    // 主题植被 / 晶柱：让大地图不空旷
+    // 空地内部的树 / 岩，让大空地不空旷
     if (zoneIndex === 0 || zoneIndex === 1) {
       for (const [x, z] of [
-        [-20, 14],
-        [-14, -16],
-        [10, -12],
-        [20, 12],
-        [-6, 14],
-        [7, 16],
-        [18, -8],
-        [-21, -4],
+        [-26, 14], [26, 26], [-26, 28], [26, 20], [-20, -28], [20, -28], [-28, -24],
       ] as const) {
         this.addTree(x, z, zoneIndex === 1);
       }
+      for (const [x, z] of [[-24, 22], [22, 26], [-22, -20], [24, -20]] as const) {
+        this.addRock(x, 0.7, z, zone.prop);
+      }
     } else if (zoneIndex === 2) {
       for (const [x, z] of [
-        [-14, -6],
-        [12, 14],
-        [18, -14],
-        [-19, 8],
-        [6, -18],
-        [-8, 19],
+        [-26, 16], [24, 20], [-22, -22], [26, -18], [-18, 26], [18, 24],
       ] as const) {
-        this.addRock(x, 0.9, z, zone.prop);
+        this.addRock(x, 0.9 + ((x + z) % 3) * 0.2, z, zone.prop);
+      }
+      for (const [x, z] of [[-24, 24], [22, 22], [-26, -26], [20, -26]] as const) {
+        this.addSpike(x, z, zone.accent, 1.2 + ((x + z) % 2) * 0.5);
       }
     } else if (zoneIndex === 3) {
       for (const [x, z] of [
-        [-14, -8],
-        [12, 12],
-        [-19, 10],
-        [17, -6],
-        [6, 17],
-        [-7, -17],
+        [-26, 18], [24, 18], [-20, -24], [22, -22], [-16, 26], [16, 26],
       ] as const) {
         this.addSpike(x, z, 0xcfe9f5, 1.4 + ((x + z) % 2) * 0.6);
       }
+      for (const [x, z] of [[-26, 24], [26, 24], [-26, -18], [24, -26]] as const) {
+        this.addRock(x, 0.7, z, 0xa9cfe0);
+      }
     } else {
       for (const [x, z] of [
-        [-14, -8],
-        [12, 12],
-        [-19, 10],
-        [17, -6],
-        [6, 17],
-        [-7, -17],
+        [-24, 16], [22, 18], [-22, -20], [24, -24], [-26, 26], [18, 26],
       ] as const) {
         this.addRock(x, 0.8, z, 0x2f1a1a);
-        this.addSpike(x + 1.2, z + 0.8, zone.accent, 0.7);
+        this.addSpike(x + 1.4, z + 0.9, zone.accent, 0.7);
       }
     }
 
-    // 出生点路标：两块立石（替换原先突兀的地面光环）
-    this.addRock(-1.4, 0.5, 21.5, 0x9aa3a8);
-    this.addRock(1.4, 0.5, 21.5, 0x9aa3a8);
+    // 出生点路标：两块立石
+    this.addRock(-1.4, 0.5, 32.5, 0x9aa3a8);
+    this.addRock(1.4, 0.5, 32.5, 0x9aa3a8);
 
-    this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, -4.4, 1.4, -20.3);
-    this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, 4.4, 1.4, -20.3);
-    this.gateBarrier = this.addBox(7.6, 2.3, 0.34, zoneIndex === 4 ? 0xb33939 : 0x8f3544, 0, 1.15, -20.3);
+    // 区域标志性建筑
+    if (zoneIndex === 0 || zoneIndex === 1) {
+      this.addBox(4, 2.6, 4, 0x7d5b4a, -19, 1.3, -18);
+      this.addBox(2.6, 3.4, 2.6, 0xd9cfc2, -19, 4.3, -18);
+      this.addCone(2.1, 1.8, 0xb84a3a, -19, 6.9, -18);
+      if (zoneIndex === 1) {
+        this.addBox(1.6, 0.5, 1.6, 0x4a3222, 16, 0.25, 18, 0.4);
+        this.addCone(0.5, 1.1, 0xe08040, 16, 1, 18);
+      }
+    } else if (zoneIndex === 2) {
+      this.addBox(2.4, 4.4, 2.4, zone.prop, -19, 2.2, -18, 0.2);
+      this.addBox(1.8, 2.8, 1.8, zone.prop, 18, 1.4, 16, -0.3);
+      this.addBox(1.5, 2.2, 1.5, zone.prop, -4, 1.1, -14, 0.5);
+    } else if (zoneIndex === 3) {
+      this.addBox(3.2, 0.8, 3.2, 0x9bb7c4, 0, 0.4, -16);
+      this.addBox(1.6, 2.4, 1.6, zone.prop, 0, 1.6, -16);
+      this.addCone(1.1, 1.8, 0xd8f4ff, 0, 3.4, -16);
+    } else {
+      this.addBox(2.6, 3.2, 2.6, 0x3f2525, -19, 1.6, -18, 0.15);
+      this.addCone(1.7, 1.6, zone.accent, -19, 4.6, -18);
+      this.addBox(1.4, 2.2, 1.4, 0x4a2828, 18, 1.1, 16, -0.4);
+    }
+
+    // 首领大门北移到地图尽头：石柱 + 封印闸门
+    this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, -4.4, 1.4, -35.7);
+    this.addBox(0.8, 2.8, 0.8, 0x6a4a3a, 4.4, 1.4, -35.7);
+    this.gateBarrier = this.addBox(7.6, 2.3, 0.34, zoneIndex === 4 ? 0xb33939 : 0x8f3544, 0, 1.15, -35.7);
 
     this.buildResourceNodes(zone);
     this.buildRefinements(zone, zoneIndex);
+    this.buildFogOfWar();
+  }
+
+  /** 边界密林：铺满不可行走区域，形成不规则的探索边界（确定性散布）。 */
+  private buildBoundaryForest(zone: ZoneDef, zoneIndex: number): void {
+    const random = this.seededRandom(zoneIndex * 977 + 41);
+    const trunkGeometry = new THREE.CylinderGeometry(0.16, 0.24, 1.4, 6);
+    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 0.9 });
+    const foliageGeometry = new THREE.ConeGeometry(0.85, 1.5, 7);
+    const foliageTopGeometry = new THREE.ConeGeometry(0.6, 1.1, 7);
+    const foliageMaterial = new THREE.MeshStandardMaterial({ color: 0x2f6a44, roughness: 0.85 });
+    const deadMaterial = new THREE.MeshStandardMaterial({ color: 0x6a5a3a, roughness: 0.9 });
+    const rockGeometry = new THREE.DodecahedronGeometry(0.85, 0);
+    const rockMaterial = new THREE.MeshStandardMaterial({ color: zone.prop, roughness: 0.95 });
+    const spikeGeometry = new THREE.ConeGeometry(0.4, 1.3, 6);
+    const spikeMaterial = new THREE.MeshStandardMaterial({
+      color: zone.accent,
+      emissive: zone.accent,
+      emissiveIntensity: 0.22,
+      roughness: 0.5,
+    });
+
+    for (let x = -MAP_HALF + 2; x <= MAP_HALF - 2; x += 4.6) {
+      for (let z = -MAP_HALF + 2; z <= MAP_HALF - 2; z += 4.6) {
+        const px = x + (random() - 0.5) * 3;
+        const pz = z + (random() - 0.5) * 3;
+        if (this.insideWalkable(px, pz)) continue;
+        if (random() < 0.26) continue;
+        const kind = random();
+        if (zoneIndex === 2 || zoneIndex === 4) {
+          const mesh = kind < 0.55
+            ? new THREE.Mesh(rockGeometry, rockMaterial)
+            : new THREE.Mesh(spikeGeometry, spikeMaterial);
+          if (kind < 0.55) {
+            mesh.position.set(px, 0.7, pz);
+            mesh.rotation.set(0.3, px * 0.17, 0.1);
+          } else {
+            mesh.position.set(px, 0.65, pz);
+          }
+          this.zoneGroup.add(mesh);
+        } else {
+          const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
+          trunk.position.set(px, 0.7, pz);
+          this.zoneGroup.add(trunk);
+          const alive = zoneIndex !== 1 && kind > 0.35;
+          const foliage = new THREE.Mesh(foliageGeometry, alive ? foliageMaterial : deadMaterial);
+          foliage.position.set(px, 1.9, pz);
+          this.zoneGroup.add(foliage);
+          if (alive) {
+            const top = new THREE.Mesh(foliageTopGeometry, foliageMaterial);
+            top.position.set(px, 2.6, pz);
+            this.zoneGroup.add(top);
+          }
+        }
+      }
+    }
+    this.zoneDisposables.push(
+      trunkGeometry, trunkMaterial, foliageGeometry, foliageTopGeometry,
+      foliageMaterial, deadMaterial, rockGeometry, rockMaterial, spikeGeometry, spikeMaterial,
+    );
+  }
+
+  /** 简单线性同余伪随机：同区域每次进入布局一致。 */
+  private seededRandom(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 0xffffffff;
+    };
   }
 
   /** 可采集资源：木头堆与石块堆，靠近自动采集，耗尽后一段时间刷新。 */
   private buildResourceNodes(zone: ZoneDef): void {
     this.resourceNodes.length = 0;
     const woodSpots: [number, number][] = [
-      [-19, 16],
-      [12, 18],
-      [19, -10],
-      [-12, -18],
-      [8, -18],
-      [-20, -12],
+      [-24, 18],
+      [-18, 26],
+      [-28, 26],
+      [-14, 10],
+      [18, 20],
+      [24, 14],
     ];
     const stoneSpots: [number, number][] = [
-      [20, 4],
-      [-20, 8],
-      [-16, -8],
-      [14, -16],
-      [-6, -20],
-      [16, 12],
+      [20, -22],
+      [26, -16],
+      [16, -28],
+      [-24, -20],
+      [-18, -26],
+      [22, 20],
     ];
     for (const [x, z] of woodSpots) this.addWoodNode(x, z, zone);
     for (const [x, z] of stoneSpots) this.addStoneNode(x, z, zone);
@@ -608,59 +678,68 @@ export class GraveTrials implements GameModule {
 
   /** 场景精致化：路灯、灌木、花草、水井、木箱、熔岩裂缝等细节。 */
   private buildRefinements(zone: ZoneDef, zoneIndex: number): void {
-    // 主干道旁的路灯：发光灯罩 + 暖光
+    // 主路旁的路灯：南北主路 + 东西主路各一排
     for (const [x, z] of [
       [2.9, 14],
-      [-2.9, 5],
-      [2.9, -5],
+      [2.9, 24],
+      [-2.9, 8],
       [-2.9, -14],
+      [-2.9, -24],
+      [14, 2.9],
+      [24, -2.9],
+      [-14, -2.9],
+      [-24, 2.9],
     ] as const) {
       this.addLamp(x, z, zone.accent);
     }
 
-    // 灌木与花草点缀草地
+    // 灌木与花草点缀空地
     for (const [x, z] of [
-      [-9, 12],
+      [-10, 11],
       [7, 9],
       [12, -4],
       [-13, 2],
-      [4, -12],
+      [4, -10],
       [-6, -9],
       [18, 16],
       [-18, -16],
+      [-26, 20],
+      [20, 24],
     ] as const) {
       this.addBush(x, z);
     }
     const flowerColors = [0xf2b6c6, 0xf2e2a0, 0xb6d9f2];
     for (const [x, z, color] of [
-      [-5, 16, 0],
+      [-12, 4, 0],
       [9, 14, 1],
-      [-15, 10, 2],
+      [-16, 10, 2],
       [14, 8, 0],
-      [-11, -13, 1],
+      [-12, -12, 1],
       [6, -8, 2],
-      [-19, 0, 0],
-      [20, -4, 1],
+      [-27, 0, 0],
+      [27, 0, 1],
+      [2, 30, 2],
+      [-2, -30, 0],
     ] as const) {
       this.addFlowers(x, z, flowerColors[color]);
     }
 
     if (zoneIndex === 0) {
       // 墓园：石十字架 + 水井
-      this.addCross(-9, -9.5);
-      this.addCross(7.5, -11);
-      this.addCross(10.5, 12.5);
-      this.addWell(9, 17);
+      this.addCross(-18, -14);
+      this.addCross(-15, -11);
+      this.addCross(14, 15);
+      this.addWell(16, 18);
     } else if (zoneIndex === 1) {
       // 营地：木箱与木桶
-      this.addCrate(13.1, 12.6, 0.3);
-      this.addCrate(14.9, 13.3, -0.2);
-      this.addBarrel(12.2, 14.8);
+      this.addCrate(16.1, 18.6, 0.3);
+      this.addCrate(17.9, 19.3, -0.2);
+      this.addBarrel(15.2, 20.8);
     } else if (zoneIndex === 2) {
-      // 峡谷：石拱门
-      this.addBox(0.9, 3.6, 0.9, zone.prop, -2.4, 1.8, -14.5);
-      this.addBox(0.9, 3.6, 0.9, zone.prop, 2.4, 1.8, -14.5);
-      this.addBox(5.6, 0.8, 1.1, zone.prop, 0, 3.9, -14.5);
+      // 峡谷：石拱门（首领门前）
+      this.addBox(0.9, 3.6, 0.9, zone.prop, -2.4, 1.8, -16.5);
+      this.addBox(0.9, 3.6, 0.9, zone.prop, 2.4, 1.8, -16.5);
+      this.addBox(5.6, 0.8, 1.1, zone.prop, 0, 3.9, -16.5);
     } else if (zoneIndex === 3) {
       // 祭坛：冰砖矮墙
       for (const [x, z] of [
@@ -677,8 +756,8 @@ export class GraveTrials implements GameModule {
       for (const [x, z, w] of [
         [-8, 4, 3.2],
         [10, -6, 4.1],
-        [-14, -6, 2.6],
-        [4, 14, 3.4],
+        [-12, -6, 2.6],
+        [3, 16, 3.4],
         [16, 16, 2.8],
       ] as const) {
         this.addBox(w, 0.05, 0.5, zone.accent, x, 0.045, z, x * 0.3);
@@ -959,6 +1038,68 @@ export class GraveTrials implements GameModule {
     mesh.castShadow = true;
     this.zoneGroup.add(mesh);
     this.zoneDisposables.push(geometry, material);
+  }
+
+  /** 创建/重置探索迷雾：整图压暗，出生点周围先亮起来。每局重开时重新覆盖。 */
+  private buildFogOfWar(): void {
+    if (!this.fogPlane) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      this.fogCanvas = canvas;
+      this.fogTexture = new THREE.CanvasTexture(canvas);
+      const geometry = new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2);
+      const material = new THREE.MeshBasicMaterial({
+        map: this.fogTexture,
+        transparent: true,
+        depthWrite: false,
+      });
+      this.fogPlane = new THREE.Mesh(geometry, material);
+      this.fogPlane.rotation.x = -Math.PI / 2;
+      this.fogPlane.position.y = 0.34;
+      this.scene.add(this.fogPlane);
+      this.disposables.push(geometry, material, this.fogTexture);
+    }
+    this.resetFog();
+  }
+
+  private resetFog(): void {
+    const ctx = this.fogCanvas?.getContext('2d');
+    if (!ctx || !this.fogTexture) return;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.fillStyle = 'rgba(7, 12, 14, 0.93)';
+    ctx.fillRect(0, 0, 256, 256);
+    this.fogTexture.needsUpdate = true;
+    this.revealFogAt(START.x, START.z);
+  }
+
+  /** 在世界坐标处挖开一块柔和的已探明区域。 */
+  private revealFogAt(wx: number, wz: number): void {
+    const ctx = this.fogCanvas?.getContext('2d');
+    if (!ctx || !this.fogTexture) return;
+    const px = ((wx + MAP_HALF) / (MAP_HALF * 2)) * 256;
+    // 画布 y 轴与纹理 v 轴相反，需要翻转才能对齐世界 z
+    const py = ((MAP_HALF - wz) / (MAP_HALF * 2)) * 256;
+    const radius = (FOG_REVEAL / (MAP_HALF * 2)) * 256;
+    ctx.globalCompositeOperation = 'destination-out';
+    const gradient = ctx.createRadialGradient(px, py, radius * 0.3, px, py, radius);
+    gradient.addColorStop(0, 'rgba(0,0,0,1)');
+    gradient.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.fill();
+    this.fogTexture.needsUpdate = true;
+  }
+
+  private updateFog(dt: number): void {
+    if (!this.fogPlane) return;
+    this.fogTimer -= dt;
+    if (this.fogTimer > 0) return;
+    this.fogTimer = 0.12;
+    const origin = this.active?.mesh.position ?? START;
+    this.revealFogAt(origin.x, origin.z);
   }
 
   private buildNests(zone: ZoneDef): void {
@@ -1632,18 +1773,30 @@ export class GraveTrials implements GameModule {
     const dz = rightZ * nx + forwardZ * nz;
     const directionLength = Math.hypot(dx, dz) || 1;
     const step = 6.8 * dt;
-    const limit = ARENA_HALF - 0.5;
-    member.mesh.position.x = THREE.MathUtils.clamp(
-      member.mesh.position.x + (dx / directionLength) * step,
-      -limit,
-      limit,
-    );
-    member.mesh.position.z = THREE.MathUtils.clamp(
-      member.mesh.position.z + (dz / directionLength) * step,
-      -limit,
-      limit,
-    );
+    this.slideOnMap(member.mesh.position, (dx / directionLength) * step, (dz / directionLength) * step);
     member.mesh.rotation.y = Math.atan2(dx, dz);
+  }
+
+  private insideWalkable(x: number, z: number): boolean {
+    for (const [x1, x2, z1, z2] of WALKABLE) {
+      if (x >= x1 && x <= x2 && z >= z1 && z <= z2) return true;
+    }
+    return false;
+  }
+
+  /** 复杂地形移动：整段走不通时按轴分离滑动，贴着密林边缘走。 */
+  private slideOnMap(position: THREE.Vector3, dx: number, dz: number): void {
+    const oldX = position.x;
+    const oldZ = position.z;
+    const nextX = oldX + dx;
+    const nextZ = oldZ + dz;
+    if (this.insideWalkable(nextX, nextZ)) {
+      position.x = nextX;
+      position.z = nextZ;
+      return;
+    }
+    if (this.insideWalkable(nextX, oldZ)) position.x = nextX;
+    if (this.insideWalkable(oldX, nextZ)) position.z = nextZ;
   }
 
   private updateMemberBob(member: PartyMember, index: number): void {
@@ -1677,8 +1830,14 @@ export class GraveTrials implements GameModule {
   }
 
   private updateEnemies(dt: number): void {
+    const playerPos = this.active?.mesh.position ?? START;
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
+
+      // 迷雾里的敌人整体隐藏（模型 + 头顶血条）
+      const revealed = enemy.mesh.position.distanceTo(playerPos) < FOG_REVEAL + 2.5;
+      enemy.mesh.visible = revealed;
+      enemy.barGroup.visible = revealed;
 
       // 浮空敌人轻微上下漂浮
       if (enemy.type === 'wisp') {
@@ -1760,19 +1919,28 @@ export class GraveTrials implements GameModule {
     }
   }
 
-  /** 巡逻：围绕出生点慢速游走，定时换目标。 */
+  /** 巡逻：围绕出生点慢速游走，定时换目标（只在可行走区域内选点）。 */
   private updatePatrol(enemy: Enemy, dt: number): void {
     enemy.patrolTimer -= dt;
     if (enemy.patrolTimer <= 0 || !enemy.patrolTarget) {
-      const angle = Math.random() * Math.PI * 2;
-      const radius = enemy.isBoss ? 2.2 + Math.random() * 2.4 : 1.4 + Math.random() * 2.2;
-      enemy.patrolTarget = new THREE.Vector3(
-        enemy.home.x + Math.cos(angle) * radius,
-        0,
-        enemy.home.z + Math.sin(angle) * radius,
-      );
+      let target: THREE.Vector3 | null = null;
+      for (let tries = 0; tries < 8; tries++) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = enemy.isBoss ? 2.2 + Math.random() * 2.4 : 1.4 + Math.random() * 2.2;
+        const candidate = new THREE.Vector3(
+          enemy.home.x + Math.cos(angle) * radius,
+          0,
+          enemy.home.z + Math.sin(angle) * radius,
+        );
+        if (this.insideWalkable(candidate.x, candidate.z)) {
+          target = candidate;
+          break;
+        }
+      }
+      enemy.patrolTarget = target;
       enemy.patrolTimer = 2.5 + Math.random() * 2.5;
     }
+    if (!enemy.patrolTarget) return;
     if (enemy.mesh.position.distanceTo(enemy.patrolTarget) < 0.4) return;
     this.moveEnemyToward(enemy, enemy.patrolTarget, dt, enemy.isBoss ? 0.5 : 0.4);
   }
@@ -2178,7 +2346,7 @@ export class GraveTrials implements GameModule {
     const distance = this.tmp.length();
     if (distance < 0.01) return;
     this.tmp.normalize();
-    enemy.mesh.position.addScaledVector(this.tmp, enemy.speed * speedScale * dt);
+    this.slideOnMap(enemy.mesh.position, this.tmp.x * enemy.speed * speedScale * dt, this.tmp.z * enemy.speed * speedScale * dt);
     enemy.mesh.rotation.y = Math.atan2(this.tmp.x, this.tmp.z);
   }
 
@@ -2269,7 +2437,7 @@ export class GraveTrials implements GameModule {
     this.gateOpen = true;
     if (this.gateBarrier) this.gateBarrier.visible = false;
     const zone = ZONES[this.runZone] ?? ZONES[0];
-    this.spawnEnemy(zone.boss, new THREE.Vector3(0, 0, -22.5), null);
+    this.spawnEnemy(zone.boss, new THREE.Vector3(0, 0, -37.5), null);
     this.setStatus(`区域首领出现：${ENEMIES[zone.boss].name}`, 3);
   }
 
