@@ -318,6 +318,8 @@ export class GraveTrials implements GameModule {
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 70;
     sun.shadow.bias = -0.0004;
+    // normalBias 消除阴影痤疮：手机 GPU 上薄几何体的影纹会随视角抖动发闪
+    sun.shadow.normalBias = 0.02;
     this.scene.add(hemi, sun, sun.target);
     this.disposables.push(
       this.effectGeometry,
@@ -920,7 +922,7 @@ export class GraveTrials implements GameModule {
     });
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), poolMaterial);
     pool.rotation.x = -Math.PI / 2;
-    pool.position.set(x, 0.04, z);
+    pool.position.set(x, 0.09, z);
     pool.renderOrder = 2;
     this.zoneGroup.add(pool);
 
@@ -1285,6 +1287,9 @@ export class GraveTrials implements GameModule {
       this.fogPlane = new THREE.Mesh(geometry, material);
       this.fogPlane.rotation.x = -Math.PI / 2;
       this.fogPlane.position.y = FOG_PLANE_Y;
+      // 迷雾必须最后绘制：道路层/光池/光晕都在它下方，固定 renderOrder
+      // 避免与同组透明物按距离排序翻转，导致手机上灯光忽明忽暗地闪
+      this.fogPlane.renderOrder = 10;
       this.scene.add(this.fogPlane);
       this.disposables.push(geometry, material, this.fogTexture);
     }
@@ -1336,13 +1341,13 @@ export class GraveTrials implements GameModule {
     return canvas;
   }
 
-  /** 记录一个已探明点（画布坐标），近距离去重，超量时抽稀旧点。 */
-  private addExploredPoint(wx: number, wz: number): void {
+  /** 记录一个已探明点（画布坐标），近距离去重，超量时抽稀旧点。返回是否新增。 */
+  private addExploredPoint(wx: number, wz: number): boolean {
     const px = ((wx + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
     // 画布 y 轴与纹理 v 轴相反，需要翻转才能对齐世界 z
     const py = ((wz + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
     const last = this.fogPoints[this.fogPoints.length - 1];
-    if (last && Math.hypot(last.x - px, last.y - py) < 3.5) return;
+    if (last && Math.hypot(last.x - px, last.y - py) < 3.5) return false;
     this.fogPoints.push({
       x: px,
       y: py,
@@ -1352,6 +1357,7 @@ export class GraveTrials implements GameModule {
     if (this.fogPoints.length > 220) {
       this.fogPoints = this.fogPoints.filter((_, index) => index % 2 === 0);
     }
+    return true;
   }
 
   /** 整幅重绘：铺一次云团底图（静止），再按云形擦除已探明区域。 */
@@ -1396,8 +1402,11 @@ export class GraveTrials implements GameModule {
     if (this.fogTimer > 0) return;
     this.fogTimer = 0.2;
     const origin = this.active?.mesh.position ?? START;
-    this.addExploredPoint(origin.x + FOG_PARALLAX_X, origin.z + FOG_PARALLAX_Z);
-    this.redrawFog();
+    // 只有新增了探明点才重绘：原地不动时不再每 0.2s 重传 2048² 纹理，
+    // 避免手机上持续的画布重绘 + 16MB 纹理上传造成的掉帧闪烁
+    if (this.addExploredPoint(origin.x + FOG_PARALLAX_X, origin.z + FOG_PARALLAX_Z)) {
+      this.redrawFog();
+    }
   }
 
   private buildNests(zone: ZoneDef): void {
@@ -3327,7 +3336,7 @@ export class GraveTrials implements GameModule {
       base: 0.22 * scale,
       growth: 0.8 * scale,
       life: 0.3,
-      offsetY: 0.08,
+      offsetY: 0.12,
       rotationX: -Math.PI / 2,
       opacity: 0.6,
     });
@@ -3416,7 +3425,7 @@ export class GraveTrials implements GameModule {
       base: radius * 0.35,
       growth: radius,
       life: 0.55,
-      offsetY: 0.07,
+      offsetY: 0.12,
       rotationX: -Math.PI / 2,
       spin: 2.6,
       opacity: 0.85,
@@ -3427,7 +3436,7 @@ export class GraveTrials implements GameModule {
       base: radius * 0.85,
       growth: radius * 0.5,
       life: 0.55,
-      offsetY: 0.05,
+      offsetY: 0.1,
       rotationX: -Math.PI / 2,
       opacity: 0.55,
     });
@@ -3915,7 +3924,7 @@ export class GraveTrials implements GameModule {
     });
     const overlay = new THREE.Mesh(new THREE.PlaneGeometry(WORLD, WORLD), material);
     overlay.rotation.x = -Math.PI / 2;
-    overlay.position.y = 0.02;
+    overlay.position.y = 0.05;
     overlay.receiveShadow = true;
     overlay.renderOrder = 1;
     this.zoneDisposables.push(texture, material, overlay.geometry);
