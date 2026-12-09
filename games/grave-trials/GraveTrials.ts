@@ -218,7 +218,8 @@ export class GraveTrials implements GameModule {
   private fogTimer = 0;
   private fogDrift = 0;
   private cloudCanvas: HTMLCanvasElement | null = null;
-  private fogPoints: { x: number; y: number }[] = [];
+  private fogPoints: { x: number; y: number; r: number; a: number }[] = [];
+  private puffMask: HTMLCanvasElement | null = null;
   private readonly tmp = new THREE.Vector3();
   private readonly effectGeometry = new THREE.SphereGeometry(1, 12, 8);
   private readonly effectMaterials = new Map<number, THREE.MeshBasicMaterial>();
@@ -1055,7 +1056,7 @@ export class GraveTrials implements GameModule {
     this.zoneDisposables.push(geometry, material);
   }
 
-  /** 生成可无缝平铺的云团纹理（一次性），作为迷雾的材质底。 */
+  /** 生成可无缝平铺的云团纹理（一次性）：一朵朵有明暗体积感的积云，而不是均匀灰雾。 */
   private buildCloudTexture(): HTMLCanvasElement {
     if (this.cloudCanvas) return this.cloudCanvas;
     const size = CLOUD_TILE;
@@ -1067,35 +1068,58 @@ export class GraveTrials implements GameModule {
       this.cloudCanvas = canvas;
       return canvas;
     }
-    // 雾底：灰蓝，略透——未探索区仍能隐约看到地貌轮廓
-    ctx.fillStyle = 'rgba(118, 130, 146, 0.88)';
+    // 雾底：偏冷的灰蓝，作为云缝阴影
+    ctx.fillStyle = 'rgba(104, 116, 134, 0.96)';
     ctx.fillRect(0, 0, size, size);
 
     const random = this.seededRandom(20261209);
-    const offsets = [
+    const wrap = [
       [0, 0],
       [-size, 0],
       [size, 0],
       [0, -size],
       [0, size],
     ] as const;
-    // 云团：暗灰阴影 + 白亮高光交替，五向环绕复制保证平铺无缝
-    for (let index = 0; index < 54; index++) {
-      const x = random() * size;
-      const y = random() * size;
-      const radius = 26 + random() * 92;
-      const dark = random() > 0.42;
-      for (const [ox, oy] of offsets) {
-        const gradient = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, radius);
-        gradient.addColorStop(
+    // 一朵朵积云：先铺底部阴影，再用多瓣白亮圆堆出花椰菜状云顶
+    for (let cluster = 0; cluster < 62; cluster++) {
+      const cx = random() * size;
+      const cy = random() * size;
+      const clusterSize = 24 + random() * 50;
+
+      for (const [ox, oy] of wrap) {
+        const shadow = ctx.createRadialGradient(
+          cx + ox + 7,
+          cy + oy + 10,
           0,
-          dark ? 'rgba(74, 86, 104, 0.26)' : 'rgba(255, 255, 255, 0.3)',
+          cx + ox + 7,
+          cy + oy + 10,
+          clusterSize * 0.9,
         );
-        gradient.addColorStop(1, dark ? 'rgba(74, 86, 104, 0)' : 'rgba(255, 255, 255, 0)');
-        ctx.fillStyle = gradient;
+        shadow.addColorStop(0, 'rgba(70, 82, 100, 0.5)');
+        shadow.addColorStop(1, 'rgba(70, 82, 100, 0)');
+        ctx.fillStyle = shadow;
         ctx.beginPath();
-        ctx.arc(x + ox, y + oy, radius, 0, Math.PI * 2);
+        ctx.arc(cx + ox + 7, cy + oy + 10, clusterSize * 0.9, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      const lobes = 6 + Math.floor(random() * 4);
+      for (let lobe = 0; lobe < lobes; lobe++) {
+        const angle = random() * Math.PI * 2;
+        const distance = random() * clusterSize * 0.45;
+        const lx = cx + Math.cos(angle) * distance;
+        const ly = cy + Math.sin(angle) * distance - clusterSize * 0.12;
+        const lobeRadius = clusterSize * (0.38 + random() * 0.24);
+        for (const [ox, oy] of wrap) {
+          const puff = ctx.createRadialGradient(lx + ox, ly + oy, 0, lx + ox, ly + oy, lobeRadius);
+          puff.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+          puff.addColorStop(0.7, 'rgba(244, 248, 254, 0.75)');
+          puff.addColorStop(1, 'rgba(236, 242, 250, 0)');
+          ctx.fillStyle = puff;
+          ctx.beginPath();
+          ctx.arc(lx + ox, ly + oy, lobeRadius, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
     this.cloudCanvas = canvas;
@@ -1135,14 +1159,56 @@ export class GraveTrials implements GameModule {
     this.redrawFog();
   }
 
+  /** 生成一张"云朵形状"擦除蒙版（一次性）：多瓣云团轮廓，用于让散开边界呈云絮状。 */
+  private buildPuffMask(): HTMLCanvasElement {
+    if (this.puffMask) return this.puffMask;
+    const size = 160;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      this.puffMask = canvas;
+      return canvas;
+    }
+    const center = size / 2;
+    const random = this.seededRandom(7717);
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(center, center, size * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    // 环绕花瓣：让擦除轮廓像一朵散开的云，而不是正圆
+    for (let index = 0; index < 11; index++) {
+      const angle = (index / 11) * Math.PI * 2 + random() * 0.3;
+      const distance = size * (0.16 + random() * 0.12);
+      const lobeRadius = size * (0.14 + random() * 0.12);
+      const lx = center + Math.cos(angle) * distance;
+      const ly = center + Math.sin(angle) * distance;
+      const gradient = ctx.createRadialGradient(lx, ly, lobeRadius * 0.82, lx, ly, lobeRadius);
+      gradient.addColorStop(0, 'rgba(255,255,255,1)');
+      gradient.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(lx, ly, lobeRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    this.puffMask = canvas;
+    return canvas;
+  }
+
   /** 记录一个已探明点（画布坐标），近距离去重，超量时抽稀旧点。 */
   private addExploredPoint(wx: number, wz: number): void {
     const px = ((wx + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
     // 画布 y 轴与纹理 v 轴相反，需要翻转才能对齐世界 z
     const py = ((wz + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
     const last = this.fogPoints[this.fogPoints.length - 1];
-    if (last && Math.hypot(last.x - px, last.y - py) < 3) return;
-    this.fogPoints.push({ x: px, y: py });
+    if (last && Math.hypot(last.x - px, last.y - py) < 3.5) return;
+    this.fogPoints.push({
+      x: px,
+      y: py,
+      r: 0.9 + Math.random() * 0.24,
+      a: Math.random() * Math.PI * 2,
+    });
     if (this.fogPoints.length > 220) {
       this.fogPoints = this.fogPoints.filter((_, index) => index % 2 === 0);
     }
@@ -1172,25 +1238,26 @@ export class GraveTrials implements GameModule {
 
     ctx.globalCompositeOperation = 'destination-out';
     const radius = (FOG_REVEAL / (FOG_HALF * 2)) * FOG_CANVAS;
+    const mask = this.buildPuffMask();
     for (const point of this.fogPoints) {
-      // 宽晕：外围大范围轻微擦除，模拟雾被吹散
-      const halo = ctx.createRadialGradient(point.x, point.y, radius * 0.45, point.x, point.y, radius * 1.35);
-      halo.addColorStop(0, 'rgba(0,0,0,0.4)');
+      const r = radius * point.r;
+
+      // 紧贴云边的极薄过渡：只留一线薄雾，避免出现一圈发绿的糊边
+      const halo = ctx.createRadialGradient(point.x, point.y, r * 0.92, point.x, point.y, r * 1.06);
+      halo.addColorStop(0, 'rgba(0,0,0,0.16)');
       halo.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(point.x, point.y, radius * 1.35, 0, Math.PI * 2);
+      ctx.arc(point.x, point.y, r * 1.06, 0, Math.PI * 2);
       ctx.fill();
 
-      // 核心：中心几乎完全散开、向外快速柔化
-      const core = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
-      core.addColorStop(0, 'rgba(0,0,0,0.95)');
-      core.addColorStop(0.55, 'rgba(0,0,0,0.6)');
-      core.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = core;
-      ctx.beginPath();
-      ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
-      ctx.fill();
+      // 云形擦除：随机旋转的云朵蒙版，散开边界像云絮被吹散
+      const size = r * 2.2;
+      ctx.save();
+      ctx.translate(point.x, point.y);
+      ctx.rotate(point.a);
+      ctx.drawImage(mask, -size / 2, -size / 2, size, size);
+      ctx.restore();
     }
     this.fogTexture.needsUpdate = true;
   }
