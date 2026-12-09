@@ -47,6 +47,8 @@ const SHOOT_SOUND: Record<string, SoundName> = {
 interface SpawnEntry {
   typeId: string;
   x: number;
+  /** 入场 z（默认生成线） */
+  z?: number;
   elite: boolean;
   hp: number;
 }
@@ -106,6 +108,9 @@ export class WulingTower implements GameModule {
   private bannerTimer = 0;
   private eruptionTimer = LAVA_INTERVAL;
   private eruptions: Eruption[] = [];
+  private readonly camBase = new THREE.Vector3();
+  private shake = 0;
+  private readonly tmpVec = new THREE.Vector3();
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
@@ -126,6 +131,7 @@ export class WulingTower implements GameModule {
     this.scene.add(sun);
 
     Battlefield.setupCamera(this.camera);
+    this.camBase.copy(this.camera.position);
     this.battlefield = new Battlefield(this.scene, this.registry);
 
     this.numberLayer = document.createElement('div');
@@ -158,6 +164,7 @@ export class WulingTower implements GameModule {
       stomp: (x, z) => this.onStomp(x, z),
       frostPulse: (x, z) => this.onFrostPulse(x, z),
       meteor: (x, z) => this.onMeteor(x, z),
+      impact: (_x, _z, power) => this.addShake(power),
       shoot: (hero) => this.sfx.play(SHOOT_SOUND[hero.def.id] ?? 'shoot-light'),
       hit: () => this.sfx.play('hit'),
     };
@@ -220,6 +227,8 @@ export class WulingTower implements GameModule {
     this.monsters.reset();
     this.projectiles.reset();
     this.fx.reset();
+    this.shake = 0;
+    this.camera.position.copy(this.camBase);
     this.applyChapter();
     this.hud.setSpeed(false);
     this.hud.setAuto(false);
@@ -235,6 +244,7 @@ export class WulingTower implements GameModule {
 
   update(dt: number, _time: number): void {
     this.fx.update(dt);
+    this.applyShake(dt);
 
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
@@ -344,12 +354,13 @@ export class WulingTower implements GameModule {
       // 末波：BOSS + 护卫
       const boss = bossForLevel(level);
       queue.push({ typeId: boss.id, x: 0, elite: false, hp: monsterHp(boss, level, wave, false) });
-      const escortCount = Math.min(16, 6 + level * 2);
+      const escortCount = Math.min(20, 8 + level * 3);
       for (let i = 0; i < escortCount; i += 1) {
         const typeId = chapter.pool[Math.floor(Math.random() * chapter.pool.length)];
         queue.push({
           typeId,
           x: (Math.random() * 2 - 1) * (ARENA_HALF_WIDTH - 0.6),
+          z: SPAWN_Z - Math.random() * 2.5,
           elite: false,
           hp: normalHp(typeId, false),
         });
@@ -362,7 +373,7 @@ export class WulingTower implements GameModule {
     const pool: readonly string[] = level === 1 && wave <= 3 ? ['rusher'] : chapter.pool;
     const primary = pool[Math.floor(Math.random() * pool.length)];
     const secondary = pool.length > 1 ? pool[Math.floor(Math.random() * pool.length)] : primary;
-    const eliteCount = wave % 5 === 0 ? 2 : 0;
+    const eliteCount = wave % 5 === 0 ? 3 : 0;
     for (let i = 0; i < count; i += 1) {
       const typeId = Math.random() < 0.6 ? primary : secondary;
       const elite = eliteCount > 0 && count - i <= eliteCount;
@@ -372,7 +383,8 @@ export class WulingTower implements GameModule {
         def.behavior === 'swarm'
           ? THREE.MathUtils.clamp((Math.random() * 2 - 1) * (ARENA_HALF_WIDTH - 0.6) + (Math.random() - 0.5) * 2, -ARENA_HALF_WIDTH + 0.4, ARENA_HALF_WIDTH - 0.4)
           : (Math.random() * 2 - 1) * (ARENA_HALF_WIDTH - 0.6);
-      queue.push({ typeId, x, elite, hp: normalHp(typeId, elite) });
+      // 入场纵深：错开 0~3 格，避免排成一条线、也避免堆叠
+      queue.push({ typeId, x, z: SPAWN_Z - Math.random() * 3, elite, hp: normalHp(typeId, elite) });
     }
     return queue;
   }
@@ -380,7 +392,7 @@ export class WulingTower implements GameModule {
   private beginWave(wave: number): void {
     this.wave = wave;
     this.spawnQueue = this.buildWaveQueue(this.level, wave);
-    this.spawnTimer = 0.6;
+    this.spawnTimer = 0.15;
     this.waveActive = true;
     this.hud.setWave(wave, this.waveTotal);
     if (wave === this.waveTotal) {
@@ -390,22 +402,26 @@ export class WulingTower implements GameModule {
   }
 
   private updateWaves(dt: number): void {
-    // 生成
+    // 生成：每拍最多放 3 只，形成一波压上来的密度感；同屏上限 72 只（BOSS 不受限）
     if (this.spawnQueue.length > 0) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
-        const entry = this.spawnQueue.shift();
-        if (entry) {
-          const monster = this.monsters.spawn(entry.typeId, entry.x, SPAWN_Z, entry.hp, entry.elite);
-          if (monster) {
-            if (monster.def.boss) this.bossMonster = monster;
-            this.spawnTimer = 0.4 + Math.random() * 0.4;
-          } else {
-            // 池满：稍后重试
+        const maxActive = 72;
+        let spawned = 0;
+        while (spawned < 3 && this.spawnQueue.length > 0) {
+          const entry = this.spawnQueue[0];
+          const isBoss = monsterDefById(entry.typeId).boss;
+          if (!isBoss && this.monsters.count >= maxActive) break;
+          this.spawnQueue.shift();
+          const monster = this.monsters.spawn(entry.typeId, entry.x, entry.z ?? SPAWN_Z, entry.hp, entry.elite);
+          if (!monster) {
             this.spawnQueue.unshift(entry);
-            this.spawnTimer = 0.25;
+            break;
           }
+          if (monster.def.boss) this.bossMonster = monster;
+          spawned += 1;
         }
+        this.spawnTimer = spawned > 0 ? 0.24 + Math.random() * 0.22 : 0.2;
       }
     }
 
@@ -514,11 +530,16 @@ export class WulingTower implements GameModule {
     this.kills += 1;
     const xp = monster.elite ? ELITE.xp : monster.def.boss ? 40 : 3;
     this.gainXp(xp);
+    const pos = monster.root.position;
+    this.tmpVec.set(pos.x, 0.7, pos.z);
+    this.fx.burst(this.tmpVec, monster.def.color, monster.def.boss ? 2.8 : monster.elite ? 1.4 : 0.8);
     if (monster.def.boss) {
       this.sfx.play('bossDie');
-      this.fx.ring(monster.root.position, 0xffa03c, 3.2, 0.7);
+      this.fx.ring(new THREE.Vector3(pos.x, 0.6, pos.z), 0xffa03c, 4, 0.8);
+      this.addShake(1.8);
     } else {
       this.sfx.play('kill');
+      if (monster.elite) this.addShake(0.3);
     }
   }
 
@@ -528,12 +549,36 @@ export class WulingTower implements GameModule {
     this.hud.setLineHp(this.lineHp, LINE_HP_MAX);
     this.sfx.play('leak');
     this.fx.ring(new THREE.Vector3(monster.root.position.x, 0.3, LINE_Z), 0xff5d5d, 1.6, 0.35);
+    this.fx.flash(new THREE.Vector3(monster.root.position.x, 0.5, LINE_Z), 0xff4a3a, 1.2, 0.3);
+    this.addShake(0.5);
     if (this.lineHp <= 0 && !this.ended) this.defeat();
+  }
+
+  /** 屏幕震动：爆炸 / 踏板 / BOSS 技能 / 首领死亡时调用 */
+  private addShake(power: number): void {
+    this.shake = Math.min(0.6, this.shake + power * 0.1);
+  }
+
+  private applyShake(dt: number): void {
+    if (this.shake <= 0.001) {
+      if (this.camera.position.distanceToSquared(this.camBase) > 1e-6) this.camera.position.copy(this.camBase);
+      return;
+    }
+    this.shake = Math.max(0, this.shake - dt * 1.5);
+    const s = this.shake;
+    this.camera.position.set(
+      this.camBase.x + (Math.random() - 0.5) * s,
+      this.camBase.y + (Math.random() - 0.5) * s * 0.5,
+      this.camBase.z + (Math.random() - 0.5) * s * 0.9,
+    );
   }
 
   private onBomberExplode(x: number, z: number, radius: number, duration: number): void {
     this.sfx.play('boom');
     this.fx.ring(new THREE.Vector3(x, 0.4, z), 0xb46ad8, radius, 0.4);
+    this.fx.flash(new THREE.Vector3(x, 0.6, z), 0xd08aff, radius * 0.9, 0.24);
+    this.fx.sparks(new THREE.Vector3(x, 0.6, z), 0xd08aff, 5, radius);
+    this.addShake(0.45);
     for (const hero of this.heroes) {
       const dx = hero.x - x;
       const dz = HERO_Z - z;
@@ -559,6 +604,8 @@ export class WulingTower implements GameModule {
   private onStomp(x: number, z: number): void {
     this.sfx.play('stomp');
     this.fx.ring(new THREE.Vector3(x, 0.3, z), 0xd8a06a, 2.4, 0.5);
+    this.fx.sparks(new THREE.Vector3(x, 0.4, z), 0xd8a06a, 6, 1.6);
+    this.addShake(0.7);
     let nearest: HeroUnit | null = null;
     let bestDist = Infinity;
     for (const hero of this.heroes) {
@@ -575,6 +622,8 @@ export class WulingTower implements GameModule {
   private onFrostPulse(x: number, z: number): void {
     this.sfx.play('lavaWarn');
     this.fx.ring(new THREE.Vector3(x, 0.3, z), 0x8ad4ff, 3.4, 0.6);
+    this.fx.flash(new THREE.Vector3(x, 0.7, z), 0x9fe8ff, 3.2, 0.35);
+    this.addShake(0.5);
     for (const hero of this.heroes) {
       const dist = Math.hypot(hero.x - x, HERO_Z - z);
       if (dist < 3.4) hero.stopT = Math.max(hero.stopT, 2.2);
@@ -687,6 +736,8 @@ export class WulingTower implements GameModule {
       this.eruptions.splice(i, 1);
       this.sfx.play('lavaBoom');
       this.fx.ring(new THREE.Vector3(eruption.x, 0.4, eruption.z), 0xff6a20, 2.2, 0.5);
+      this.fx.burst(new THREE.Vector3(eruption.x, 0.5, eruption.z), 0xff6a20, 1.15);
+      this.addShake(0.9);
       // 怪物受灼烧（15% 最大 HP）；英雄格被覆盖则停火 1.5 秒
       for (const monster of [...this.monsters.active]) {
         if (!monster.active) continue;

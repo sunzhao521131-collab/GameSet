@@ -14,8 +14,8 @@ export const LINE_Z = 5.2;
 export const HERO_Z = 6.3;
 /** 英雄格的 5 个横坐标 */
 export const HERO_SLOTS_X = [-4, -2, 0, 2, 4] as const;
-/** 取景需要覆盖的世界范围 */
-const VIEW_WIDTH = ARENA_HALF_WIDTH * 2 + 1.5;
+/** 取景需要覆盖的世界范围（收窄一点，让角色在屏幕上更大更清楚） */
+const VIEW_WIDTH = ARENA_HALF_WIDTH * 2 + 0.7;
 const VIEW_Z_SPAN = 19;
 const VIEW_CENTER_Z = (SPAWN_Z + HERO_Z) / 2;
 

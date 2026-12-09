@@ -45,7 +45,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     speed: 2.2,
     xp: 3,
     lineDamage: 5,
-    size: 0.5,
+    size: 0.6,
     color: 0xe8894a,
   },
   vinery: {
@@ -56,7 +56,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     speed: 1.1,
     xp: 3,
     lineDamage: 5,
-    size: 0.65,
+    size: 0.74,
     color: 0x5a9e4a,
     armor: 0.5,
   },
@@ -68,7 +68,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     speed: 1.8,
     xp: 3,
     lineDamage: 5,
-    size: 0.38,
+    size: 0.46,
     color: 0x4aa8d8,
   },
   bomber: {
@@ -79,7 +79,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     speed: 1.5,
     xp: 3,
     lineDamage: 5,
-    size: 0.52,
+    size: 0.6,
     color: 0xb46ad8,
   },
   flyer: {
@@ -90,7 +90,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     speed: 2.0,
     xp: 3,
     lineDamage: 5,
-    size: 0.46,
+    size: 0.52,
     color: 0x66c8e8,
   },
   caster: {
@@ -101,7 +101,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     speed: 1.4,
     xp: 3,
     lineDamage: 5,
-    size: 0.58,
+    size: 0.66,
     color: 0x9a6ae0,
   },
   bossStomp: {
@@ -238,7 +238,7 @@ export function monsterHp(def: MonsterDef, level: number, wave: number, elite: b
   return Math.round(base * (elite ? ELITE.hpMul : 1));
 }
 
-/** 每波怪数：10 + 波次 × 4 + 连续推关序号 × 2（波次间隔内分批进场） */
+/** 每波怪数：14 + 波次 × 5 + 连续推关序号 × 3（分批压上，同屏上限由生成端控制） */
 export function waveMonsterCount(level: number, wave: number): number {
-  return 10 + wave * 4 + (level - 1) * 2;
+  return 14 + wave * 5 + (level - 1) * 3;
 }

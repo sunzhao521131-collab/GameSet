@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import type { HeroDef, HeroStats, SkillDef } from '../data/heroes';
 import { ELITE, MONSTERS, type MonsterDef } from '../data/monsters';
-import { LINE_Z, SPAWN_Z } from './battlefield';
+import { ARENA_HALF_WIDTH, LINE_Z, SPAWN_Z } from './battlefield';
 import type { Fx } from './fx';
 import { Pool } from './pool';
 import { buildHealthBar, buildMonster } from './models';
@@ -13,12 +13,12 @@ import type { Registry } from './models';
 
 /** 每种怪物的池大小（同屏上限仍由生成端控制） */
 const POOL_SIZES: Record<string, number> = {
-  rusher: 48,
-  vinery: 20,
-  swarm: 44,
-  bomber: 16,
-  flyer: 30,
-  caster: 12,
+  rusher: 64,
+  vinery: 26,
+  swarm: 56,
+  bomber: 20,
+  flyer: 36,
+  caster: 16,
   bossStomp: 2,
   bossSummon: 2,
   bossFrost: 2,
@@ -76,6 +76,10 @@ export interface Monster {
   auraT: number;
   abilityT: number;
   ttl: number;
+  /** 受击缩放脉冲（命中反馈） */
+  punchT: number;
+  /** 出场基础缩放（精英 / BOSS） */
+  baseScale: number;
 }
 
 export interface CombatEvents {
@@ -93,6 +97,8 @@ export interface CombatEvents {
   frostPulse(x: number, z: number): void;
   /** 熔核暴君陨石：落点延迟爆炸（走熔岩喷发管线） */
   meteor(x: number, z: number): void;
+  /** 冲击（爆炸 / BOSS 技能）：主类用于屏幕震动 */
+  impact(x: number, z: number, power: number): void;
   /** 开火 / 命中音效钩子 */
   shoot(hero: HeroUnit): void;
   hit(): void;
@@ -136,7 +142,8 @@ export class MonsterManager {
     root.visible = false;
     this.scene.add(root);
     const hb = buildHealthBar(this.registry);
-    hb.root.position.y = def.size * 2.1 + 0.55;
+    hb.root.position.y = def.size * 1.7 + 0.35;
+    hb.root.scale.setScalar(Math.max(0.75, def.size * 1.15));
     hb.root.visible = false;
     root.add(hb.root);
     const monster: Monster = {
@@ -168,6 +175,8 @@ export class MonsterManager {
       auraT: 0,
       abilityT: 0,
       ttl: 0,
+      punchT: 0,
+      baseScale: 1,
     };
     // 血条面向相机（60° 俯视）
     hb.root.rotation.x = -Math.PI / 3;
@@ -202,7 +211,9 @@ export class MonsterManager {
     monster.auraT = 0;
     monster.abilityT = 4;
     monster.ttl = 120;
+    monster.punchT = 0;
     const scale = elite ? ELITE.scale : monster.def.boss ? 1.3 : 1;
+    monster.baseScale = scale;
     monster.root.scale.setScalar(scale);
     monster.root.position.set(x, 0, z);
     monster.root.rotation.y = 0;
@@ -223,6 +234,7 @@ export class MonsterManager {
     let amount = raw * (1 + (monster.elite || monster.def.boss ? eliteBonus : 0));
     if (!ignoreArmor && monster.def.armor) amount *= 1 - monster.def.armor;
     monster.hp -= amount;
+    monster.punchT = 0.1;
     return amount;
   }
 
@@ -259,6 +271,12 @@ export class MonsterManager {
       if (monster.stunImmuneT > 0) monster.stunImmuneT -= dt;
       if (monster.slowT > 0) monster.slowT -= dt;
       if (monster.hasteT > 0) monster.hasteT -= dt;
+      if (monster.punchT > 0) {
+        monster.punchT -= dt;
+        monster.root.scale.setScalar(monster.baseScale * (1 + Math.max(0, monster.punchT) * 0.9));
+      } else if (Math.abs(monster.root.scale.x - monster.baseScale) > 0.001) {
+        monster.root.scale.setScalar(monster.baseScale);
+      }
       const slowed = monster.slowT > 0 ? monster.slowFactor : 1;
       const hasted = monster.hasteT > 0 ? 1.3 : 1;
       monster.ttl -= dt;
@@ -354,6 +372,31 @@ export class MonsterManager {
       }
 
       this.refreshBar(monster);
+    }
+
+    this.separate(dt);
+  }
+
+  /** 轻量横向分离：同层怪物不互相叠成一坨（避免视觉穿模） */
+  private separate(dt: number): void {
+    const list = this.active;
+    const push = Math.min(1, dt * 7);
+    for (let i = 0; i < list.length; i += 1) {
+      const a = list[i];
+      if (!a.active || a.def.boss) continue;
+      for (let j = i + 1; j < list.length; j += 1) {
+        const b = list[j];
+        if (!b.active || b.def.boss) continue;
+        const dz = b.root.position.z - a.root.position.z;
+        const minD = (a.def.size + b.def.size) * 0.95;
+        if (Math.abs(dz) > minD * 0.75) continue;
+        const dx = b.root.position.x - a.root.position.x;
+        if (Math.abs(dx) >= minD) continue;
+        const overlap = (minD - Math.abs(dx)) * 0.5 * push;
+        const dir = dx === 0 ? (a.phase > Math.PI ? 1 : -1) : Math.sign(dx);
+        a.root.position.x = THREE.MathUtils.clamp(a.root.position.x - dir * overlap, -ARENA_HALF_WIDTH + 0.35, ARENA_HALF_WIDTH - 0.35);
+        b.root.position.x = THREE.MathUtils.clamp(b.root.position.x + dir * overlap, -ARENA_HALF_WIDTH + 0.35, ARENA_HALF_WIDTH - 0.35);
+      }
     }
   }
 
@@ -481,11 +524,12 @@ interface PendingBlast {
 
 /** 投射物管理器：弹道（直线 / 追踪）与迫击弹（抛物线 AOE） */
 export class ProjectileManager {
-  private readonly projectileGeo: THREE.SphereGeometry;
+  private readonly projectileGeo: THREE.BufferGeometry;
   private readonly pool: Pool<Projectile>;
   private readonly materials = new Map<string, THREE.MeshBasicMaterial>();
   private readonly pending: PendingBlast[] = [];
   private readonly tmp = new THREE.Vector3();
+  private readonly tmpTo = new THREE.Vector3();
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -493,8 +537,9 @@ export class ProjectileManager {
     private readonly monsters: MonsterManager,
     private readonly fx: Fx,
   ) {
-    this.projectileGeo = registry.track(new THREE.SphereGeometry(0.09, 6, 5));
-    this.pool = new Pool<Projectile>(200, () => this.makeProjectile());
+    // 拉长的八面体 + 加色混合 → 拖尾光矢
+    this.projectileGeo = registry.track(new THREE.OctahedronGeometry(0.17, 0));
+    this.pool = new Pool<Projectile>(240, () => this.makeProjectile());
   }
 
   private makeProjectile(): Projectile {
@@ -522,7 +567,15 @@ export class ProjectileManager {
   private materialFor(heroId: string): THREE.MeshBasicMaterial {
     let material = this.materials.get(heroId);
     if (!material) {
-      material = this.registry.track(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      material = this.registry.track(
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.95,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
       this.materials.set(heroId, material);
     }
     return material;
@@ -535,6 +588,16 @@ export class ProjectileManager {
   /** 英雄开火：多重射击时分散到多个目标 */
   fire(hero: HeroUnit, targets: Monster[]): void {
     const shots = 1 + Math.max(0, Math.round(hero.stats.multishot));
+    // 炮口闪光
+    this.tmp.set(hero.x, 1.0, 6.15);
+    this.fx.flash(this.tmp, hero.def.color, hero.def.id === 'honglong' ? 0.6 : 0.45, 0.12);
+    // 出手瞬间：炮口到目标的短促光束（激光感）
+    const first = targets[0];
+    if (first) {
+      this.tmp.set(hero.x, 0.95, 6.2);
+      this.tmpTo.set(first.root.position.x, 0.8, first.root.position.z);
+      this.fx.beam(this.tmp, this.tmpTo, hero.def.color, 0.07);
+    }
     for (let i = 0; i < shots; i += 1) {
       const target = targets[Math.min(i, targets.length - 1)];
       if (!target) break;
@@ -549,12 +612,15 @@ export class ProjectileManager {
       projectile.mesh.visible = true;
       projectile.mesh.position.set(hero.x, 0.9, 6.3);
       if (projectile.bolt) {
+        projectile.mesh.scale.set(1.1, 1.1, 3.2);
         const dx = target.root.position.x - hero.x;
         const dz = target.root.position.z - 6.3;
         const len = Math.hypot(dx, dz) || 1;
         projectile.vx = (dx / len) * PROJECTILE_SPEED;
         projectile.vz = (dz / len) * PROJECTILE_SPEED;
+        projectile.mesh.rotation.y = Math.atan2(projectile.vx, projectile.vz);
       } else {
+        projectile.mesh.scale.set(1.5, 1.5, 1.5);
         // 迫击弹：抛向目标当前位置（预判一跳）
         projectile.fromX = hero.x;
         projectile.fromZ = 6.3;
@@ -600,6 +666,7 @@ export class ProjectileManager {
       const len = Math.hypot(dx, dz) || 1;
       projectile.vx = (dx / len) * PROJECTILE_SPEED;
       projectile.vz = (dz / len) * PROJECTILE_SPEED;
+      projectile.mesh.rotation.y = Math.atan2(projectile.vx, projectile.vz);
       if (len < 0.35) {
         this.boltHit(projectile, target, events);
         this.recycle(projectile);
@@ -644,8 +711,9 @@ export class ProjectileManager {
 
   private explode(x: number, z: number, radius: number, raw: number, hero: HeroUnit, events: CombatEvents): void {
     this.tmp.set(x, 0.6, z);
-    this.fx.ring(this.tmp, hero.def.color, radius, 0.35);
+    this.fx.burst(this.tmp, hero.def.color, Math.max(1.1, radius));
     events.hit();
+    events.impact(x, z, 0.5 + radius * 0.3);
     for (const monster of [...this.monsters.active]) {
       if (!monster.active) continue;
       const dx = monster.root.position.x - x;
@@ -662,6 +730,9 @@ export class ProjectileManager {
     const stats = hero.stats;
     const point = target.root.position;
     events.hit();
+    // 命中迸发：比之前的光环更有冲击力
+    this.tmp.set(point.x, 0.7, point.z);
+    this.fx.burst(this.tmp, hero.def.color, stats.hits > 1 ? 1.3 : 0.85);
 
     // 主目标伤害（连击 = 伤害倍数）
     const raw = stats.dmg * Math.max(1, stats.hits);
