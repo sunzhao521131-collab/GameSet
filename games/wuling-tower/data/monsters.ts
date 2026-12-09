@@ -41,7 +41,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     id: 'rusher',
     name: '冲锋崽',
     behavior: 'rusher',
-    hp: 8,
+    hp: 7,
     speed: 1.9,
     xp: 3,
     lineDamage: 5,
@@ -186,8 +186,8 @@ export const CHAPTERS: readonly ChapterDef[] = [
     fog: 0x16241a,
     accent: 0x4a7a3c,
     hpFactor: 1.0,
-    // 第一章只出轻装怪：藤甲兵（护甲）放到第二章再上，保证第一关能通关
-    pool: ['rusher', 'rusher', 'rusher', 'swarm', 'swarm', 'bomber'],
+    // 第一章只出直走怪（冲锋崽 / 潮涌虫）：自爆菇停火、藤甲兵护甲等机制怪第二章再引入，保证第一关能通关
+    pool: ['rusher', 'rusher', 'swarm', 'swarm'],
   },
   {
     index: 2,
@@ -233,15 +233,15 @@ export function bossForLevel(level: number): MonsterDef {
 export function monsterHp(def: MonsterDef, level: number, wave: number, elite: boolean): number {
   const chapter = chapterForLevel(level);
   const levelFactor = 1 + 0.12 * (level - 1);
-  const waveFactor = Math.pow(1.07, wave - 1);
+  const waveFactor = Math.pow(1.06, wave - 1);
   const base = def.boss
-    ? def.hp * chapter.hpFactor * levelFactor * 2.2
+    ? def.hp * chapter.hpFactor * levelFactor * 1.6
     : def.hp * chapter.hpFactor * levelFactor * waveFactor;
   return Math.round(base * (elite ? ELITE.hpMul : 1));
 }
 
 /** 每波怪数：12 + 波次 × 4 + 连续推关序号 × 3（上限 60，保持密集但不压垮性能）；前 3 波 ×0.8 */
 export function waveMonsterCount(level: number, wave: number): number {
-  const base = Math.min(44, 12 + wave * 4 + (level - 1) * 3);
+  const base = Math.min(40, 12 + wave * 4 + (level - 1) * 3);
   return wave <= 3 ? Math.round(base * 0.8) : base;
 }

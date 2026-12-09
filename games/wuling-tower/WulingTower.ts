@@ -28,7 +28,7 @@ import { Pick3Modal } from './ui/pick3';
 import { Sfx, type SoundName } from './Sfx';
 import './style.css';
 
-const LINE_HP_MAX = 100;
+const LINE_HP_MAX = 150;
 const XP_BASE = 18;
 const XP_GROWTH = 1.22;
 const LAVA_INTERVAL = 8;
@@ -613,7 +613,7 @@ export class WulingTower implements GameModule {
 
   private onKill(monster: Monster): void {
     this.kills += 1;
-    const xp = monster.elite ? ELITE.xp : monster.def.boss ? 40 : 5;
+    const xp = monster.elite ? ELITE.xp : monster.def.boss ? 40 : 6;
     this.gainXp(xp);
     const pos = monster.root.position;
     this.tmpVec.set(pos.x, 0.7, pos.z);
