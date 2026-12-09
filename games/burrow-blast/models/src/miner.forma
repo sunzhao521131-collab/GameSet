@@ -1,71 +1,96 @@
-# 机械鼹鼠矿工 v2：卡通比例（大头、厚靴、圆护肩、双燃料罐）
+# 卡通鼹鼠矿工 v3：软毛、大头、大眼、工装背心 + 黄色安全帽 + 背包喷气
 # Z 朝上、面朝 +Y、原点在脚底中心；单位米，全高约 2 米
-# 每个部件独立输出，不做布尔合并（合并会出非流形）
+# 材质以哑光为主，只有钻头保留一点金属感
 
-BR = (0.85, 0.55, 0.18)
-BR_D = (0.62, 0.38, 0.11)
-SUIT = (0.16, 0.18, 0.23)
-METAL = (0.72, 0.76, 0.82)
-STEEL = (0.88, 0.91, 0.96)
-GLASS = (0.45, 0.95, 1.0)
-LAMP = (1.0, 0.90, 0.64)
-FUEL = (0.26, 0.89, 0.77)
+FUR = (0.78, 0.6, 0.44)
+FUR_L = (0.88, 0.73, 0.57)
+FUR_D = (0.62, 0.45, 0.32)
+DENIM = (0.55, 0.72, 0.95)
+DENIM_D = (0.44, 0.6, 0.85)
+HAT = (1.0, 0.82, 0.3)
+HAT_D = (0.92, 0.66, 0.2)
+BOOT = (0.56, 0.4, 0.28)
+STEEL = (0.82, 0.86, 0.92)
+TEAL = (0.35, 0.78, 0.72)
+WHITE = (1.0, 0.99, 0.96)
+DARK = (0.14, 0.12, 0.14)
+PINK = (0.92, 0.60, 0.58)
+LAMP = (1.0, 0.90, 0.55)
 
-boot_l = box(0.24,0.42,0.2) | bevel(all,0.06,segs=1) | mat("suit", color=SUIT, roughness=0.8) | move(0, 0, 0.1)
+boot_l = box(0.30, 0.44, 0.22) | bevel(all, 0.08, segs=1) | mat("boot", color=BOOT, roughness=0.85) | move(-0.21, 0.06, 0.11)
 
-boot_r = box(0.24,0.42,0.2) | bevel(all,0.06,segs=1) | mat("suit", color=SUIT, roughness=0.8) | move(0.3, 0, 0.1)
+boot_r = box(0.30, 0.44, 0.22) | bevel(all, 0.08, segs=1) | mat("boot", color=BOOT, roughness=0.85) | move(0.21, 0.06, 0.11)
 
-shin_l = box(0.2,0.24,0.26) | bevel(all,0.05,segs=1) | mat("metal", color=METAL, metallic=0.6, roughness=0.35) | move(0.02, 0, 0.34)
+leg_l = box(0.22, 0.24, 0.28) | bevel(all, 0.06, segs=1) | mat("denim", color=DENIM, roughness=0.9) | move(-0.21, 0, 0.34)
 
-shin_r = box(0.2,0.24,0.26) | bevel(all,0.05,segs=1) | mat("metal", color=METAL, metallic=0.6, roughness=0.35) | move(0.32, 0, 0.34)
+leg_r = box(0.22, 0.24, 0.28) | bevel(all, 0.06, segs=1) | mat("denim", color=DENIM, roughness=0.9) | move(0.21, 0, 0.34)
 
-hips = box(0.66,0.46,0.22) | bevel(all,0.07,segs=1) | mat("suit", color=SUIT, roughness=0.7) | move(0.16, 0, 0.52)
+body = sphere(0.43) | scale(0.92, 0.84, 1.0) | mat("denim", color=DENIM, roughness=0.9) | move(0, 0, 0.86)
 
-belt = box(0.72,0.5,0.1) | bevel(all,0.03,segs=1) | mat("metal", color=METAL, metallic=0.7, roughness=0.3) | move(0.16, 0, 0.64)
+chest = sphere(0.3) | scale(0.86, 0.55, 0.92) | mat("fur_light", color=FUR_L, roughness=0.85) | move(0, 0.17, 0.96)
 
-torso = box(0.78,0.56,0.58) | bevel(all,0.2,segs=1) | mat("body", color=BR, metallic=0.3, roughness=0.45) | move(0.16, 0, 1.0)
+strap_l = box(0.09, 0.1, 0.44) | bevel(all, 0.03, segs=1) | mat("denim_dark", color=DENIM_D, roughness=0.9) | move(-0.19, 0.15, 1.16)
 
-chest = box(0.46,0.1,0.34) | bevel(all,0.04,segs=1) | mat("metal", color=STEEL, metallic=0.8, roughness=0.25) | move(0.16, 0.31, 1.05)
+strap_r = box(0.09, 0.1, 0.44) | bevel(all, 0.03, segs=1) | mat("denim_dark", color=DENIM_D, roughness=0.9) | move(0.19, 0.15, 1.16)
 
-pad_l = box(0.3,0.44,0.34) | bevel(all,0.14,segs=1) | mat("body", color=BR_D, metallic=0.3, roughness=0.5) | move(-0.14, 0, 1.19)
+head = sphere(0.43) | scale(1.0, 0.95, 0.98) | mat("fur", color=FUR, roughness=0.88) | move(0, 0.02, 1.44)
 
-pad_r = box(0.3,0.44,0.34) | bevel(all,0.14,segs=1) | mat("body", color=BR_D, metallic=0.3, roughness=0.5) | move(0.46, 0, 1.19)
+snout = sphere(0.21) | scale(1.15, 1.0, 0.85) | mat("fur_light", color=FUR_L, roughness=0.85) | move(0, 0.36, 1.36)
 
-head = box(0.76,0.68,0.64) | bevel(all,0.26,segs=1) | mat("body", color=BR, metallic=0.3, roughness=0.45) | move(0.16, 0, 1.53)
+nose = sphere(0.075) | mat("nose", color=PINK, roughness=0.5) | move(0, 0.55, 1.42)
 
-helmet = sphere(0.4) | scale(1.0,1.0,0.45) | mat("body", color=BR_D, metallic=0.3, roughness=0.5) | move(0.16, 0, 1.69)
+tooth_l = box(0.08, 0.05, 0.12) | bevel(all, 0.02, segs=1) | mat("tooth", color=WHITE, roughness=0.4) | move(-0.052, 0.5, 1.24)
 
-visor = box(0.48,0.16,0.24) | bevel(all,0.08,segs=1) | mat("glass", color=GLASS, roughness=0.1) | move(0.16, 0.29, 1.55)
+tooth_r = box(0.08, 0.05, 0.12) | bevel(all, 0.02, segs=1) | mat("tooth", color=WHITE, roughness=0.4) | move(0.052, 0.5, 1.24)
 
-eye_l = sphere(0.082) | mat("lamp", color=LAMP, roughness=0.3) | move(0.07, 0.33, 1.57)
+eye_white_l = sphere(0.115) | mat("eye_white", color=WHITE, roughness=0.35) | move(-0.16, 0.34, 1.52)
 
-eye_r = sphere(0.082) | mat("lamp", color=LAMP, roughness=0.3) | move(0.25, 0.33, 1.57)
+eye_white_r = sphere(0.115) | mat("eye_white", color=WHITE, roughness=0.35) | move(0.16, 0.34, 1.52)
 
-snout = cone(0.14,0.1,0.22) | rot(270,0,0) | mat("metal", color=METAL, metallic=0.5, roughness=0.4) | move(0.16, 0.4, 1.45)
+pupil_l = sphere(0.062) | mat("pupil", color=DARK, roughness=0.4) | move(-0.17, 0.43, 1.53)
 
-ear_l = cone(0.09,0.02,0.24) | mat("body", color=BR_D, roughness=0.5) | move(0.02, 0, 1.83)
+pupil_r = sphere(0.062) | mat("pupil", color=DARK, roughness=0.4) | move(0.17, 0.43, 1.53)
 
-ear_r = cone(0.09,0.02,0.24) | mat("body", color=BR_D, roughness=0.5) | move(0.3, 0, 1.83)
+glint_l = sphere(0.024) | mat("glint", color=WHITE, roughness=0.2) | move(-0.195, 0.465, 1.565)
 
-antenna = cyl(0.02,0.22,segs=8) | mat("metal", color=STEEL, metallic=0.9, roughness=0.2) | move(0.16, -0.06, 1.89)
+glint_r = sphere(0.024) | mat("glint", color=WHITE, roughness=0.2) | move(0.145, 0.465, 1.565)
 
-antenna_tip = sphere(0.045) | mat("lamp", color=LAMP, roughness=0.2) | move(0.16, -0.06, 2.03)
+ear_l = sphere(0.105) | scale(1.0, 0.55, 1.0) | mat("fur_dark", color=FUR_D, roughness=0.88) | move(-0.37, 0.0, 1.66)
 
-pack = box(0.26,0.44,0.5) | bevel(all,0.09,segs=1) | mat("metal", color=METAL, metallic=0.65, roughness=0.35) | move(-0.34, 0, 1.03)
+ear_r = sphere(0.105) | scale(1.0, 0.55, 1.0) | mat("fur_dark", color=FUR_D, roughness=0.88) | move(0.37, 0.0, 1.66)
 
-tank_a = cyl(0.1,0.4,segs=12) | mat("fuel", color=FUEL, roughness=0.22) | move(-0.36, 0.14, 1.03)
+hat = sphere(0.46) | scale(1.0, 1.0, 0.62) | mat("hat", color=HAT, roughness=0.6) | move(0, 0, 1.75)
 
-tank_b = cyl(0.1,0.4,segs=12) | mat("fuel", color=FUEL, roughness=0.22) | move(-0.36, -0.14, 1.03)
+brim = cyl(0.51, 0.06, segs=18) | scale(1.0, 0.92, 1.0) | mat("hat_dark", color=HAT_D, roughness=0.6) | move(0, -0.02, 1.66)
 
-nozzle_a = cone(0.11,0.07,0.14) | rot(180,0,0) | mat("metal", color=STEEL, metallic=0.85, roughness=0.25) | move(-0.36, 0.14, 0.79)
+lamp_body = cyl(0.095, 0.09, segs=12) | rot(90,0,0) | mat("lamp_body", color=STEEL, metallic=0.3, roughness=0.45) | move(0, 0.4, 1.8)
 
-nozzle_b = cone(0.11,0.07,0.14) | rot(180,0,0) | mat("metal", color=STEEL, metallic=0.85, roughness=0.25) | move(-0.36, -0.14, 0.79)
+lamp_glass = sphere(0.075) | mat("lamp", color=LAMP, roughness=0.15) | move(0, 0.47, 1.8)
 
-drill_base = cyl(0.16,0.16,segs=12) | rot(270,0,0) | mat("metal", color=METAL, metallic=0.8, roughness=0.3) | move(0.16, 0.84, 0.98)
+arm_l = box(0.2, 0.28, 0.3) | bevel(all, 0.08, segs=1) | mat("denim", color=DENIM, roughness=0.9) | move(-0.44, 0.05, 1.02)
 
-drill_tip = cone(0.19,0.01,0.5) | rot(270,0,0) | mat("metal", color=STEEL, metallic=0.95, roughness=0.15) | move(0.16, 0.92, 0.98)
+paw_l = sphere(0.1) | mat("fur", color=FUR, roughness=0.88) | move(-0.47, 0.19, 0.88)
 
-gun = box(0.16,0.44,0.16) | bevel(all,0.05,segs=1) | mat("metal", color=METAL, metallic=0.75, roughness=0.28) | move(0.6, 0.42, 0.98)
+arm_r = box(0.2, 0.28, 0.3) | bevel(all, 0.08, segs=1) | mat("denim", color=DENIM, roughness=0.9) | move(0.44, 0.05, 1.02)
 
-barrel = cyl(0.05,0.3,segs=10) | rot(90,0,0) | mat("metal", color=STEEL, metallic=0.9, roughness=0.2) | move(0.82, 0.42, 0.98)
+paw_r = sphere(0.1) | mat("fur", color=FUR, roughness=0.88) | move(0.47, 0.19, 0.88)
 
+pack = box(0.32, 0.24, 0.44) | bevel(all, 0.08, segs=1) | mat("denim_dark", color=DENIM_D, roughness=0.9) | move(0, -0.36, 0.96)
+
+tank_l = cyl(0.085, 0.3, segs=12) | mat("tank", color=TEAL, roughness=0.5) | move(-0.13, -0.42, 0.96)
+
+tank_r = cyl(0.085, 0.3, segs=12) | mat("tank", color=TEAL, roughness=0.5) | move(0.13, -0.42, 0.96)
+
+nozzle_l = cone(0.075, 0.04, 0.13) | rot(180,0,0) | mat("steel", color=STEEL, metallic=0.3, roughness=0.4) | move(-0.13, -0.42, 0.73)
+
+nozzle_r = cone(0.075, 0.04, 0.13) | rot(180,0,0) | mat("steel", color=STEEL, metallic=0.3, roughness=0.4) | move(0.13, -0.42, 0.73)
+
+drill_mount = cyl(0.135, 0.16, segs=12) | rot(270,0,0) | mat("steel", color=STEEL, metallic=0.35, roughness=0.35) | move(0.34, 0.42, 0.96)
+
+drill = cone(0.165, 0.02, 0.4) | rot(270,0,0) | mat("steel", color=STEEL, metallic=0.35, roughness=0.3) | move(0.34, 0.82, 0.96)
+
+ring_a = cyl(0.15, 0.045, segs=12) | rot(270,0,0) | mat("hat_dark", color=HAT_D, roughness=0.55) | move(0.34, 0.56, 0.96)
+
+ring_b = cyl(0.14, 0.045, segs=12) | rot(270,0,0) | mat("hat_dark", color=HAT_D, roughness=0.55) | move(0.34, 0.72, 0.96)
+
+tail = sphere(0.08) | scale(1.0, 1.4, 0.8) | mat("fur_dark", color=FUR_D, roughness=0.88) | move(0, -0.42, 0.6)

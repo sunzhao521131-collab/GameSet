@@ -88,8 +88,6 @@ export class Player {
   private readonly muzzle: THREE.Mesh;
   private readonly muzzleMaterial: THREE.MeshBasicMaterial;
   private muzzleTimer = 0;
-  private readonly lamp: THREE.Sprite;
-  private readonly lampMaterial: THREE.SpriteMaterial;
   private modelPivot: THREE.Group | null = null;
   private time = 0;
 
@@ -129,7 +127,7 @@ export class Player {
       new THREE.ConeGeometry(0.22, 0.9, 7),
       new THREE.MeshBasicMaterial({ color: 0xffc46a, toneMapped: false, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.92 }),
     );
-    this.flame.position.set(-0.38, -0.52, -0.18);
+    this.flame.position.set(-0.26, -0.24, -0.06);
     this.flame.rotation.z = Math.PI;
     this.flame.visible = false;
 
@@ -149,19 +147,6 @@ export class Player {
     this.body.add(torso, head, visor, pack, nozzle, this.flame, this.drill, this.gun, this.muzzle);
     this.group.add(this.body);
 
-    const lampTexture = makeLampTexture();
-    this.lampMaterial = new THREE.SpriteMaterial({
-      map: lampTexture,
-      color: 0xffe6b8,
-      transparent: true,
-      opacity: 0.62,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    this.lamp = new THREE.Sprite(this.lampMaterial);
-    this.lamp.scale.setScalar(13);
-    this.lamp.position.z = -0.6;
-    this.group.add(this.lamp);
     this.loadModel();
   }
 
@@ -175,6 +160,26 @@ export class Player {
         // 脸/钻头/枪统一面朝 −Z；这里只需绕 Y 轴 −90° 把前方转到 +X（屏幕右）。
         // 千万不要再绕 X 轴旋转——那是把站立的模型放倒的元凶。
         const inner = gltf.scene;
+        // 与敌人一致：Forma 颜色按线性写入，当成 sRGB 校正一次，毛色才不会发灰。
+        // 注意 GLTF 里多个部件可能共享同一个材质实例，必须先按材质去重，否则会被反复转换、越转越黑。
+        const seen = new Set<THREE.Material>();
+        inner.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const material of list) {
+            if (!material || seen.has(material)) continue;
+            seen.add(material);
+            const standard = material as THREE.MeshStandardMaterial;
+            standard.color?.convertSRGBToLinear();
+            standard.emissive?.convertSRGBToLinear();
+            const name = (standard.name || '').toLowerCase();
+            if (name.includes('lamp') || name.includes('glint')) {
+              standard.emissive?.copy(standard.color);
+              standard.emissiveIntensity = 1.1;
+            }
+          }
+        });
         const outer = new THREE.Group();
         outer.add(inner);
         outer.rotation.y = -Math.PI / 2;
@@ -189,7 +194,7 @@ export class Player {
           }
         }
         // 枪口光效对齐 GLB 枪管出口（原点在玩家中心，模型缩放 0.62 后枪口约在 x≈0.6）
-        this.muzzle.position.set(0.64, 0.08, 0.2);
+        this.muzzle.position.set(0.68, 0.06, 0.21);
         // 存下模型容器：凿岩抖动、瞄准倾斜都作用在它上面
         this.modelPivot = outer;
         this.body.add(outer);
@@ -426,7 +431,7 @@ export class Player {
     if (thrusting) {
       const k = 0.85 + Math.sin(this.time * 40) * 0.3;
       this.flame.scale.set(1.1, k * 1.15, 1.1);
-      this.flame.position.x = -0.38 * this.facing;
+      this.flame.position.x = -0.26 * this.facing;
     }
     const tilt = Math.max(-0.7, Math.min(0.7, this.aimY * this.facing));
     // 瞄准上下时让整个身体模型轻微俯仰（占位枪已藏，倾斜作用在模型上更自然）
@@ -435,11 +440,7 @@ export class Player {
     }
     this.body.rotation.z = this.alive ? Math.sin(this.time * 6) * 0.02 : -1.1;
     this.group.visible = this.alive || Math.floor(this.time * 20) % 2 === 0;
-    if (this.iframes > 0) {
-      this.group.visible = Math.floor(this.time * 16) % 2 === 0;
-    }
-    this.lampMaterial.opacity = 0.38 + Math.sin(this.time * 2) * 0.04 + (this.fuel / this.fuelMax) * 0.08;
-    this.lamp.scale.setScalar(15 + this.magnet * 1.6);
+    // 无敌帧不做频闪：去掉光晕后，角色忽隐忽现反而更晃眼，受击反馈交给 HUD 红闪与击退
   }
 
   dispose(): void {
@@ -451,27 +452,7 @@ export class Player {
         else material.dispose();
       }
     });
-    this.lampMaterial.map?.dispose();
-    this.lampMaterial.dispose();
   }
 }
 
 /** 一张边缘柔和的白点贴图，给矿灯用；比后期泛光便宜得多 */
-function makeLampTexture(): THREE.Texture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const gradient = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-    gradient.addColorStop(0, 'rgba(255,255,255,0.9)');
-    gradient.addColorStop(0.35, 'rgba(255,240,210,0.42)');
-    gradient.addColorStop(1, 'rgba(255,220,180,0)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
