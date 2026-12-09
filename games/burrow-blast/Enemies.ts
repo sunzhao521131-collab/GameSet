@@ -58,6 +58,10 @@ export class Enemy {
   private onGroundRecently = false;
   private wake = 1.0;
   slowTimer = 0;
+  /** 调试：是否处于穿岩脱困状态 */
+  get ghosting(): boolean {
+    return this.ghostOn;
+  }
   private hitFlash = 0;
   private readonly body: THREE.Mesh;
   private readonly bodyMaterial: THREE.MeshStandardMaterial;
@@ -221,9 +225,9 @@ export class Enemy {
 
     switch (this.kind) {
       case 'bat': {
-        const wobble = Math.sin(this.timer * 3 + this.phase) * 0.9;
-        this.vx += ((dx / dist) * this.speed * slowScale - this.vx) * Math.min(1, dt * 2.4);
-        this.vy += ((dy / dist) * this.speed * slowScale + wobble - this.vy) * Math.min(1, dt * 2.4);
+        const wobble = Math.sin(this.timer * 3 + this.phase) * 1.3;
+        this.vx += ((dx / dist) * this.speed * slowScale - this.vx) * Math.min(1, dt * 3.2);
+        this.vy += ((dy / dist) * this.speed * slowScale + wobble - this.vy) * Math.min(1, dt * 3.2);
         this.fly(dt, world.cave, true, px, py);
         break;
       }
@@ -333,33 +337,34 @@ export class Enemy {
     let squash = 1;
     switch (this.kind) {
       case 'bat': {
-        // 高频扑翼：上下颠 + 左右滚转 + 朝横移方向压低身体
-        bob = Math.sin(t * 9) * 0.08;
-        sway = Math.sin(t * 9 + 0.7) * 0.16;
-        bank = THREE.MathUtils.clamp(this.vx * 0.045, -0.32, 0.32);
+        // 高频扑翼：明显地上下颠 + 大幅滚转 + 朝横移方向压低身体
+        bob = Math.sin(t * 10) * 0.13;
+        sway = Math.sin(t * 10 + 0.7) * 0.3;
+        bank = THREE.MathUtils.clamp(this.vx * 0.07, -0.45, 0.45);
         break;
       }
       case 'grub': {
-        // 蠕动爬行：身体一压一伸
-        squash = 1 + Math.sin(t * 6.5) * 0.08;
-        sway = Math.sin(t * 6.5) * 0.05;
+        // 蠕动爬行：一压一伸 + 小颠簸
+        squash = 1 + Math.sin(t * 6.5) * 0.14;
+        bob = Math.abs(Math.sin(t * 6.5)) * 0.06;
+        sway = Math.sin(t * 6.5) * 0.09;
         break;
       }
       case 'worm': {
         // 游动摆动
-        sway = Math.sin(t * 8) * 0.2;
+        sway = Math.sin(t * 8) * 0.3;
         break;
       }
       case 'spitter': {
         // 悬停漂浮：慢频上下 + 轻微摇晃
-        bob = Math.sin(t * 2.4) * 0.07;
-        sway = Math.sin(t * 1.9) * 0.07;
-        bank = THREE.MathUtils.clamp(this.vx * 0.03, -0.2, 0.2);
+        bob = Math.sin(t * 2.4) * 0.11;
+        sway = Math.sin(t * 1.9) * 0.12;
+        bank = THREE.MathUtils.clamp(this.vx * 0.04, -0.25, 0.25);
         break;
       }
       case 'turret': {
         // 呼吸式起伏
-        squash = 1 + Math.sin(t * 2.1) * 0.04;
+        squash = 1 + Math.sin(t * 2.1) * 0.07;
         break;
       }
     }
@@ -498,8 +503,9 @@ export class Enemy {
     if (this.sampleClock >= 0.7) {
       this.sampleClock = 0;
       const dist = Math.hypot(px - this.x, py - this.y);
-      // 离玩家还远、而且这 0.7 秒没怎么靠近，就当卡住了
-      if (dist > 2.2 && this.lastDist - dist < 0.18 && this.phaseTimer <= 0) this.phaseTimer = 1.2;
+      // 离玩家还远、而且这 0.7 秒几乎没挪（蹭着墙/洞顶边缘慢慢滑也算），
+      // 就当被地形卡住了，穿岩直扑玩家
+      if (dist > 2.0 && this.lastDist - dist < 0.12 && this.phaseTimer <= 0) this.phaseTimer = 1.0;
       this.lastDist = dist;
     }
     const ghost = this.phaseTimer > 0;

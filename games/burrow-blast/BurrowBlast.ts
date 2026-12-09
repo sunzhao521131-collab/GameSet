@@ -438,6 +438,13 @@ export class BurrowBlast implements GameModule {
             this.scene.add(enemy.group);
             return this.enemies.length;
           },
+          foes: () =>
+            this.enemies.map((enemy) => ({
+              k: enemy.kind,
+              x: +enemy.x.toFixed(1),
+              y: +enemy.y.toFixed(1),
+              ghost: enemy.ghosting,
+            })),
           lava: () => {
             let count = 0;
             for (let y = 0; y < this.cave.height; y += 1) {
