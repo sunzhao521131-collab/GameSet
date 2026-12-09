@@ -3,6 +3,24 @@ import { ENEMIES, RULES, layerHpScale, layerSpeedScale, type EnemyKind } from '.
 import type { Cave } from './Cave';
 import type { Fx } from './Fx';
 import type { Sfx } from './Sfx';
+import { cloneModel, collectMaterials, loadModel } from './ModelLoader';
+
+/** Forma 模型：每种敌人的 GLB、缩放、竖直偏移（模型原点不一定在碰撞中心） */
+const MODELS: Record<EnemyKind, { file: string; scale: number; offsetY: number }> = {
+  bat: { file: 'bat', scale: 0.72, offsetY: 0 },
+  grub: { file: 'grub', scale: 0.56, offsetY: -0.24 },
+  worm: { file: 'worm', scale: 0.44, offsetY: 0 },
+  spitter: { file: 'spitter', scale: 0.62, offsetY: -0.42 },
+  turret: { file: 'turret', scale: 0.86, offsetY: -0.44 },
+};
+
+/** 开局预载所有敌人模型：第一次刷怪时不至于先闪一下占位几何 */
+export function preloadEnemyModels(): void {
+  for (const spec of Object.values(MODELS)) {
+    const url = new URL(`./models/out/${spec.file}.glb`, import.meta.url).href;
+    void loadModel(url).catch(() => undefined);
+  }
+}
 
 export interface EnemyWorld {
   readonly cave: Cave;
@@ -43,6 +61,11 @@ export class Enemy {
   private hitFlash = 0;
   private readonly body: THREE.Mesh;
   private readonly bodyMaterial: THREE.MeshStandardMaterial;
+  /** 占位几何：GLB 加载好之后整体隐藏 */
+  private readonly fallback = new THREE.Group();
+  /** 模型容器：负责左右翻转（蠕虫负责对齐速度方向） */
+  private readonly modelPivot = new THREE.Group();
+  private modelMaterials: THREE.MeshStandardMaterial[] = [];
 
 
   constructor(kind: EnemyKind, x: number, y: number, layer: number) {
@@ -67,7 +90,7 @@ export class Enemy {
     if (kind === 'spitter') geometry = new THREE.DodecahedronGeometry(0.44, 0);
     if (kind === 'turret') geometry = new THREE.OctahedronGeometry(0.62, 0);
     this.body = new THREE.Mesh(geometry, this.bodyMaterial);
-    this.group.add(this.body);
+    this.fallback.add(this.body);
 
     if (kind === 'bat') {
       for (const side of [-1, 1]) {
@@ -75,27 +98,27 @@ export class Enemy {
         wing.position.set(side * 0.46, 0.12, -0.05);
         wing.rotation.z = side * 0.55;
         wing.rotation.y = side * 0.25;
-        this.group.add(wing);
+        this.fallback.add(wing);
       }
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 5), new THREE.MeshBasicMaterial({ color: 0xff5c7a }));
       eye.position.set(0.22, 0.12, 0.3);
-      this.group.add(eye);
+      this.fallback.add(eye);
     } else if (kind === 'grub') {
       const shell = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), accent);
       shell.position.y = 0.12;
-      this.group.add(shell);
+      this.fallback.add(shell);
     } else if (kind === 'worm') {
       const tip = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.5, 6), accent);
       tip.position.y = 0.7;
-      this.group.add(tip);
+      this.fallback.add(tip);
     } else if (kind === 'turret') {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.09, 6, 12), accent);
       ring.rotation.x = Math.PI / 2;
       ring.position.y = -0.5;
-      this.group.add(ring);
+      this.fallback.add(ring);
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffd0f4 }));
       eye.position.set(0, 0, 0.5);
-      this.group.add(eye);
+      this.fallback.add(eye);
     } else {
       const spikes = 6;
       for (let i = 0; i < spikes; i += 1) {
@@ -103,12 +126,43 @@ export class Enemy {
         const a = (i / spikes) * Math.PI * 2;
         spike.position.set(Math.cos(a) * 0.42, Math.sin(a) * 0.42, 0);
         spike.rotation.z = a - Math.PI / 2;
-        this.group.add(spike);
+        this.fallback.add(spike);
       }
     }
 
+    this.group.add(this.fallback, this.modelPivot);
     this.group.position.set(x, y, 0.9);
     this.group.scale.setScalar(0.25);
+    this.loadModel();
+  }
+
+  /** 异步换成 Forma 做的模型；失败就继续用占位几何 */
+  private loadModel(): void {
+    const spec = MODELS[this.kind];
+    const url = new URL(`./models/out/${spec.file}.glb`, import.meta.url).href;
+    loadModel(url)
+      .then((template) => {
+        if (this.dead) return;
+        const model = cloneModel(template);
+        model.rotation.y = -Math.PI / 2; // Forma 面朝 −Z → 屏幕右 +X
+        model.scale.setScalar(spec.scale);
+        model.position.y = spec.offsetY;
+        this.modelMaterials = collectMaterials(model);
+        for (const material of this.modelMaterials) {
+          const name = material.name.toLowerCase();
+          // 眼睛、晶核、孢子这些部位自己发光，暗洞里也看得清
+          if (name.includes('eye') || name.includes('glow') || name.includes('crystal') || name.includes('lamp')) {
+            material.emissive.copy(material.color);
+            material.emissiveIntensity = 1.1;
+            material.userData.glow = true;
+          }
+        }
+        this.fallback.visible = false;
+        this.modelPivot.add(model);
+      })
+      .catch(() => {
+        // GLB 加载失败：占位几何继续用
+      });
   }
 
   /** 受击：返回是否这一下打死了它 */
@@ -154,6 +208,7 @@ export class Enemy {
     } else {
       this.bodyMaterial.emissiveIntensity = this.slowTimer > 0 ? 0.35 : 0;
     }
+    this.applyModelTint();
 
     if (this.slowTimer > 0) this.slowTimer = Math.max(0, this.slowTimer - dt);
     const slowScale = this.slowTimer > 0 ? 0.45 : 1;
@@ -191,10 +246,11 @@ export class Enemy {
         this.digTimer -= dt;
         if (this.digTimer <= 0) {
           this.digTimer = 0.8;
-          const cx = Math.floor(this.x + dirX * 0.8);
-          const cy = Math.floor(this.y + dirY * 0.8);
-          if (world.cave.damageAt(cx, cy, 30)) {
-            world.fx.burst(cx + 0.5, cy + 0.5, 6, 0xb08a6a, 5, 0.4, 0.14);
+          // 地形不可破坏：蠕虫在岩层里游过只带起粉尘，不会掏出通道
+          const cx = this.x + dirX * 0.8;
+          const cy = this.y + dirY * 0.8;
+          if (world.cave.solidAt(cx, cy)) {
+            world.fx.burst(cx, cy, 4, 0xb08a6a, 4, 0.3, 0.1);
           }
         }
         this.group.rotation.z = Math.atan2(this.vy, this.vx) - Math.PI / 2;
@@ -231,12 +287,45 @@ export class Enemy {
 
     this.group.position.set(this.x, this.y, 0.9);
     this.body.rotation.x = Math.sin(this.timer * 4 + this.phase) * 0.2;
+    this.updateModel(world);
 
     // 接触伤害
     const hitDist = this.radius + 0.42;
     if (world.player.alive && Math.hypot(world.player.x - this.x, world.player.y - this.y) < hitDist) {
       if (world.player.hurt(this.touch, this.x, this.y)) {
         world.fx.burst(this.x, this.y, 8, 0xff9a6a, 8, 0.4, 0.13);
+      }
+    }
+  }
+
+  /** 模型朝向：普通敌人左右翻转面向玩家，蠕虫对齐游动方向 */
+  private updateModel(world: EnemyWorld): void {
+    if (this.modelMaterials.length === 0) return;
+    if (this.kind === 'worm') {
+      // 蠕虫模型额外转 90°，让 group.rotation.z（已有的速度朝向）继续生效
+      this.modelPivot.rotation.y = 0;
+      this.modelPivot.rotation.z = Math.PI / 2;
+    } else {
+      this.modelPivot.rotation.z = 0;
+      this.modelPivot.rotation.y = world.player.x >= this.x ? 0 : Math.PI;
+    }
+  }
+
+  /** 受击白闪 / 减速冰蓝 / 平时让眼睛和晶核保持自发光 */
+  private applyModelTint(): void {
+    if (this.modelMaterials.length === 0) return;
+    for (const material of this.modelMaterials) {
+      if (this.hitFlash > 0) {
+        material.emissive.setHex(0xffffff);
+        material.emissiveIntensity = Math.max(0, this.hitFlash) * 8;
+      } else if (this.slowTimer > 0) {
+        material.emissive.setHex(0x5ec8ff);
+        material.emissiveIntensity = 0.6;
+      } else if (material.userData.glow) {
+        material.emissive.copy(material.color);
+        material.emissiveIntensity = 1.1;
+      } else {
+        material.emissiveIntensity = 0;
       }
     }
   }
@@ -274,6 +363,16 @@ export class Enemy {
       this.vy = 0;
     }
     return blocked;
+  }
+
+  /** 开发期调试：模型是否加载、缩放与位置 */
+  debug(): { kind: EnemyKind; x: number; y: number; loaded: boolean; scale: number; meshes: number; flash: number; emi: number; col: string } {
+    let meshes = 0;
+    this.modelPivot.traverse((node) => {
+      if ((node as THREE.Mesh).isMesh) meshes += 1;
+    });
+    const first = this.modelMaterials[0];
+    return { kind: this.kind, x: +this.x.toFixed(1), y: +this.y.toFixed(1), loaded: this.modelMaterials.length > 0, scale: +this.group.scale.x.toFixed(2), meshes, flash: +this.hitFlash.toFixed(3), emi: first ? +first.emissiveIntensity.toFixed(2) : -1, col: first ? first.color.getHexString() : '?' };
   }
 
   dispose(): void {

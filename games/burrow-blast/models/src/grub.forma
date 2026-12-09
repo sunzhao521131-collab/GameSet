@@ -1,0 +1,61 @@
+# 岩壳虫 v2：岩石拱背 + 小脑袋大眼 + 六条细短腿 + 发光触角
+# Forma 坐标：Z 朝上、面朝 +Y、原点在脚下
+
+SHELL = (0.5, 0.36, 0.22)
+SHELL_D = (0.32, 0.22, 0.13)
+SHELL_L = (0.62, 0.48, 0.3)
+BODY = (0.74, 0.56, 0.36)
+EYE = (1.0, 0.84, 0.4)
+HORN = (0.94, 0.9, 0.82)
+LEG = (0.4, 0.28, 0.17)
+
+# 背壳：拱形大圆顶
+shell = sphere(0.52) | scale(1.02, 1.18, 0.8) | mat("shell", color=SHELL, roughness=0.92) | move(0, 0.0, 0.44)
+
+shell_top = sphere(0.34) | scale(1.0, 1.2, 0.6) | mat("shell_light", color=SHELL_L, roughness=0.9) | move(0, 0.02, 0.64)
+
+plate_a = box(0.62, 0.24, 0.1) | bevel(all, 0.04, segs=1) | mat("shell_dark", color=SHELL_D, roughness=0.92) | move(0, -0.3, 0.78)
+
+plate_b = box(0.66, 0.24, 0.1) | bevel(all, 0.04, segs=1) | mat("shell_dark", color=SHELL_D, roughness=0.92) | move(0, 0.1, 0.84)
+
+plate_c = box(0.56, 0.2, 0.1) | bevel(all, 0.04, segs=1) | mat("shell_dark", color=SHELL_D, roughness=0.92) | move(0, 0.45, 0.74)
+
+# 身体：壳下面的软肚子
+belly = box(0.68, 0.92, 0.34) | bevel(all, 0.16, segs=1) | mat("body", color=BODY, roughness=0.82) | move(0, 0.02, 0.22)
+
+head = box(0.52, 0.46, 0.42) | bevel(all, 0.17, segs=2) | mat("body", color=BODY, roughness=0.82) | move(0, 0.8, 0.36)
+
+eye_white_l = sphere(0.1) | mat("eye_white", color=(0.98, 0.96, 0.92), roughness=0.2) | move(-0.16, 0.94, 0.52)
+
+eye_white_r = sphere(0.1) | mat("eye_white", color=(0.98, 0.96, 0.92), roughness=0.2) | move(0.16, 0.94, 0.52)
+
+eye_l = sphere(0.06) | mat("eye", color=EYE, roughness=0.12) | move(-0.19, 0.96, 0.6)
+
+eye_r = sphere(0.06) | mat("eye", color=EYE, roughness=0.12) | move(0.19, 0.96, 0.6)
+
+mandible_l = cone(0.05, 0.01, 0.18) | rot(270,0,0) | mat("shell_dark", color=SHELL_D, roughness=0.7) | move(-0.12, 1.0, 0.26)
+
+mandible_r = cone(0.05, 0.01, 0.18) | rot(270,0,0) | mat("shell_dark", color=SHELL_D, roughness=0.7) | move(0.12, 1.0, 0.26)
+
+antenna_l = cyl(0.016, 0.26, segs=6) | rot(28,0,0) | mat("horn", color=HORN, roughness=0.5) | move(-0.22, 0.86, 0.62)
+
+antenna_r = cyl(0.016, 0.26, segs=6) | rot(28,0,0) | mat("horn", color=HORN, roughness=0.5) | move(0.22, 0.86, 0.62)
+
+antenna_tip_l = sphere(0.055) | mat("eye", color=EYE, roughness=0.15) | move(-0.22, 0.98, 0.74)
+
+antenna_tip_r = sphere(0.055) | mat("eye", color=EYE, roughness=0.15) | move(0.22, 0.98, 0.74)
+
+# 六条细短腿
+leg_1l = cyl(0.045, 0.24, segs=6) | mat("leg", color=LEG, roughness=0.85) | move(-0.34, 0.3, 0.1)
+
+leg_1r = cyl(0.045, 0.24, segs=6) | mat("leg", color=LEG, roughness=0.85) | move(0.34, 0.3, 0.1)
+
+leg_2l = cyl(0.045, 0.24, segs=6) | mat("leg", color=LEG, roughness=0.85) | move(-0.36, 0.0, 0.1)
+
+leg_2r = cyl(0.045, 0.24, segs=6) | mat("leg", color=LEG, roughness=0.85) | move(0.36, 0.0, 0.1)
+
+leg_3l = cyl(0.045, 0.24, segs=6) | mat("leg", color=LEG, roughness=0.85) | move(-0.32, -0.32, 0.1)
+
+leg_3r = cyl(0.045, 0.24, segs=6) | mat("leg", color=LEG, roughness=0.85) | move(0.32, -0.32, 0.1)
+
+taillight = sphere(0.075) | mat("eye", color=EYE, roughness=0.2) | move(0, -0.56, 0.3)

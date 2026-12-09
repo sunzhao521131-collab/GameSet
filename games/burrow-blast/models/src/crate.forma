@@ -1,0 +1,28 @@
+# 补给箱：木箱 + 四条金属包角 + 两道铁箍 + 发光晶核
+# Forma 坐标：Z 朝上、面朝 +Y、原点在箱子中心
+
+WOOD = (0.72, 0.48, 0.2)
+WOOD_D = (0.5, 0.32, 0.13)
+METAL = (0.74, 0.78, 0.86)
+METAL_D = (0.46, 0.5, 0.58)
+GLOW = (0.62, 0.96, 1.0)
+
+body = box(0.92, 0.92, 0.88) | bevel(all, 0.07, segs=1) | mat("wood", color=WOOD, roughness=0.78) | move(0, 0, 0)
+
+lid = box(0.96, 0.96, 0.14) | bevel(all, 0.04, segs=1) | mat("wood_dark", color=WOOD_D, roughness=0.8) | move(0, 0, 0.42)
+
+corner_1 = box(0.13, 0.13, 0.96) | bevel(all, 0.03, segs=1) | mat("metal", color=METAL, metallic=0.85, roughness=0.3) | move(-0.42, -0.42, 0)
+
+corner_2 = box(0.13, 0.13, 0.96) | bevel(all, 0.03, segs=1) | mat("metal", color=METAL, metallic=0.85, roughness=0.3) | move(0.42, -0.42, 0)
+
+corner_3 = box(0.13, 0.13, 0.96) | bevel(all, 0.03, segs=1) | mat("metal", color=METAL, metallic=0.85, roughness=0.3) | move(-0.42, 0.42, 0)
+
+corner_4 = box(0.13, 0.13, 0.96) | bevel(all, 0.03, segs=1) | mat("metal", color=METAL, metallic=0.85, roughness=0.3) | move(0.42, 0.42, 0)
+
+strap_a = box(0.98, 0.16, 0.98) | bevel(all, 0.04, segs=1) | mat("metal", color=METAL, metallic=0.8, roughness=0.32) | move(0, 0, 0.2)
+
+strap_b = box(0.98, 0.16, 0.98) | bevel(all, 0.04, segs=1) | mat("metal", color=METAL, metallic=0.8, roughness=0.32) | move(0, 0, -0.2)
+
+lock = box(0.24, 0.12, 0.22) | bevel(all, 0.04, segs=1) | mat("metal_dark", color=METAL_D, metallic=0.7, roughness=0.4) | move(0, 0.52, 0.1)
+
+gem = sphere(0.15) | mat("glow", color=GLOW, roughness=0.08) | move(0, 0.56, 0.1)

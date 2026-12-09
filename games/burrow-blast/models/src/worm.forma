@@ -1,0 +1,43 @@
+# 钻头蠕虫：分节软体 + 金属钻头 + 发光眼睛 + 尾鳍
+# Forma 坐标：Z 朝上、面朝 +Y（钻头指向前方）、原点在身体中心
+
+BODY = (0.64, 0.36, 0.46)
+BODY_D = (0.44, 0.22, 0.32)
+RING = (0.32, 0.18, 0.26)
+METAL = (0.74, 0.79, 0.88)
+STEEL = (0.9, 0.93, 0.98)
+EYE = (1.0, 0.82, 0.6)
+
+seg_front = sphere(0.3) | scale(1.0, 1.05, 0.96) | mat("body", color=BODY, roughness=0.7) | move(0, 0.16, 0)
+
+seg_mid = sphere(0.28) | scale(1.0, 1.05, 0.94) | mat("body", color=BODY, roughness=0.7) | move(0, -0.24, 0)
+
+seg_back = sphere(0.24) | scale(1.0, 1.05, 0.9) | mat("body", color=BODY, roughness=0.7) | move(0, -0.6, 0)
+
+seg_tail = sphere(0.19) | scale(1.0, 1.1, 0.86) | mat("body", color=BODY, roughness=0.7) | move(0, -0.9, 0)
+
+ring_a = cyl(0.3, 0.07, segs=12) | rot(90,0,0) | mat("ring", color=RING, roughness=0.75) | move(0, -0.02, 0)
+
+ring_b = cyl(0.27, 0.06, segs=12) | rot(90,0,0) | mat("ring", color=RING, roughness=0.75) | move(0, -0.42, 0)
+
+ring_c = cyl(0.23, 0.05, segs=12) | rot(90,0,0) | mat("ring", color=RING, roughness=0.75) | move(0, -0.76, 0)
+
+head = sphere(0.33) | scale(1.0, 0.95, 0.98) | mat("body", color=BODY, roughness=0.7) | move(0, 0.42, 0)
+
+drill_base = cyl(0.28, 0.16, segs=12) | rot(90,0,0) | mat("metal", color=METAL, metallic=0.85, roughness=0.28) | move(0, 0.62, 0)
+
+drill = cone(0.3, 0.02, 0.66) | rot(270,0,0) | mat("steel", color=STEEL, metallic=0.95, roughness=0.12) | move(0, 1.0, 0)
+
+tooth_a = cone(0.05, 0.01, 0.16) | rot(270,0,0) | mat("steel", color=STEEL, metallic=0.9, roughness=0.2) | move(0, 0.74, 0.26)
+
+tooth_b = cone(0.05, 0.01, 0.16) | rot(270,0,0) | mat("steel", color=STEEL, metallic=0.9, roughness=0.2) | move(0, 0.74, -0.26)
+
+eye_l = sphere(0.09) | mat("eye", color=EYE, roughness=0.12) | move(-0.17, 0.46, 0.2)
+
+eye_r = sphere(0.09) | mat("eye", color=EYE, roughness=0.12) | move(0.17, 0.46, 0.2)
+
+spike_a = cone(0.07, 0.01, 0.2) | mat("ring", color=RING, roughness=0.75) | move(0, -0.24, 0.28)
+
+spike_b = cone(0.06, 0.01, 0.18) | mat("ring", color=RING, roughness=0.75) | move(0, -0.6, 0.24)
+
+fin = cone(0.24, 0.02, 0.4) | rot(90,0,0) | mat("body_dark", color=BODY_D, roughness=0.75) | move(0, -1.16, 0)

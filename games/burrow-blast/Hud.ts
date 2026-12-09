@@ -92,7 +92,7 @@ export class Hud {
     this.comboNode = el('div', 'bb-combo', this.layer);
     this.toastNode = el('div', 'bb-toast', this.layer);
     this.hint = el('div', 'bb-hint', this.layer);
-    this.hint.textContent = '←→ 移动 · ↑ 喷气 · J 开火 · K 凿岩 · 空格冲刺';
+    this.hint.textContent = '←→ 移动 · ↑ 喷气 · J 开火 · K 钻击 · 空格冲刺';
 
     this.stickLeft = el('div', 'bb-stick', this.layer);
     this.stickLeft.hidden = true;

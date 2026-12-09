@@ -1,0 +1,41 @@
+# 孢子射手：圆球孢囊 + 炮口花冠 + 发光孢子 + 叶片底座
+# Forma 坐标：Z 朝上、面朝 +Y、原点在脚下
+
+STEM = (0.28, 0.52, 0.38)
+STEM_D = (0.18, 0.36, 0.27)
+POD = (0.58, 0.78, 0.42)
+POD_L = (0.74, 0.92, 0.56)
+GLOW = (0.86, 1.0, 0.62)
+MOUTH = (0.14, 0.24, 0.2)
+
+base = cyl(0.4, 0.14, segs=10) | mat("stem_dark", color=STEM_D, roughness=0.85) | move(0, 0, 0.07)
+
+stem = cyl(0.26, 0.5, segs=10) | mat("stem", color=STEM, roughness=0.8) | move(0, 0, 0.34)
+
+bulb = sphere(0.42) | scale(1.0, 1.0, 1.05) | mat("pod", color=POD, roughness=0.72) | move(0, 0, 0.9)
+
+bulb_top = sphere(0.28) | scale(1.0, 1.0, 0.7) | mat("pod_light", color=POD_L, roughness=0.7) | move(0, 0, 1.2)
+
+mouth = cyl(0.17, 0.36, segs=10) | rot(270,0,0) | mat("mouth", color=MOUTH, roughness=0.9) | move(0, 0.36, 0.92)
+
+lip = cyl(0.23, 0.09, segs=10) | rot(270,0,0) | mat("pod_light", color=POD_L, roughness=0.7) | move(0, 0.56, 0.92)
+
+tooth_a = cone(0.04, 0.008, 0.1) | rot(270,0,0) | mat("pod_light", color=POD_L, roughness=0.6) | move(0, 0.62, 1.08)
+
+tooth_b = cone(0.04, 0.008, 0.1) | rot(270,0,0) | mat("pod_light", color=POD_L, roughness=0.6) | move(0, 0.62, 0.76)
+
+eye = sphere(0.11) | mat("glow", color=GLOW, roughness=0.12) | move(0, 0.3, 1.2)
+
+spore_a = sphere(0.14) | mat("glow", color=GLOW, roughness=0.3) | move(-0.3, -0.2, 1.14)
+
+spore_b = sphere(0.14) | mat("glow", color=GLOW, roughness=0.3) | move(0.3, -0.2, 1.14)
+
+spore_c = sphere(0.11) | mat("glow", color=GLOW, roughness=0.3) | move(0, -0.36, 1.3)
+
+leaf_a = box(0.46, 0.16, 0.07) | bevel(all, 0.03, segs=1) | rot(0,0,24) | mat("stem", color=STEM, roughness=0.8) | move(-0.4, 0, 0.3)
+
+leaf_b = box(0.46, 0.16, 0.07) | bevel(all, 0.03, segs=1) | rot(0,0,-24) | mat("stem", color=STEM, roughness=0.8) | move(0.4, 0, 0.3)
+
+leaf_c = box(0.16, 0.46, 0.07) | bevel(all, 0.03, segs=1) | rot(24,0,0) | mat("stem_dark", color=STEM_D, roughness=0.85) | move(0, -0.42, 0.32)
+
+leaf_d = box(0.16, 0.46, 0.07) | bevel(all, 0.03, segs=1) | rot(-24,0,0) | mat("stem_dark", color=STEM_D, roughness=0.85) | move(0, 0.42, 0.32)

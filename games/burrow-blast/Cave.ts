@@ -221,21 +221,12 @@ export class Cave {
     return true;
   }
 
-  /** 对某格造成伤害，返回这一格是否被打穿 */
-  damageAt(cx: number, cy: number, amount: number): boolean {
-    if (cx < 0 || cy < 0 || cx >= W || cy >= H) return false;
-    const index = cy * W + cx;
-    const cell = this.cells[index];
-    if (cell === EMPTY || cell === BEDROCK || cell === LAVA) return false;
-    const next = this.hp[index] - amount;
-    if (next > 0) {
-      this.hp[index] = next;
-      return false;
-    }
-    this.hp[index] = 0;
-    this.cells[index] = EMPTY;
-    this.hideInstance(index);
-    return true;
+  /**
+   * 地形不可破坏：原版 Cave Blast 的洞窟是静态的，玩家靠走位而不是挖洞。
+   * 保留这个方法只为兼容调用点——永远打不穿，直接返回 false。
+   */
+  damageAt(_cx: number, _cy: number, _amount: number): boolean {
+    return false;
   }
 
   private hideInstance(index: number): void {

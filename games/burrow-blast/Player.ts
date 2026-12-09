@@ -28,7 +28,6 @@ export interface ShotSpec {
   readonly pierce: number;
   readonly explode: number;
   readonly slow: number;
-  readonly terrain: number;
 }
 
 export interface PlayerHooks {
@@ -347,7 +346,6 @@ export class Player {
           pierce: def.pierce,
           explode: def.explode,
           slow: def.slow,
-          terrain: def.kind === 'gun' ? 5 : def.kind === 'nail' ? 14 : 3,
         });
       }
       this.hooks.sfx.play('shoot');
@@ -364,22 +362,19 @@ export class Player {
       }
     }
 
-    // 凿岩
+    // 凿岩：地形不可破坏，这一招改成贴身近战——打敌人、打补给箱，顶到岩壁只冒火花
     if (cmd.drill) {
       this.drillTick -= dt;
       const tipX = this.x + this.aimX * 0.9;
       const tipY = this.y + this.aimY * 0.9;
-      const cx = Math.floor(tipX);
-      const cy = Math.floor(tipY);
-      const broke = this.hooks.cave.damageAt(cx, cy, RULES.drillDps * this.drillMul * dt);
       if (this.modelPivot) this.modelPivot.rotation.z = Math.sin(this.time * 40) * 0.05;
-      if (broke) {
-        this.hooks.fx.burst(cx + 0.5, cy + 0.5, 9, 0xc9b79a, 7, 0.5, 0.16);
-        this.hooks.sfx.play('break');
-      }
       if (this.drillTick <= 0) {
         this.drillTick = RULES.drillTick;
         this.hooks.drillEnemies(tipX, tipY, 1.4, RULES.drillEnemyDmg);
+        if (this.hooks.cave.solidAt(tipX, tipY)) {
+          this.hooks.fx.burst(tipX, tipY, 5, 0xffd08a, 6, 0.3, 0.1);
+          this.hooks.sfx.play('break');
+        }
       }
     } else if (this.modelPivot) {
       this.modelPivot.rotation.z = 0;

@@ -1,0 +1,36 @@
+# 晶簇炮台：岩石基座 + 环绕晶簇 + 中央晶核 + 前向炮眼
+# Forma 坐标：Z 朝上、面朝 +Y、原点在脚下
+
+ROCK = (0.42, 0.26, 0.48)
+ROCK_D = (0.28, 0.16, 0.34)
+METAL = (0.7, 0.74, 0.84)
+CRYS = (1.0, 0.5, 0.86)
+CRYS_L = (1.0, 0.78, 0.96)
+GLOW = (0.95, 0.55, 0.85)
+
+base = cyl(0.52, 0.2, segs=6) | mat("rock", color=ROCK, roughness=0.9) | move(0, 0, 0.1)
+
+base_2 = cyl(0.44, 0.12, segs=6) | mat("rock_dark", color=ROCK_D, roughness=0.92) | move(0, 0, 0.24)
+
+ring = cyl(0.32, 0.12, segs=8) | mat("metal", color=METAL, metallic=0.8, roughness=0.3) | move(0, 0, 0.34)
+
+# 四根外圈晶簇，向外斜
+shard_l = cone(0.13, 0.02, 0.62) | rot(0, -26, 0) | mat("crystal", color=CRYS, roughness=0.16) | move(-0.28, 0, 0.42)
+
+shard_r = cone(0.13, 0.02, 0.62) | rot(0, 26, 0) | mat("crystal", color=CRYS, roughness=0.16) | move(0.28, 0, 0.42)
+
+shard_f = cone(0.12, 0.02, 0.56) | rot(-26, 0, 0) | mat("crystal_l", color=CRYS_L, roughness=0.14) | move(0, 0.26, 0.42)
+
+shard_b = cone(0.12, 0.02, 0.56) | rot(26, 0, 0) | mat("crystal_l", color=CRYS_L, roughness=0.14) | move(0, -0.26, 0.42)
+
+# 中央晶核
+core = sphere(0.18) | mat("glow", color=GLOW, roughness=0.1) | move(0, 0, 0.64)
+
+cage_a = cone(0.06, 0.008, 0.2) | rot(0, -60, 0) | mat("crystal", color=CRYS, roughness=0.16) | move(-0.2, 0, 0.66)
+
+cage_b = cone(0.06, 0.008, 0.2) | rot(0, 60, 0) | mat("crystal", color=CRYS, roughness=0.16) | move(0.2, 0, 0.66)
+
+# 炮眼：朝前的发射口
+muzzle = cyl(0.11, 0.22, segs=10) | rot(270,0,0) | mat("metal", color=METAL, metallic=0.85, roughness=0.25) | move(0, 0.3, 0.6)
+
+muzzle_glow = sphere(0.075) | mat("glow", color=GLOW, roughness=0.1) | move(0, 0.42, 0.6)

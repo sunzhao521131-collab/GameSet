@@ -14,7 +14,6 @@ interface Bullet {
   dmg: number;
   radius: number;
   friendly: boolean;
-  terrain: number;
   pierce: number;
   explode: number;
   slow: number;
@@ -34,10 +33,12 @@ export interface BulletWorld {
   readonly cave: Cave;
   readonly fx: Fx;
   readonly enemies: readonly Enemy[];
+  readonly crates: readonly BulletTarget[];
   readonly boss: BulletTarget | null;
   readonly player: Player;
   onKill(enemy: Enemy): void;
   onBossHit(killed: boolean): void;
+  onCrateBroken(crate: BulletTarget): void;
   onExplode(x: number, y: number, radius: number): void;
 }
 
@@ -74,7 +75,7 @@ export class Bullets {
       this.group.add(mesh);
       this.pool.push({
         active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, dmg: 0, radius: 0.14,
-        friendly: true, terrain: 0, pierce: 0, explode: 0, slow: 0, flat: false, mesh,
+        friendly: true, pierce: 0, explode: 0, slow: 0, flat: false, mesh,
       });
     }
   }
@@ -89,7 +90,6 @@ export class Bullets {
     friendly: boolean,
     radius = 0.14,
     life = 1.6,
-    terrain = 0,
     pierce = 0,
     explode = 0,
     slow = 0,
@@ -104,7 +104,6 @@ export class Bullets {
     bullet.vy = dy * speed;
     bullet.life = life;
     bullet.dmg = dmg;
-    bullet.terrain = terrain;
     bullet.pierce = pierce;
     bullet.explode = explode;
     bullet.slow = slow;
@@ -118,7 +117,7 @@ export class Bullets {
       bullet.mesh.scale.set(radius * 3.2, radius * 0.85, radius);
     } else {
       // 顺速度方向拉长，看起来像一道光束而不是一颗豆子
-      bullet.mesh.scale.set(radius * 2.6, radius * 0.9, radius);
+      bullet.mesh.scale.set(radius * 3.4, radius * 0.72, radius);
       bullet.mesh.rotation.z = Math.atan2(dy, dx);
     }
   }
@@ -138,11 +137,7 @@ export class Bullets {
       for (let i = 0; i < steps; i += 1) {
         b.x += b.vx * sub;
         b.y += b.vy * sub;
-        const cx = Math.floor(b.x);
-        const cy = Math.floor(b.y);
-        if (b.terrain > 0 && world.cave.damageAt(cx, cy, b.terrain)) {
-          world.fx.burst(cx + 0.5, cy + 0.5, 5, 0xc9b79a, 6, 0.4, 0.13);
-        }
+        // 地形不可破坏：子弹只被岩壁挡下，不会啃穿洞窟
         if (world.cave.solidAt(b.x, b.y)) {
           if (b.explode > 0) world.onExplode(b.x, b.y, b.explode);
           world.fx.burst(b.x, b.y, 4, b.friendly ? PLAYER_COLOR : ENEMY_COLOR, 5, 0.25, 0.1, 6);
@@ -162,6 +157,23 @@ export class Bullets {
         }
         if (b.friendly) {
           let hit = false;
+          // 补给箱：能被射爆，打碎后掉强力武器
+          for (const crate of world.crates) {
+            if (crate.dead) continue;
+            if (Math.hypot(crate.x - b.x, crate.y - b.y) >= crate.radius + b.radius) continue;
+            if (crate.hurt(b.dmg, 0, 0)) world.onCrateBroken(crate);
+            world.fx.burst(b.x, b.y, 5, 0xffe1a0, 6, 0.26, 0.1, 5);
+            if (b.pierce > 0) {
+              b.pierce -= 1;
+              continue;
+            }
+            hit = true;
+            break;
+          }
+          if (hit) {
+            this.kill(b);
+            break;
+          }
           for (const enemy of world.enemies) {
             if (enemy.dead) continue;
             if (Math.hypot(enemy.x - b.x, enemy.y - b.y) < enemy.radius + b.radius) {

@@ -15,10 +15,11 @@ import { Fx } from './Fx';
 import { Sfx } from './Sfx';
 import { Bullets } from './Bullets';
 import { Player, type PlayerCommand } from './Player';
-import { Enemy } from './Enemies';
+import { Enemy, preloadEnemyModels } from './Enemies';
 import { TouchControls } from './Touch';
 import { Hud } from './Hud';
 import { Boss } from './Boss';
+import { Crate } from './Crates';
 import { rollUpgrades, UPGRADES } from './Upgrades';
 import { BANK_RATE, DROP_CHANCE, PARTS, WEAPONS, type WeaponKind } from './Rules';
 
@@ -61,6 +62,7 @@ export class BurrowBlast implements GameModule {
   private readonly lampLight: THREE.PointLight;
 
   private readonly enemies: Enemy[] = [];
+  private readonly crates: Crate[] = [];
   private readonly crystals: Crystal[] = [];
   private readonly crystalGeometry = new THREE.OctahedronGeometry(0.2, 0);
   private readonly crystalMaterial = new THREE.MeshBasicMaterial({ color: 0x43e2c4, toneMapped: false });
@@ -92,6 +94,7 @@ export class BurrowBlast implements GameModule {
   private bank = 0;
   private readonly owned = new Set<string>();
   private pendingUpgrades: ReturnType<typeof rollUpgrades> = [];
+  private crateClock = 0;
   private readonly drops: { mesh: THREE.Mesh; x: number; y: number; kind: WeaponKind; life: number; dead: boolean }[] = [];
   private readonly dropGeometry = new THREE.BoxGeometry(0.46, 0.46, 0.46);
   private debugAim = false;
@@ -104,7 +107,7 @@ export class BurrowBlast implements GameModule {
     this.ambient = new THREE.HemisphereLight(0xc8d8ff, 0x3a3040, 1.25);
     this.keyLight = new THREE.DirectionalLight(0xffd8a8, 1.9);
     this.keyLight.position.set(12, 18, 16);
-    this.lampLight = new THREE.PointLight(0xffd9a0, 24, 26, 2);
+    this.lampLight = new THREE.PointLight(0xffd9a0, 11, 24, 2);
     this.lampLight.position.set(0, 0, 2.4);
     this.scene.add(this.ambient, this.keyLight, this.lampLight);
 
@@ -166,7 +169,7 @@ export class BurrowBlast implements GameModule {
       fire: (spec) =>
         this.bullets.spawn(
           spec.x, spec.y, spec.dx, spec.dy, spec.speed, spec.damage, true,
-          spec.radius, spec.life, spec.terrain, spec.pierce, spec.explode, spec.slow,
+          spec.radius, spec.life, spec.pierce, spec.explode, spec.slow,
         ),
       drillEnemies: (x, y, radius, amount) => this.drillEnemies(x, y, radius, amount),
     });
@@ -215,6 +218,47 @@ export class BurrowBlast implements GameModule {
             this.debugAim = on;
           },
           boss: () => this.startBoss(),
+          crates: () => this.crates.map((crate) => ({ x: Math.round(crate.x), y: Math.round(crate.y), hp: crate.hp })),
+          enemies: () => this.enemies.map((enemy) => enemy.debug()),
+          probe: () => {
+            // 找出场景里尺寸异常的网格，排查「巨大粉色椭圆」这类问题
+            const out: { name: string; sx: number; sy: number; sz: number; z: number }[] = [];
+            const box = new THREE.Box3();
+            const size = new THREE.Vector3();
+            const shown = (obj: THREE.Object3D): boolean => {
+              let node: THREE.Object3D | null = obj;
+              while (node) {
+                if (!node.visible) return false;
+                node = node.parent;
+              }
+              return true;
+            };
+            this.scene.traverse((obj) => {
+              const mesh = obj as THREE.Mesh;
+              if (!mesh.isMesh || !shown(mesh)) return;
+              box.setFromObject(mesh);
+              box.getSize(size);
+              if (size.x > 0.4 || size.y > 0.4) {
+                const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+                const color = (mat as THREE.MeshStandardMaterial)?.color?.getHexString?.() ?? '?';
+                const pos = new THREE.Vector3();
+                mesh.getWorldPosition(pos);
+                out.push({ name: `${mesh.name || mesh.type}#${color}`, sx: +size.x.toFixed(1), sy: +size.y.toFixed(1), sz: +size.z.toFixed(1), z: +pos.z.toFixed(1), wx: +pos.x.toFixed(1), wy: +pos.y.toFixed(1) } as never);
+              }
+            });
+            return out.slice(0, 60);
+          },
+          teleport: (x: number, y: number) => {
+            this.player.spawn(x, y);
+            this.updateCamera(1);
+            return { x, y };
+          },
+          breakCrate: () => {
+            const crate = this.crates[0];
+            if (!crate) return null;
+            if (crate.hurt(999, 0, 0)) this.onCrateBroken(crate);
+            return this.drops.length;
+          },
           drop: (kind: string, dx = 0) => {
             this.spawnDrop(this.player.x + dx, this.player.y, kind as WeaponKind);
             return this.drops.length;
@@ -260,6 +304,7 @@ export class BurrowBlast implements GameModule {
 
     this.bindMouse(ctx.canvas);
     ctx.on('resize', () => this.layout());
+    preloadEnemyModels();
     this.buildLayer(1);
     this.layout();
   }
@@ -348,12 +393,14 @@ export class BurrowBlast implements GameModule {
       cave: this.cave,
       fx: this.fx,
       enemies: this.enemies,
+      crates: this.crates,
       boss: this.boss,
       player: this.player,
       onKill: (enemy) => this.onKill(enemy),
       onBossHit: (killed) => {
         if (killed) this.onBossDefeated();
       },
+      onCrateBroken: (crate) => this.onCrateBroken(crate as Crate),
       onExplode: (x, y, radius) => this.explode(x, y, radius),
     });
 
@@ -365,7 +412,7 @@ export class BurrowBlast implements GameModule {
         player: this.player,
         spawnGrub: (x, y) => this.spawnGrub(x, y),
         hazard: (x, y, dx, dy, speed, radius, life, flat = false) =>
-          this.bullets.spawn(x, y, dx, dy, speed, 1, false, radius, life, 0, 0, 0, 0, flat),
+          this.bullets.spawn(x, y, dx, dy, speed, 1, false, radius, life, 0, 0, 0, flat),
         shake: (amount) => {
           this.shake = Math.min(0.5, this.shake + amount);
         },
@@ -387,7 +434,7 @@ export class BurrowBlast implements GameModule {
           fx: this.fx,
           sfx: this.sfx,
           player: this.player,
-          spawnEnemyBullet: (x, y, dx, dy, speed) => this.bullets.spawn(x, y, dx, dy, speed, 1, false, 0.24, 4),
+          spawnEnemyBullet: (x, y, dx, dy, speed) => this.bullets.spawn(x, y, dx, dy, speed, 1, false, 0.12, 3.6),
         });
       }
     }
@@ -395,6 +442,7 @@ export class BurrowBlast implements GameModule {
 
     this.updateCrystals(dt);
     this.updateDrops(dt);
+    this.updateCrates(dt);
     this.updateWaves(dt);
     this.updateHud();
   }
@@ -409,6 +457,10 @@ export class BurrowBlast implements GameModule {
     this.fx.dispose();
     this.cave.dispose();
     for (const enemy of this.enemies) enemy.dispose();
+    for (const crate of this.crates) {
+      this.scene.remove(crate.group);
+      crate.dispose();
+    }
     for (const crystal of this.crystals) (crystal.mesh.material as THREE.Material).dispose();
     for (const drop of this.drops) (drop.mesh.material as THREE.Material).dispose();
     this.dropGeometry.dispose();
@@ -456,8 +508,15 @@ export class BurrowBlast implements GameModule {
     }
     this.drops.length = 0;
 
+    for (const crate of this.crates) {
+      this.scene.remove(crate.group);
+      crate.dispose();
+    }
+    this.crates.length = 0;
+
     const spawn = this.cave.spawnPoint();
     this.player.spawn(spawn.x, spawn.y);
+    this.spawnCrates();
     this.applyParts();
     if (carryHearts !== undefined) this.player.hearts = Math.max(1, Math.min(carryHearts, this.player.heartsMax));
     this.player.group.position.set(spawn.x, spawn.y, 0);
@@ -621,6 +680,13 @@ export class BurrowBlast implements GameModule {
       this.fx.burst(enemy.x, enemy.y, 4, 0xffd9a0, 6, 0.25, 0.11, 4);
       if (killed) this.onKill(enemy);
     }
+    // 钻头也能敲碎补给箱（贴脸开箱）
+    for (const crate of this.crates) {
+      if (crate.dead) continue;
+      if (Math.hypot(crate.x - x, crate.y - y) > radius + crate.radius) continue;
+      if (crate.hurt(amount, 0, 0)) this.onCrateBroken(crate);
+      this.fx.burst(crate.x, crate.y, 3, 0xffe1a0, 5, 0.2, 0.08, 4);
+    }
   }
 
   private onKill(enemy: Enemy): void {
@@ -657,12 +723,56 @@ export class BurrowBlast implements GameModule {
     if (this.boss && !this.boss.dead && Math.hypot(this.boss.x - x, this.boss.y - y) < radius + this.boss.radius) {
       if (this.boss.hurt(40, 0, 0)) this.onBossDefeated();
     }
-    for (let oy = -Math.ceil(radius); oy <= Math.ceil(radius); oy += 1) {
-      for (let ox = -Math.ceil(radius); ox <= Math.ceil(radius); ox += 1) {
-        if (ox * ox + oy * oy > radius * radius) continue;
-        this.cave.damageAt(Math.floor(x) + ox, Math.floor(y) + oy, 30);
+    // 爆炸也能炸开补给箱
+    for (const crate of this.crates) {
+      if (crate.dead) continue;
+      if (Math.hypot(crate.x - x, crate.y - y) > radius + crate.radius) continue;
+      if (crate.hurt(80, 0, 0)) this.onCrateBroken(crate);
+    }
+  }
+
+  // ---------- 补给箱 ----------
+
+  /** 每层在洞窟中间撒几口漂浮箱子：打碎必掉一把强力武器 */
+  private spawnCrates(): void {
+    const count = this.layer >= 3 ? 3 : 2;
+    for (let i = 0; i < count; i += 1) {
+      const baseX = 14 + ((i + 0.5) / count) * (RULES.caveWidth - 28);
+      for (let tries = 0; tries < 40; tries += 1) {
+        const x = baseX + (Math.random() - 0.5) * 8;
+        const y = RULES.caveHeight * 0.44 + (Math.random() - 0.5) * 7;
+        if (Math.hypot(x - this.player.x, y - this.player.y) < 8) continue;
+        if (!this.cave.isFree(x, y, 1.3)) continue;
+        const crate = new Crate(x, y);
+        this.crates.push(crate);
+        this.scene.add(crate.group);
+        break;
       }
     }
+  }
+
+  private updateCrates(dt: number): void {
+    this.crateClock += dt;
+    for (const crate of this.crates) crate.update(dt, this.crateClock);
+    for (let i = this.crates.length - 1; i >= 0; i -= 1) {
+      if (this.crates[i].dead) this.crates.splice(i, 1);
+    }
+  }
+
+  private onCrateBroken(crate: Crate): void {
+    this.fx.burst(crate.x, crate.y, 22, 0xffcf8a, 12, 0.6, 0.2);
+    this.fx.burst(crate.x, crate.y, 10, 0x9ff6ff, 8, 0.45, 0.14);
+    this.shake = Math.min(0.34, this.shake + 0.12);
+    this.sfx.play('break');
+    this.score += 120;
+    this.ctx.setScore(Math.floor(this.score));
+    // 必掉一把强力武器：补给箱存在的意义就是换枪
+    const pool: WeaponKind[] = ['shotgun', 'nail', 'grenade', 'frost'];
+    this.spawnDrop(crate.x, crate.y, pool[Math.floor(Math.random() * pool.length)]);
+    for (let i = 0; i < 3; i += 1) this.spawnCrystal(crate.x, crate.y, RULES.crystalScore);
+    this.hud.toast('补给箱破了，捡枪！');
+    this.scene.remove(crate.group);
+    crate.dispose();
   }
 
   private spawnCrystal(x: number, y: number, value: number): void {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { layerHpScale } from './Rules';
+import { cloneModel, collectMaterials, loadModel } from './ModelLoader';
 import type { Cave } from './Cave';
 import type { Fx } from './Fx';
 import type { Sfx } from './Sfx';
@@ -37,6 +38,12 @@ export class Boss {
   private readonly coreMaterial: THREE.MeshBasicMaterial;
   private readonly plateMaterial: THREE.MeshStandardMaterial;
   private readonly body: THREE.Group;
+  /** 占位几何：模型加载好后隐藏 */
+  private readonly fallback = new THREE.Group();
+  /** 晶核自带的小灯：Boss 离开玩家灯光范围时也不至于黑成一团 */
+  private readonly glow = new THREE.PointLight(0x57e0ff, 3.2, 7, 2);
+  private modelMaterials: THREE.MeshStandardMaterial[] = [];
+  private coreMaterials: THREE.MeshStandardMaterial[] = [];
   private intro = 1.4;
   private actionTimer = 2.4;
   private telegraph = 0;
@@ -71,16 +78,59 @@ export class Boss {
       arm.rotation.z = side * 0.16;
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 1.0), dark);
       leg.position.set(side * 0.75, -0.95, 0);
-      this.body.add(arm, leg);
+      this.fallback.add(arm, leg);
     }
     const eye = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.1), this.coreMaterial);
     eye.position.set(0.28, 2.15, 0.56);
     const eye2 = eye.clone();
     eye2.position.x = -0.28;
-    this.body.add(torso, head, jaw, core, eye, eye2);
+    this.fallback.add(torso, head, jaw, core, eye, eye2);
+    this.glow.position.set(0, 0.6, 2.3);
+    this.body.add(this.fallback, this.glow);
     this.group.add(this.body);
+    this.loadModel();
     this.group.position.set(x, y, 0.9);
     this.group.scale.setScalar(0.85);
+  }
+
+  /** 换成 Forma 做的岩心巨像；失败继续用占位几何 */
+  private loadModel(): void {
+    const url = new URL('./models/out/boss.glb', import.meta.url).href;
+    loadModel(url)
+      .then((template) => {
+        if (this.dead) return;
+        const model = cloneModel(template);
+        model.rotation.y = -Math.PI / 2; // 面朝屏幕右
+        model.scale.setScalar(0.85);
+        model.position.y = -0.95;
+        this.modelMaterials = collectMaterials(model);
+        for (const material of this.modelMaterials) {
+          const name = material.name.toLowerCase();
+          if (name.includes('core') || name.includes('eye')) {
+            material.emissive.copy(material.color);
+            material.emissiveIntensity = 1.8;
+            if (name.includes('core')) this.coreMaterials.push(material);
+          } else if (name.includes('crystal')) {
+            material.emissive.copy(material.color);
+            material.emissiveIntensity = 1.2;
+          }
+        }
+        this.fallback.visible = false;
+        this.body.add(model);
+      })
+      .catch(() => {
+        // 加载失败：占位几何继续用
+      });
+  }
+
+  /** 晶核发光色：占位核心和模型晶核一起换色 */
+  private setCoreColor(hex: number): void {
+    this.coreMaterial.color.setHex(hex);
+    this.glow.color.setHex(hex);
+    for (const material of this.coreMaterials) {
+      material.emissive.setHex(hex);
+      material.emissiveIntensity = 1.8;
+    }
   }
 
   get alive(): boolean {
@@ -111,18 +161,26 @@ export class Boss {
     } else {
       this.plateMaterial.emissiveIntensity = 0;
     }
+    for (const material of this.modelMaterials) {
+      if (this.hitFlash > 0 && !this.coreMaterials.includes(material)) {
+        material.emissive.setHex(0xffffff);
+        material.emissiveIntensity = Math.max(0, this.hitFlash) * 6;
+      } else if (this.hitFlash <= 0 && !this.coreMaterials.includes(material)) {
+        material.emissiveIntensity = 0;
+      }
+    }
 
     if (this.intro > 0) {
       this.intro -= dt;
       this.group.position.set(this.x, this.y + Math.sin(this.time * 12) * 0.06, 0.9);
-      this.coreMaterial.color.setHex(Math.floor(this.time * 8) % 2 === 0 ? 0xffffff : 0x57e0ff);
-      if (this.intro <= 0) this.coreMaterial.color.setHex(0x57e0ff);
+      this.setCoreColor(Math.floor(this.time * 8) % 2 === 0 ? 0xffffff : 0x57e0ff);
+      if (this.intro <= 0) this.setCoreColor(0x57e0ff);
       return;
     }
 
     const ratio = this.hp / this.maxHp;
     this.phase = ratio > 0.6 ? 1 : ratio > 0.25 ? 2 : 3;
-    this.coreMaterial.color.setHex(this.phase === 1 ? 0x57e0ff : this.phase === 2 ? 0xffc457 : 0xff6a4a);
+    this.setCoreColor(this.phase === 1 ? 0x57e0ff : this.phase === 2 ? 0xffc457 : 0xff6a4a);
 
     const px = world.player.x;
     const py = world.player.y;
@@ -151,7 +209,7 @@ export class Boss {
     const tempo = this.phase === 3 ? 1.5 : this.phase === 2 ? 1.15 : 1;
     if (this.telegraph > 0) {
       this.telegraph -= dt;
-      this.coreMaterial.color.setHex(Math.floor(this.time * 16) % 2 === 0 ? 0xffffff : 0xff6a4a);
+      this.setCoreColor(Math.floor(this.time * 16) % 2 === 0 ? 0xffffff : 0xff6a4a);
       if (this.telegraph <= 0) this.execute(world);
     } else {
       this.actionTimer -= dt / tempo;
