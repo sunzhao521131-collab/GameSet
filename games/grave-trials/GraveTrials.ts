@@ -556,11 +556,8 @@ export class GraveTrials implements GameModule {
     this.zoneDisposables.push(groundGeometry, groundMaterial);
     this.zoneGroup.add(ground);
 
-    // 两条贯穿全图的主路 + 南北两端空地的延伸路面
-    this.addBox(76, 0.04, 4.2, zone.path, 0, 0.03, 0);
-    this.addBox(4.2, 0.04, 76, zone.path, 0, 0.03, 0);
-    this.addBox(16, 0.04, 3, zone.path, 0, 0.03, 30);
-    this.addBox(16, 0.04, 3, zone.path, 0, 0.03, -30);
+    // 真实感道路：整幅路径贴图（软边 + 碎石噪点 + 踩踏磨损）+ 路缘散落石子
+    this.buildRoads(zone);
 
     // 墓碑 / 石碑：各空地散布
     const stones: [number, number, number][] = [
@@ -3508,6 +3505,199 @@ export class GraveTrials implements GameModule {
     this.camera.bottom = -halfHeight;
     this.camera.updateProjectionMatrix();
     this.updateCamera(0);
+  }
+
+  /**
+   * 程序化道路：把所有可走区域画到整幅 CanvasTexture 上——
+   * 土色基层 + 整体软边模糊 + 碎石/土壤噪点 + 沿走廊的踩踏磨损纹，
+   * 再沿路缘铺一圈 3D 小石子，替代旧的纯色矩形色块。
+   */
+  private buildRoads(zone: ZoneDef): void {
+    const SIZE = 2048;
+    const WORLD = FOG_HALF * 2;
+    const unit = SIZE / WORLD;
+    const toPx = (w: number): number => ((w + FOG_HALF) / WORLD) * SIZE;
+
+    const base = document.createElement('canvas');
+    base.width = SIZE;
+    base.height = SIZE;
+    const bctx = base.getContext('2d');
+    const ctx = document.createElement('canvas');
+    ctx.width = SIZE;
+    ctx.height = SIZE;
+    const out = ctx.getContext('2d');
+    if (!bctx || !out) return;
+
+    // 土色基层：路径色略压暗，保留各区色调（雪原偏灰白、熔岩偏暗红）
+    const dirt = new THREE.Color(zone.path).lerp(new THREE.Color(0x574434), 0.3);
+    bctx.fillStyle = `#${dirt.getHexString()}`;
+    for (const [x1, x2, z1, z2] of WALKABLE) {
+      bctx.fillRect(toPx(x1 - 0.7), toPx(z1 - 0.7), (x2 - x1 + 1.4) * unit, (z2 - z1 + 1.4) * unit);
+    }
+    // 路缘不规则鼓包：沿每条边随机外凸/内凹圆
+    for (const [x1, x2, z1, z2] of WALKABLE) {
+      const edges: [number, number, boolean][] = [];
+      for (let x = x1; x <= x2; x += 1.3) edges.push([x, z1, false], [x, z2, false]);
+      for (let z = z1; z <= z2; z += 1.3) edges.push([x1, z, true], [x2, z, true]);
+      for (const [ex, ez, vertical] of edges) {
+        if (Math.random() < 0.45) continue;
+        const r = (0.45 + Math.random() * 0.75) * unit;
+        const outward = (0.25 + Math.random() * 0.45) * (Math.random() < 0.6 ? 1 : -1) * unit;
+        const cx = toPx(ex) + (vertical ? outward : (Math.random() - 0.5) * 0.6 * unit);
+        const cy = toPx(ez) + (vertical ? (Math.random() - 0.5) * 0.6 * unit : outward);
+        bctx.beginPath();
+        bctx.arc(cx, cy, r, 0, Math.PI * 2);
+        bctx.fill();
+      }
+    }
+
+    // 软边：整体轻微模糊后再画细节
+    out.filter = `blur(${Math.max(2, Math.round(0.3 * unit))}px)`;
+    out.drawImage(base, 0, 0);
+    out.filter = 'none';
+
+    const inPath = (wx: number, wz: number): boolean => {
+      for (const [x1, x2, z1, z2] of WALKABLE) {
+        if (wx >= x1 - 0.7 && wx <= x2 + 0.7 && wz >= z1 - 0.7 && wz <= z2 + 0.7) return true;
+      }
+      return false;
+    };
+
+    // 大块明暗土斑：让路面有成片的干湿差异
+    const dirtDark = dirt.clone().lerp(new THREE.Color(0x000000), 0.28);
+    const dirtLight = dirt.clone().lerp(new THREE.Color(0xffffff), 0.2);
+    for (let i = 0; i < 90; i++) {
+      const wx = (Math.random() * 2 - 1) * FOG_HALF;
+      const wz = (Math.random() * 2 - 1) * FOG_HALF;
+      if (!inPath(wx, wz)) continue;
+      const r = (2.5 + Math.random() * 4) * unit;
+      out.fillStyle = Math.random() < 0.5 ? dirtLight.getStyle() : dirtDark.getStyle();
+      out.globalAlpha = 0.08;
+      out.beginPath();
+      out.arc(toPx(wx), toPx(wz), r, 0, Math.PI * 2);
+      out.fill();
+    }
+    out.globalAlpha = 1;
+
+    // 碎石/土壤噪点：只在路面上撒
+    const speckles = [
+      `#${dirtLight.getHexString()}`,
+      `#${dirtDark.getHexString()}`,
+      `#${dirt.getHexString()}`,
+    ];
+    for (let i = 0; i < 12000; i++) {
+      const wx = (Math.random() * 2 - 1) * FOG_HALF;
+      const wz = (Math.random() * 2 - 1) * FOG_HALF;
+      if (!inPath(wx, wz)) continue;
+      out.fillStyle = speckles[(Math.random() * speckles.length) | 0];
+      out.globalAlpha = 0.2 + Math.random() * 0.45;
+      out.beginPath();
+      out.arc(toPx(wx), toPx(wz), (0.6 + Math.random() * 1.1) * unit * 0.28, 0, Math.PI * 2);
+      out.fill();
+    }
+    out.globalAlpha = 1;
+
+    // 踩踏磨损：沿每段走廊长轴画中央亮纹 + 两条暗辙
+    const streak = (
+      x1: number, z1: number, x2: number, z2: number,
+      widthUnits: number, style: string, alpha: number, seed: number,
+    ): void => {
+      const steps = Math.ceil(Math.hypot(x2 - x1, z2 - z1) / 1.6) + 1;
+      out.strokeStyle = style;
+      out.globalAlpha = alpha;
+      out.lineWidth = widthUnits * unit;
+      out.lineCap = 'round';
+      out.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const wobble = Math.sin(i * 0.8 + seed) * 0.14 + Math.sin(i * 0.31 + seed * 2) * 0.1;
+        const wx = x1 + (x2 - x1) * t + (z2 !== z1 ? wobble : 0);
+        const wz = z1 + (z2 - z1) * t + (x2 !== x1 ? wobble : 0);
+        if (i === 0) out.moveTo(toPx(wx), toPx(wz));
+        else out.lineTo(toPx(wx), toPx(wz));
+      }
+      out.stroke();
+      out.globalAlpha = 1;
+    };
+    const lightStyle = `#${dirtLight.getHexString()}`;
+    const darkStyle = `#${dirtDark.getHexString()}`;
+    for (const [x1, x2, z1, z2] of WALKABLE) {
+      const horizontal = x2 - x1 >= z2 - z1;
+      const seed = x1 + z1;
+      // 大广场（两向都宽）不画贯穿长辙，改画短促的随机磨损斑，避免直线横穿画面
+      if (x2 - x1 > 12 && z2 - z1 > 12) {
+        for (let i = 0; i < 7; i++) {
+          const cx = x1 + 1.5 + Math.random() * (x2 - x1 - 3);
+          const cz = z1 + 1.5 + Math.random() * (z2 - z1 - 3);
+          const len = 1.6 + Math.random() * 2.6;
+          const ang = Math.random() * Math.PI;
+          const dx = Math.cos(ang) * len;
+          const dz = Math.sin(ang) * len;
+          streak(cx - dx, cz - dz, cx + dx, cz + dz, 0.55 + Math.random() * 0.5,
+            Math.random() < 0.5 ? lightStyle : darkStyle, 0.1, seed + i);
+        }
+        continue;
+      }
+      if (horizontal) {
+        const zMid = (z1 + z2) / 2;
+        streak(x1 - 0.5, zMid, x2 + 0.5, zMid, 1.1, lightStyle, 0.16, seed);
+        streak(x1 - 0.5, zMid - 1.15, x2 + 0.5, zMid - 1.15, 0.5, darkStyle, 0.18, seed + 3);
+        streak(x1 - 0.5, zMid + 1.15, x2 + 0.5, zMid + 1.15, 0.5, darkStyle, 0.18, seed + 7);
+      } else {
+        const xMid = (x1 + x2) / 2;
+        streak(xMid, z1 - 0.5, xMid, z2 + 0.5, 1.1, lightStyle, 0.16, seed);
+        streak(xMid - 1.15, z1 - 0.5, xMid - 1.15, z2 + 0.5, 0.5, darkStyle, 0.18, seed + 3);
+        streak(xMid + 1.15, z1 - 0.5, xMid + 1.15, z2 + 0.5, 0.5, darkStyle, 0.18, seed + 7);
+      }
+    }
+
+    const texture = new THREE.CanvasTexture(ctx);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    const material = new THREE.MeshStandardMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.95,
+    });
+    const overlay = new THREE.Mesh(new THREE.PlaneGeometry(WORLD, WORLD), material);
+    overlay.rotation.x = -Math.PI / 2;
+    overlay.position.y = 0.02;
+    overlay.receiveShadow = true;
+    overlay.renderOrder = 1;
+    this.zoneDisposables.push(texture, material, overlay.geometry);
+    this.zoneGroup.add(overlay);
+
+    // 路缘 3D 石子：沿各矩形边一圈散落
+    const spots: [number, number][] = [];
+    for (const [x1, x2, z1, z2] of WALKABLE) {
+      for (let x = x1 + Math.random() * 2; x < x2; x += 1.6 + Math.random() * 1.6) {
+        if (Math.random() < 0.5) spots.push([x + (Math.random() - 0.5) * 0.8, z1 - 0.45 - Math.random() * 0.5]);
+        if (Math.random() < 0.5) spots.push([x + (Math.random() - 0.5) * 0.8, z2 + 0.45 + Math.random() * 0.5]);
+      }
+      for (let z = z1 + Math.random() * 2; z < z2; z += 1.6 + Math.random() * 1.6) {
+        if (Math.random() < 0.5) spots.push([x1 - 0.45 - Math.random() * 0.5, z + (Math.random() - 0.5) * 0.8]);
+        if (Math.random() < 0.5) spots.push([x2 + 0.45 + Math.random() * 0.5, z + (Math.random() - 0.5) * 0.8]);
+      }
+    }
+    const pebbleGeometry = new THREE.SphereGeometry(0.09, 6, 4);
+    const pebbleMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(0x8b8076).lerp(new THREE.Color(zone.path), 0.35),
+      roughness: 0.9,
+    });
+    const pebbles = new THREE.InstancedMesh(pebbleGeometry, pebbleMaterial, spots.length);
+    const dummy = new THREE.Object3D();
+    for (const [i, [x, z]] of spots.entries()) {
+      dummy.position.set(x, 0.03, z);
+      dummy.scale.set(0.7 + Math.random() * 0.9, 0.45 + Math.random() * 0.4, 0.7 + Math.random() * 0.9);
+      dummy.rotation.y = Math.random() * Math.PI;
+      dummy.updateMatrix();
+      pebbles.setMatrixAt(i, dummy.matrix);
+    }
+    pebbles.instanceMatrix.needsUpdate = true;
+    pebbles.receiveShadow = true;
+    this.zoneDisposables.push(pebbleGeometry, pebbleMaterial, pebbles);
+    this.zoneGroup.add(pebbles);
   }
 
   private addBox(
