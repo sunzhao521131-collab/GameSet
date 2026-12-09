@@ -29,25 +29,33 @@ const CELL = 4;
 const AGGRO_RADIUS = 8;
 const AGGRO_RADIUS_BOSS = 12;
 const DEAGGRO_RADIUS = 16;
-const FOG_REVEAL = 9.5;
+const FOG_REVEAL = 11;
+/** 迷雾层高度：高于树冠（2.6），雾下的树林、水晶、资源全部遮住。 */
+const FOG_PLANE_Y = 3.4;
+/** 相机沿 (13, 16.4, 15) 方向俯视，迷雾层抬高后擦除点需要按视差前移，才能看起来罩在角色头顶。 */
+const FOG_PARALLAX_X = (13 * FOG_PLANE_Y) / 16.4;
+const FOG_PARALLAX_Z = (15 * FOG_PLANE_Y) / 16.4;
+/** 迷雾/地面视觉范围大于可探索区域（±44），保证地图边缘永远不会出现在画面里。 */
+const FOG_HALF = 64;
+const FOG_CANVAS = 512;
 const START = new THREE.Vector3(0, 0, 34);
-/** 可行走矩形表 [x1, x2, z1, z2]：主路走廊 + 各空地，其余区域是密林边界。 */
+/** 可行走矩形表 [x1, x2, z1, z2]：主路走廊 + 各空地，其余区域是密林边界。所有连接口 ≥4 格宽。 */
 const WALKABLE: readonly [number, number, number, number][] = [
   [-38, 38, -4, 4], // 东西主路
   [-4, 4, -38, 38], // 南北主路
-  [-11, 11, -11, 11], // 中央广场
-  [-9, 9, 22, 38], // 出生空地（南）
-  [-11, 11, -38, -11], // 首领门前（北）
-  [-23, -9, -1, 13], // 西巢穴空地
-  [9, 23, -1, 13], // 东巢穴空地
-  [-30, -12, 12, 30], // 西南密林空地（木）
-  [12, 30, 12, 28], // 东南空地
-  [-30, -12, -30, -10], // 西北空地
-  [12, 30, -30, -12], // 东北采石场（石）
-  [-14, -11, 4, 14], // 西南连接路
-  [11, 14, 4, 14], // 东南连接路
-  [-14, -11, -14, -4], // 西北连接路
-  [11, 14, -14, -4], // 东北连接路
+  [-12, 12, -12, 12], // 中央广场
+  [-10, 10, 20, 38], // 出生空地（南）
+  [-12, 12, -38, -10], // 首领门前（北）
+  [-24, -8, -2, 14], // 西巢穴空地
+  [8, 24, -2, 14], // 东巢穴空地
+  [-30, -12, 10, 30], // 西南密林空地（木）
+  [12, 30, 10, 28], // 东南空地
+  [-30, -12, -30, -8], // 西北空地
+  [12, 30, -30, -8], // 东北采石场（石）
+  [-16, -8, 2, 16], // 西南连接路
+  [8, 16, 2, 16], // 东南连接路
+  [-16, -8, -16, -2], // 西北连接路
+  [8, 16, -16, -2], // 东北连接路
 ];
 const FOLLOW_OFFSETS = [
   new THREE.Vector3(0, 0, 0),
@@ -206,6 +214,7 @@ export class GraveTrials implements GameModule {
   private fogTexture: THREE.CanvasTexture | null = null;
   private fogPlane: THREE.Mesh | null = null;
   private fogTimer = 0;
+  private fogPoints: { x: number; y: number }[] = [];
   private readonly tmp = new THREE.Vector3();
   private readonly effectGeometry = new THREE.SphereGeometry(1, 12, 8);
   private readonly effectMaterials = new Map<number, THREE.MeshBasicMaterial>();
@@ -469,7 +478,7 @@ export class GraveTrials implements GameModule {
   }
 
   private buildArena(zone: ZoneDef, zoneIndex: number): void {
-    const groundGeometry = new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2);
+    const groundGeometry = new THREE.PlaneGeometry(FOG_HALF * 2, FOG_HALF * 2);
     const groundMaterial = new THREE.MeshStandardMaterial({ color: zone.ground, roughness: 0.96 });
     const ground = new THREE.Mesh(groundGeometry, groundMaterial);
     ground.rotation.x = -Math.PI / 2;
@@ -1044,11 +1053,13 @@ export class GraveTrials implements GameModule {
   private buildFogOfWar(): void {
     if (!this.fogPlane) {
       const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 256;
+      canvas.width = FOG_CANVAS;
+      canvas.height = FOG_CANVAS;
       this.fogCanvas = canvas;
       this.fogTexture = new THREE.CanvasTexture(canvas);
-      const geometry = new THREE.PlaneGeometry(MAP_HALF * 2, MAP_HALF * 2);
+      this.fogTexture.generateMipmaps = false;
+      this.fogTexture.minFilter = THREE.LinearFilter;
+      const geometry = new THREE.PlaneGeometry(FOG_HALF * 2, FOG_HALF * 2);
       const material = new THREE.MeshBasicMaterial({
         map: this.fogTexture,
         transparent: true,
@@ -1056,7 +1067,7 @@ export class GraveTrials implements GameModule {
       });
       this.fogPlane = new THREE.Mesh(geometry, material);
       this.fogPlane.rotation.x = -Math.PI / 2;
-      this.fogPlane.position.y = 0.34;
+      this.fogPlane.position.y = FOG_PLANE_Y;
       this.scene.add(this.fogPlane);
       this.disposables.push(geometry, material, this.fogTexture);
     }
@@ -1064,32 +1075,56 @@ export class GraveTrials implements GameModule {
   }
 
   private resetFog(): void {
+    this.fogPoints.length = 0;
+    const origin = this.active?.mesh.position ?? START;
+    this.addExploredPoint(origin.x + FOG_PARALLAX_X, origin.z + FOG_PARALLAX_Z);
+    this.redrawFog();
+  }
+
+  /** 记录一个已探明点（画布坐标），近距离去重，超量时抽稀旧点。 */
+  private addExploredPoint(wx: number, wz: number): void {
+    const px = ((wx + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
+    // 画布 y 轴与纹理 v 轴相反，需要翻转才能对齐世界 z
+    const py = ((FOG_HALF - wz) / (FOG_HALF * 2)) * FOG_CANVAS;
+    const last = this.fogPoints[this.fogPoints.length - 1];
+    if (last && Math.hypot(last.x - px, last.y - py) < 3) return;
+    this.fogPoints.push({ x: px, y: py });
+    if (this.fogPoints.length > 320) {
+      this.fogPoints = this.fogPoints.filter((_, index) => index % 2 === 0);
+    }
+  }
+
+  /** 每次整幅重绘：已探明区域 = 所有软圆的并集，重叠处不会越擦越硬。 */
+  private redrawFog(): void {
     const ctx = this.fogCanvas?.getContext('2d');
     if (!ctx || !this.fogTexture) return;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.clearRect(0, 0, 256, 256);
-    ctx.fillStyle = 'rgba(7, 12, 14, 0.93)';
-    ctx.fillRect(0, 0, 256, 256);
-    this.fogTexture.needsUpdate = true;
-    this.revealFogAt(START.x, START.z);
-  }
+    ctx.clearRect(0, 0, FOG_CANVAS, FOG_CANVAS);
+    ctx.fillStyle = 'rgba(12, 17, 24, 0.84)';
+    ctx.fillRect(0, 0, FOG_CANVAS, FOG_CANVAS);
 
-  /** 在世界坐标处挖开一块柔和的已探明区域。 */
-  private revealFogAt(wx: number, wz: number): void {
-    const ctx = this.fogCanvas?.getContext('2d');
-    if (!ctx || !this.fogTexture) return;
-    const px = ((wx + MAP_HALF) / (MAP_HALF * 2)) * 256;
-    // 画布 y 轴与纹理 v 轴相反，需要翻转才能对齐世界 z
-    const py = ((MAP_HALF - wz) / (MAP_HALF * 2)) * 256;
-    const radius = (FOG_REVEAL / (MAP_HALF * 2)) * 256;
     ctx.globalCompositeOperation = 'destination-out';
-    const gradient = ctx.createRadialGradient(px, py, radius * 0.3, px, py, radius);
-    gradient.addColorStop(0, 'rgba(0,0,0,1)');
-    gradient.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.arc(px, py, radius, 0, Math.PI * 2);
-    ctx.fill();
+    const radius = (FOG_REVEAL / (FOG_HALF * 2)) * FOG_CANVAS;
+    for (const point of this.fogPoints) {
+      // 宽晕：外围大范围轻微擦除
+      const halo = ctx.createRadialGradient(point.x, point.y, radius * 0.4, point.x, point.y, radius * 1.6);
+      halo.addColorStop(0, 'rgba(0,0,0,0.35)');
+      halo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, radius * 1.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 核心：中心较强、向外快速柔化
+      const core = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
+      core.addColorStop(0, 'rgba(0,0,0,0.85)');
+      core.addColorStop(0.5, 'rgba(0,0,0,0.45)');
+      core.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
     this.fogTexture.needsUpdate = true;
   }
 
@@ -1097,9 +1132,10 @@ export class GraveTrials implements GameModule {
     if (!this.fogPlane) return;
     this.fogTimer -= dt;
     if (this.fogTimer > 0) return;
-    this.fogTimer = 0.12;
+    this.fogTimer = 0.15;
     const origin = this.active?.mesh.position ?? START;
-    this.revealFogAt(origin.x, origin.z);
+    this.addExploredPoint(origin.x + FOG_PARALLAX_X, origin.z + FOG_PARALLAX_Z);
+    this.redrawFog();
   }
 
   private buildNests(zone: ZoneDef): void {
@@ -1784,19 +1820,14 @@ export class GraveTrials implements GameModule {
     return false;
   }
 
-  /** 复杂地形移动：整段走不通时按轴分离滑动，贴着密林边缘走。 */
+  /** 复杂地形移动：按轴分离判定（先 x 后 z），斜着穿过路口也能顺畅滑过去。 */
   private slideOnMap(position: THREE.Vector3, dx: number, dz: number): void {
-    const oldX = position.x;
-    const oldZ = position.z;
-    const nextX = oldX + dx;
-    const nextZ = oldZ + dz;
-    if (this.insideWalkable(nextX, nextZ)) {
-      position.x = nextX;
-      position.z = nextZ;
-      return;
+    if (dx !== 0 && this.insideWalkable(position.x + dx, position.z)) {
+      position.x += dx;
     }
-    if (this.insideWalkable(nextX, oldZ)) position.x = nextX;
-    if (this.insideWalkable(oldX, nextZ)) position.z = nextZ;
+    if (dz !== 0 && this.insideWalkable(position.x, position.z + dz)) {
+      position.z += dz;
+    }
   }
 
   private updateMemberBob(member: PartyMember, index: number): void {
