@@ -1394,8 +1394,11 @@ export class BurrowBlast implements GameModule {
     return texture;
   }
 
-  /** 画一层岩壁剪影：上缘挂石钟乳、下缘长石笋 */
-  private makeSilhouette(seed: number, color: number, spikeChance: number, columns = 0): THREE.CanvasTexture {
+  /**
+   * 画一层岩壁剪影：柔和的起伏边 + 圆滑的石钟乳/石笋（贝塞尔曲线），
+   * 再用高斯模糊和竖向 alpha 渐变融进雾里，避免出现硬邦邦的锯齿。
+   */
+  private makeSilhouette(seed: number, color: number, spikeChance: number, columns = 0, blur = 3): THREE.CanvasTexture {
     const w = 1024;
     const h = 256;
     const canvas = document.createElement('canvas');
@@ -1404,65 +1407,91 @@ export class BurrowBlast implements GameModule {
     const ctx = canvas.getContext('2d');
     if (ctx) {
       const rng = mulberry32(seed);
-      ctx.fillStyle = '#' + new THREE.Color(color).getHexString();
+      const tint = new THREE.Color(color);
+      const rgb = `${Math.round(tint.r * 255)},${Math.round(tint.g * 255)},${Math.round(tint.b * 255)}`;
+      ctx.filter = `blur(${blur}px)`;
+
       for (const top of [true, false]) {
+        // 竖向 alpha 渐变：贴边不透明，往洞中心淡出
+        const gradient = ctx.createLinearGradient(0, top ? 0 : h, 0, top ? h * 0.72 : h * 0.28);
+        gradient.addColorStop(0, `rgba(${rgb},1)`);
+        gradient.addColorStop(0.62, `rgba(${rgb},0.86)`);
+        gradient.addColorStop(1, `rgba(${rgb},0)`);
+        ctx.fillStyle = gradient;
+
         ctx.beginPath();
         ctx.moveTo(0, top ? 0 : h);
-        let x = 0;
-        let y = top ? h * (0.26 + rng() * 0.05) : h * (0.74 - rng() * 0.05);
+        const step = 56;
+        let y = top ? h * 0.26 : h * 0.74;
         ctx.lineTo(0, y);
-        while (x < w) {
-          const step = 14 + rng() * 30;
-          x = Math.min(w, x + step);
-          y = top ? h * (0.18 + rng() * 0.1) : h * (0.82 - rng() * 0.1);
-          ctx.lineTo(x, y);
-          if (rng() < spikeChance) {
-            const sw = 5 + rng() * 12;
-            const sh = 10 + rng() * 54;
-            ctx.lineTo(Math.min(w, x + sw * 0.45), top ? y + sh : y - sh);
-            ctx.lineTo(Math.min(w, x + sw), y);
-            x += sw;
-          }
+        for (let x = step; x <= w; x += step) {
+          const wave = Math.sin(x * 0.012 + seed * 0.7) * h * 0.045;
+          const next = (top ? h * 0.2 : h * 0.8) + wave + (rng() - 0.5) * h * 0.05;
+          ctx.quadraticCurveTo(x - step * 0.5, (y + next) / 2 + (rng() - 0.5) * h * 0.02, x, next);
+          y = next;
         }
         ctx.lineTo(w, top ? 0 : h);
         ctx.closePath();
         ctx.fill();
-      }
 
-      // 中景岩柱：从地面立起来的一根根石柱，给空旷的洞加纵深
-      for (let i = 0; i < columns; i += 1) {
-        const cw = 26 + rng() * 46;
-        const cx = rng() * (w - cw);
-        const topY = h * (0.44 + rng() * 0.24);
+        // 圆滑的石钟乳 / 石笋：几根就够，多了像锯子
+        const spikes = Math.round(spikeChance * 20) + 2;
         ctx.beginPath();
-        ctx.moveTo(cx, h);
-        ctx.lineTo(cx, topY);
-        const segs = 3 + Math.floor(rng() * 3);
-        for (let sgi = 1; sgi <= segs; sgi += 1) {
-          ctx.lineTo(cx + (cw * sgi) / segs, topY + (rng() - 0.5) * 20);
+        for (let i = 0; i < spikes; i += 1) {
+          const sw = 30 + rng() * 54;
+          const sx = rng() * (w - sw);
+          const len = 16 + rng() * 46;
+          const baseY = top ? h * 0.22 : h * 0.78;
+          const dir = top ? 1 : -1;
+          ctx.moveTo(sx, baseY);
+          ctx.quadraticCurveTo(sx + sw * 0.22, baseY + dir * len * 0.55, sx + sw * 0.5, baseY + dir * len);
+          ctx.quadraticCurveTo(sx + sw * 0.78, baseY + dir * len * 0.55, sx + sw, baseY);
+          ctx.closePath();
         }
-        ctx.lineTo(cx + cw, h);
-        ctx.closePath();
         ctx.fill();
       }
+
+      // 中景岩柱：底部不透明、向上淡出，像从雾里长出来
+      if (columns > 0) {
+        for (let i = 0; i < columns; i += 1) {
+          const cw = 40 + rng() * 70;
+          const cx = rng() * (w - cw);
+          const topY = h * (0.3 + rng() * 0.2);
+          const gradient = ctx.createLinearGradient(0, h, 0, topY);
+          gradient.addColorStop(0, `rgba(${rgb},1)`);
+          gradient.addColorStop(1, `rgba(${rgb},0)`);
+          ctx.fillStyle = gradient;
+          ctx.beginPath();
+          ctx.moveTo(cx, h);
+          ctx.lineTo(cx, topY + 40);
+          ctx.quadraticCurveTo(cx + cw * 0.5, topY - 26, cx + cw, topY + 40);
+          ctx.lineTo(cx + cw, h);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.filter = 'none';
     }
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.ClampToEdgeWrapping;
-    texture.repeat.set(2, 1);
+    texture.repeat.set(4, 1);
     return texture;
   }
 
   /** 换层时按新配色重画三层剪影、光柱和孢子颜色 */
   private rebuildBackdrop(palette: Palette): void {
-    const tints = [1.85, 1.3, 0.82];
+    const mixes = [0.32, 0.55, 0.85];
     const factors = [0.32, 0.58, 0.9];
-    const spikes = [0.1, 0.2, 0.3];
+    const spikes = [0.05, 0.12, 0.2];
+    const blurs = [4, 2.6, 1.4];
+    const back = new THREE.Color(palette.background);
     this.backLayers.forEach((layer, index) => {
-      const color = new THREE.Color(palette.rockDark).multiplyScalar(tints[index]);
+      // 与背景色混：远景几乎只剩轮廓，近景才有一点实体感
+      const color = back.clone().lerp(new THREE.Color(palette.rockDark), mixes[index]).multiplyScalar(index === 2 ? 0.92 : 1);
       layer.texture.dispose();
-      layer.texture = this.makeSilhouette(17 + index * 53 + this.layer * 7, color.getHex(), spikes[index], index === 2 ? 3 : 0);
+      layer.texture = this.makeSilhouette(17 + index * 53 + this.layer * 7, color.getHex(), spikes[index], index === 2 ? 3 : 0, blurs[index]);
       const material = layer.mesh.material as THREE.MeshBasicMaterial;
       material.map = layer.texture;
       material.needsUpdate = true;
