@@ -225,6 +225,16 @@
   border-color: rgba(200, 240, 255, 0.8);
 }
 
+.bb-btn-fire {
+  width: 72px;
+  height: 72px;
+  font-size: 17px;
+  font-weight: 600;
+  align-self: flex-end;
+  background: rgba(70, 110, 180, 0.55);
+  border-color: rgba(180, 220, 255, 0.45);
+}
+
 .bb-btn-drill {
   width: 52px;
   height: 52px;

@@ -13,6 +13,7 @@ export interface PartView {
 export interface HudHandlers {
   readonly onDash: () => void;
   readonly onDrill: (down: boolean) => void;
+  readonly onFire: (down: boolean) => void;
   readonly onUpgrade: (id: string) => void;
   readonly onBuyPart: (id: string) => void;
 }
@@ -102,6 +103,21 @@ export class Hud {
     this.knobRight = el('i', 'bb-knob', this.stickRight);
 
     this.buttons = el('div', 'bb-buttons', this.layer);
+    const fire = el('button', 'bb-btn bb-btn-fire', this.buttons);
+    fire.type = 'button';
+    fire.textContent = '攻';
+    fire.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      fire.classList.add('is-down');
+      this.handlers.onFire(true);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
+      fire.addEventListener(type, () => {
+        fire.classList.remove('is-down');
+        this.handlers.onFire(false);
+      });
+    }
+
     const dash = el('button', 'bb-btn bb-btn-dash', this.buttons);
     dash.type = 'button';
     dash.textContent = '冲刺';

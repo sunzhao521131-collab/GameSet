@@ -101,6 +101,7 @@ export class BurrowBlast implements GameModule {
   private shake = 0;
   private dashQueued = false;
   private drillHeld = false;
+  private fireHeld = false;
   private mouseSeen = false;
   private hintTimer = 0;
   private deathTimer = 0;
@@ -276,6 +277,9 @@ export class BurrowBlast implements GameModule {
       },
       onDrill: (down) => {
         this.drillHeld = down;
+      },
+      onFire: (down) => {
+        this.fireHeld = down;
       },
       onUpgrade: (id) => this.applyUpgrade(id),
       onBuyPart: (id) => this.buyPart(id),
@@ -486,6 +490,7 @@ export class BurrowBlast implements GameModule {
     this.comboTimer = 0;
     this.dashQueued = false;
     this.drillHeld = false;
+    this.fireHeld = false;
     this.shake = 0;
     this.hintTimer = 6;
     this.deathTimer = 0;
@@ -506,6 +511,8 @@ export class BurrowBlast implements GameModule {
     this.sfx.stopLoops();
     this.hud.setDim(true);
     this.touch.reset();
+    this.fireHeld = false;
+    this.drillHeld = false;
   }
 
   onResume(): void {
@@ -820,8 +827,8 @@ export class BurrowBlast implements GameModule {
       }
     }
 
-    const touchShoot = right.active && Math.hypot(right.x, right.y) > 0.22;
-    const shoot = touchShoot || key.down('KeyJ') || (this.mouseSeen && key.pointer.down);
+    const touchShoot = right.active;
+    const shoot = touchShoot || this.fireHeld || key.down('KeyJ') || (this.mouseSeen && key.pointer.down);
     const drill = this.drillHeld || key.down('KeyK');
     const dash = this.dashQueued || key.pressed('Space');
     this.dashQueued = false;
