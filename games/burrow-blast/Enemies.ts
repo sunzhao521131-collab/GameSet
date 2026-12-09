@@ -62,6 +62,10 @@ export class Enemy {
   get ghosting(): boolean {
     return this.ghostOn;
   }
+  /** 调试：存活时长（秒），判断 update 是否在跑 */
+  get age(): number {
+    return this.timer;
+  }
   private hitFlash = 0;
   private readonly body: THREE.Mesh;
   private readonly bodyMaterial: THREE.MeshStandardMaterial;

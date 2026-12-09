@@ -443,6 +443,9 @@ export class BurrowBlast implements GameModule {
               k: enemy.kind,
               x: +enemy.x.toFixed(1),
               y: +enemy.y.toFixed(1),
+              vx: +enemy.vx.toFixed(2),
+              vy: +enemy.vy.toFixed(2),
+              age: +enemy.age.toFixed(1),
               ghost: enemy.ghosting,
             })),
           lava: () => {
