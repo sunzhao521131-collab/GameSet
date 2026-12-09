@@ -3,7 +3,17 @@
  * 数值基准是 1-1 第 1 波；实际 HP = 基础 × 章节系数 × 关卡系数 × 1.18^波次。
  */
 
-export type MonsterBehavior = 'rusher' | 'vinery' | 'swarm' | 'bomber' | 'flyer' | 'caster' | 'bossStomp' | 'bossSummon';
+export type MonsterBehavior =
+  | 'rusher'
+  | 'vinery'
+  | 'swarm'
+  | 'bomber'
+  | 'flyer'
+  | 'caster'
+  | 'bossStomp'
+  | 'bossSummon'
+  | 'bossFrost'
+  | 'bossMagma';
 
 export interface MonsterDef {
   readonly id: string;
@@ -118,6 +128,30 @@ export const MONSTERS: Record<string, MonsterDef> = {
     color: 0x3c4a6a,
     boss: true,
   },
+  bossFrost: {
+    id: 'bossFrost',
+    name: '霜蚀女皇',
+    behavior: 'bossFrost',
+    hp: 2600,
+    speed: 0.75,
+    xp: 40,
+    lineDamage: 30,
+    size: 1.4,
+    color: 0x5a9ee0,
+    boss: true,
+  },
+  bossMagma: {
+    id: 'bossMagma',
+    name: '熔核暴君',
+    behavior: 'bossMagma',
+    hp: 3400,
+    speed: 0.7,
+    xp: 40,
+    lineDamage: 30,
+    size: 1.5,
+    color: 0xe04818,
+    boss: true,
+  },
 };
 
 /** 精英：第 5 波起混入，2 倍 HP 光环、体型 1.3 倍、经验 15 */
@@ -186,9 +220,12 @@ export function wavesPerLevel(level: number): number {
   return level <= 4 ? 15 : 20;
 }
 
-/** BOSS 选择：第 1 关腐岩巨像，第 2 关起深渊巨喙（HP 按轮次增长） */
+/** BOSS 选择：按章节各配 BOSS（第二章霜蚀女皇 / 深渊巨喙交替；HP 按轮次增长） */
 export function bossForLevel(level: number): MonsterDef {
-  return level <= 1 ? MONSTERS.bossStomp : MONSTERS.bossSummon;
+  const chapter = chapterForLevel(level).index;
+  if (chapter === 1) return MONSTERS.bossStomp;
+  if (chapter === 2) return level % 2 === 0 ? MONSTERS.bossSummon : MONSTERS.bossFrost;
+  return MONSTERS.bossMagma;
 }
 
 /** 怪物 HP：基础 × 章节系数 × 关卡系数 × 波次成长 */
@@ -201,7 +238,7 @@ export function monsterHp(def: MonsterDef, level: number, wave: number, elite: b
   return Math.round(base * (elite ? ELITE.hpMul : 1));
 }
 
-/** 每波怪数：6 + 波次 × 3 + 连续推关序号 × 2 */
+/** 每波怪数：10 + 波次 × 4 + 连续推关序号 × 2（波次间隔内分批进场） */
 export function waveMonsterCount(level: number, wave: number): number {
-  return 6 + wave * 3 + (level - 1) * 2;
+  return 10 + wave * 4 + (level - 1) * 2;
 }

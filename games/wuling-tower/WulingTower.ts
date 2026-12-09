@@ -156,6 +156,8 @@ export class WulingTower implements GameModule {
       bomberExplode: (x, z, radius, duration) => this.onBomberExplode(x, z, radius, duration),
       summon: (typeId, count, x, z) => this.onSummon(typeId, count, x, z),
       stomp: (x, z) => this.onStomp(x, z),
+      frostPulse: (x, z) => this.onFrostPulse(x, z),
+      meteor: (x, z) => this.onMeteor(x, z),
       shoot: (hero) => this.sfx.play(SHOOT_SOUND[hero.def.id] ?? 'shoot-light'),
       hit: () => this.sfx.play('hit'),
     };
@@ -279,17 +281,26 @@ export class WulingTower implements GameModule {
 
   // ---------- 布阵 → 开战 ----------
 
+  /** 英雄模型缓存：每名英雄只建一次，重开复用 */
+  private heroModel(def: ReturnType<typeof heroById>): THREE.Group {
+    let group = this.heroModels.get(def.id);
+    if (!group) {
+      group = buildHero(def, this.registry);
+      this.scene.add(group);
+      this.heroModels.set(def.id, group);
+    }
+    return group;
+  }
+  private readonly heroModels = new Map<string, THREE.Group>();
+
   private startBattle(ids: readonly string[]): void {
-    // 清掉上一局的英雄模型
-    for (const hero of this.heroes) this.scene.remove(hero.group);
-    this.heroes = [];
     this.sfx.play('button');
 
     ids.forEach((id, slot) => {
       const def = heroById(id);
-      const group = buildHero(def, this.registry);
+      const group = this.heroModel(def);
       group.position.set(HERO_SLOTS_X[slot], 0.18, HERO_Z);
-      this.scene.add(group);
+      group.visible = true;
       const levels = new Map<SkillDef, number>();
       const hero: HeroUnit = {
         def,
@@ -330,10 +341,10 @@ export class WulingTower implements GameModule {
     };
 
     if (wave === last) {
-      // 末波：BOSS + 少量护卫
+      // 末波：BOSS + 护卫
       const boss = bossForLevel(level);
       queue.push({ typeId: boss.id, x: 0, elite: false, hp: monsterHp(boss, level, wave, false) });
-      const escortCount = 4 + Math.min(8, level);
+      const escortCount = Math.min(16, 6 + level * 2);
       for (let i = 0; i < escortCount; i += 1) {
         const typeId = chapter.pool[Math.floor(Math.random() * chapter.pool.length)];
         queue.push({
@@ -558,6 +569,24 @@ export class WulingTower implements GameModule {
       }
     }
     if (nearest) nearest.stopT = 1;
+  }
+
+  /** 霜蚀女皇寒潮：范围内英雄集体停火 */
+  private onFrostPulse(x: number, z: number): void {
+    this.sfx.play('lavaWarn');
+    this.fx.ring(new THREE.Vector3(x, 0.3, z), 0x8ad4ff, 3.4, 0.6);
+    for (const hero of this.heroes) {
+      const dist = Math.hypot(hero.x - x, HERO_Z - z);
+      if (dist < 3.4) hero.stopT = Math.max(hero.stopT, 2.2);
+    }
+  }
+
+  /** 熔核暴君陨石：复用熔岩喷发管线（预警 1 秒后落爆） */
+  private onMeteor(x: number, z: number): void {
+    const eruption: Eruption = { x, z, warnT: LAVA_WARN };
+    this.eruptions.push(eruption);
+    this.fx.ring(new THREE.Vector3(x, 0.1, z), 0xff3808, 1.4, LAVA_WARN);
+    this.sfx.play('lavaWarn');
   }
 
   private defeat(): void {

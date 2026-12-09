@@ -11,16 +11,18 @@ import { Pool } from './pool';
 import { buildHealthBar, buildMonster } from './models';
 import type { Registry } from './models';
 
-/** 每种怪物的池大小（合计 ≈ 144，同屏上限仍由生成端控制） */
+/** 每种怪物的池大小（同屏上限仍由生成端控制） */
 const POOL_SIZES: Record<string, number> = {
-  rusher: 44,
-  vinery: 14,
-  swarm: 40,
-  bomber: 12,
-  flyer: 22,
-  caster: 8,
+  rusher: 48,
+  vinery: 20,
+  swarm: 44,
+  bomber: 16,
+  flyer: 30,
+  caster: 12,
   bossStomp: 2,
   bossSummon: 2,
+  bossFrost: 2,
+  bossMagma: 2,
 };
 
 const PROJECTILE_SPEED = 14;
@@ -87,6 +89,10 @@ export interface CombatEvents {
   summon(typeId: string, count: number, x: number, z: number): void;
   /** BOSS 践踏：最近英雄停火 */
   stomp(x: number, z: number): void;
+  /** 霜蚀女皇寒潮：范围内英雄停火 */
+  frostPulse(x: number, z: number): void;
+  /** 熔核暴君陨石：落点延迟爆炸（走熔岩喷发管线） */
+  meteor(x: number, z: number): void;
   /** 开火 / 命中音效钩子 */
   shoot(hero: HeroUnit): void;
   hit(): void;
@@ -196,7 +202,7 @@ export class MonsterManager {
     monster.auraT = 0;
     monster.abilityT = 4;
     monster.ttl = 120;
-    const scale = elite ? ELITE.scale : 1;
+    const scale = elite ? ELITE.scale : monster.def.boss ? 1.3 : 1;
     monster.root.scale.setScalar(scale);
     monster.root.position.set(x, 0, z);
     monster.root.rotation.y = 0;
@@ -300,6 +306,23 @@ export class MonsterManager {
           if (monster.abilityT <= 0) {
             monster.abilityT = 8;
             events.summon('rusher', 4, monster.root.position.x, monster.root.position.z - 1);
+          }
+        }
+        if (monster.def.behavior === 'bossFrost') {
+          monster.abilityT -= dt;
+          if (monster.abilityT <= 0) {
+            monster.abilityT = 7;
+            events.frostPulse(monster.root.position.x, monster.root.position.z);
+          }
+        }
+        if (monster.def.behavior === 'bossMagma') {
+          monster.abilityT -= dt;
+          if (monster.abilityT <= 0) {
+            monster.abilityT = 6;
+            // 陨石砸向英雄阵前方随机点
+            const mx = (Math.random() * 2 - 1) * 4;
+            const mz = 0.5 + Math.random() * 4.5;
+            events.meteor(mx, mz);
           }
         }
 
@@ -708,10 +731,11 @@ export class ProjectileManager {
       monster.slowFactor = 1 - Math.min(0.9, stats.slow);
     }
     if (stats.stun > 0) {
-      const immune = monster.def.behavior === 'bossSummon' && monster.stunImmuneT > 0;
+      // BOSS 有眩晕抗性窗口，普通怪照常
+      const immune = monster.def.boss === true && monster.stunImmuneT > 0;
       if (!immune && Math.random() < stats.stun) {
         monster.stunT = Math.max(monster.stunT, stats.stunDur);
-        if (monster.def.behavior === 'bossSummon') monster.stunImmuneT = 5;
+        if (monster.def.boss) monster.stunImmuneT = 5;
         if (stats.flags.has('aoeStun')) {
           const point = monster.root.position;
           for (const other of [...this.monsters.active]) {

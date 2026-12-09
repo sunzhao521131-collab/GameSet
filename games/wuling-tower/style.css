@@ -450,7 +450,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   width: min(180px, 30%);
   min-height: 190px;
   padding: 14px 12px 40px;
@@ -555,15 +555,55 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  /* 三选一：窄屏也保持三卡并排（紧凑版） */
+  .wt-pick3 {
+    padding: 8px;
+  }
+
+  .wt-pick3-panel {
+    gap: 8px;
+  }
+
+  .wt-pick3-panel h2 {
+    font-size: 15px;
+  }
+
   .wt-pick3-cards {
-    flex-direction: column;
-    align-items: center;
+    gap: 6px;
   }
 
   .wt-skill-card {
-    width: min(360px, 100%);
-    min-height: 0;
-    padding-bottom: 12px;
+    width: calc((100% - 12px) / 3);
+    min-height: 168px;
+    gap: 3px;
+    padding: 8px 7px 10px;
+    border-radius: 10px;
+  }
+
+  .wt-skill-hero {
+    font-size: 9px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .wt-skill-card strong {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .wt-skill-level {
+    font-size: 9px;
+  }
+
+  .wt-skill-rarity {
+    font-size: 9px;
+    letter-spacing: 0.06em;
+  }
+
+  .wt-skill-text {
+    font-size: 9px;
+    line-height: 1.45;
   }
 
   .wt-skill-hotkey {
