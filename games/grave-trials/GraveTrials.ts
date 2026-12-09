@@ -79,6 +79,13 @@ interface PartyMember {
   readonly def: CharacterDef;
   readonly mesh: THREE.Group;
   readonly followOffset: THREE.Vector3;
+  /** 四肢动画枢轴（走路摆动用） */
+  readonly armLeft: THREE.Object3D;
+  readonly armRight: THREE.Object3D;
+  readonly legLeft: THREE.Object3D;
+  readonly legRight: THREE.Object3D;
+  /** 躯干（呼吸/前倾用，不随朝向旋转） */
+  readonly torso: THREE.Object3D;
   hp: number;
   maxHp: number;
   cooldown: number;
@@ -89,6 +96,10 @@ interface PartyMember {
   gearAtk: number;
   gearDef: number;
   gearSkill: number;
+  /** 步态相位与上一帧位置（判定移动状态 / 朝向） */
+  walkPhase: number;
+  lastX: number;
+  lastZ: number;
 }
 
 interface ResourceNode {
@@ -127,6 +138,20 @@ interface Enemy {
   readonly barGroup: THREE.Group;
   readonly barFill: THREE.Sprite;
   readonly barFillMaterial: THREE.SpriteMaterial;
+  /** 动画部件引用（模板内 name 标记，克隆后按名取回） */
+  readonly parts: {
+    body?: THREE.Object3D;
+    armL?: THREE.Object3D;
+    armR?: THREE.Object3D;
+    legL?: THREE.Object3D;
+    legR?: THREE.Object3D;
+    orbit?: THREE.Object3D;
+  };
+  walkPhase: number;
+  lastX: number;
+  lastZ: number;
+  /** 首领砸地攻击动画计时器（>0 时双臂高举砸下） */
+  slamTimer: number;
 }
 
 interface Nest {
@@ -267,6 +292,11 @@ export class GraveTrials implements GameModule {
   constructor(ctx: GameContext) {
     this.ctx = ctx;
     this.progress = loadProgress();
+
+    // 仅开发环境暴露调试句柄（无头试玩/截图脚本用），生产构建会被剔除
+    if (import.meta.env.DEV) {
+      (window as unknown as Record<string, unknown>).__gt = this;
+    }
 
     this.scene.background = new THREE.Color(0x10261c);
     this.scene.fog = new THREE.Fog(0x10261c, 30, 80);
@@ -1366,15 +1396,59 @@ export class GraveTrials implements GameModule {
       belt.position.y = 0.36;
       group.add(belt);
 
-      // 肩甲
-      const padGeometry = new THREE.SphereGeometry(0.13, 8, 6);
-      const padMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.6 });
-      const padLeft = new THREE.Mesh(padGeometry, padMaterial);
-      padLeft.position.set(-0.32, 0.86, 0);
-      group.add(padLeft);
-      const padRight = padLeft.clone();
-      padRight.position.x = 0.32;
-      group.add(padRight);
+      // 腰带头：一点金属光泽
+      const buckleGeometry = new THREE.BoxGeometry(0.14, 0.1, 0.05);
+      const buckleMaterial = new THREE.MeshStandardMaterial({ color: 0xd9c27a, roughness: 0.3, metalness: 0.6 });
+      const buckle = new THREE.Mesh(buckleGeometry, buckleMaterial);
+      buckle.position.set(0, 0.36, 0.43);
+      group.add(buckle);
+
+      // 双腿：枢轴挂在髋部，走路时前后摆动；脚下加靴子
+      const legPivotLeft = new THREE.Group();
+      legPivotLeft.position.set(-0.17, 0.42, 0);
+      group.add(legPivotLeft);
+      const legPivotRight = new THREE.Group();
+      legPivotRight.position.set(0.17, 0.42, 0);
+      group.add(legPivotRight);
+      const legGeometry = new THREE.CylinderGeometry(0.11, 0.1, 0.34, 8);
+      const legMaterial = new THREE.MeshStandardMaterial({ color: 0x453726, roughness: 0.8 });
+      const bootGeometry = new THREE.BoxGeometry(0.19, 0.12, 0.26);
+      const bootMaterial = new THREE.MeshStandardMaterial({ color: 0x2f2418, roughness: 0.9 });
+      for (const pivot of [legPivotLeft, legPivotRight]) {
+        const leg = new THREE.Mesh(legGeometry, legMaterial);
+        leg.position.y = -0.17;
+        leg.castShadow = true;
+        pivot.add(leg);
+        const boot = new THREE.Mesh(bootGeometry, bootMaterial);
+        boot.position.set(0, -0.36, 0.04);
+        pivot.add(boot);
+      }
+
+      // 双臂：枢轴挂在肩部，与腿反相摆动；肩甲固定在手臂枢轴上随动
+      const armPivotLeft = new THREE.Group();
+      armPivotLeft.position.set(-0.38, 0.84, 0);
+      group.add(armPivotLeft);
+      const armPivotRight = new THREE.Group();
+      armPivotRight.position.set(0.38, 0.84, 0);
+      group.add(armPivotRight);
+      const armGeometry = new THREE.CylinderGeometry(0.085, 0.075, 0.5, 8);
+      const armMaterial = new THREE.MeshStandardMaterial({ color: def.color, roughness: 0.6 });
+      const gloveGeometry = new THREE.SphereGeometry(0.095, 8, 6);
+      const gloveMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.55 });
+      const padGeometry = new THREE.SphereGeometry(0.14, 10, 8);
+      const padMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.5, metalness: 0.2 });
+      for (const pivot of [armPivotLeft, armPivotRight]) {
+        const arm = new THREE.Mesh(armGeometry, armMaterial);
+        arm.position.y = -0.25;
+        arm.castShadow = true;
+        pivot.add(arm);
+        const glove = new THREE.Mesh(gloveGeometry, gloveMaterial);
+        glove.position.y = -0.52;
+        pivot.add(glove);
+        const pad = new THREE.Mesh(padGeometry, padMaterial);
+        pad.position.y = 0.03;
+        pivot.add(pad);
+      }
 
       // 头 + 兜帽
       const headGeometry = new THREE.SphereGeometry(0.26, 12, 8);
@@ -1419,6 +1493,11 @@ export class GraveTrials implements GameModule {
         def,
         mesh: group,
         followOffset: FOLLOW_OFFSETS[this.members.length] ?? FOLLOW_OFFSETS[1],
+        armLeft: armPivotLeft,
+        armRight: armPivotRight,
+        legLeft: legPivotLeft,
+        legRight: legPivotRight,
+        torso: body,
         hp: def.hp,
         maxHp: def.hp,
         cooldown: 0,
@@ -1429,12 +1508,25 @@ export class GraveTrials implements GameModule {
         gearAtk: 0,
         gearDef: 0,
         gearSkill: 0,
+        walkPhase: this.members.length * 1.7,
+        lastX: 0,
+        lastZ: 0,
       });
       this.disposables.push(
         bodyGeometry,
         bodyMaterial,
         beltGeometry,
         beltMaterial,
+        buckleGeometry,
+        buckleMaterial,
+        legGeometry,
+        legMaterial,
+        bootGeometry,
+        bootMaterial,
+        armGeometry,
+        armMaterial,
+        gloveGeometry,
+        gloveMaterial,
         padGeometry,
         padMaterial,
         headGeometry,
@@ -1582,6 +1674,7 @@ export class GraveTrials implements GameModule {
     const wispBody = new THREE.Mesh(wispBodyGeometry, wispBodyMaterial);
     wispBody.position.y = 0.68;
     wispBody.castShadow = true;
+    wispBody.name = 'body';
     wisp.add(wispBody);
 
     // 破旧尖帽：歪戴的帽尖 + 帽檐
@@ -1638,6 +1731,7 @@ export class GraveTrials implements GameModule {
     const wraithBody = new THREE.Mesh(wraithBodyGeometry, wraithBodyMaterial);
     wraithBody.position.y = 0.85;
     wraithBody.castShadow = true;
+    wraithBody.name = 'body';
     wraith.add(wraithBody);
 
     const wraithHoodGeometry = new THREE.SphereGeometry(0.33, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
@@ -1656,16 +1750,24 @@ export class GraveTrials implements GameModule {
     eyeRight.position.x = 0.16;
     wraith.add(eyeRight);
 
-    // 前伸的幽灵手臂
+    // 前伸的幽灵手臂（挂到枢轴上，追击时前后挥动）
     const wraithArmGeometry = new THREE.ConeGeometry(0.09, 0.55, 5);
+    const wraithArmPivotLeft = new THREE.Group();
+    wraithArmPivotLeft.position.set(-0.34, 1.1, 0.1);
+    wraithArmPivotLeft.name = 'armL';
     const wraithArmLeft = new THREE.Mesh(wraithArmGeometry, wraithBodyMaterial);
-    wraithArmLeft.position.set(-0.48, 0.95, 0.18);
+    wraithArmLeft.position.set(-0.16, -0.1, 0.12);
     wraithArmLeft.rotation.z = 1.15;
-    wraith.add(wraithArmLeft);
-    const wraithArmRight = wraithArmLeft.clone();
-    wraithArmRight.position.x = 0.48;
+    wraithArmPivotLeft.add(wraithArmLeft);
+    wraith.add(wraithArmPivotLeft);
+    const wraithArmPivotRight = new THREE.Group();
+    wraithArmPivotRight.position.set(0.34, 1.1, 0.1);
+    wraithArmPivotRight.name = 'armR';
+    const wraithArmRight = new THREE.Mesh(wraithArmGeometry, wraithBodyMaterial);
+    wraithArmRight.position.set(0.16, -0.1, 0.12);
     wraithArmRight.rotation.z = -1.15;
-    wraith.add(wraithArmRight);
+    wraithArmPivotRight.add(wraithArmRight);
+    wraith.add(wraithArmPivotRight);
 
     // 底部飘散的雾尾
     const wraithTailGeometry = new THREE.ConeGeometry(0.12, 0.34, 5);
@@ -1696,15 +1798,25 @@ export class GraveTrials implements GameModule {
     const throwerBody = new THREE.Mesh(throwerBodyGeometry, throwerBodyMaterial);
     throwerBody.position.y = 0.8;
     throwerBody.castShadow = true;
+    throwerBody.name = 'body';
     thrower.add(throwerBody);
 
+    // 双腿：髋部枢轴，走路摆动
     const throwerLegGeometry = new THREE.BoxGeometry(0.17, 0.42, 0.17);
+    const throwerLegPivotLeft = new THREE.Group();
+    throwerLegPivotLeft.position.set(-0.19, 0.42, 0);
+    throwerLegPivotLeft.name = 'legL';
     const throwerLegLeft = new THREE.Mesh(throwerLegGeometry, throwerBodyMaterial);
-    throwerLegLeft.position.set(-0.19, 0.21, 0);
-    thrower.add(throwerLegLeft);
-    const throwerLegRight = throwerLegLeft.clone();
-    throwerLegRight.position.x = 0.19;
-    thrower.add(throwerLegRight);
+    throwerLegLeft.position.y = -0.21;
+    throwerLegPivotLeft.add(throwerLegLeft);
+    thrower.add(throwerLegPivotLeft);
+    const throwerLegPivotRight = new THREE.Group();
+    throwerLegPivotRight.position.set(0.19, 0.42, 0);
+    throwerLegPivotRight.name = 'legR';
+    const throwerLegRight = new THREE.Mesh(throwerLegGeometry, throwerBodyMaterial);
+    throwerLegRight.position.y = -0.21;
+    throwerLegPivotRight.add(throwerLegRight);
+    thrower.add(throwerLegPivotRight);
 
     // 骷髅头 + 空洞眼窝 + 下颌
     const skullGeometry = new THREE.SphereGeometry(0.28, 10, 8);
@@ -1726,21 +1838,25 @@ export class GraveTrials implements GameModule {
     jaw.position.set(0, 1.3, 0.08);
     thrower.add(jaw);
 
-    // 左臂前举，右手托着待掷的头骨弹丸
+    // 左臂前举；右手枢轴托着待掷的头骨弹丸，投掷时手臂后仰前甩
     const throwerArmGeometry = new THREE.BoxGeometry(0.14, 0.52, 0.14);
     const throwerArmLeft = new THREE.Mesh(throwerArmGeometry, throwerBodyMaterial);
     throwerArmLeft.position.set(-0.5, 0.92, 0.14);
     throwerArmLeft.rotation.z = 0.45;
     thrower.add(throwerArmLeft);
-    const throwerArmRight = throwerArmLeft.clone();
-    throwerArmRight.position.set(0.52, 0.78, 0.1);
+    const throwerArmPivotRight = new THREE.Group();
+    throwerArmPivotRight.position.set(0.5, 1.06, 0.05);
+    throwerArmPivotRight.name = 'armR';
+    const throwerArmRight = new THREE.Mesh(throwerArmGeometry, throwerBodyMaterial);
+    throwerArmRight.position.set(0.06, -0.28, 0.05);
     throwerArmRight.rotation.z = -0.7;
-    thrower.add(throwerArmRight);
+    throwerArmPivotRight.add(throwerArmRight);
+    thrower.add(throwerArmPivotRight);
     const orbGeometry = new THREE.SphereGeometry(0.14, 8, 6);
     const orbMaterial = new THREE.MeshBasicMaterial({ color: 0xc37bff, transparent: true, opacity: 0.85 });
     const orb = new THREE.Mesh(orbGeometry, orbMaterial);
-    orb.position.set(0.64, 1.02, 0.16);
-    thrower.add(orb);
+    orb.position.set(0.14, -0.05, 0.16);
+    throwerArmPivotRight.add(orb);
 
     // 肩部骨刺
     const shoulderGeometry = new THREE.ConeGeometry(0.11, 0.3, 5);
@@ -1760,98 +1876,226 @@ export class GraveTrials implements GameModule {
     );
 
     const bossTypes = ['boss1', 'boss2', 'boss3', 'boss4', 'boss5'] as const;
+    const boneMaterial = new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.7 });
+    const clawMaterial = new THREE.MeshStandardMaterial({ color: 0x2c241c, roughness: 0.5, metalness: 0.3 });
+    this.disposables.push(boneMaterial, clawMaterial);
     for (const bossType of bossTypes) {
       const def = ENEMIES[bossType];
       const boss = new THREE.Group();
-      const bodyGeometry = new THREE.DodecahedronGeometry(1.1, 0);
-      const bodyMaterial = new THREE.MeshStandardMaterial({
+      const isFinal = bossType === 'boss5';
+
+      const armorMaterial = new THREE.MeshStandardMaterial({
         color: def.color,
         emissive: def.accent,
-        emissiveIntensity: 0.22,
-        roughness: 0.9,
+        emissiveIntensity: 0.12,
+        roughness: 0.85,
       });
-      const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-      body.position.y = 1.5;
-      body.castShadow = true;
-      boss.add(body);
+      const plateMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.6 });
+      const coreMaterial = new THREE.MeshStandardMaterial({
+        color: def.accent,
+        emissive: def.accent,
+        emissiveIntensity: isFinal ? 1.6 : 1.0,
+        roughness: 0.3,
+      });
+      const eyeMaterial = new THREE.MeshBasicMaterial({ color: isFinal ? 0xffd23c : 0xffe08a });
 
-      const headGeometry = new THREE.BoxGeometry(0.9, 0.7, 0.7);
-      const headMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.85 });
-      const head = new THREE.Mesh(headGeometry, headMaterial);
-      head.position.y = 2.75;
-      head.castShadow = true;
-      boss.add(head);
+      // —— 躯干组件（呼吸动画挂在 body 组上）——
+      const bodyGroup = new THREE.Group();
+      bodyGroup.name = 'body';
+      boss.add(bodyGroup);
 
-      const armGeometry = new THREE.BoxGeometry(0.28, 1.7, 0.28);
-      const armMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.9 });
-      const leftArm = new THREE.Mesh(armGeometry, armMaterial);
-      leftArm.position.set(-1.15, 1.4, 0);
-      leftArm.rotation.z = -0.2;
-      boss.add(leftArm);
-      const rightArm = leftArm.clone();
-      rightArm.position.x = 1.15;
-      rightArm.rotation.z = 0.2;
-      boss.add(rightArm);
+      // 骨盆裙甲：下宽上窄的梯形甲片，支撑双腿
+      const skirtGeometry = new THREE.CylinderGeometry(0.78, 1.15, 0.75, 8);
+      const skirt = new THREE.Mesh(skirtGeometry, armorMaterial);
+      skirt.position.y = 0.85;
+      skirt.castShadow = true;
+      bodyGroup.add(skirt);
 
-      // 冠部尖刺 + 发光独眼，让首领更有威慑感
-      const spikeGeometry = new THREE.ConeGeometry(0.18, 0.6, 5);
-      const spikeMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.7 });
-      for (const [sx, sz, tilt] of [
-        [-0.45, 0, -0.35],
-        [0.45, 0, 0.35],
-        [0, -0.5, 0],
+      // 胸腔：主胸甲 + 内嵌发光熔核（透过甲缝可见）
+      const chestGeometry = new THREE.BoxGeometry(1.5, 1.25, 1.0);
+      const chest = new THREE.Mesh(chestGeometry, armorMaterial);
+      chest.position.y = 2.0;
+      chest.castShadow = true;
+      bodyGroup.add(chest);
+      const coreGeometry = new THREE.SphereGeometry(0.34, 12, 10);
+      const core = new THREE.Mesh(coreGeometry, coreMaterial);
+      core.position.set(0, 2.0, 0.42);
+      bodyGroup.add(core);
+      // 胸口栅栏：三根横肋遮住熔核，透光不露形
+      const ribGeometry = new THREE.BoxGeometry(1.1, 0.12, 0.1);
+      for (const [rx, ry] of [
+        [0, 1.72],
+        [0, 2.0],
+        [0, 2.28],
       ] as const) {
-        const spike = new THREE.Mesh(spikeGeometry, spikeMaterial);
-        spike.position.set(sx, 2.95, sz);
-        spike.rotation.z = tilt;
-        boss.add(spike);
+        const rib = new THREE.Mesh(ribGeometry, plateMaterial);
+        rib.position.set(rx, ry, 0.52);
+        bodyGroup.add(rib);
       }
-      const eyeGeometry = new THREE.SphereGeometry(0.14, 10, 8);
-      const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0xffe08a });
-      const eye = new THREE.Mesh(eyeGeometry, eyeMaterial);
-      eye.position.set(0, 2.8, 0.4);
-      boss.add(eye);
 
-      // 弯角 + 胸口熔光裂缝 + 背部骨刺，强化首领压迫感
-      const hornGeometry = new THREE.ConeGeometry(0.14, 0.7, 6);
-      const hornMaterial = new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.7 });
-      const hornLeft = new THREE.Mesh(hornGeometry, hornMaterial);
-      hornLeft.position.set(-0.42, 3.15, 0);
-      hornLeft.rotation.z = -0.55;
-      boss.add(hornLeft);
-      const hornRight = hornLeft.clone();
-      hornRight.position.x = 0.42;
-      hornRight.rotation.z = 0.55;
-      boss.add(hornRight);
+      // 双肩巨甲 + 肩刺
+      const pauldronGeometry = new THREE.SphereGeometry(0.62, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
+      const shoulderSpikeGeometry = new THREE.ConeGeometry(0.16, 0.55, 5);
+      for (const side of [-1, 1] as const) {
+        const pauldron = new THREE.Mesh(pauldronGeometry, plateMaterial);
+        pauldron.position.set(side * 1.0, 2.5, 0);
+        pauldron.rotation.z = side * -0.5;
+        pauldron.castShadow = true;
+        bodyGroup.add(pauldron);
+        for (const [sx, sy, tilt] of [
+          [-0.12, 0.42, -0.25],
+          [0.12, 0.42, 0.25],
+        ] as const) {
+          const spike = new THREE.Mesh(shoulderSpikeGeometry, boneMaterial);
+          spike.position.set(side * 1.0 + sx, 2.5 + sy, 0);
+          spike.rotation.z = tilt;
+          bodyGroup.add(spike);
+        }
+      }
 
-      const crackGeometry = new THREE.BoxGeometry(0.1, 1.0, 0.06);
-      const crackMaterial = new THREE.MeshBasicMaterial({ color: def.accent });
-      const crack = new THREE.Mesh(crackGeometry, crackMaterial);
-      crack.position.set(0, 1.6, 0.62);
-      crack.rotation.z = 0.18;
-      boss.add(crack);
-      const crackShort = new THREE.Mesh(crackGeometry, crackMaterial);
-      crackShort.scale.setScalar(0.55);
-      crackShort.position.set(0.18, 1.25, 0.6);
-      crackShort.rotation.z = -0.7;
-      boss.add(crackShort);
+      // 头部：低伏的角质头冠 + 双弯角 + 双发光眼 + 咬合牙
+      const headGroup = new THREE.Group();
+      headGroup.position.y = 3.0;
+      bodyGroup.add(headGroup);
+      const crownGeometry = new THREE.BoxGeometry(0.95, 0.55, 0.8);
+      const crown = new THREE.Mesh(crownGeometry, armorMaterial);
+      crown.castShadow = true;
+      headGroup.add(crown);
+      const jawGeometry = new THREE.BoxGeometry(0.7, 0.22, 0.6);
+      const jaw = new THREE.Mesh(jawGeometry, plateMaterial);
+      jaw.position.set(0, -0.32, 0.08);
+      headGroup.add(jaw);
+      const toothGeometry = new THREE.ConeGeometry(0.06, 0.16, 4);
+      for (const tx of [-0.22, -0.08, 0.08, 0.22]) {
+        const tooth = new THREE.Mesh(toothGeometry, boneMaterial);
+        tooth.position.set(tx, -0.24, 0.36);
+        tooth.rotation.x = Math.PI;
+        headGroup.add(tooth);
+      }
+      const eyeGeometry = new THREE.SphereGeometry(0.12, 10, 8);
+      for (const side of [-1, 1] as const) {
+        const eye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+        eye.position.set(side * 0.26, 0.05, 0.4);
+        headGroup.add(eye);
+      }
+      const hornGeometry = new THREE.ConeGeometry(0.17, 0.85, 6);
+      for (const side of [-1, 1] as const) {
+        const horn = new THREE.Mesh(hornGeometry, boneMaterial);
+        horn.position.set(side * 0.42, 0.42, 0);
+        horn.rotation.z = side * -0.7;
+        horn.rotation.x = -0.25;
+        headGroup.add(horn);
+      }
 
-      const backSpikeGeometry = new THREE.ConeGeometry(0.13, 0.5, 5);
-      for (const [bx, by, bz] of [
-        [-0.3, 2.35, -0.5],
-        [0.3, 2.35, -0.5],
-        [0, 2.6, -0.65],
+      // 背部骨鳍：三片由矮到高的脊刺
+      const finGeometry = new THREE.BoxGeometry(0.14, 0.5, 0.24);
+      for (const [fy, ftilt] of [
+        [1.6, 0.5],
+        [2.15, 0.25],
+        [2.7, 0],
       ] as const) {
-        const backSpike = new THREE.Mesh(backSpikeGeometry, spikeMaterial);
-        backSpike.position.set(bx, by, bz);
-        backSpike.rotation.x = -0.6;
-        boss.add(backSpike);
+        const fin = new THREE.Mesh(finGeometry, plateMaterial);
+        fin.position.set(0, fy, -0.62);
+        fin.rotation.x = ftilt;
+        bodyGroup.add(fin);
+      }
+
+      // —— 双臂（肩部枢轴：攻击时前砸，走路摆动）——
+      const upperArmGeometry = new THREE.CylinderGeometry(0.24, 0.2, 1.1, 8);
+      const fistGeometry = new THREE.BoxGeometry(0.55, 0.5, 0.55);
+      const clawGeometry = new THREE.ConeGeometry(0.1, 0.32, 4);
+      for (const side of [-1, 1] as const) {
+        const armPivot = new THREE.Group();
+        armPivot.position.set(side * 1.15, 2.42, 0);
+        armPivot.name = side < 0 ? 'armL' : 'armR';
+        boss.add(armPivot);
+        const upperArm = new THREE.Mesh(upperArmGeometry, armorMaterial);
+        upperArm.position.y = -0.55;
+        upperArm.castShadow = true;
+        armPivot.add(upperArm);
+        const fist = new THREE.Mesh(fistGeometry, clawMaterial);
+        fist.position.y = -1.25;
+        armPivot.add(fist);
+        for (const [cx, cz] of [
+          [-0.14, 0.2],
+          [0, 0.24],
+          [0.14, 0.2],
+        ] as const) {
+          const claw = new THREE.Mesh(clawGeometry, boneMaterial);
+          claw.position.set(cx, -1.4, cz);
+          claw.rotation.x = 1.2;
+          armPivot.add(claw);
+        }
+      }
+
+      // —— 双腿（髋部枢轴：走路摆动）——
+      const legGeometry = new THREE.CylinderGeometry(0.3, 0.36, 0.85, 8);
+      const footGeometry = new THREE.BoxGeometry(0.62, 0.24, 0.8);
+      for (const side of [-1, 1] as const) {
+        const legPivot = new THREE.Group();
+        legPivot.position.set(side * 0.45, 0.85, 0);
+        legPivot.name = side < 0 ? 'legL' : 'legR';
+        boss.add(legPivot);
+        const leg = new THREE.Mesh(legGeometry, armorMaterial);
+        leg.position.y = -0.42;
+        leg.castShadow = true;
+        legPivot.add(leg);
+        const foot = new THREE.Mesh(footGeometry, clawMaterial);
+        foot.position.set(0, -0.78, 0.1);
+        legPivot.add(foot);
+      }
+
+      // —— 环绕碎石（旋转动画挂在 orbit 组上）——
+      const orbit = new THREE.Group();
+      orbit.name = 'orbit';
+      orbit.position.y = 2.1;
+      boss.add(orbit);
+      const shardGeometry = new THREE.DodecahedronGeometry(0.2, 0);
+      const shardMaterial = new THREE.MeshStandardMaterial({
+        color: def.color,
+        emissive: def.accent,
+        emissiveIntensity: 0.45,
+        roughness: 0.7,
+      });
+      const shardCount = isFinal ? 6 : 4;
+      for (let index = 0; index < shardCount; index++) {
+        const angle = (index / shardCount) * Math.PI * 2;
+        const shard = new THREE.Mesh(shardGeometry, shardMaterial);
+        shard.position.set(Math.cos(angle) * 1.75, Math.sin(angle * 2.3) * 0.3, Math.sin(angle) * 1.75);
+        shard.scale.setScalar(0.7 + (index % 3) * 0.25);
+        orbit.add(shard);
+      }
+
+      // 最终 boss（熔烬领主）专属：背后双层炽热浮环 + 头冠熔焰冠羽
+      if (isFinal) {
+        const haloGeometry = new THREE.TorusGeometry(1.35, 0.06, 8, 40);
+        const haloMaterial = new THREE.MeshBasicMaterial({ color: def.accent, transparent: true, opacity: 0.75 });
+        const haloBack = new THREE.Mesh(haloGeometry, haloMaterial);
+        haloBack.position.set(0, 2.5, -0.7);
+        haloBack.rotation.y = 0.4;
+        boss.add(haloBack);
+        const haloGeometry2 = new THREE.TorusGeometry(1.0, 0.05, 8, 36);
+        const haloFront = new THREE.Mesh(haloGeometry2, haloMaterial);
+        haloFront.position.set(0, 3.2, -0.55);
+        haloFront.rotation.y = -0.35;
+        boss.add(haloFront);
+        const crestGeometry = new THREE.ConeGeometry(0.09, 0.5, 4);
+        for (const cx of [-0.3, -0.1, 0.1, 0.3]) {
+          const crest = new THREE.Mesh(crestGeometry, coreMaterial);
+          crest.position.set(cx, 0.5 + Math.abs(cx) * -0.3, 0);
+          crest.position.y = 0.44;
+          headGroup.add(crest);
+        }
+        this.disposables.push(haloGeometry, haloMaterial, haloGeometry2);
       }
 
       this.disposables.push(
-        bodyGeometry, bodyMaterial, headGeometry, headMaterial, armGeometry, armMaterial,
-        spikeGeometry, spikeMaterial, eyeGeometry, eyeMaterial, hornGeometry, hornMaterial,
-        crackGeometry, crackMaterial, backSpikeGeometry,
+        armorMaterial, plateMaterial, coreMaterial, eyeMaterial,
+        skirtGeometry, chestGeometry, coreGeometry, ribGeometry,
+        pauldronGeometry, shoulderSpikeGeometry,
+        crownGeometry, jawGeometry, toothGeometry, eyeGeometry, hornGeometry, finGeometry,
+        upperArmGeometry, fistGeometry, clawGeometry,
+        legGeometry, footGeometry, shardGeometry, shardMaterial,
       );
       this.templates.set(bossType, boss);
     }
@@ -2035,22 +2279,55 @@ export class GraveTrials implements GameModule {
     }
   }
 
-  private updateMemberBob(member: PartyMember, index: number): void {
+  /** 角色动画：走路时四肢反相摆动 + 身体前倾 + 轻微摇摆，站立时呼吸起伏。 */
+  private updateMemberAnim(member: PartyMember, dt: number): void {
     if (!member.alive || !member.unlocked) {
       member.mesh.position.y = 0;
       return;
     }
-    const bob = this.moving ? Math.abs(Math.sin(this.time * 7 + index * 1.7)) * 0.1 : 0;
-    member.mesh.position.y = bob;
+    const dx = member.mesh.position.x - member.lastX;
+    const dz = member.mesh.position.z - member.lastZ;
+    const speed = Math.hypot(dx, dz) / Math.max(dt, 0.001);
+    member.lastX = member.mesh.position.x;
+    member.lastZ = member.mesh.position.z;
+    const moving = speed > 0.5;
+
+    // 跟随者面向实际移动方向（激活角色由 moveMember 设定朝向）
+    if (moving && this.active && member !== this.active) {
+      member.mesh.rotation.y = Math.atan2(dx, dz);
+    }
+
+    member.walkPhase += dt * (moving ? 10.5 : 2.2);
+    const settle = (pivot: THREE.Object3D, target: number): void => {
+      pivot.rotation.x += (target - pivot.rotation.x) * Math.min(1, dt * 10);
+    };
+    if (moving) {
+      const swing = Math.sin(member.walkPhase);
+      member.armLeft.rotation.x = swing * 0.6;
+      member.armRight.rotation.x = -swing * 0.6;
+      member.legLeft.rotation.x = -swing * 0.65;
+      member.legRight.rotation.x = swing * 0.65;
+      member.mesh.position.y = Math.abs(Math.sin(member.walkPhase)) * 0.09;
+      member.torso.rotation.x = 0.08;
+      member.mesh.rotation.z = Math.sin(member.walkPhase * 0.5) * 0.03;
+    } else {
+      settle(member.armLeft, Math.sin(member.walkPhase) * 0.05);
+      settle(member.armRight, -Math.sin(member.walkPhase) * 0.05);
+      settle(member.legLeft, 0);
+      settle(member.legRight, 0);
+      member.mesh.position.y = Math.sin(member.walkPhase) * 0.02 + 0.02;
+      member.torso.rotation.x += (0 - member.torso.rotation.x) * Math.min(1, dt * 6);
+      member.mesh.rotation.z += (0 - member.mesh.rotation.z) * Math.min(1, dt * 6);
+    }
   }
 
   private updateParty(dt: number): void {
-    for (const [index, member] of this.members.entries()) {
+    for (const member of this.members) {
       if (!member.unlocked || !member.alive) continue;
       member.cooldown = Math.max(0, member.cooldown - dt);
       member.skillCooldown = Math.max(0, member.skillCooldown - dt);
       member.shield = Math.max(0, member.shield - dt);
-      this.updateMemberBob(member, index);
+      this.updateMemberAnim(member, dt);
 
       if (this.active && member !== this.active) {
         this.tmp.copy(this.active.mesh.position).add(member.followOffset);
@@ -2082,6 +2359,7 @@ export class GraveTrials implements GameModule {
 
       enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
       enemy.tauntTimer = Math.max(0, enemy.tauntTimer - dt);
+      this.updateEnemyAnim(enemy, dt);
       if (enemy.hitFlash > 0) {
         enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
         const baseScale = ENEMIES[enemy.type].scale;
@@ -2144,12 +2422,49 @@ export class GraveTrials implements GameModule {
       } else if (enemy.attackTimer <= 0) {
         this.damageMember(target, enemy.atk);
         enemy.attackTimer = enemy.cooldown;
+        // 首领近战砸地：双臂高举砸下（动画由 slamTimer 驱动）+ 地面冲击环 + 屏幕震动
+        if (enemy.isBoss) {
+          enemy.slamTimer = 0.5;
+          this.addEffect(target.mesh.position, ENEMIES[enemy.type].accent, 1.3);
+          this.spawnFlash(this.effectGeometry, ENEMIES[enemy.type].accent, target.mesh.position, {
+            base: 0.9,
+            growth: 2.6,
+            life: 0.4,
+            offsetY: 0.4,
+            opacity: 0.55,
+          });
+          this.spawnSparks(target.mesh.position, 0xffb27a, 10, 4);
+          this.shake = 0.32;
+        }
       }
 
       if (enemy.isBoss && !this.bossSummoned && enemy.hp <= enemy.maxHp * 0.5) {
         this.bossSummoned = true;
-        this.spawnEnemy('wisp', new THREE.Vector3(enemy.mesh.position.x - 2, 0, enemy.mesh.position.z + 1), null);
-        this.spawnEnemy('wisp', new THREE.Vector3(enemy.mesh.position.x + 2, 0, enemy.mesh.position.z + 1), null);
+        // 召唤仪式：紫色法阵扩散 + 火花 + 震屏，随后两只藤蔓偶从法阵两侧爬出
+        const ritualAccent = ENEMIES[enemy.type].accent;
+        this.spawnFlash(this.effectGeometry, 0xb18fe8, enemy.mesh.position, {
+          base: 1.0,
+          growth: 4.2,
+          life: 0.8,
+          offsetY: 0.35,
+          opacity: 0.6,
+        });
+        this.spawnFlash(this.effectGeometry, ritualAccent, enemy.mesh.position, {
+          base: 0.7,
+          growth: 2.8,
+          life: 0.6,
+          offsetY: 0.3,
+          opacity: 0.8,
+        });
+        this.spawnSparks(enemy.mesh.position, 0xb18fe8, 16, 5.5);
+        this.shake = 0.4;
+        enemy.slamTimer = 0.8;
+        const leftSpawn = new THREE.Vector3(enemy.mesh.position.x - 2, 0, enemy.mesh.position.z + 1);
+        const rightSpawn = new THREE.Vector3(enemy.mesh.position.x + 2, 0, enemy.mesh.position.z + 1);
+        this.spawnEnemy('wisp', leftSpawn, null);
+        this.spawnEnemy('wisp', rightSpawn, null);
+        this.addEffect(leftSpawn, 0xb18fe8, 0.8);
+        this.addEffect(rightSpawn, 0xb18fe8, 0.8);
         this.setStatus(`${ENEMIES[enemy.type].name}开始召唤藤蔓偶`, 2);
       }
     }
@@ -2604,6 +2919,18 @@ export class GraveTrials implements GameModule {
       barGroup,
       barFill,
       barFillMaterial,
+      parts: {
+        body: mesh.getObjectByName('body'),
+        armL: mesh.getObjectByName('armL'),
+        armR: mesh.getObjectByName('armR'),
+        legL: mesh.getObjectByName('legL'),
+        legR: mesh.getObjectByName('legR'),
+        orbit: mesh.getObjectByName('orbit'),
+      },
+      walkPhase: Math.random() * Math.PI * 2,
+      lastX: position.x,
+      lastZ: position.z,
+      slamTimer: 0,
     };
     this.enemies.push(enemy);
     if (enemy.isBoss) {
@@ -2611,6 +2938,53 @@ export class GraveTrials implements GameModule {
       this.bossWrap.hidden = false;
     }
     if (nest) nest.enemiesAlive += 1;
+  }
+
+  /** 怪物动画：走路四肢摆动，悬浮体摇摆，boss 待机呼吸 + 环绕碎石旋转。 */
+  private updateEnemyAnim(enemy: Enemy, dt: number): void {
+    const dx = enemy.mesh.position.x - enemy.lastX;
+    const dz = enemy.mesh.position.z - enemy.lastZ;
+    const speed = Math.hypot(dx, dz) / Math.max(dt, 0.001);
+    enemy.lastX = enemy.mesh.position.x;
+    enemy.lastZ = enemy.mesh.position.z;
+    const moving = speed > 0.25;
+    enemy.walkPhase += dt * (moving ? 8.5 : 2);
+    const { body, armL, armR, legL, legR, orbit } = enemy.parts;
+
+    if (legL && legR) {
+      const swing = moving ? Math.sin(enemy.walkPhase) * 0.55 : 0;
+      legL.rotation.x += (swing - legL.rotation.x) * Math.min(1, dt * 10);
+      legR.rotation.x += (-swing - legR.rotation.x) * Math.min(1, dt * 10);
+    }
+    if (armL && armR) {
+      const swing = moving ? Math.sin(enemy.walkPhase) * 0.4 : Math.sin(enemy.walkPhase) * 0.12;
+      armL.rotation.x += (swing - armL.rotation.x) * Math.min(1, dt * 8);
+      armR.rotation.x += (-swing - armR.rotation.x) * Math.min(1, dt * 8);
+    }
+    if (body) {
+      // 待机呼吸：整体躯干轻微起伏；悬浮体（幽火/鬼影）摇摆
+      const breathe = 1 + Math.sin(enemy.walkPhase) * (moving ? 0.03 : 0.045);
+      body.scale.y = breathe;
+      if (enemy.type === 'wisp' || enemy.type === 'wraith') {
+        body.rotation.z = Math.sin(enemy.walkPhase * 0.7) * 0.08;
+      }
+    }
+    if (orbit) {
+      orbit.rotation.y += dt * 1.6;
+      orbit.rotation.x = Math.sin(this.time * 0.8) * 0.18;
+    }
+    // boss 走路沉重感：慢频上下起伏 + 落步摇摆；砸地时双臂高举砸下
+    if (enemy.isBoss) {
+      enemy.mesh.position.y = moving
+        ? Math.abs(Math.sin(enemy.walkPhase * 0.6)) * 0.12
+        : Math.sin(enemy.walkPhase * 0.5) * 0.03;
+      enemy.mesh.rotation.z = moving ? Math.sin(enemy.walkPhase * 0.6) * 0.035 : 0;
+      enemy.slamTimer = Math.max(0, enemy.slamTimer - dt);
+      const slamT = enemy.slamTimer;
+      const slamSwing = slamT > 0 ? (slamT > 0.3 ? -1.9 : -1.9 + ((0.3 - slamT) / 0.3) * 2.4) : 0;
+      if (armL) armL.rotation.x = slamSwing;
+      if (armR) armR.rotation.x = slamSwing;
+    }
   }
 
   private moveEnemyToward(enemy: Enemy, target: THREE.Vector3, dt: number, speedScale = 1): void {
@@ -2710,7 +3084,26 @@ export class GraveTrials implements GameModule {
     this.gateOpen = true;
     if (this.gateBarrier) this.gateBarrier.visible = false;
     const zone = ZONES[this.runZone] ?? ZONES[0];
-    this.spawnEnemy(zone.boss, new THREE.Vector3(0, 0, -37.5), null);
+    const bossPosition = new THREE.Vector3(0, 0, -37.5);
+    this.spawnEnemy(zone.boss, bossPosition, null);
+    // 出场演出：地面上三重冲击环扩散 + 火花四射 + 屏幕震动
+    const accent = ENEMIES[zone.boss].accent;
+    this.spawnFlash(this.effectGeometry, accent, bossPosition, {
+      base: 1.2,
+      growth: 5.5,
+      life: 0.7,
+      offsetY: 0.5,
+      opacity: 0.5,
+    });
+    this.spawnFlash(this.effectGeometry, 0xffe08a, bossPosition, {
+      base: 0.6,
+      growth: 3.6,
+      life: 0.5,
+      offsetY: 0.45,
+      opacity: 0.7,
+    });
+    this.spawnSparks(bossPosition, accent, 20, 6.5);
+    this.shake = 0.55;
     this.setStatus(`区域首领出现：${ENEMIES[zone.boss].name}`, 3);
   }
 
