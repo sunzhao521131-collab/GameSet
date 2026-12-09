@@ -166,28 +166,35 @@ export interface WeaponDef {
   /** 命中减速时长（秒），0 表示不减速 */
   readonly slow: number;
   readonly color: number;
+  /** 弹体拉长倍数：越大越像针，1 左右是圆弹 */
+  readonly stretch: number;
 }
 
 export const WEAPONS: Record<WeaponKind, WeaponDef> = {
   gun: {
     kind: 'gun', name: '矿枪', ammo: Infinity, fireRate: 6, damage: 10, speed: 36,
-    radius: 0.14, pellets: 1, spread: 0.026, pierce: 0, life: 1.6, explode: 0, slow: 0, color: 0x7ff2ff,
+    radius: 0.14, pellets: 1, spread: 0.026, pierce: 0, life: 1.6, explode: 0, slow: 0,
+    color: 0x2fd6f0, stretch: 2.6,
   },
   shotgun: {
-    kind: 'shotgun', name: '燧发霰弹', ammo: 8, fireRate: 1.9, damage: 8, speed: 30,
-    radius: 0.12, pellets: 8, spread: 0.17, pierce: 0, life: 0.55, explode: 0, slow: 0, color: 0xffd76a,
+    kind: 'shotgun', name: '燧发霰弹', ammo: 26, fireRate: 1.9, damage: 8, speed: 30,
+    radius: 0.12, pellets: 8, spread: 0.17, pierce: 0, life: 0.55, explode: 0, slow: 0,
+    color: 0xffb020, stretch: 1.5,
   },
   nail: {
-    kind: 'nail', name: '穿岩钉', ammo: 10, fireRate: 3.4, damage: 25, speed: 44,
-    radius: 0.12, pellets: 1, spread: 0.008, pierce: 3, life: 1.4, explode: 0, slow: 0, color: 0xb9c2d0,
+    kind: 'nail', name: '穿岩钉', ammo: 26, fireRate: 3.4, damage: 25, speed: 44,
+    radius: 0.12, pellets: 1, spread: 0.008, pierce: 3, life: 1.4, explode: 0, slow: 0,
+    color: 0x9fb4d8, stretch: 4.4,
   },
   grenade: {
-    kind: 'grenade', name: '蜂蜜榴弹', ammo: 6, fireRate: 1.2, damage: 40, speed: 18,
-    radius: 0.3, pellets: 1, spread: 0, pierce: 0, life: 1.4, explode: 2.2, slow: 1.8, color: 0xffa04a,
+    kind: 'grenade', name: '蜂蜜榴弹', ammo: 14, fireRate: 1.2, damage: 40, speed: 18,
+    radius: 0.3, pellets: 1, spread: 0, pierce: 0, life: 1.4, explode: 2.2, slow: 1.8,
+    color: 0xff8a1a, stretch: 1.1,
   },
   frost: {
-    kind: 'frost', name: '冻结射线', ammo: 60, fireRate: 12, damage: 6, speed: 46,
-    radius: 0.1, pellets: 1, spread: 0.02, pierce: 1, life: 0.5, explode: 0, slow: 1.2, color: 0x9fe8ff,
+    kind: 'frost', name: '冻结射线', ammo: 150, fireRate: 12, damage: 6, speed: 46,
+    radius: 0.1, pellets: 1, spread: 0.02, pierce: 1, life: 0.5, explode: 0, slow: 1.2,
+    color: 0x66d8ff, stretch: 3.6,
   },
 };
 

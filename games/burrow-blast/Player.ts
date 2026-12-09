@@ -28,6 +28,8 @@ export interface ShotSpec {
   readonly pierce: number;
   readonly explode: number;
   readonly slow: number;
+  readonly color: number;
+  readonly stretch: number;
 }
 
 export interface PlayerHooks {
@@ -84,6 +86,7 @@ export class Player {
   private readonly drill: THREE.Mesh;
   private readonly gun: THREE.Mesh;
   private readonly muzzle: THREE.Mesh;
+  private readonly muzzleMaterial: THREE.MeshBasicMaterial;
   private muzzleTimer = 0;
   private readonly lamp: THREE.Sprite;
   private readonly lampMaterial: THREE.SpriteMaterial;
@@ -137,10 +140,8 @@ export class Player {
     this.gun = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.13, 0.13), steel);
     this.gun.position.set(0.42, -0.14, 0.2);
 
-    this.muzzle = new THREE.Mesh(
-      new THREE.ConeGeometry(0.16, 0.42, 5),
-      new THREE.MeshBasicMaterial({ color: 0xffe6a8, toneMapped: false }),
-    );
+    this.muzzleMaterial = new THREE.MeshBasicMaterial({ color: 0xffe6a8, toneMapped: false });
+    this.muzzle = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 5), this.muzzleMaterial);
     this.muzzle.position.set(0.78, -0.14, 0.2);
     this.muzzle.rotation.z = -Math.PI / 2;
     this.muzzle.visible = false;
@@ -223,6 +224,7 @@ export class Player {
     this.refillMul = 1;
     this.weapon = 'gun';
     this.ammo = Number.POSITIVE_INFINITY;
+    this.muzzleMaterial.color.setHex(WEAPONS.gun.color);
     this.aimX = 1;
     this.aimY = 0;
     this.group.position.set(x, y, 0.9);
@@ -253,6 +255,7 @@ export class Player {
   }
 
   equip(kind: WeaponKind): void {
+    this.muzzleMaterial.color.setHex(WEAPONS[kind].color);
     this.weapon = kind;
     this.ammo = WEAPONS[kind].ammo;
   }
@@ -346,6 +349,8 @@ export class Player {
           pierce: def.pierce,
           explode: def.explode,
           slow: def.slow,
+          color: def.color,
+          stretch: def.stretch,
         });
       }
       this.hooks.sfx.play('shoot');
@@ -358,6 +363,7 @@ export class Player {
         if (this.ammo <= 0) {
           this.weapon = 'gun';
           this.ammo = Number.POSITIVE_INFINITY;
+          this.muzzleMaterial.color.setHex(WEAPONS.gun.color);
         }
       }
     }

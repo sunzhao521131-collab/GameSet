@@ -170,7 +170,8 @@ export class BurrowBlast implements GameModule {
       fire: (spec) =>
         this.bullets.spawn(
           spec.x, spec.y, spec.dx, spec.dy, spec.speed, spec.damage, true,
-          spec.radius, spec.life, spec.pierce, spec.explode, spec.slow,
+          spec.radius, spec.life, spec.pierce, spec.explode, spec.slow, false,
+          spec.color, spec.stretch,
         ),
       drillEnemies: (x, y, radius, amount) => this.drillEnemies(x, y, radius, amount),
     });
@@ -226,6 +227,21 @@ export class BurrowBlast implements GameModule {
           },
           boss: () => this.startBoss(),
           crates: () => this.crates.map((crate) => ({ x: Math.round(crate.x), y: Math.round(crate.y), hp: crate.hp })),
+          shot: (kind: string, dx = 1, dy = 0, speed = 5) => {
+            // 调试：直接打一发，用来看弹体颜色和形状
+            const def = WEAPONS[kind as WeaponKind];
+            if (!def) return null;
+            this.bullets.spawn(
+              this.player.x + dx * 1.4, this.player.y + dy * 1.4, dx, dy,
+              speed, def.damage, true, def.radius, 3.5,
+              def.pierce, def.explode, def.slow, false, def.color, def.stretch,
+            );
+            return kind;
+          },
+          weapon: (kind: string) => {
+            this.player.equip(kind as WeaponKind);
+            return { weapon: this.player.weapon, ammo: this.player.ammo };
+          },
           enemies: () => this.enemies.map((enemy) => enemy.debug()),
           probe: () => {
             // 找出场景里尺寸异常的网格，排查「巨大粉色椭圆」这类问题
