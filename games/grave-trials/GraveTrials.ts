@@ -251,6 +251,10 @@ export class GraveTrials implements GameModule {
   private puffMask: HTMLCanvasElement | null = null;
   private readonly tmp = new THREE.Vector3();
   private readonly effectGeometry = new THREE.SphereGeometry(1, 12, 8);
+  /** 地面魔法阵：扁平圆环。 */
+  private readonly ringGeometry = new THREE.TorusGeometry(1, 0.07, 6, 28);
+  /** 贴地光晕：径向渐变平面。 */
+  private readonly glowPlaneGeometry = new THREE.PlaneGeometry(2, 2);
   /** 斩击痕 / 光束：细长条。 */
   private readonly slashGeometry = new THREE.BoxGeometry(1, 0.06, 0.16);
   /** 冰晶碎片：小锥体。 */
@@ -864,30 +868,87 @@ export class GraveTrials implements GameModule {
   }
 
   private addLamp(x: number, z: number, accent: number): void {
-    const postGeometry = new THREE.CylinderGeometry(0.07, 0.1, 2.1, 6);
-    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 0.85 });
+    const postGeometry = new THREE.CylinderGeometry(0.06, 0.11, 2.0, 6);
+    const postMaterial = new THREE.MeshStandardMaterial({ color: 0x6a4d32, roughness: 0.8 });
     const post = new THREE.Mesh(postGeometry, postMaterial);
-    post.position.set(x, 1.05, z);
+    post.position.set(x, 1.0, z);
     post.castShadow = true;
     this.zoneGroup.add(post);
 
-    const capGeometry = new THREE.ConeGeometry(0.26, 0.3, 6);
-    const capMaterial = new THREE.MeshStandardMaterial({ color: 0x35291d, roughness: 0.8 });
-    const cap = new THREE.Mesh(capGeometry, capMaterial);
-    cap.position.set(x, 2.2, z);
-    this.zoneGroup.add(cap);
+    // 顶端弧形托爪 + 悬浮发光水晶：俯视看是一颗亮魔法灯，不再是黑棍
+    const clawGeometry = new THREE.TorusGeometry(0.16, 0.035, 5, 10, Math.PI * 1.4);
+    const clawMaterial = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.7, metalness: 0.25 });
+    const claw = new THREE.Mesh(clawGeometry, clawMaterial);
+    claw.position.set(x, 2.08, z);
+    claw.rotation.x = Math.PI / 2;
+    claw.rotation.z = Math.PI * 0.3;
+    this.zoneGroup.add(claw);
 
-    const bulbGeometry = new THREE.SphereGeometry(0.14, 8, 6);
-    const bulbMaterial = new THREE.MeshStandardMaterial({
+    const crystalGeometry = new THREE.OctahedronGeometry(0.22, 0);
+    const crystalMaterial = new THREE.MeshStandardMaterial({
       color: accent,
-      emissive: 0xffdf9e,
-      emissiveIntensity: 1.6,
-      roughness: 0.3,
+      emissive: accent,
+      emissiveIntensity: 2.8,
+      roughness: 0.2,
     });
-    const bulb = new THREE.Mesh(bulbGeometry, bulbMaterial);
-    bulb.position.set(x, 1.95, z);
-    this.zoneGroup.add(bulb);
-    this.zoneDisposables.push(postGeometry, postMaterial, capGeometry, capMaterial, bulbGeometry, bulbMaterial);
+    const crystal = new THREE.Mesh(crystalGeometry, crystalMaterial);
+    crystal.position.set(x, 2.36, z);
+    crystal.rotation.y = 0.6;
+    this.zoneGroup.add(crystal);
+
+    // 水晶光晕（Sprite 永远面向相机，俯视也可见）+ 地面光池
+    const glowMaterial = new THREE.SpriteMaterial({
+      map: this.getGlowTexture(),
+      color: accent,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const glow = new THREE.Sprite(glowMaterial);
+    glow.scale.setScalar(2.0);
+    glow.position.set(x, 2.36, z);
+    this.zoneGroup.add(glow);
+
+    const poolMaterial = new THREE.MeshBasicMaterial({
+      map: this.getGlowTexture(),
+      color: accent,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), poolMaterial);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(x, 0.04, z);
+    pool.renderOrder = 2;
+    this.zoneGroup.add(pool);
+
+    this.zoneDisposables.push(
+      postGeometry, postMaterial, clawGeometry, clawMaterial, crystalGeometry, crystalMaterial,
+      glowMaterial, pool.geometry, poolMaterial,
+    );
+  }
+
+  /** 径向光晕贴图：灯泡/特效光斑共用，懒加载缓存。 */
+  private glowTexture: THREE.CanvasTexture | null = null;
+  private getGlowTexture(): THREE.CanvasTexture {
+    if (this.glowTexture) return this.glowTexture;
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const gradient = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+      gradient.addColorStop(0, 'rgba(255,255,255,1)');
+      gradient.addColorStop(0.35, 'rgba(255,255,255,0.5)');
+      gradient.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    this.glowTexture = new THREE.CanvasTexture(canvas);
+    this.glowTexture.colorSpace = THREE.SRGBColorSpace;
+    return this.glowTexture;
   }
 
   private addBush(x: number, z: number): void {
@@ -1784,92 +1845,157 @@ export class GraveTrials implements GameModule {
     );
 
     const thrower = new THREE.Group();
-    // 粗壮躯干 + 双腿
-    const throwerBodyGeometry = new THREE.BoxGeometry(0.72, 0.9, 0.46);
+    // 骸骨法师：锥形破旧长袍 + 骷髅头 + 兜帽，替代旧方块机器人造型
+    const throwerBodyGeometry = new THREE.CylinderGeometry(0.3, 0.6, 1.1, 9);
     const throwerBodyMaterial = new THREE.MeshStandardMaterial({
       color: ENEMIES.thrower.color,
       emissive: ENEMIES.thrower.accent,
-      emissiveIntensity: 0.2,
-      roughness: 0.8,
+      emissiveIntensity: 0.15,
+      roughness: 0.85,
     });
     const throwerBody = new THREE.Mesh(throwerBodyGeometry, throwerBodyMaterial);
-    throwerBody.position.y = 0.8;
+    throwerBody.position.y = 0.68;
     throwerBody.castShadow = true;
     throwerBody.name = 'body';
     thrower.add(throwerBody);
 
-    // 双腿：髋部枢轴，走路摆动
-    const throwerLegGeometry = new THREE.BoxGeometry(0.17, 0.42, 0.17);
+    // 破烂下摆：一圈倒挂小锥
+    const throwerHemGeometry = new THREE.ConeGeometry(0.14, 0.34, 5);
+    for (const [dx, dz] of [
+      [-0.3, 0.12],
+      [0.28, 0.18],
+      [0, -0.34],
+      [0.12, 0.32],
+      [-0.18, -0.28],
+    ] as const) {
+      const hem = new THREE.Mesh(throwerHemGeometry, throwerBodyMaterial);
+      hem.position.set(dx, 0.12, dz);
+      hem.rotation.x = Math.PI;
+      thrower.add(hem);
+    }
+
+    // 长袍下的小脚（走路时在袍底摆动）
+    const throwerLegGeometry = new THREE.ConeGeometry(0.09, 0.26, 5);
     const throwerLegPivotLeft = new THREE.Group();
-    throwerLegPivotLeft.position.set(-0.19, 0.42, 0);
+    throwerLegPivotLeft.position.set(-0.17, 0.3, 0);
     throwerLegPivotLeft.name = 'legL';
     const throwerLegLeft = new THREE.Mesh(throwerLegGeometry, throwerBodyMaterial);
-    throwerLegLeft.position.y = -0.21;
+    throwerLegLeft.rotation.x = Math.PI;
+    throwerLegLeft.position.y = -0.1;
     throwerLegPivotLeft.add(throwerLegLeft);
     thrower.add(throwerLegPivotLeft);
     const throwerLegPivotRight = new THREE.Group();
-    throwerLegPivotRight.position.set(0.19, 0.42, 0);
+    throwerLegPivotRight.position.set(0.17, 0.3, 0);
     throwerLegPivotRight.name = 'legR';
-    const throwerLegRight = new THREE.Mesh(throwerLegGeometry, throwerBodyMaterial);
-    throwerLegRight.position.y = -0.21;
+    const throwerLegRight = throwerLegLeft.clone();
     throwerLegPivotRight.add(throwerLegRight);
     thrower.add(throwerLegPivotRight);
 
-    // 骷髅头 + 空洞眼窝 + 下颌
+    // 骷髅头 + 发光紫瞳眼窝 + 下颌
     const skullGeometry = new THREE.SphereGeometry(0.28, 10, 8);
     const skullMaterial = new THREE.MeshStandardMaterial({ color: 0xf1ead6, roughness: 0.7 });
     const skull = new THREE.Mesh(skullGeometry, skullMaterial);
-    skull.position.y = 1.5;
+    skull.position.y = 1.48;
+    skull.rotation.x = 0.12;
     skull.castShadow = true;
     thrower.add(skull);
-    const socketGeometry = new THREE.SphereGeometry(0.065, 6, 4);
-    const socketMaterial = new THREE.MeshBasicMaterial({ color: 0x1c1620 });
+    const socketGeometry = new THREE.SphereGeometry(0.07, 6, 4);
+    const socketMaterial = new THREE.MeshBasicMaterial({ color: 0xc37bff });
     const socketLeft = new THREE.Mesh(socketGeometry, socketMaterial);
     socketLeft.position.set(-0.11, 1.55, 0.23);
     thrower.add(socketLeft);
     const socketRight = socketLeft.clone();
     socketRight.position.x = 0.11;
     thrower.add(socketRight);
-    const jawGeometry = new THREE.BoxGeometry(0.3, 0.1, 0.2);
+    const jawGeometry = new THREE.BoxGeometry(0.28, 0.09, 0.2);
     const jaw = new THREE.Mesh(jawGeometry, skullMaterial);
-    jaw.position.set(0, 1.3, 0.08);
+    jaw.position.set(0, 1.28, 0.08);
     thrower.add(jaw);
 
-    // 左臂前举；右手枢轴托着待掷的头骨弹丸，投掷时手臂后仰前甩
-    const throwerArmGeometry = new THREE.BoxGeometry(0.14, 0.52, 0.14);
-    const throwerArmLeft = new THREE.Mesh(throwerArmGeometry, throwerBodyMaterial);
-    throwerArmLeft.position.set(-0.5, 0.92, 0.14);
-    throwerArmLeft.rotation.z = 0.45;
+    // 歪斜的破兜帽
+    const hoodGeometry = new THREE.ConeGeometry(0.36, 0.5, 8);
+    const hoodMaterial = new THREE.MeshStandardMaterial({ color: 0x4a3d55, roughness: 0.85 });
+    const hood = new THREE.Mesh(hoodGeometry, hoodMaterial);
+    hood.position.set(0.03, 1.78, -0.04);
+    hood.rotation.z = 0.16;
+    thrower.add(hood);
+
+    // 骨节手臂（圆柱+关节球）；右手枢轴托着发光头骨弹丸，投掷时后仰前甩
+    const throwerArmGeometry = new THREE.CylinderGeometry(0.07, 0.1, 0.5, 6);
+    const throwerJointGeometry = new THREE.SphereGeometry(0.09, 6, 5);
+    const throwerArmLeft = new THREE.Group();
+    throwerArmLeft.position.set(-0.44, 1.02, 0.12);
+    const armLeftMesh = new THREE.Mesh(throwerArmGeometry, throwerBodyMaterial);
+    armLeftMesh.rotation.z = 0.5;
+    armLeftMesh.position.set(-0.12, -0.1, 0);
+    throwerArmLeft.add(armLeftMesh);
+    const jointLeft = new THREE.Mesh(throwerJointGeometry, skullMaterial);
+    jointLeft.position.set(-0.22, -0.18, 0);
+    throwerArmLeft.add(jointLeft);
     thrower.add(throwerArmLeft);
     const throwerArmPivotRight = new THREE.Group();
-    throwerArmPivotRight.position.set(0.5, 1.06, 0.05);
+    throwerArmPivotRight.position.set(0.44, 1.06, 0.05);
     throwerArmPivotRight.name = 'armR';
-    const throwerArmRight = new THREE.Mesh(throwerArmGeometry, throwerBodyMaterial);
-    throwerArmRight.position.set(0.06, -0.28, 0.05);
-    throwerArmRight.rotation.z = -0.7;
-    throwerArmPivotRight.add(throwerArmRight);
+    const armRightMesh = new THREE.Mesh(throwerArmGeometry, throwerBodyMaterial);
+    armRightMesh.rotation.z = -0.7;
+    armRightMesh.position.set(0.16, -0.2, 0.04);
+    throwerArmPivotRight.add(armRightMesh);
+    const jointRight = new THREE.Mesh(throwerJointGeometry, skullMaterial);
+    jointRight.position.set(0.3, -0.32, 0.08);
+    throwerArmPivotRight.add(jointRight);
     thrower.add(throwerArmPivotRight);
-    const orbGeometry = new THREE.SphereGeometry(0.14, 8, 6);
-    const orbMaterial = new THREE.MeshBasicMaterial({ color: 0xc37bff, transparent: true, opacity: 0.85 });
+    const orbGeometry = new THREE.SphereGeometry(0.15, 8, 6);
+    const orbMaterial = new THREE.MeshStandardMaterial({
+      color: 0xc37bff,
+      emissive: 0xc37bff,
+      emissiveIntensity: 1.1,
+      transparent: true,
+      opacity: 0.9,
+    });
     const orb = new THREE.Mesh(orbGeometry, orbMaterial);
-    orb.position.set(0.14, -0.05, 0.16);
+    orb.position.set(0.34, -0.5, 0.18);
     throwerArmPivotRight.add(orb);
+    const orbGlowMaterial = new THREE.SpriteMaterial({
+      map: this.getGlowTexture(),
+      color: 0xc37bff,
+      transparent: true,
+      opacity: 0.6,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const orbGlow = new THREE.Sprite(orbGlowMaterial);
+    orbGlow.scale.setScalar(0.7);
+    orbGlow.position.copy(orb.position);
+    throwerArmPivotRight.add(orbGlow);
 
-    // 肩部骨刺
+    // 肩部骨刺 + 胸前符文光点
     const shoulderGeometry = new THREE.ConeGeometry(0.11, 0.3, 5);
     const shoulderMaterial = new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.75 });
     const shoulderLeft = new THREE.Mesh(shoulderGeometry, shoulderMaterial);
-    shoulderLeft.position.set(-0.42, 1.3, 0);
+    shoulderLeft.position.set(-0.34, 1.26, 0);
     shoulderLeft.rotation.z = -0.3;
     thrower.add(shoulderLeft);
     const shoulderRight = shoulderLeft.clone();
-    shoulderRight.position.x = 0.42;
+    shoulderRight.position.x = 0.34;
     shoulderRight.rotation.z = 0.3;
     thrower.add(shoulderRight);
+    const runeMaterial = new THREE.MeshBasicMaterial({ color: 0xc37bff });
+    const runeGeometry = new THREE.SphereGeometry(0.045, 6, 4);
+    for (const [rx, ry] of [
+      [-0.12, 0.86],
+      [0.1, 0.68],
+      [0, 1.02],
+    ] as const) {
+      const rune = new THREE.Mesh(runeGeometry, runeMaterial);
+      rune.position.set(rx, ry, 0.42);
+      thrower.add(rune);
+    }
     this.disposables.push(
-      throwerBodyGeometry, throwerBodyMaterial, throwerLegGeometry, skullGeometry, skullMaterial,
-      socketGeometry, socketMaterial, jawGeometry, throwerArmGeometry, orbGeometry, orbMaterial,
-      shoulderGeometry, shoulderMaterial,
+      throwerBodyGeometry, throwerBodyMaterial, throwerHemGeometry, throwerLegGeometry,
+      skullGeometry, skullMaterial, socketGeometry, socketMaterial, jawGeometry,
+      hoodGeometry, hoodMaterial, throwerArmGeometry, throwerJointGeometry,
+      orbGeometry, orbMaterial, orbGlowMaterial, shoulderGeometry, shoulderMaterial,
+      runeGeometry, runeMaterial,
     );
 
     const bossTypes = ['boss1', 'boss2', 'boss3', 'boss4', 'boss5'] as const;
@@ -3196,6 +3322,16 @@ export class GraveTrials implements GameModule {
     this.scene.add(flash);
     this.effects.push({ mesh: flash, material, life: 0.3, maxLife: 0.3, base: 0.25 * scale, growth: 1.6 * scale, spin: 1.5 });
 
+    // 贴地冲击环：命中反馈更清晰
+    this.spawnFlash(this.ringGeometry, color, position, {
+      base: 0.22 * scale,
+      growth: 0.8 * scale,
+      life: 0.3,
+      offsetY: 0.08,
+      rotationX: -Math.PI / 2,
+      opacity: 0.6,
+    });
+
     this.spawnSparks(position, color, Math.round(9 * scale), 3.8 * scale);
   }
 
@@ -3219,12 +3355,18 @@ export class GraveTrials implements GameModule {
       scaleX?: number;
       scaleY?: number;
       scaleZ?: number;
+      map?: THREE.Texture;
+      additive?: boolean;
     } = {},
   ): void {
     const material = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
       opacity: options.opacity ?? 0.9,
+      map: options.map,
+      ...(options.additive
+        ? { blending: THREE.AdditiveBlending, depthWrite: false }
+        : {}),
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.copy(position);
@@ -3268,12 +3410,36 @@ export class GraveTrials implements GameModule {
     }
   }
 
+  /** 地面魔法阵：扩散圆环 + 贴地光晕，技能起手式。 */
+  private spawnMagicCircle(position: THREE.Vector3, color: number, radius = 1.7): void {
+    this.spawnFlash(this.ringGeometry, color, position, {
+      base: radius * 0.35,
+      growth: radius,
+      life: 0.55,
+      offsetY: 0.07,
+      rotationX: -Math.PI / 2,
+      spin: 2.6,
+      opacity: 0.85,
+    });
+    this.spawnFlash(this.glowPlaneGeometry, color, position, {
+      map: this.getGlowTexture(),
+      additive: true,
+      base: radius * 0.85,
+      growth: radius * 0.5,
+      life: 0.55,
+      offsetY: 0.05,
+      rotationX: -Math.PI / 2,
+      opacity: 0.55,
+    });
+  }
+
   /** 技能专属视觉：每个角色一眼能区分。 */
   private spawnSkillVisual(member: PartyMember): void {
     const position = member.mesh.position;
     switch (member.def.skill) {
       case 'shield': {
-        // 守灯人：半透明护罩从脚下罩起
+        // 守灯人：魔法阵 + 半透明护罩从脚下罩起 + 上升符文
+        this.spawnMagicCircle(position, 0x8ff0d0, 1.8);
         this.spawnFlash(this.effectGeometry, 0x8ff0d0, position, {
           base: 1.4,
           growth: 0.9,
@@ -3281,15 +3447,42 @@ export class GraveTrials implements GameModule {
           offsetY: 0.85,
           opacity: 0.55,
         });
-        this.spawnSparks(position, 0x8ff0d0, 8, 2.4);
+        for (let index = 0; index < 5; index++) {
+          this.tmp.copy(position);
+          this.tmp.x += Math.cos(index * 1.9) * 0.8;
+          this.tmp.z += Math.sin(index * 1.9) * 0.8;
+          this.spawnFlash(this.shardGeometry, 0xbdf5df, this.tmp, {
+            base: 0.7,
+            life: 0.6,
+            offsetY: 0.3,
+            vy: 2.0,
+            rotationZ: Math.random() * 0.6 - 0.3,
+            opacity: 0.9,
+          });
+        }
+        this.spawnSparks(position, 0x8ff0d0, 10, 2.6);
         return;
       }
       case 'volley': {
-        // 棘弓手：金色贯穿箭 + 命中处三道划痕
+        // 棘弓手：金色起手阵 + 拉弓金光，箭矢本身带贯穿特效
+        this.spawnMagicCircle(position, 0xe8b955, 1.2);
+        for (let index = 0; index < 3; index++) {
+          this.spawnFlash(this.slashGeometry, 0xffd98a, position, {
+            base: 1.1,
+            growth: 0.5,
+            life: 0.22 + index * 0.05,
+            offsetY: 0.8 + index * 0.25,
+            rotationY: Math.random() * Math.PI,
+            rotationZ: 0.3 + Math.random() * 0.5,
+            opacity: 0.95,
+          });
+        }
+        this.spawnSparks(position, 0xffd98a, 8, 2.6);
         return;
       }
       case 'meteor': {
-        // 灰烬术士：天降火球 + 落点大爆
+        // 灰烬术士：预警法阵 + 拖尾火球天降 + 落点大爆 + 震屏
+        this.spawnMagicCircle(position, 0xff9a4d, 2.1);
         this.spawnFlash(this.effectGeometry, 0xff9a4d, position, {
           base: 1.4,
           growth: -0.6,
@@ -3298,15 +3491,33 @@ export class GraveTrials implements GameModule {
           vy: -24,
           opacity: 1,
         });
+        for (let index = 1; index <= 3; index++) {
+          this.spawnFlash(this.effectGeometry, 0xffb56b, position, {
+            base: 0.55 - index * 0.1,
+            life: 0.32,
+            offsetY: 7.5 + index * 1.3,
+            vy: -24,
+            opacity: 0.7,
+          });
+        }
+        this.spawnFlash(this.effectGeometry, 0xffd27a, position, {
+          base: 0.6,
+          growth: 2.2,
+          life: 0.5,
+          offsetY: 0.6,
+          opacity: 0.95,
+        });
         this.addEffect(position, 0x9a7be8, 1.7);
-        this.spawnSparks(position, 0xff9a4d, 14, 5);
+        this.spawnSparks(position, 0xff9a4d, 18, 5.5);
+        this.shake = Math.max(this.shake, 0.22);
         return;
       }
       case 'heal': {
-        // 苔语医师：翠绿治疗光球从队友身上升起
-        for (let index = 0; index < 6; index++) {
-          const angle = Math.random() * Math.PI * 2;
-          const radius = 0.5 + Math.random() * 1.6;
+        // 苔语医师：生命法阵 + 翠绿治疗光球螺旋升起
+        this.spawnMagicCircle(position, 0x8fd8a8, 1.9);
+        for (let index = 0; index < 10; index++) {
+          const angle = (index / 10) * Math.PI * 2;
+          const radius = 0.5 + (index % 3) * 0.55;
           const target = this.members.find((other) => other.unlocked && other.alive) ?? member;
           this.tmp.copy(target.mesh.position);
           this.tmp.x += Math.cos(angle) * radius;
@@ -3314,7 +3525,7 @@ export class GraveTrials implements GameModule {
           this.spawnFlash(this.effectGeometry, 0x9be8b4, this.tmp, {
             base: 0.22,
             growth: 0.1,
-            life: 0.7,
+            life: 0.75,
             offsetY: 0.3,
             vy: 2.4,
             opacity: 0.85,
@@ -3324,9 +3535,10 @@ export class GraveTrials implements GameModule {
         return;
       }
       case 'frost': {
-        // 霜铃祭司：冰晶碎片四散
-        for (let index = 0; index < 7; index++) {
-          const angle = (index / 7) * Math.PI * 2 + Math.random() * 0.3;
+        // 霜铃祭司：冰霜法阵 + 冰晶碎片四散 + 地面冰锥
+        this.spawnMagicCircle(position, 0x8fe0ff, 2.0);
+        for (let index = 0; index < 10; index++) {
+          const angle = (index / 10) * Math.PI * 2 + Math.random() * 0.3;
           this.tmp.copy(position);
           this.tmp.x += Math.cos(angle) * 0.9;
           this.tmp.z += Math.sin(angle) * 0.9;
@@ -3340,21 +3552,34 @@ export class GraveTrials implements GameModule {
             opacity: 0.95,
           });
         }
+        for (let index = 0; index < 6; index++) {
+          const angle = (index / 6) * Math.PI * 2;
+          this.tmp.copy(position);
+          this.tmp.x += Math.cos(angle) * 1.5;
+          this.tmp.z += Math.sin(angle) * 1.5;
+          this.spawnFlash(this.shardGeometry, 0xa9dcf5, this.tmp, {
+            base: 1.3,
+            life: 0.45,
+            offsetY: 0.28,
+            opacity: 0.8,
+          });
+        }
         this.addEffect(position, 0x8fe0ff, 1.2);
         return;
       }
       case 'shadow': {
-        // 影刃：目标身上的紫黑斩痕
+        // 影刃：暗影法阵 + 目标身上紫黑多道斩痕 + 震屏微颤
         const target = this.findNearestEnemy(position, 4);
-        if (target) {
-          this.spawnSlash(target.mesh.position, 0xd9b8ff, 4, 1.5);
-          this.spawnSparks(target.mesh.position, 0x8a5fd0, 8, 3.2);
-        }
-        this.addEffect(target?.mesh.position ?? position, 0xb18fe8, 1.1);
+        const center = target?.mesh.position ?? position;
+        this.spawnMagicCircle(center, 0xb18fe8, 1.6);
+        this.spawnSlash(center, 0xd9b8ff, 5, 1.6);
+        this.spawnSparks(center, 0x8a5fd0, 12, 3.4);
+        this.addEffect(center, 0xb18fe8, 1.1);
+        this.shake = Math.max(this.shake, 0.12);
         return;
       }
       case 'snipe': {
-        // 星轨猎人：一道细长星光束直连目标
+        // 星轨猎人：起手星光阵 + 双层星光束贯穿 + 命中星爆
         const target = this.findNearestEnemy(position, 13);
         if (target) {
           const dx = target.mesh.position.x - position.x;
@@ -3365,27 +3590,55 @@ export class GraveTrials implements GameModule {
           this.spawnFlash(this.slashGeometry, 0xbcd4ff, this.tmp, {
             base: 1,
             scaleX: length,
-            scaleY: 1.4,
-            scaleZ: 1.4,
+            scaleY: 2.6,
+            scaleZ: 2.6,
             life: 0.4,
             offsetY: 0.9,
             rotationY: -Math.atan2(dz, dx),
+            opacity: 1,
+          });
+          this.spawnFlash(this.slashGeometry, 0xffffff, this.tmp, {
+            base: 1,
+            scaleX: length,
+            scaleY: 1.2,
+            scaleZ: 1.2,
+            life: 0.4,
+            offsetY: 0.9,
+            rotationY: -Math.atan2(dz, dx),
+            opacity: 0.9,
+            additive: true,
+          });
+          this.spawnFlash(this.effectGeometry, 0xddeaff, target.mesh.position, {
+            base: 0.7,
+            growth: 1.6,
+            life: 0.45,
+            offsetY: 0.8,
             opacity: 0.95,
           });
-          this.spawnSparks(target.mesh.position, 0xbcd4ff, 10, 3.6);
+          this.spawnSparks(target.mesh.position, 0xbcd4ff, 16, 4.2);
         }
+        this.spawnMagicCircle(position, 0xbcd4ff, 1.0);
         return;
       }
       case 'taunt': {
-        // 铁誓卫士：一圈红色战吼冲击从小队扩散
+        // 铁誓卫士：血怒法阵 + 大冲击波 + 震屏
+        this.spawnMagicCircle(position, 0xff8a5c, 2.3);
         this.spawnFlash(this.effectGeometry, 0xff8a5c, position, {
           base: 0.8,
-          growth: 2.6,
-          life: 0.45,
+          growth: 3.4,
+          life: 0.5,
           offsetY: 0.7,
-          opacity: 0.45,
+          opacity: 0.5,
         });
-        this.spawnSparks(position, 0xffb27a, 10, 3.6);
+        this.spawnFlash(this.ringGeometry, 0xffb27a, position, {
+          base: 0.6,
+          growth: 2.8,
+          life: 0.45,
+          offsetY: 0.75,
+          opacity: 0.7,
+        });
+        this.spawnSparks(position, 0xffb27a, 14, 3.8);
+        this.shake = Math.max(this.shake, 0.18);
         return;
       }
     }
