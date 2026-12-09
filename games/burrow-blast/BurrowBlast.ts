@@ -335,6 +335,49 @@ export class BurrowBlast implements GameModule {
             return { weapon: this.player.weapon, ammo: this.player.ammo };
           },
           enemies: () => this.enemies.map((enemy) => enemy.debug()),
+          floating: () => {
+            // 从边界做连通填充，没被填充到的实心格 = 真正悬在空中的孤岛
+            const W = this.cave.width;
+            const H = this.cave.height;
+            const solid = (x: number, y: number) => this.cave.solidAt(x + 0.5, y + 0.5);
+            const seen = new Uint8Array(W * H);
+            const stack: number[] = [];
+            const push = (x: number, y: number) => {
+              if (x < 0 || y < 0 || x >= W || y >= H) return;
+              const i = y * W + x;
+              if (seen[i] || !solid(x, y)) return;
+              seen[i] = 1;
+              stack.push(i);
+            };
+            for (let x = 0; x < W; x += 1) {
+              push(x, 0);
+              push(x, H - 1);
+            }
+            for (let y = 0; y < H; y += 1) {
+              push(0, y);
+              push(W - 1, y);
+            }
+            while (stack.length) {
+              const i = stack.pop() as number;
+              const x = i % W;
+              const y = (i / W) | 0;
+              push(x + 1, y);
+              push(x - 1, y);
+              push(x, y + 1);
+              push(x, y - 1);
+            }
+            let count = 0;
+            const samples: string[] = [];
+            for (let y = 1; y < H - 1; y += 1) {
+              for (let x = 1; x < W - 1; x += 1) {
+                if (seen[y * W + x]) continue;
+                if (!solid(x, y)) continue;
+                count += 1;
+                if (samples.length < 6) samples.push(`${x},${y}`);
+              }
+            }
+            return { count, samples };
+          },
           probe: () => {
             // 找出场景里尺寸异常的网格，排查「巨大粉色椭圆」这类问题
             const out: { name: string; sx: number; sy: number; sz: number; z: number }[] = [];
