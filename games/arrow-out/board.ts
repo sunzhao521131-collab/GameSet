@@ -237,7 +237,9 @@ function growBody(
     cy = Math.floor(picked.cell / cols);
     if (random() < 0.12) break;
   }
-  return cells;
+  // 生成时是从头往尾长的，返回前倒过来：约定「头部在最后」，
+  // 画箭头、飘分、拖影都按这个约定取 cells[length - 1]
+  return cells.reverse();
 }
 
 /** 挡住这支箭头的格子（没有则返回 -1）：整支箭头沿 dir 的通道里第一个别人的格子 */

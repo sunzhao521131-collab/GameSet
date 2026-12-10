@@ -12,6 +12,16 @@ const BOARD_FILL = '#161f3a';
 const BOARD_EDGE = 'rgba(255, 255, 255, 0.07)';
 const PAGE_TOP = '#0b1020';
 const PAGE_BOTTOM = '#0a0f1e';
+/** 深色描边，用来把相邻箭头分开 */
+const OUTLINE = 'rgba(7, 11, 24, 0.85)';
+/** 杆宽占一格的比例：细杆才显得头大、方向清楚 */
+const SHAFT_RATIO = 0.15;
+/** 箭头三角：尖端伸出 0.52 格，底边落在 0.06 格处，底边宽 0.6 格 */
+const HEAD_TIP = 0.52;
+const HEAD_BACK = 0.06;
+const HEAD_HALF = 0.3;
+/** 悬停高亮时三角形外扩的量（格） */
+const HEAD_GROW = 0.045;
 const FONT_STACK = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
 
 export interface Layout {
@@ -251,6 +261,9 @@ export class BoardRenderer {
       y: layout.y + (Math.floor(cellIndex / board.cols) + 0.5) * cell + offsetY,
     }));
 
+    const shaft = cell * SHAFT_RATIO;
+    const head = points[points.length - 1];
+
     c2d.save();
     c2d.globalAlpha = alpha;
     c2d.lineJoin = 'round';
@@ -258,52 +271,69 @@ export class BoardRenderer {
 
     // 外圈柔光：不真的用 shadowBlur，代价太高，叠一层半透明的粗线就够
     c2d.strokeStyle = color;
-    c2d.globalAlpha = alpha * 0.18;
-    c2d.lineWidth = cell * 0.34;
+    c2d.globalAlpha = alpha * 0.16;
+    c2d.lineWidth = shaft * 2.1;
     strokePath(c2d, points);
     c2d.globalAlpha = alpha;
 
     if (hovered) {
-      c2d.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-      c2d.lineWidth = cell * 0.38;
+      c2d.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      c2d.lineWidth = shaft * 2.3;
       strokePath(c2d, points);
+      c2d.lineWidth = Math.max(1.5, cell * 0.05);
+      this.drawHead(c2d, head, piece.dir, cell, HEAD_GROW, null, true);
     }
     if (piece.blocked) {
       c2d.strokeStyle = BLOCKED_HALO;
-      c2d.lineWidth = cell * 0.36;
+      c2d.lineWidth = shaft * 2.2;
       strokePath(c2d, points);
     }
 
-    c2d.strokeStyle = color;
-    c2d.lineWidth = cell * 0.24;
+    // 深色描边：叠在一起的两支箭头之间留一道沟，边界才看得清
+    c2d.strokeStyle = OUTLINE;
+    c2d.lineWidth = shaft + cell * 0.05;
     strokePath(c2d, points);
-    this.drawHead(c2d, points[points.length - 1], piece.dir, cell, color);
+    c2d.fillStyle = OUTLINE;
+    this.drawHead(c2d, head, piece.dir, cell, cell * 0.028, OUTLINE, false);
+
+    // 本体：细杆 + 大三角箭头，这才是「箭头」该有的样子
+    c2d.strokeStyle = color;
+    c2d.lineWidth = shaft;
+    strokePath(c2d, points);
+    c2d.fillStyle = color;
+    this.drawHead(c2d, head, piece.dir, cell, 0, color, false);
 
     c2d.restore();
   }
 
+  /**
+   * 画三角箭头。`grow` 是把三角形整体向外撑开的距离（画描边或高亮时用），
+   * 正数撑大，0 就是本体；`fill` 传 null 表示不改填充色。
+   */
   private drawHead(
     c2d: CanvasRenderingContext2D,
     point: { x: number; y: number },
     dir: number,
     cell: number,
-    color: string,
+    grow: number,
+    fill: string | null,
+    glowTip: boolean,
   ): void {
     const [dx, dy] = DIR_VECTORS[dir];
     const px = -dy;
     const py = dx;
-    const tip = cell * 0.46;
-    const back = cell * 0.1;
-    const half = cell * 0.29;
-    c2d.save();
-    c2d.fillStyle = color;
+    const tip = cell * HEAD_TIP + grow;
+    const back = cell * HEAD_BACK - grow;
+    const half = cell * HEAD_HALF + grow;
     c2d.beginPath();
     c2d.moveTo(point.x + dx * tip, point.y + dy * tip);
-    c2d.lineTo(point.x - dx * back + px * half, point.y - dy * back + py * half);
-    c2d.quadraticCurveTo(point.x - dx * back * 1.6, point.y - dy * back * 1.6, point.x - dx * back - px * half, point.y - dy * back - py * half);
+    c2d.lineTo(point.x + dx * back + px * half, point.y + dy * back + py * half);
+    c2d.lineTo(point.x + dx * back - px * half, point.y + dy * back - py * half);
     c2d.closePath();
-    c2d.fill();
-    c2d.restore();
+    if (fill) c2d.fillStyle = fill;
+    if (!glowTip) c2d.fill();
+    // 高亮时只勾边，不要整块白三角
+    if (glowTip) c2d.stroke();
   }
 
   /** 滑出中的箭头：本体 + 三层残影，越拖越淡 */
