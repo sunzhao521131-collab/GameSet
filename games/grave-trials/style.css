@@ -167,6 +167,22 @@
   color: #ffe0a8;
 }
 
+/* 静音开关：比技能键小一档，靠底对齐，不抢主操作的位置 */
+.gt-mute {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  align-self: flex-end;
+  font-size: 19px;
+  line-height: 1;
+  color: #c8f5d8;
+}
+
+.gt-mute-off {
+  border-color: rgba(155, 231, 184, 0.22);
+  color: rgba(232, 246, 236, 0.32);
+}
+
 .gt-stick {
   position: absolute;
   left: max(24px, env(safe-area-inset-left));

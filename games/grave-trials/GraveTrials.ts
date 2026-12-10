@@ -22,6 +22,7 @@ import {
   type Progress,
   type ZoneDef,
 } from './Rules';
+import { Sfx, type SfxName } from './Sfx';
 
 /** 地图视觉尺寸（地面绘制范围），可行走区域由 WALKABLE 矩形组合定义。 */
 const MAP_HALF = 44;
@@ -240,6 +241,9 @@ export class GraveTrials implements GameModule {
   private readonly controlsRoot = el('div', 'gt-controls');
   private readonly skillButton = el('button', 'gt-btn', '技能');
   private readonly switchButton = el('button', 'gt-btn gt-btn-alt', '切换');
+  private readonly muteButton = el('button', 'gt-btn gt-mute', '♪');
+  /** 音效：成品音频由 Earshot 生成，运行时不依赖工具链 */
+  private readonly sfx = new Sfx(() => this.syncMuteButton());
   private readonly stickRoot = el('div', 'gt-stick');
   private readonly stickBase = el('div', 'gt-stick-base');
   private readonly stickKnob = el('div', 'gt-stick-knob');
@@ -380,6 +384,9 @@ export class GraveTrials implements GameModule {
     this.resetParty();
     // 队伍归位后再重置迷雾，保证初始照亮圈套在出生点上
     this.resetFog();
+    // 音效只能在用户点「开始」之后启动：先预加载，再开环境音
+    this.sfx.warm();
+    this.sfx.startAmbient();
     this.bossWrap.hidden = true;
     this.setControlsVisible(true);
     this.markCell();
@@ -445,17 +452,21 @@ export class GraveTrials implements GameModule {
 
   onPause(): void {
     this.setControlsVisible(false);
+    this.sfx.pauseAmbient();
   }
 
   onResume(): void {
+    this.sfx.resumeAmbient();
     if (!this.ended) this.setControlsVisible(true);
   }
 
   onEnd(): void {
     this.setControlsVisible(false);
+    this.sfx.pauseAmbient();
   }
 
   dispose(): void {
+    this.sfx.dispose();
     this.offResize();
     this.hudRoot.remove();
     this.controlsRoot.remove();
@@ -494,9 +505,12 @@ export class GraveTrials implements GameModule {
   private buildControls(): void {
     this.skillButton.type = 'button';
     this.switchButton.type = 'button';
+    this.muteButton.type = 'button';
     this.skillButton.addEventListener('click', () => this.useSkill());
     this.switchButton.addEventListener('click', () => this.switchToNext());
-    this.controlsRoot.append(this.skillButton, this.switchButton);
+    this.muteButton.addEventListener('click', () => this.sfx.toggleMuted());
+    this.syncMuteButton();
+    this.controlsRoot.append(this.skillButton, this.switchButton, this.muteButton);
 
     // 虚拟摇杆：触屏设备左下角，控制移动
     this.stickBase.append(this.stickKnob);
@@ -547,6 +561,20 @@ export class GraveTrials implements GameModule {
   private setControlsVisible(visible: boolean): void {
     this.controlsRoot.hidden = !visible;
     this.stickRoot.hidden = !visible || !this.coarsePointer;
+  }
+
+  /** 静音按钮：开/关只改样式，文案供给读屏 */
+  private syncMuteButton(): void {
+    const muted = this.sfx.isMuted;
+    this.muteButton.classList.toggle('gt-mute-off', muted);
+    this.muteButton.setAttribute('aria-label', muted ? '开启音效' : '关闭音效');
+  }
+
+  /** 离玩家越远的技能声越小，避免远处巢穴的混战盖过眼前的战斗 */
+  private playAt(name: SfxName, position: THREE.Vector3, volume = 1): void {
+    const origin = this.active?.mesh.position ?? START;
+    const falloff = Math.max(0.28, 1 - position.distanceTo(origin) / 30);
+    this.sfx.play(name, volume * falloff);
   }
 
   private buildZone(zoneIndex: number): void {
@@ -1150,6 +1178,7 @@ export class GraveTrials implements GameModule {
           if (node.kind === 'wood') this.progress.resources.wood += 1;
           else this.progress.resources.stone += 1;
           this.gainXp(2);
+          this.playAt(node.kind === 'wood' ? 'gatherWood' : 'gatherStone', node.group.position, 0.6);
           const label = node.kind === 'wood' ? '木头' : '石块';
           const count = node.kind === 'wood' ? this.progress.resources.wood : this.progress.resources.stone;
           this.setStatus(`采集 ${label} +1（共 ${count}）`, 1.2);
@@ -2997,8 +3026,12 @@ export class GraveTrials implements GameModule {
       const distance = direction.length();
       if (distance < 0.65) {
         this.spawnImpact(projectile.mesh.position, projectile.color, 1);
-        if (target.kind === 'enemy') this.damageEnemy(target, projectile.damage);
-        else this.damageMember(target, projectile.damage);
+        if (target.kind === 'enemy') {
+          this.playAt('arrowHit', projectile.mesh.position, 0.45);
+          this.damageEnemy(target, projectile.damage);
+        } else {
+          this.damageMember(target, projectile.damage);
+        }
         projectile.mesh.removeFromParent();
         this.projectiles.splice(index, 1);
         continue;
@@ -3082,6 +3115,7 @@ export class GraveTrials implements GameModule {
     const damage = member.def.atk + member.gearAtk + (this.progress.level - 1) * 2;
     if (member.def.range > 3) {
       // 远程：角色配色的弹丸 + 出手时枪口闪光，每个职业飞行物颜色/大小不同
+      this.sfx.play('shot', 0.4);
       this.spawnProjectile(
         member.mesh.position,
         target,
@@ -3099,6 +3133,8 @@ export class GraveTrials implements GameModule {
       });
     } else {
       // 近战：角色配色的斩击痕 + 火花，一眼能看出是谁在打
+      this.sfx.play('swing', 0.3);
+      this.playAt('hit', target.mesh.position, 0.5);
       this.spawnSlash(target.mesh.position, member.def.color, 2, 1.1);
       this.spawnSparks(target.mesh.position, member.def.color, 4, 2.8);
       this.damageEnemy(target, damage);
@@ -3122,6 +3158,7 @@ export class GraveTrials implements GameModule {
 
     // 每个角色先播自己的专属技能视觉
     this.spawnSkillVisual(member);
+    this.sfx.play('skill', 0.5);
 
     switch (member.def.skill) {
       case 'shield': {
@@ -3503,6 +3540,7 @@ export class GraveTrials implements GameModule {
     const defenseReduction = Math.min(0.35, (member.def.def + member.gearDef + this.progress.level - 1) * 0.015);
     const actual = Math.max(1, Math.round(damage * (1 - shieldReduction - defenseReduction)));
     member.hp -= actual;
+    this.sfx.play('hurt', 0.85);
     this.spawnSparks(member.mesh.position, 0xff8a70, 3, 2.2);
     this.shake = Math.max(this.shake, 0.25);
 
@@ -3516,6 +3554,7 @@ export class GraveTrials implements GameModule {
   private clearNest(nest: Nest): void {
     nest.cleared = true;
     nest.crystal.visible = false;
+    this.playAt('nest', nest.position, 0.8);
     this.clearedNests += 1;
     this.setStatus(`巢穴已净化 ${this.clearedNests}/${this.nests.length}`, 2.4);
     if (this.clearedNests === this.nests.length) this.openGate();
@@ -3527,6 +3566,8 @@ export class GraveTrials implements GameModule {
     const zone = ZONES[this.runZone] ?? ZONES[0];
     const bossPosition = new THREE.Vector3(0, 0, -37.5);
     this.spawnEnemy(zone.boss, bossPosition, null);
+    // 首领登场是全局事件：不按距离衰减，远处也要听见这声咆哮
+    this.sfx.play('bossRoar', 0.95);
     // 出场演出：地面上三重冲击环扩散 + 火花四射 + 屏幕震动
     const accent = ENEMIES[zone.boss].accent;
     this.spawnFlash(this.effectGeometry, accent, bossPosition, {
@@ -3615,6 +3656,7 @@ export class GraveTrials implements GameModule {
         member.maxHp = newMax;
       }
       this.setStatus(`等级提升 Lv.${this.progress.level}`, 2.4);
+      this.sfx.play('levelUp', 0.75);
       if (this.active?.alive) this.addEffect(this.active.mesh.position, 0xffd76a, 1.5);
     }
     saveProgress(this.progress);
@@ -3844,6 +3886,7 @@ export class GraveTrials implements GameModule {
     }
     this.spawnSparks(impact, 0xc2ad8c, 12, 4.8);
     this.spawnSparks(impact, hot, 10, 4.2);
+    this.sfx.play('slam', 0.95);
     this.shake = 0.32;
   }
 
@@ -3881,6 +3924,7 @@ export class GraveTrials implements GameModule {
       opacity: 0.45,
     });
     this.spawnSparks(head, hot, 4, 1.6);
+    this.playAt('enemyCast', enemy.mesh.position, 0.5);
   }
 
   /** 怪物近战命中：爪痕 + 冲击环 + 贴地光池 + 火星 + 皮屑，被打到要有明确反馈。 */
@@ -4191,6 +4235,9 @@ export class GraveTrials implements GameModule {
     if (this.ended) return;
     this.ended = true;
     this.victory = victory;
+    // 收尾音压掉风声，让结算音乐单独说话
+    this.sfx.stopAmbient();
+    this.sfx.play(victory ? 'victory' : 'defeat', 0.9);
     this.setControlsVisible(false);
     this.bossWrap.hidden = true;
     this.score = this.computeScore();

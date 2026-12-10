@@ -1,0 +1,21 @@
+{
+  "format": "ogg,mp3",
+  "sounds": [
+    { "name": "swing", "sound": "swing/blade", "n": 3 },
+    { "name": "hit", "sound": "sword/cut", "n": 3 },
+    { "name": "shot", "sound": "bow/shot", "n": 2 },
+    { "name": "arrow_hit", "sound": "arrow/hit", "n": 2, "dur": 0.4 },
+    { "name": "hurt", "sound": "hit/punch", "n": 2 },
+    { "name": "skill", "sound": "magic/cast" },
+    { "name": "enemy_cast", "sound": "magic/cast", "pitch": "D3", "axes": { "bright": -0.5, "hard": 0.3 }, "n": 2 },
+    { "name": "slam", "sound": "impact/slam" },
+    { "name": "boss_roar", "sound": "lion/roar", "dur": 2.6 },
+    { "name": "nest", "want": "a crystal shattering into a bright magical shimmer" },
+    { "name": "gather_wood", "sound": "hit/wood", "n": 2 },
+    { "name": "gather_stone", "sound": "break/rock", "n": 2 },
+    { "name": "level_up", "sound": "level_up/fanfare" },
+    { "name": "victory", "sound": "win/fanfare" },
+    { "name": "defeat", "sound": "lose/descend" },
+    { "name": "ambient", "sound": "wind/trees", "loop": true }
+  ]
+}

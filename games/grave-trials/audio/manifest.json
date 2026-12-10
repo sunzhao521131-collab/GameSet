@@ -1,0 +1,396 @@
+{
+ "theme": null,
+ "format": "ogg",
+ "formats": [
+  "ogg",
+  "mp3"
+ ],
+ "sounds": [
+  {
+   "name": "swing_1",
+   "file": "swing_1.ogg",
+   "files": [
+    "swing_1.ogg",
+    "swing_1.mp3"
+   ],
+   "sound": "swing/blade",
+   "dur_s": 0.379,
+   "lufs_max": -18.0,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "swing_2",
+   "file": "swing_2.ogg",
+   "files": [
+    "swing_2.ogg",
+    "swing_2.mp3"
+   ],
+   "sound": "swing/blade",
+   "dur_s": 0.356,
+   "lufs_max": -18.3,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "swing_3",
+   "file": "swing_3.ogg",
+   "files": [
+    "swing_3.ogg",
+    "swing_3.mp3"
+   ],
+   "sound": "swing/blade",
+   "dur_s": 0.367,
+   "lufs_max": -18.1,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "hit_1",
+   "file": "hit_1.ogg",
+   "files": [
+    "hit_1.ogg",
+    "hit_1.mp3"
+   ],
+   "sound": "sword/cut",
+   "dur_s": 0.775,
+   "lufs_max": -15.4,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 1,
+    "recording": "recording 1 of 1"
+   }
+  },
+  {
+   "name": "hit_2",
+   "file": "hit_2.ogg",
+   "files": [
+    "hit_2.ogg",
+    "hit_2.mp3"
+   ],
+   "sound": "sword/cut",
+   "dur_s": 0.782,
+   "lufs_max": -15.4,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 1,
+    "recording": "recording 1 of 1"
+   }
+  },
+  {
+   "name": "hit_3",
+   "file": "hit_3.ogg",
+   "files": [
+    "hit_3.ogg",
+    "hit_3.mp3"
+   ],
+   "sound": "sword/cut",
+   "dur_s": 0.78,
+   "lufs_max": -14.7,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 1,
+    "recording": "recording 1 of 1"
+   }
+  },
+  {
+   "name": "shot_1",
+   "file": "shot_1.ogg",
+   "files": [
+    "shot_1.ogg",
+    "shot_1.mp3"
+   ],
+   "sound": "bow/shot",
+   "dur_s": 0.29,
+   "lufs_max": -17.1,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 1,
+    "recording": "recording 1 of 1"
+   }
+  },
+  {
+   "name": "shot_2",
+   "file": "shot_2.ogg",
+   "files": [
+    "shot_2.ogg",
+    "shot_2.mp3"
+   ],
+   "sound": "bow/shot",
+   "dur_s": 0.29,
+   "lufs_max": -16.8,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 1,
+    "recording": "recording 1 of 1"
+   }
+  },
+  {
+   "name": "arrow_hit_1",
+   "file": "arrow_hit_1.ogg",
+   "files": [
+    "arrow_hit_1.ogg",
+    "arrow_hit_1.mp3"
+   ],
+   "sound": "arrow/hit",
+   "dur_s": 1.227,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 3,
+    "of": 5,
+    "recording": "recording 3 of 5"
+   }
+  },
+  {
+   "name": "arrow_hit_2",
+   "file": "arrow_hit_2.ogg",
+   "files": [
+    "arrow_hit_2.ogg",
+    "arrow_hit_2.mp3"
+   ],
+   "sound": "arrow/hit",
+   "dur_s": 0.638,
+   "lufs_max": -18.0,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 5,
+    "of": 5,
+    "recording": "recording 5 of 5"
+   }
+  },
+  {
+   "name": "hurt_1",
+   "file": "hurt_1.ogg",
+   "files": [
+    "hurt_1.ogg",
+    "hurt_1.mp3"
+   ],
+   "sound": "hit/punch",
+   "dur_s": 0.314,
+   "lufs_max": -20.2,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "hurt_2",
+   "file": "hurt_2.ogg",
+   "files": [
+    "hurt_2.ogg",
+    "hurt_2.mp3"
+   ],
+   "sound": "hit/punch",
+   "dur_s": 0.348,
+   "lufs_max": -20.2,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "skill",
+   "file": "skill.ogg",
+   "files": [
+    "skill.ogg",
+    "skill.mp3"
+   ],
+   "sound": "magic/cast",
+   "dur_s": 1.698,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "enemy_cast_1",
+   "file": "enemy_cast_1.ogg",
+   "files": [
+    "enemy_cast_1.ogg",
+    "enemy_cast_1.mp3"
+   ],
+   "sound": "magic/cast",
+   "dur_s": 1.748,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "enemy_cast_2",
+   "file": "enemy_cast_2.ogg",
+   "files": [
+    "enemy_cast_2.ogg",
+    "enemy_cast_2.mp3"
+   ],
+   "sound": "magic/cast",
+   "dur_s": 1.842,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "slam",
+   "file": "slam.ogg",
+   "files": [
+    "slam.ogg",
+    "slam.mp3"
+   ],
+   "sound": "impact/slam",
+   "dur_s": 0.551,
+   "lufs_max": -17.8,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 2,
+    "recording": "recording 1 of 2"
+   }
+  },
+  {
+   "name": "boss_roar",
+   "file": "boss_roar.ogg",
+   "files": [
+    "boss_roar.ogg",
+    "boss_roar.mp3"
+   ],
+   "sound": "lion/roar",
+   "dur_s": 2.665,
+   "lufs_max": -18.0,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 2,
+    "recording": "recording 1 of 2"
+   }
+  },
+  {
+   "name": "nest",
+   "file": "nest.ogg",
+   "files": [
+    "nest.ogg",
+    "nest.mp3"
+   ],
+   "sound": "break/glass",
+   "dur_s": 1.126,
+   "lufs_max": -15.6,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "gather_wood_1",
+   "file": "gather_wood_1.ogg",
+   "files": [
+    "gather_wood_1.ogg",
+    "gather_wood_1.mp3"
+   ],
+   "sound": "hit/wood",
+   "dur_s": 0.282,
+   "lufs_max": -20.2,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "gather_wood_2",
+   "file": "gather_wood_2.ogg",
+   "files": [
+    "gather_wood_2.ogg",
+    "gather_wood_2.mp3"
+   ],
+   "sound": "hit/wood",
+   "dur_s": 0.277,
+   "lufs_max": -20.3,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "gather_stone_1",
+   "file": "gather_stone_1.ogg",
+   "files": [
+    "gather_stone_1.ogg",
+    "gather_stone_1.mp3"
+   ],
+   "sound": "break/rock",
+   "dur_s": 0.987,
+   "lufs_max": -19.5,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "gather_stone_2",
+   "file": "gather_stone_2.ogg",
+   "files": [
+    "gather_stone_2.ogg",
+    "gather_stone_2.mp3"
+   ],
+   "sound": "break/rock",
+   "dur_s": 0.851,
+   "lufs_max": -19.7,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "level_up",
+   "file": "level_up.ogg",
+   "files": [
+    "level_up.ogg",
+    "level_up.mp3"
+   ],
+   "sound": "level_up/fanfare",
+   "dur_s": 2.599,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "G5"
+  },
+  {
+   "name": "victory",
+   "file": "victory.ogg",
+   "files": [
+    "victory.ogg",
+    "victory.mp3"
+   ],
+   "sound": "win/fanfare",
+   "dur_s": 2.902,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "C5"
+  },
+  {
+   "name": "defeat",
+   "file": "defeat.ogg",
+   "files": [
+    "defeat.ogg",
+    "defeat.mp3"
+   ],
+   "sound": "lose/descend",
+   "dur_s": 3.358,
+   "lufs_max": -14.9,
+   "loop": false,
+   "ok": true,
+   "pitch": "C5"
+  },
+  {
+   "name": "ambient",
+   "file": "ambient.ogg",
+   "files": [
+    "ambient.ogg",
+    "ambient.flac"
+   ],
+   "sound": "wind/trees",
+   "dur_s": 20.0,
+   "lufs_max": -30.0,
+   "loop": true,
+   "ok": true
+  }
+ ]
+}
