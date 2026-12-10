@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { el } from '@/dom';
 import type { GameContext, GameModule } from '@/mountGame';
 import {
+  CAMP_ATK_PER_LEVEL,
+  CAMP_DEF_PER_LEVEL,
+  CAMP_HP_PER_LEVEL,
+  CAMP_MAX_LEVEL,
   CHARACTERS,
   ENEMIES,
   EQUIP_SLOTS,
@@ -10,6 +14,7 @@ import {
   ZONES,
   ZONE_BONUS_UNLOCK,
   ZONE_UNLOCKS,
+  campUpgradeCost,
   type CharacterDef,
   type CharacterId,
   type EnemyType,
@@ -31,6 +36,12 @@ const CELL = 4;
 const AGGRO_RADIUS = 8;
 const AGGRO_RADIUS_BOSS = 12;
 const DEAGGRO_RADIUS = 16;
+/** 采集点判定半径：站进这个圈里才会自动采集。 */
+const GATHER_RADIUS = 2.1;
+/** 出一道材料的间隔（秒）。 */
+const GATHER_TIME = 0.65;
+/** 营地篝火的交互半径。 */
+const CAMP_RADIUS = 3.6;
 /** 出手预告时长：冷却最后这段时间抬臂 / 涨杖，纯表现，不参与伤害判定。 */
 const WINDUP_TIME = 0.45;
 const FOG_REVEAL = 11;
@@ -109,9 +120,31 @@ interface PartyMember {
 interface ResourceNode {
   readonly kind: 'wood' | 'stone';
   readonly group: THREE.Group;
+  /** 脚下那圈「可以采」的高亮环，靠近才显示。 */
+  readonly marker: THREE.Mesh;
+  readonly markerMaterial: THREE.MeshBasicMaterial;
+  readonly maxCharges: number;
   charges: number;
   gatherTimer: number;
   respawn: number;
+  /** 采空后缩到多小：留一点残桩，比整堆消失自然。 */
+  readonly depletedScale: number;
+  /** 每次采到东西的弹一下，纯表现。 */
+  hitTimer: number;
+  /** 刷新后从残桩长回原尺寸的计时（秒）。 */
+  growTimer: number;
+  /** 刷新时长（秒） */
+  readonly respawnTime: number;
+  depleted: boolean;
+}
+
+/** 采集时飞向角色的小料块：木头是一小片木片，石块是一颗碎石。 */
+interface Pickup {
+  readonly mesh: THREE.Mesh;
+  readonly from: THREE.Vector3;
+  readonly to: THREE.Vector3;
+  life: number;
+  readonly maxLife: number;
 }
 
 interface Enemy {
@@ -228,6 +261,27 @@ export class GraveTrials implements GameModule {
   private readonly zoneGroup = new THREE.Group();
   private readonly zoneDisposables: { dispose(): void }[] = [];
   private readonly resourceNodes: ResourceNode[] = [];
+  /** 采集时飞向角色的小料块 */
+  private readonly pickups: Pickup[] = [];
+  private readonly pickupGeometries: Record<'wood' | 'stone', THREE.BufferGeometry> = {
+    wood: new THREE.BoxGeometry(0.15, 0.09, 0.24),
+    stone: new THREE.DodecahedronGeometry(0.11, 0),
+  };
+  private readonly pickupMaterials: Record<'wood' | 'stone', THREE.MeshBasicMaterial> = {
+    wood: new THREE.MeshBasicMaterial({ color: 0xd8a469 }),
+    stone: new THREE.MeshBasicMaterial({ color: 0xc9d4da }),
+  };
+  /** 当前站在圈里、正在采的那个点 */
+  private gatherNode: ResourceNode | null = null;
+  /** 营地篝火：出生点的材料消耗入口 */
+  private campfire: THREE.Group | null = null;
+  private campRing: THREE.Mesh | null = null;
+  private campRingMaterial: THREE.MeshBasicMaterial | null = null;
+  private readonly campFlames: THREE.Mesh[] = [];
+  private campLight: THREE.PointLight | null = null;
+  private campNear = false;
+  /** 上一次写进按钮的文案：避免每帧重复排版 */
+  private campLabel = '';
   /** 实际挡路的物体（树、岩石、建筑）：碰撞只看它们，不看不可见的区域边界。 */
   private readonly colliders: { x: number; z: number; r: number }[] = [];
   private readonly effects: Effect[] = [];
@@ -251,6 +305,7 @@ export class GraveTrials implements GameModule {
   private readonly controlsRoot = el('div', 'gt-controls');
   private readonly skillButton = el('button', 'gt-btn', '技能');
   private readonly switchButton = el('button', 'gt-btn gt-btn-alt', '切换');
+  private readonly campButton = el('button', 'gt-btn gt-camp', '营地升级');
   private readonly muteButton = el('button', 'gt-btn gt-mute', '♪');
   /** 音效：成品音频由 Earshot 生成，运行时不依赖工具链 */
   private readonly sfx = new Sfx(() => this.syncMuteButton());
@@ -285,6 +340,8 @@ export class GraveTrials implements GameModule {
   private readonly shardGeometry = new THREE.ConeGeometry(0.16, 0.55, 5);
   private readonly effectMaterials = new Map<number, THREE.MeshBasicMaterial>();
   private readonly sparkGeometry = new THREE.SphereGeometry(0.09, 6, 4);
+  /** 采集点脚下的高亮环（几何共享，材质每个点一份，方便各自淡入淡出）。 */
+  private readonly nodeMarkerGeometry = new THREE.TorusGeometry(1.06, 0.075, 6, 34);
   private readonly sparks: Spark[] = [];
   private readonly barBackgroundMaterial = new THREE.SpriteMaterial({
     color: 0x101418,
@@ -351,6 +408,7 @@ export class GraveTrials implements GameModule {
       this.slashGeometry,
       this.shardGeometry,
       this.sparkGeometry,
+      this.nodeMarkerGeometry,
       this.barBackgroundMaterial,
       this.projectileGeometry,
     );
@@ -417,6 +475,8 @@ export class GraveTrials implements GameModule {
     this.updateParty(dt);
     this.updateEnemies(dt);
     this.updateResources(dt);
+    this.updateCamp(dt);
+    this.updatePickups(dt);
     this.updateProjectiles(dt);
     this.updateEffects(dt);
     this.updateNestVisuals(dt);
@@ -483,6 +543,11 @@ export class GraveTrials implements GameModule {
     this.hudRoot.remove();
     this.controlsRoot.remove();
     this.stickRoot.remove();
+    for (const pickup of this.pickups) pickup.mesh.removeFromParent();
+    this.pickups.length = 0;
+    for (const item of [...Object.values(this.pickupGeometries), ...Object.values(this.pickupMaterials)]) {
+      item.dispose();
+    }
     for (const item of this.zoneDisposables) item.dispose();
     this.zoneDisposables.length = 0;
     for (const item of this.disposables) item.dispose();
@@ -517,12 +582,15 @@ export class GraveTrials implements GameModule {
   private buildControls(): void {
     this.skillButton.type = 'button';
     this.switchButton.type = 'button';
+    this.campButton.type = 'button';
     this.muteButton.type = 'button';
+    this.campButton.hidden = true;
     this.skillButton.addEventListener('click', () => this.useSkill());
     this.switchButton.addEventListener('click', () => this.switchToNext());
+    this.campButton.addEventListener('click', () => this.upgradeCamp());
     this.muteButton.addEventListener('click', () => this.sfx.toggleMuted());
     this.syncMuteButton();
-    this.controlsRoot.append(this.skillButton, this.switchButton, this.muteButton);
+    this.controlsRoot.append(this.campButton, this.skillButton, this.switchButton, this.muteButton);
 
     // 虚拟摇杆：触屏设备左下角，控制移动
     this.stickBase.append(this.stickKnob);
@@ -733,6 +801,7 @@ export class GraveTrials implements GameModule {
 
     this.buildResourceNodes(zone);
     this.buildRefinements(zone, zoneIndex);
+    this.buildCampfire();
     this.buildFogOfWar();
   }
 
@@ -828,6 +897,226 @@ export class GraveTrials implements GameModule {
     ];
     for (const [x, z] of woodSpots) this.addWoodNode(x, z, zone);
     for (const [x, z] of stoneSpots) this.addStoneNode(x, z, zone);
+  }
+
+  /**
+   * 出生点的营地篝火：材料的消耗入口。
+   * 石圈 + 交叉的柴 + 三簇火苗 + 一圈升级光圈，站近才亮按钮。
+   */
+  private buildCampfire(): void {
+    this.campfire = null;
+    this.campRing = null;
+    this.campRingMaterial = null;
+    this.campLight = null;
+    this.campFlames.length = 0;
+    this.campNear = false;
+    this.campLabel = '';
+    this.campButton.hidden = true;
+
+    const group = new THREE.Group();
+    const x = START.x + 3.4;
+    const z = START.z + 0.9;
+    group.position.set(x, 0, z);
+    this.campfire = group;
+
+    // 火塘石圈
+    const stoneGeometry = new THREE.DodecahedronGeometry(0.2, 0);
+    const stoneMaterial = new THREE.MeshStandardMaterial({ color: 0x8d9499, roughness: 0.95, flatShading: true });
+    for (let index = 0; index < 9; index++) {
+      const angle = (index / 9) * Math.PI * 2;
+      const stone = new THREE.Mesh(stoneGeometry, stoneMaterial);
+      stone.position.set(Math.cos(angle) * 0.95, 0.14, Math.sin(angle) * 0.95);
+      stone.rotation.set(index * 0.3, angle, 0.2);
+      stone.scale.setScalar(0.9 + (index % 3) * 0.12);
+      stone.castShadow = true;
+      group.add(stone);
+    }
+    // 交叉的柴
+    const logGeometry = new THREE.CylinderGeometry(0.1, 0.12, 1.1, 6);
+    const logMaterial = new THREE.MeshStandardMaterial({ color: 0x5a3b26, roughness: 0.9 });
+    for (const angle of [0.4, 1.6, 2.9] as const) {
+      const log = new THREE.Mesh(logGeometry, logMaterial);
+      log.position.set(0, 0.2, 0);
+      log.rotation.set(0, angle, Math.PI / 2);
+      log.castShadow = true;
+      group.add(log);
+    }
+    // 三簇火苗：外橙内黄，每帧跳动
+    const flameGeometry = new THREE.ConeGeometry(0.32, 1.0, 7);
+    const flameOuterMaterial = new THREE.MeshBasicMaterial({ color: 0xff6a24, transparent: true, opacity: 0.82 });
+    const flameInnerMaterial = new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.95 });
+    for (const [dx, dz, scale, inner] of [
+      [0, 0, 1, false],
+      [-0.2, 0.14, 0.72, false],
+      [0.18, -0.12, 0.55, true],
+    ] as const) {
+      const flame = new THREE.Mesh(flameGeometry, inner ? flameInnerMaterial : flameOuterMaterial);
+      flame.position.set(dx, 0.5 + scale * 0.2, dz);
+      flame.scale.setScalar(scale);
+      flame.userData.base = scale;
+      group.add(flame);
+      this.campFlames.push(flame);
+    }
+    // 炭床：火焰底下一圈烧红的余烬
+    const coalGeometry = new THREE.SphereGeometry(0.42, 10, 8);
+    const coalMaterial = new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.85 });
+    const coal = new THREE.Mesh(coalGeometry, coalMaterial);
+    coal.position.y = 0.24;
+    coal.scale.set(1, 0.28, 1);
+    group.add(coal);
+    // 火光与地面亮斑
+    const glowMaterial = new THREE.SpriteMaterial({
+      map: this.getGlowTexture(),
+      color: 0xffa968,
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const glow = new THREE.Sprite(glowMaterial);
+    glow.position.y = 0.7;
+    glow.scale.setScalar(3.4);
+    group.add(glow);
+    const light = new THREE.PointLight(0xffb070, 5, 11, 1.6);
+    light.position.set(0, 1.5, 0);
+    group.add(light);
+    this.campLight = light;
+    // 升级光圈：材料够 + 站在旁边才亮
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffcf8a,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.045, 6, 40), ringMaterial);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.06;
+    ring.renderOrder = 2;
+    group.add(ring);
+    this.campRing = ring;
+    this.campRingMaterial = ringMaterial;
+
+    this.colliders.push({ x, z, r: 0.95 });
+    this.zoneGroup.add(group);
+    this.zoneDisposables.push(
+      stoneGeometry,
+      stoneMaterial,
+      logGeometry,
+      logMaterial,
+      flameGeometry,
+      flameOuterMaterial,
+      flameInnerMaterial,
+      coalGeometry,
+      coalMaterial,
+      glowMaterial,
+      ring.geometry,
+      ringMaterial,
+    );
+  }
+
+  /** 营地：火焰跳动、站在旁边才显示升级按钮，材料够就亮起来。 */
+  private updateCamp(dt: number): void {
+    const camp = this.campfire;
+    if (!camp) return;
+    for (let index = 0; index < this.campFlames.length; index++) {
+      const flame = this.campFlames[index];
+      const base = typeof flame.userData.base === 'number' ? flame.userData.base : 1;
+      const flicker = 1 + Math.sin(this.time * (9 + index * 2.3) + index) * 0.16;
+      // 只按基准尺寸缩放，别在上一帧的结果上累乘（累乘会指数放大成一道橙色巨锥）
+      flame.scale.set(base, base * flicker, base);
+      flame.rotation.y += dt * 1.6;
+    }
+    if (this.campLight) this.campLight.intensity = 5 + Math.sin(this.time * 11) * 1.2 + Math.sin(this.time * 23) * 0.6;
+
+    const player = this.active?.mesh.position;
+    if (!player) return;
+    const distance = Math.hypot(camp.position.x - player.x, camp.position.z - player.z);
+    this.campNear = distance < CAMP_RADIUS;
+    const level = this.progress.campLevel;
+    const maxed = level >= CAMP_MAX_LEVEL;
+    const cost = campUpgradeCost(level);
+    const afford = this.progress.resources.wood >= cost.wood && this.progress.resources.stone >= cost.stone;
+
+    const keyHint = this.coarsePointer ? '' : ' · F';
+    const label = maxed
+      ? `营地 Lv.${level}\n已满级`
+      : `营地 Lv.${level}→${level + 1}\n木 ${cost.wood} 石 ${cost.stone}${keyHint}`;
+    // 按钮文案每帧都写会白排版，值没变就跳过
+    if (this.campLabel !== label) {
+      this.campLabel = label;
+      this.campButton.textContent = label;
+    }
+    this.campButton.hidden = !this.campNear || maxed;
+    this.campButton.disabled = !afford;
+
+    if (this.campRingMaterial) {
+      const target = this.campNear && !maxed && afford ? 0.5 + Math.sin(this.time * 4) * 0.18 : 0;
+      this.campRingMaterial.opacity += (target - this.campRingMaterial.opacity) * Math.min(1, dt * 6);
+    }
+    if (this.campRing) this.campRing.scale.setScalar(1 + Math.sin(this.time * 3) * 0.03);
+  }
+
+  /** 花木头和石块升级营地：全队永久加 HP / ATK / DEF，并补上新增的这部分血量。 */
+  private upgradeCamp(): void {
+    if (!this.campNear) return;
+    const level = this.progress.campLevel;
+    if (level >= CAMP_MAX_LEVEL) return;
+    const cost = campUpgradeCost(level);
+    if (this.progress.resources.wood < cost.wood || this.progress.resources.stone < cost.stone) {
+      this.setStatus(`材料不够：需要木头 ${cost.wood}、石块 ${cost.stone}`, 2);
+      return;
+    }
+    this.progress.resources.wood -= cost.wood;
+    this.progress.resources.stone -= cost.stone;
+    this.progress.campLevel = level + 1;
+    this.applyCampBonus();
+    saveProgress(this.progress);
+    this.sfx.play('levelUp', 0.85);
+    if (this.campfire) {
+      const at = this.campfire.position.clone();
+      at.y += 0.6;
+      this.spawnFlash(this.ringGeometry, 0xffcf8a, at, {
+        base: 0.8,
+        growth: 3.4,
+        life: 0.45,
+        offsetY: -0.5,
+        rotationX: -Math.PI / 2,
+        opacity: 0.9,
+        additive: true,
+      });
+      this.spawnSparks(at, 0xffc46a, 14, 4.2);
+    }
+    const nextCost = campUpgradeCost(this.progress.campLevel);
+    this.setStatus(
+      `营地 Lv.${this.progress.campLevel}：全队 +${CAMP_HP_PER_LEVEL} HP / +${CAMP_ATK_PER_LEVEL} 攻 / +${CAMP_DEF_PER_LEVEL} 防` +
+        (this.progress.campLevel >= CAMP_MAX_LEVEL ? '（已满级）' : `，下次要木 ${nextCost.wood} 石 ${nextCost.stone}`),
+      3.2,
+    );
+    this.updateHud();
+  }
+
+  /** 营地加成后的全队上限重算：升级时把新增的这部分血量直接补满。 */
+  private applyCampBonus(): void {
+    for (const member of this.members) {
+      const gear = this.gearStats(member.def.id);
+      const newMax = member.def.hp + gear.hp + (this.progress.level - 1) * 14 + this.campHpBonus();
+      if (newMax > member.maxHp) member.hp += newMax - member.maxHp;
+      member.maxHp = newMax;
+      member.hp = Math.min(member.maxHp, member.hp);
+    }
+  }
+
+  private campHpBonus(): number {
+    return this.progress.campLevel * CAMP_HP_PER_LEVEL;
+  }
+
+  private campAtkBonus(): number {
+    return this.progress.campLevel * CAMP_ATK_PER_LEVEL;
+  }
+
+  private campDefBonus(): number {
+    return this.progress.campLevel * CAMP_DEF_PER_LEVEL;
   }
 
   /** 场景精致化：路灯、灌木、花草、水井、木箱、熔岩裂缝等细节。 */
@@ -1129,9 +1418,36 @@ export class GraveTrials implements GameModule {
     const stump = new THREE.Mesh(stumpGeometry, stumpMaterial);
     stump.position.set(-0.9, 0.18, 0.6);
     group.add(stump);
+    // 可采标记：脚下一圈暖色光环，靠近才亮起来
+    const markerMaterial = new THREE.MeshBasicMaterial({
+      color: 0xe0a868,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const marker = new THREE.Mesh(this.nodeMarkerGeometry, markerMaterial);
+    marker.rotation.x = -Math.PI / 2;
+    marker.position.y = 0.05;
+    marker.scale.setScalar(1.1);
+    marker.renderOrder = 2;
+    group.add(marker);
     this.zoneGroup.add(group);
-    this.zoneDisposables.push(logGeometry, logMaterial, stumpGeometry, stumpMaterial);
-    this.resourceNodes.push({ kind: 'wood', group, charges: 3, gatherTimer: 0, respawn: 0 });
+    this.zoneDisposables.push(logGeometry, logMaterial, stumpGeometry, stumpMaterial, markerMaterial);
+    this.resourceNodes.push({
+      kind: 'wood',
+      group,
+      marker,
+      markerMaterial,
+      maxCharges: 3,
+      charges: 3,
+      gatherTimer: 0,
+      respawn: 0,
+      depletedScale: 0.42,
+      hitTimer: 0,
+      growTimer: 0,
+      respawnTime: 30,
+      depleted: false,
+    });
   }
 
   private addStoneNode(x: number, z: number, zone: ZoneDef): void {
@@ -1158,56 +1474,169 @@ export class GraveTrials implements GameModule {
     rockC.scale.setScalar(0.55);
     rockC.rotation.set(-0.3, 1.2, 0.4);
     group.add(rockC);
+    const markerMaterial = new THREE.MeshBasicMaterial({
+      color: 0x9fc4dc,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const marker = new THREE.Mesh(this.nodeMarkerGeometry, markerMaterial);
+    marker.rotation.x = -Math.PI / 2;
+    marker.position.y = 0.05;
+    marker.scale.setScalar(1.1);
+    marker.renderOrder = 2;
+    group.add(marker);
     this.zoneGroup.add(group);
-    this.zoneDisposables.push(rockGeometry, rockMaterial);
-    this.resourceNodes.push({ kind: 'stone', group, charges: 3, gatherTimer: 0, respawn: 0 });
+    this.zoneDisposables.push(rockGeometry, rockMaterial, markerMaterial);
+    this.resourceNodes.push({
+      kind: 'stone',
+      group,
+      marker,
+      markerMaterial,
+      maxCharges: 3,
+      charges: 3,
+      gatherTimer: 0,
+      respawn: 0,
+      depletedScale: 0.4,
+      hitTimer: 0,
+      growTimer: 0,
+      respawnTime: 30,
+      depleted: false,
+    });
   }
 
+  /**
+   * 采集循环：站定在采集点旁会自动采，一次 0.65 秒出一道材料，
+   * 每道都会崩出碎屑、飞一块材料进角色怀里，采空后留残桩、30 秒长回来。
+   */
   private updateResources(dt: number): void {
     if (!this.active) return;
+    const player = this.active.mesh.position;
     let changed = false;
+    let target: ResourceNode | null = null;
+    let targetDistance = GATHER_RADIUS;
+
     for (const node of this.resourceNodes) {
+      node.hitTimer = Math.max(0, node.hitTimer - dt);
+
+      // 采空后等待刷新
       if (node.respawn > 0) {
-        node.respawn -= dt;
-        if (node.respawn <= 0) {
-          node.charges = 3;
+        node.respawn = Math.max(0, node.respawn - dt);
+        node.markerMaterial.opacity = 0;
+        node.group.rotation.y = 0;
+        if (node.respawn === 0) {
+          node.charges = node.maxCharges;
+          node.depleted = false;
           node.gatherTimer = 0;
+          node.growTimer = 0.5;
           node.group.visible = true;
-          node.group.scale.setScalar(1);
+          this.spawnSparks(node.group.position, node.kind === 'wood' ? 0xd8a469 : 0xc9d4da, 5, 1.8);
         }
         continue;
       }
 
-      const distance = node.group.position.distanceTo(this.active.mesh.position);
-      if (distance < 2.4 && this.moving) {
-        node.gatherTimer += dt;
-        // 采集时轻微抖动反馈
-        node.group.rotation.y = Math.sin(this.time * 18) * 0.03;
-        if (node.gatherTimer >= 0.7) {
-          node.gatherTimer = 0;
-          node.charges -= 1;
-          changed = true;
-          if (node.kind === 'wood') this.progress.resources.wood += 1;
-          else this.progress.resources.stone += 1;
-          this.gainXp(2);
-          this.playAt(node.kind === 'wood' ? 'gatherWood' : 'gatherStone', node.group.position, 0.6);
-          const label = node.kind === 'wood' ? '木头' : '石块';
-          const count = node.kind === 'wood' ? this.progress.resources.wood : this.progress.resources.stone;
-          this.setStatus(`采集 ${label} +1（共 ${count}）`, 1.2);
-          if (node.charges <= 0) {
-            node.respawn = 35;
-            node.group.visible = false;
-            node.group.rotation.y = 0;
-          } else {
-            node.group.scale.setScalar(0.62 + 0.38 * (node.charges / 3));
-          }
-        }
+      // 刚长回来：从残桩尺寸弹回完整尺寸
+      if (node.growTimer > 0) {
+        node.growTimer = Math.max(0, node.growTimer - dt);
+        const grow = 1 - node.growTimer / 0.5;
+        node.group.scale.setScalar(node.depletedScale + (1 - node.depletedScale) * grow);
       } else {
-        node.gatherTimer = 0;
-        node.group.rotation.y = 0;
+        // 采一道就缩一点；刚采到的那一下再弹一下
+        const base = node.depleted ? node.depletedScale : 0.66 + 0.34 * (node.charges / node.maxCharges);
+        node.group.scale.setScalar(base * (1 + node.hitTimer * 0.55));
+      }
+
+      const distance = node.group.position.distanceTo(player);
+      if (distance < GATHER_RADIUS && !node.depleted) {
+        if (distance < targetDistance) {
+          targetDistance = distance;
+          target = node;
+        }
+      }
+      // 没被选中的点：光环淡出，抖动归位
+      if (distance >= GATHER_RADIUS) {
+        node.markerMaterial.opacity = Math.max(0, node.markerMaterial.opacity - dt * 3);
+        if (node.gatherTimer > 0) node.gatherTimer = 0;
+      }
+      node.group.rotation.y += (0 - node.group.rotation.y) * Math.min(1, dt * 8);
+    }
+
+    this.gatherNode = target;
+    if (!target) return;
+
+    // 站定才采：走过去顺手摸一下不算，站住看着进度出来才像“采集”
+    const pulse = 0.45 + Math.sin(this.time * 5) * 0.18;
+    target.markerMaterial.opacity += (pulse - target.markerMaterial.opacity) * Math.min(1, dt * 6);
+    target.marker.scale.setScalar(1.1 + Math.sin(this.time * 4) * 0.04);
+
+    if (this.moving) {
+      target.gatherTimer = 0;
+      return;
+    }
+
+    target.gatherTimer += dt;
+    // 采集时轻微抖动反馈
+    target.group.rotation.y = Math.sin(this.time * 20) * 0.045;
+    if (target.gatherTimer < GATHER_TIME) return;
+
+    target.gatherTimer = 0;
+    target.hitTimer = 0.2;
+    target.charges -= 1;
+    changed = true;
+    if (target.kind === 'wood') this.progress.resources.wood += 1;
+    else this.progress.resources.stone += 1;
+    this.gainXp(2);
+    this.playAt(target.kind === 'wood' ? 'gatherWood' : 'gatherStone', target.group.position, 0.6);
+    // 崩屑 + 一块材料飞进角色怀里
+    this.spawnSparks(target.group.position, target.kind === 'wood' ? 0xd8a469 : 0xc9d4da, 4, 2.2);
+    this.spawnPickup(target);
+    const label = target.kind === 'wood' ? '木头' : '石块';
+    const count = target.kind === 'wood' ? this.progress.resources.wood : this.progress.resources.stone;
+    this.setStatus(`${label} +1（共 ${count}）`, 1.2);
+
+    if (target.charges <= 0) {
+      // 采空：留一个缩小的残桩，比整堆消失自然
+      target.depleted = true;
+      target.respawn = target.respawnTime;
+      target.gatherTimer = 0;
+      target.group.scale.setScalar(target.depletedScale);
+      target.markerMaterial.opacity = 0;
+      this.setStatus(`${label}堆采空了，${target.respawnTime} 秒后长回来`, 2);
+      this.gatherNode = null;
+    }
+
+    if (changed) saveProgress(this.progress);
+  }
+
+  /** 采集掉落：一小片木屑 / 一颗碎石，沿抛物线飞进当前操控者的怀里。 */
+  private spawnPickup(node: ResourceNode): void {
+    if (this.pickups.length > 24) return;
+    const mesh = new THREE.Mesh(this.pickupGeometries[node.kind], this.pickupMaterials[node.kind]);
+    const from = node.group.position.clone();
+    from.y += 0.55;
+    const to = (this.active?.mesh.position ?? START).clone();
+    to.y += 0.85;
+    mesh.position.copy(from);
+    mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    this.scene.add(mesh);
+    this.pickups.push({ mesh, from, to, life: 0.42, maxLife: 0.42 });
+  }
+
+  private updatePickups(dt: number): void {
+    for (let index = this.pickups.length - 1; index >= 0; index--) {
+      const pickup = this.pickups[index];
+      pickup.life -= dt;
+      const progress = 1 - Math.max(0, pickup.life) / pickup.maxLife;
+      // 抛物线：起点 → 角色，中途抬高一点，看着像被“吸”过去
+      pickup.mesh.position.lerpVectors(pickup.from, pickup.to, progress);
+      pickup.mesh.position.y += Math.sin(progress * Math.PI) * 1.1;
+      pickup.mesh.rotation.y += dt * 9;
+      pickup.mesh.scale.setScalar(Math.max(0.2, 1 - progress * 0.6));
+      if (pickup.life <= 0) {
+        pickup.mesh.removeFromParent();
+        this.pickups.splice(index, 1);
       }
     }
-    if (changed) saveProgress(this.progress);
   }
 
   /** 松树或枯树。 */
@@ -1835,7 +2264,7 @@ export class GraveTrials implements GameModule {
       member.gearAtk = gear.atk;
       member.gearDef = gear.def;
       member.gearSkill = gear.skill;
-      member.maxHp = member.def.hp + gear.hp + (this.progress.level - 1) * 14;
+      member.maxHp = member.def.hp + gear.hp + (this.progress.level - 1) * 14 + this.campHpBonus();
       member.hp = member.maxHp;
       member.cooldown = 0;
       member.skillCooldown = 0;
@@ -1901,12 +2330,19 @@ export class GraveTrials implements GameModule {
     this.effects.length = 0;
     for (const spark of this.sparks) spark.mesh.removeFromParent();
     this.sparks.length = 0;
+    for (const pickup of this.pickups) pickup.mesh.removeFromParent();
+    this.pickups.length = 0;
+    this.gatherNode = null;
+    this.campNear = false;
+    this.campButton.hidden = true;
   }
 
   private handleInput(): void {
     const input = this.ctx.input;
     if (input.pressed('KeyK')) this.useSkill();
     if (input.pressed('KeyE')) this.switchToNext();
+    // 站在营地篝火旁按 F 升级营地：手机端用同一个按钮，键位只是桌面快捷方式
+    if (input.pressed('KeyF') && this.campNear) this.upgradeCamp();
     for (let index = 0; index < this.members.length; index++) {
       if (input.pressed(`Digit${index + 1}`)) this.switchToIndex(index);
     }
@@ -2410,7 +2846,7 @@ export class GraveTrials implements GameModule {
   private tryAttack(member: PartyMember, target: Enemy): void {
     if (member.cooldown > 0) return;
     member.cooldown = member.def.cooldown;
-    const damage = member.def.atk + member.gearAtk + (this.progress.level - 1) * 2;
+    const damage = member.def.atk + member.gearAtk + (this.progress.level - 1) * 2 + this.campAtkBonus();
     if (member.def.range > 3) {
       // 远程：角色配色的弹丸 + 出手时枪口闪光，每个职业飞行物颜色/大小不同
       this.sfx.play('shot', 0.4);
@@ -2449,7 +2885,7 @@ export class GraveTrials implements GameModule {
   private castSkill(member: PartyMember, announce: boolean): void {
     if (!member.alive || member.skillCooldown > 0) return;
     member.skillCooldown = member.def.skillCooldown * (1 - Math.min(0.5, member.gearSkill));
-    const power = member.def.atk + member.gearAtk + (this.progress.level - 1) * 2;
+    const power = member.def.atk + member.gearAtk + (this.progress.level - 1) * 2 + this.campAtkBonus();
     const speak = (text: string, duration: number): void => {
       if (announce) this.setStatus(text, duration);
     };
@@ -2864,7 +3300,7 @@ export class GraveTrials implements GameModule {
   private damageMember(member: PartyMember, damage: number): void {
     if (!member.alive) return;
     const shieldReduction = member.shield > 0 ? 0.5 : 0;
-    const defenseReduction = Math.min(0.35, (member.def.def + member.gearDef + this.progress.level - 1) * 0.015);
+    const defenseReduction = Math.min(0.35, (member.def.def + member.gearDef + this.progress.level - 1 + this.campDefBonus()) * 0.015);
     const actual = Math.max(1, Math.round(damage * (1 - shieldReduction - defenseReduction)));
     member.hp -= actual;
     this.sfx.play('hurt', 0.85);
@@ -2952,7 +3388,7 @@ export class GraveTrials implements GameModule {
       member.gearAtk = gear.atk;
       member.gearDef = gear.def;
       member.gearSkill = gear.skill;
-      member.maxHp = member.def.hp + gear.hp + (this.progress.level - 1) * 14;
+      member.maxHp = member.def.hp + gear.hp + (this.progress.level - 1) * 14 + this.campHpBonus();
       member.hp = member.maxHp;
       member.alive = true;
       member.mesh.visible = true;
@@ -2975,7 +3411,7 @@ export class GraveTrials implements GameModule {
     if (leveled) {
       for (const member of this.members) {
         const gear = this.gearStats(member.def.id);
-        const newMax = member.def.hp + gear.hp + (this.progress.level - 1) * 14;
+        const newMax = member.def.hp + gear.hp + (this.progress.level - 1) * 14 + this.campHpBonus();
         member.gearAtk = gear.atk;
         member.gearDef = gear.def;
         member.gearSkill = gear.skill;
@@ -3567,6 +4003,9 @@ export class GraveTrials implements GameModule {
     this.sfx.play(victory ? 'victory' : 'defeat', 0.9);
     this.setControlsVisible(false);
     this.bossWrap.hidden = true;
+    this.campButton.hidden = true;
+    for (const pickup of this.pickups) pickup.mesh.removeFromParent();
+    this.pickups.length = 0;
     this.score = this.computeScore();
     this.ctx.setScore(this.score);
     this.setStatus(victory ? '区域已净化，战利品与解锁已保存' : '小队全灭，退回传送锚点', 4);
@@ -3599,7 +4038,14 @@ export class GraveTrials implements GameModule {
         ? EQUIP_SLOTS.map((slot) => itemById(loadout[slot])?.name).filter((name): name is string => Boolean(name))
         : [];
       this.gearText.textContent = gearNames.length ? `装备：${gearNames.join(' · ')}` : '装备：未穿戴';
-      this.resourceText.textContent = `资源：木头 ${this.progress.resources.wood} · 石块 ${this.progress.resources.stone}（靠近可采集）`;
+      const gatherHint = this.gatherNode
+        ? this.moving
+          ? ` · 站定即可采${this.gatherNode.kind === 'wood' ? '木头' : '石块'}`
+          : ` · 采集中（${this.gatherNode.kind === 'wood' ? '木头' : '石块'} ${this.gatherNode.charges}/${this.gatherNode.maxCharges}）`
+        : '';
+      this.resourceText.textContent =
+        `资源：木头 ${this.progress.resources.wood} · 石块 ${this.progress.resources.stone}` +
+        ` · 营地 Lv.${this.progress.campLevel}${gatherHint}`;
       const available = this.members.filter((member) => member.unlocked && member.alive).length;
       const unlocked = this.members.filter((member) => member.unlocked).length;
       this.switchButton.textContent = `切换 ${available}/${unlocked}`;

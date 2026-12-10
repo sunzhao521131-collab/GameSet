@@ -67,11 +67,24 @@ export interface Progress {
   inventory: string[];
   equipment: Partial<Record<CharacterId, EquipLoadout>>;
   resources: { wood: number; stone: number };
+  /** 营地等级：用木头 / 石块在篝火处升级，永久提升全队属性。 */
+  campLevel: number;
 }
 
 export const SAVE_KEY = 'gameset:grave-trials:save';
 export const MAX_LEVEL = 30;
 export const EQUIP_SLOTS: readonly EquipSlot[] = ['weapon', 'armor', 'charm'];
+
+/** 营地最高等级与每级收益：加在每名角色的 HP / ATK / DEF 上。 */
+export const CAMP_MAX_LEVEL = 5;
+export const CAMP_HP_PER_LEVEL = 16;
+export const CAMP_ATK_PER_LEVEL = 1;
+export const CAMP_DEF_PER_LEVEL = 1;
+
+/** 升级到下一级要付的材料：等级越高越贵。 */
+export function campUpgradeCost(level: number): { wood: number; stone: number } {
+  return { wood: 6 + level * 4, stone: 4 + level * 3 };
+}
 
 export const CHARACTERS: readonly CharacterDef[] = [
   {
@@ -401,6 +414,7 @@ export function defaultProgress(): Progress {
     inventory: [],
     equipment: {},
     resources: { wood: 0, stone: 0 },
+    campLevel: 0,
   };
 }
 
@@ -447,6 +461,10 @@ export function loadProgress(): Progress {
         wood: Number.isFinite(raw.resources?.wood) ? Math.max(0, Math.floor(raw.resources?.wood ?? 0)) : 0,
         stone: Number.isFinite(raw.resources?.stone) ? Math.max(0, Math.floor(raw.resources?.stone ?? 0)) : 0,
       },
+      // 旧存档没有这个字段：当作 0 级营地，不影响其它进度
+      campLevel: Number.isFinite(raw.campLevel)
+        ? Math.min(CAMP_MAX_LEVEL, Math.max(0, Math.floor(raw.campLevel ?? 0)))
+        : 0,
     };
   } catch {
     return defaultProgress();

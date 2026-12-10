@@ -167,6 +167,29 @@
   color: #ffe0a8;
 }
 
+/* 营地升级：只在篝火旁出现，胶囊形，两行字放得下材料价 */
+.gt-camp {
+  width: auto;
+  min-width: 118px;
+  height: 56px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border-color: rgba(255, 196, 120, 0.6);
+  color: #ffdca8;
+  font-size: 11px;
+  line-height: 1.28;
+  white-space: pre-line;
+  align-self: center;
+}
+
+.gt-camp[hidden] {
+  display: none;
+}
+
+.gt-camp:disabled {
+  opacity: 0.5;
+}
+
 /* 静音开关：比技能键小一档，靠底对齐，不抢主操作的位置 */
 .gt-mute {
   width: 44px;
@@ -241,5 +264,16 @@
     width: 58px;
     height: 58px;
     font-size: 11px;
+  }
+
+  /* 手机横向只有 390，营地按钮改成浮在技能键上方，别把一排按钮撑出屏幕 */
+  .gt-camp {
+    position: absolute;
+    right: 0;
+    bottom: 72px;
+    min-width: 108px;
+    height: 46px;
+    padding: 0 10px;
+    font-size: 10px;
   }
 }
