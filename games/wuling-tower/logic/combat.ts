@@ -31,6 +31,12 @@ const MORTAR_FLIGHT_SPEED = 8;
 const POISON_DURATION = 3;
 const BURN_DURATION = 2;
 
+/** 一次性动作：出场弹入 / 受击后仰 / 技能释放 */
+export type ActKind = 'none' | 'spawn' | 'hit' | 'cast';
+
+/** BOSS 技能释放前多久开始蓄力（只影响姿态，不改技能触发时刻） */
+const WINDUP_WINDOW = 0.8;
+
 export interface HeroUnit {
   readonly def: HeroDef;
   stats: HeroStats;
@@ -91,8 +97,15 @@ export interface Monster {
   auraT: number;
   abilityT: number;
   ttl: number;
-  /** 受击缩放脉冲（命中反馈） */
-  punchT: number;
+  /** 一次性动作：正在播的那一个（none = 只有循环步态） */
+  actKind: ActKind;
+  /** 一次性动作已播时间 / 总时长（秒） */
+  actT: number;
+  actDur: number;
+  /** 受击动作冷却：连续挨打时也会留出「站直」的空隙，不会一直歪着 */
+  hitCd: number;
+  /** 一次性动作的侧向符号（受击往哪边歪，连击时左右交替） */
+  actDir: number;
   /** 出场基础缩放（精英 / BOSS） */
   baseScale: number;
   /** 视觉占位半宽（世界单位，已含缩放）：分离用 */
@@ -218,7 +231,11 @@ export class MonsterManager {
       auraT: 0,
       abilityT: 0,
       ttl: 0,
-      punchT: 0,
+      actKind: 'none',
+      actT: 0,
+      actDur: 0,
+      actDir: 1,
+      hitCd: 0,
       baseScale: 1,
       radius: footprint.rx,
       depth: (footprint.front + footprint.back) / 2,
@@ -257,7 +274,11 @@ export class MonsterManager {
     monster.auraT = 0;
     monster.abilityT = 4;
     monster.ttl = 120;
-    monster.punchT = 0;
+    monster.actKind = 'none';
+    monster.actT = 0;
+    monster.actDur = 0;
+    monster.actDir = Math.random() < 0.5 ? -1 : 1;
+    monster.hitCd = 0;
     const scale = elite ? ELITE.scale : monster.def.boss ? 1.3 : 1;
     monster.baseScale = scale;
     // 占位尺寸随缩放走：精英 / BOSS 更大，分离距离同步放大才不穿模
@@ -275,6 +296,8 @@ export class MonsterManager {
     monster.rig.position.set(0, 0, 0);
     monster.rig.rotation.set(0, 0, 0);
     monster.root.visible = true;
+    // 出场弹入：从地里冒出来（一次性动作，落地后接循环步态）
+    this.playAction(monster, 'spawn', 0.42);
     // 满血不显示小血条：密集怪群里少一层红条干扰，掉血才出现
     monster.hbRoot.visible = false;
     monster.hbFillMat.color.setHex(monster.def.boss ? 0xffa03c : elite ? 0xffd94a : 0xff5d5d);
@@ -292,7 +315,15 @@ export class MonsterManager {
     let amount = raw * (1 + (monster.elite || monster.def.boss ? eliteBonus : 0));
     if (!ignoreArmor && monster.def.armor) amount *= 1 - monster.def.armor;
     monster.hp -= amount;
-    monster.punchT = 0.1;
+    // 受击是一次性动作，带冷却：密集火力下最多每 0.6 秒抖一下，
+    // 否则会变成持续歪斜 / 高频频闪。左右交替歪，像被连续打偏。
+    if (monster.hitCd <= 0) {
+      this.playAction(monster, 'hit', 0.24);
+      if (monster.actKind === 'hit') {
+        monster.actDir = -monster.actDir;
+        monster.hitCd = 0.6;
+      }
+    }
     return amount;
   }
 
@@ -329,7 +360,11 @@ export class MonsterManager {
       if (monster.stunImmuneT > 0) monster.stunImmuneT -= dt;
       if (monster.slowT > 0) monster.slowT -= dt;
       if (monster.hasteT > 0) monster.hasteT -= dt;
-      if (monster.punchT > 0) monster.punchT -= dt;
+      if (monster.actKind !== 'none') {
+        monster.actT += dt;
+        if (monster.actT >= monster.actDur) monster.actKind = 'none';
+      }
+      if (monster.hitCd > 0) monster.hitCd -= dt;
       // 这一帧会不会走：跑动和待机用两套动作
       const moving = monster.stunT <= 0 && !(monster.def.behavior === 'caster' && monster.stopT > 0);
       const slowed = monster.slowT > 0 ? monster.slowFactor : 1;
@@ -344,6 +379,7 @@ export class MonsterManager {
         monster.auraT -= dt;
           if (monster.auraT <= 0) {
             monster.auraT = 2.5;
+            this.playAction(monster, 'cast', 0.5);
             this.castAura(monster);
           }
       } else {
@@ -378,6 +414,7 @@ export class MonsterManager {
           monster.abilityT -= dt;
           if (monster.abilityT <= 0) {
             monster.abilityT = 5;
+            this.playAction(monster, 'cast', 0.55);
             events.stomp(monster.root.position.x, monster.root.position.z);
           }
         }
@@ -385,6 +422,7 @@ export class MonsterManager {
           monster.abilityT -= dt;
           if (monster.abilityT <= 0) {
             monster.abilityT = 8;
+            this.playAction(monster, 'cast', 0.55);
             events.summon('rusher', 4, monster.root.position.x, monster.root.position.z - 1);
           }
         }
@@ -392,6 +430,7 @@ export class MonsterManager {
           monster.abilityT -= dt;
           if (monster.abilityT <= 0) {
             monster.abilityT = 7;
+            this.playAction(monster, 'cast', 0.55);
             events.frostPulse(monster.root.position.x, monster.root.position.z);
           }
         }
@@ -402,6 +441,7 @@ export class MonsterManager {
             // 陨石砸向英雄阵前方随机点
             const mx = (Math.random() * 2 - 1) * 4;
             const mz = 0.5 + Math.random() * 4.5;
+            this.playAction(monster, 'cast', 0.55);
             events.meteor(mx, mz);
           }
         }
@@ -589,6 +629,19 @@ export class MonsterManager {
   }
 
   /**
+   * 播放一次性动作。优先级 spawn > cast > hit：
+   * 出场和技能释放是有设计的表演，不该被普攻受击打断（否则刚冒一半就被拍回去）；
+   * 受击打断不了它们，但可以在它们播完后接上。
+   */
+  private playAction(monster: Monster, kind: ActKind, dur: number): void {
+    const rank: Record<ActKind, number> = { none: 0, hit: 1, cast: 2, spawn: 3 };
+    if (monster.actKind !== 'none' && monster.actT < monster.actDur && rank[monster.actKind] > rank[kind]) return;
+    monster.actKind = kind;
+    monster.actT = 0;
+    monster.actDur = dur;
+  }
+
+  /**
    * 程序化动作：起伏 / 摇摆 / 前倾 / 落地压扁 / 翅膀扇动 / 符文自转。
    * 全部由 time + 每只怪自己的 phase 推导，不存额外状态，重开也不会残留；
    * 只改 rig 和子部件，root 的位移 / 朝向 / 占位判定完全不受影响。
@@ -636,23 +689,80 @@ export class MonsterManager {
     const t = time * freq + monster.phase * 2.3;
     const beat = Math.abs(Math.sin(t)); // 0 = 落地，1 = 腾空顶点
     const amp = moving ? 1 : 0.32; // 待机 / 施法时幅度收小，只留呼吸感
-    const punch = monster.punchT > 0 ? 1 + Math.max(0, monster.punchT) * 0.9 : 1;
+
+    // ---- 一次性动作层：只往循环步态上「加」偏移，不替换步态 ----
+    // 所以怪物一边走路一边受击 / 出场 / 放技能，不会出现「动作一播腿就停」的僵感。
+    const size = monster.def.size;
+    let actLift = 0;
+    let actPitch = 0;
+    let actRoll = 0;
+    let actSquash = 0; // > 0 更扁，< 0 更细长
+    let actScale = 1;
+    if (monster.actKind !== 'none' && monster.actDur > 0) {
+      const p = Math.min(1, monster.actT / monster.actDur);
+      if (monster.actKind === 'spawn') {
+        // 出场：地面怪从地下升起（三次方缓出），飞行怪从上面落下；末段带一点回弹过冲
+        const rise = 1 - (1 - Math.min(1, p / 0.72)) ** 3;
+        const dir = monster.def.behavior === 'flyer' ? 1 : -1;
+        actLift = dir * (1 - rise) * size * 1.35;
+        actScale = 0.62 + 0.38 * rise;
+        actSquash = (1 - rise) * 0.5 - Math.sin(p * Math.PI) * 0.08;
+      } else if (monster.actKind === 'hit') {
+        // 受击：立刻吃满冲击，阻尼振荡着回正（先往反方向甩一下再停）。
+        // 振荡只走 0.8 个周期：频率再高就只在高帧率下才看得出，低帧率采样会落在过零点。
+        const k = Math.exp(-3.6 * p) * Math.cos(p * 5);
+        actPitch = -0.5 * k;
+        actRoll = monster.actDir * 0.38 * k;
+        actLift = size * 0.14 * Math.max(0, k);
+        actSquash = 0.2 * k;
+        actScale = 1 + 0.12 * Math.max(0, k);
+      } else if (monster.actKind === 'cast') {
+        // 释放：从蓄力的深蹲连续抬起 → 顶到最高点 → 回落。
+        // 起点必须是 -1（对应前摇压到底），否则 BOSS 施法瞬间会从深蹲弹直，像掉了一帧。
+        const push = p < 0.45
+          ? -Math.cos((p / 0.45) * Math.PI)
+          : Math.cos(((p - 0.45) / 0.55) * (Math.PI / 2));
+        actLift = size * 0.22 * push;
+        actSquash = -0.2 * push;
+        actPitch = 0.28 * push;
+        actScale = 1 + 0.09 * Math.max(0, push);
+      }
+    }
+
+    // ---- 前摇：直接由技能倒计时推导，不另存状态 ----
+    // BOSS 在技能前 WINDUP_WINDOW 秒内逐渐下蹲 + 高频发抖，玩家能提前看出「要放招了」。
+    let charge = 0;
+    if (monster.def.boss && monster.actKind !== 'spawn' && monster.stunT <= 0) {
+      if (monster.abilityT < WINDUP_WINDOW) charge = 1 - monster.abilityT / WINDUP_WINDOW;
+    } else if (monster.def.behavior === 'bomber') {
+      // 自爆菇逼近防线时越涨越圆（危险预警）
+      charge = THREE.MathUtils.clamp((monster.root.position.z - (LINE_Z - 2.4)) / 2.2, 0, 1);
+    }
+    if (charge > 0) {
+      actSquash += 0.16 * charge;
+      actLift -= size * 0.08 * charge;
+      actRoll += Math.sin(time * 34 + monster.phase) * 0.035 * charge;
+      actScale *= 1 + 0.07 * charge;
+    }
 
     // 上下起伏
-    rig.position.y = beat * lift * amp;
+    rig.position.y = beat * lift * amp + actLift;
 
     // 落地压扁、腾空拉长：卡通 squash & stretch
-    const sq = (1 - beat) * squash * amp;
-    const scale = monster.baseScale * punch;
-    monster.root.scale.set(scale * (1 + sq * 0.55), scale * (1 - sq), scale * (1 + sq * 0.55));
+    // 压扁 / 拉长只作用在 rig（模型层）：root 保持等比，挂在 root 上的血条就不会被拉变形。
+    const sq = (1 - beat) * squash * amp + actSquash;
+    const wide = Math.max(0.45, 1 + sq * 0.55);
+    const tall = Math.max(0.45, 1 - sq);
+    monster.root.scale.setScalar(monster.baseScale * actScale);
+    rig.scale.set(wide, tall, wide);
 
-    let rollAngle = Math.sin(t * 0.5) * roll * amp;
-    let pitchAngle = lean * (moving ? 1 : 0.3) + Math.sin(t) * 0.02;
+    let rollAngle = Math.sin(t * 0.5) * roll * amp + actRoll;
+    let pitchAngle = lean * (moving ? 1 : 0.3) + Math.sin(t) * 0.02 + actPitch;
     let yawAngle = Math.sin(t * 0.37) * yaw * amp;
     if (monster.stunT > 0) {
-      // 眩晕：高频小抽搐，比站着不动更像被打懵
-      rollAngle = Math.sin(time * 18 + monster.phase) * 0.16;
-      pitchAngle = 0.02;
+      // 眩晕：高频小抽搐，比站着不动更像被打懵（受击偏移继续叠加，不吞掉）
+      rollAngle = Math.sin(time * 18 + monster.phase) * 0.16 + actRoll;
+      pitchAngle = 0.02 + actPitch;
       yawAngle = Math.sin(time * 13 + monster.phase) * 0.2;
     }
     rig.rotation.set(pitchAngle, yawAngle, rollAngle);
