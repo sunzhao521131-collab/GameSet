@@ -1,9 +1,10 @@
 /**
  * 程序化几何造型：8 名英雄、10 种怪物（含 4 个 BOSS）。
  * 零外部资源；每位英雄有独立的剪影（体型 / 头饰 / 手持武器 / 配色）。
- * 怪物用「零件表 → 合并成 2 个网格（实色 + 自发光）」的方式构建：
- * 单只怪只有 2 次 draw call，才能在几十只同屏时仍保持细节与帧率。
- * 零件定位全部相对头部 / 躯干球体推导，眼睛嵌在头部表面，避免浮空与穿模。
+ * 怪物用「零件表 → 合并成 2 个网格（卡通实体 + 自发光）」+ 1 层反向外壳墨线构建：
+ * 单只怪只有 3 次 draw call，才能在几十只同屏时仍保持卡通勾边与帧率。
+ * 零件定位全部相对头部 / 躯干球体推导，眼睛沿「上-前」方向贴在头面，60° 俯视也看得见。
+ * 合并后把包围盒写进 userData.footprint，战斗逻辑用它算占位半径与鼻尖到防线的距离。
  * 共享几何与材质由 Battlefield 统一登记释放。
  */
 import * as THREE from 'three';
@@ -11,14 +12,14 @@ import type { HeroDef } from '../data/heroes';
 import type { MonsterDef } from '../data/monsters';
 
 export interface Registry {
-  track<T extends THREE.BufferGeometry | THREE.Material>(item: T): T;
+  track<T extends { dispose(): void }>(item: T): T;
 }
 
-/** 把几何体 / 材质登记进来，dispose 时统一释放 */
+/** 把几何体 / 材质 / 纹理登记进来，dispose 时统一释放 */
 export class DisposableRegistry implements Registry {
   private readonly items: { dispose(): void }[] = [];
 
-  track<T extends THREE.BufferGeometry | THREE.Material>(item: T): T {
+  track<T extends { dispose(): void }>(item: T): T {
     this.items.push(item);
     return item;
   }
@@ -300,7 +301,7 @@ export function buildHero(def: HeroDef, registry: Registry): THREE.Group {
   return group;
 }
 
-// ---------- 怪物（零件表 → 合并网格） ----------
+// ---------- 卡通怪物（零件表 → 实体 + 自发光 + 墨线） ----------
 
 interface Part {
   geo: THREE.BufferGeometry;
@@ -335,8 +336,80 @@ function concatGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
-/** 零件表 → Group（1 个实色网格 + 1 个自发光网格） */
-function bakeParts(parts: readonly Part[], registry: Registry): THREE.Group {
+/**
+ * 墨线外壳：把实体网格的每个顶点沿「同位置顶点平均法线」外扩固定厚度。
+ * 用平均法线而不是原始法线，硬边（方块 / 棱锥）处墨线不会裂开；
+ * 用固定厚度而不是整体缩放，细长零件也能得到粗细一致的描边。
+ */
+function buildInkGeometry(src: THREE.BufferGeometry, width: number): THREE.BufferGeometry {
+  const pos = src.attributes.position.array as Float32Array;
+  const nor = src.attributes.normal.array as Float32Array;
+  const count = pos.length / 3;
+  const buckets = new Map<string, number[]>();
+  for (let i = 0; i < count; i += 1) {
+    const key = `${Math.round(pos[i * 3] * 400)},${Math.round(pos[i * 3 + 1] * 400)},${Math.round(pos[i * 3 + 2] * 400)}`;
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(i);
+    else buckets.set(key, [i]);
+  }
+  const smooth = new Float32Array(pos.length);
+  for (const bucket of buckets.values()) {
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+    for (const i of bucket) {
+      nx += nor[i * 3];
+      ny += nor[i * 3 + 1];
+      nz += nor[i * 3 + 2];
+    }
+    const len = Math.hypot(nx, ny, nz) || 1;
+    for (const i of bucket) {
+      smooth[i * 3] = (nx / len) * width;
+      smooth[i * 3 + 1] = (ny / len) * width;
+      smooth[i * 3 + 2] = (nz / len) * width;
+    }
+  }
+  const out = new Float32Array(pos.length);
+  for (let i = 0; i < pos.length; i += 1) out[i] = pos[i] + smooth[i];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+  return geo;
+}
+
+/** 卡通套件：四阶色带 + 墨线材质，整局共用（材质 / 纹理只建一份） */
+interface ToonKit {
+  ink: THREE.MeshBasicMaterial;
+  body: THREE.MeshToonMaterial;
+}
+
+const TOON_KITS = new WeakMap<Registry, ToonKit>();
+
+function toonKit(registry: Registry): ToonKit {
+  const cached = TOON_KITS.get(registry);
+  if (cached) return cached;
+  // 四阶亮度带：暗面 / 暗过渡 / 亮过渡 / 亮面，NearestFilter 让过渡变成硬边色块
+  const steps = new Uint8Array([96, 96, 100, 255, 170, 170, 176, 255, 226, 226, 232, 255, 255, 255, 255, 255]);
+  const gradient = registry.track(new THREE.DataTexture(steps, 4, 1, THREE.RGBAFormat));
+  gradient.minFilter = THREE.NearestFilter;
+  gradient.magFilter = THREE.NearestFilter;
+  gradient.generateMipmaps = false;
+  gradient.needsUpdate = true;
+  const ink = registry.track(
+    new THREE.MeshBasicMaterial({ color: 0x120e1a, side: THREE.BackSide, fog: true }),
+  );
+  // MeshToonMaterial 的辐照度不除 π，同样灯光下比 Standard 亮一档；
+  // 用材质色压回正常曝光，卡通色块才不会发白
+  const body = registry.track(
+    new THREE.MeshToonMaterial({ color: 0xb2b2b2, vertexColors: true, gradientMap: gradient }),
+  );
+  const kit: ToonKit = { ink, body };
+  TOON_KITS.set(registry, kit);
+  return kit;
+}
+
+/** 零件表 → Group（卡通实体网格 + 自发光网格 + 反向外壳墨线） */
+function bakeParts(parts: readonly Part[], registry: Registry, inkWidth: number): THREE.Group {
+  const kit = toonKit(registry);
   const group = new THREE.Group();
   const solid: THREE.BufferGeometry[] = [];
   const glow: THREE.BufferGeometry[] = [];
@@ -369,357 +442,799 @@ function bakeParts(parts: readonly Part[], registry: Registry): THREE.Group {
   }
 
   if (solid.length > 0) {
-    const body = new THREE.Mesh(
-      concatGeos(solid),
-      registry.track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 })),
-    );
+    const geo = concatGeos(solid);
+    const body = new THREE.Mesh(geo, kit.body);
     body.castShadow = true;
     group.add(body);
+    const outline = new THREE.Mesh(registry.track(buildInkGeometry(geo, inkWidth)), kit.ink);
+    outline.castShadow = false;
+    outline.receiveShadow = false;
+    group.add(outline);
   }
   if (glow.length > 0) {
     const lit = new THREE.Mesh(
       concatGeos(glow),
-      registry.track(new THREE.MeshBasicMaterial({ vertexColors: true })),
+      registry.track(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true })),
     );
     group.add(lit);
   }
+
+  // 记录包围盒：战斗逻辑用它算占位半径与「鼻尖到防线」的距离
+  const box = new THREE.Box3().setFromObject(group);
+  group.userData.footprint = {
+    rx: Math.max(Math.abs(box.min.x), box.max.x),
+    back: Math.max(0.05, -box.min.z),
+    front: Math.max(0.05, box.max.z),
+    height: Math.max(0.2, box.max.y),
+  };
   return group;
 }
 
-/** 双眼：嵌在头球表面（head 为球心，r 为半径，spread 为左右偏移） */
-function monsterEyes(
+/** 俯视 60° 也能看清的大眼睛：眼白 + 瞳孔 + 高光，沿「上-前」方向贴在头球表面 */
+function bigEyes(
   parts: Part[],
   head: [number, number, number],
   r: number,
-  spread: number,
-  pupil = true,
+  opts: { spread?: number; eye?: number; tilt?: number; pupil?: number; sclera?: number } = {},
 ): void {
-  const eyeColor = 0xffe14a;
+  const spread = opts.spread ?? 0.46;
+  const eyeR = r * (opts.eye ?? 0.32);
+  const tilt = opts.tilt ?? 0.5;
+  const sclera = opts.sclera ?? 0xfffdf4;
+  const pupil = opts.pupil ?? 0x231a26;
   for (const side of [-1, 1]) {
-    const x = head[0] + side * spread;
-    const y = head[1] + r * 0.12;
-    const z = head[2] + r * 0.9;
-    parts.push({ geo: new THREE.SphereGeometry(r * 0.26, 7, 6), color: eyeColor, pos: [x, y, z], glow: true });
-    if (pupil) {
-      parts.push({
-        geo: new THREE.SphereGeometry(r * 0.12, 6, 5),
-        color: 0x1a1208,
-        pos: [x, y, z + r * 0.14],
-        glow: true,
-      });
-    }
+    const dir = new THREE.Vector3(side * spread, tilt + 0.25, 1).normalize();
+    const cx = head[0] + dir.x * r * 0.84;
+    const cy = head[1] + dir.y * r * 0.84;
+    const cz = head[2] + dir.z * r * 0.84;
+    parts.push({ geo: new THREE.SphereGeometry(eyeR, 10, 8), color: sclera, pos: [cx, cy, cz], glow: true });
+    parts.push({
+      geo: new THREE.SphereGeometry(eyeR * 0.5, 8, 6),
+      color: pupil,
+      pos: [cx + dir.x * eyeR * 0.6, cy + dir.y * eyeR * 0.6, cz + dir.z * eyeR * 0.6],
+      glow: true,
+    });
+    parts.push({
+      geo: new THREE.SphereGeometry(eyeR * 0.19, 6, 5),
+      color: 0xffffff,
+      pos: [
+        cx + dir.x * eyeR * 0.95 - eyeR * 0.24,
+        cy + dir.y * eyeR * 0.95 + eyeR * 0.24,
+        cz + dir.z * eyeR * 0.95,
+      ],
+      glow: true,
+    });
   }
 }
 
-/** 怪物造型：按行为拼装，零件不互相穿插；两色（主体 + 暗部）+ 自发光点缀 */
+/** 单只怪物的造型：按行为定制剪影，全部零件落在 y ≥ 0，尺寸随 def.size 缩放 */
 export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
-  const s = def.size;
+  // 小怪在俯视镜头下偏小，整体放大一点更醒目（BOSS 本来就占屏幕，不再放大）
+  const s = def.size * (def.boss ? 1 : 1.14);
   const base = new THREE.Color(def.color);
-  const main = base.getHex();
-  const dark = base.clone().multiplyScalar(0.55).getHex();
-  const light = base.clone().lerp(new THREE.Color(0xffffff), 0.18).getHex();
+  const main = base.clone().lerp(new THREE.Color(0xffffff), 0.14).getHex();
+  const light = base.clone().lerp(new THREE.Color(0xfff3dc), 0.62).getHex();
+  const dark = base.clone().multiplyScalar(0.62).getHex();
   const parts: Part[] = [];
 
   switch (def.behavior) {
-    // 冲锋崽：四足冲撞兽，低头撞角 + 背脊尖刺
+    // 冲锋崽：圆滚滚的橙色小野猪，低头顶角往前拱
     case 'rusher': {
-      parts.push({ geo: new THREE.CapsuleGeometry(s * 0.4, s * 0.85, 4, 10), color: main, pos: [0, s * 0.55, 0], rot: [Math.PI / 2, 0, 0] });
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.27, 10, 8), color: dark, pos: [0, s * 0.42, 0.1], scale: [1, 0.7, 1.1] });
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
+      const bodyY = s * 0.42;
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.56, 14, 10),
+        color: main,
+        pos: [0, bodyY, -s * 0.04],
+        scale: [1.06, 0.94, 1.1],
+      });
+      // 背上一道浅色鬃毛（俯视时是辨识点）
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.34, 12, 9),
+        color: light,
+        pos: [0, bodyY + s * 0.24, -s * 0.2],
+        scale: [0.66, 0.5, 1.15],
+      });
+      // 后臀
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.32, 12, 9),
+        color: main,
+        pos: [0, s * 0.44, -s * 0.46],
+        scale: [1, 0.92, 1],
+      });
+      const hr = s * 0.42;
+      const headY = s * 0.6;
+      const headZ = s * 0.44;
+      parts.push({
+        geo: new THREE.SphereGeometry(hr, 14, 10),
+        color: main,
+        pos: [0, headY, headZ],
+        scale: [1.04, 0.98, 1],
+      });
+      // 浅色口鼻
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.2, 10, 8),
+        color: light,
+        pos: [0, headY - s * 0.06, headZ + s * 0.38],
+        scale: [1.2, 0.85, 0.85],
+      });
+      for (const side of [-1, 1]) {
+        parts.push({
+          geo: new THREE.SphereGeometry(s * 0.045, 6, 5),
+          color: 0x2a1410,
+          pos: [side * s * 0.08, headY - s * 0.03, headZ + s * 0.51],
+          glow: true,
+        });
+        // 獠牙
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.065, s * 0.22, 6),
+          color: 0xfff6e2,
+          pos: [side * s * 0.19, headY - s * 0.16, headZ + s * 0.34],
+          rot: [-0.5, 0, side * 0.28],
+        });
+        // 耳朵
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.16, s * 0.36, 6),
+          color: dark,
+          pos: [side * s * 0.36, headY + hr * 0.6, headZ - s * 0.08],
+          rot: [0.1, 0, side * -1.05],
+        });
+        for (const sz of [0.34, -0.28]) {
           parts.push({
-            geo: new THREE.CylinderGeometry(s * 0.09, s * 0.11, s * 0.32, 6),
+            geo: new THREE.CapsuleGeometry(s * 0.1, s * 0.1, 3, 8),
             color: dark,
-            pos: [sx * s * 0.3, s * 0.2, sz * s * 0.35],
+            pos: [side * s * 0.31, s * 0.15, sz * s],
           });
         }
       }
-      // 背脊尖刺：俯视角也能看出「兽」的轮廓
-      for (let i = 0; i < 3; i += 1) {
+      // 背脊鬃刺（只留两根，别盖住浅色鬃毛）
+      for (let i = 0; i < 2; i += 1) {
         parts.push({
-          geo: new THREE.ConeGeometry(s * 0.1, s * 0.32, 5),
-          color: light,
-          pos: [0, s * 0.88 - i * s * 0.03, -s * 0.25 + i * s * 0.24],
-          rot: [-0.25, 0, 0],
+          geo: new THREE.ConeGeometry(s * 0.1, s * 0.24, 5),
+          color: dark,
+          pos: [0, bodyY + s * 0.36, -s * 0.46 + i * s * 0.28],
+          rot: [-0.45, 0, 0],
         });
       }
-      // 头：浅色 + 大眼，低垂前伸
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.44, 12, 9), color: light, pos: [0, s * 0.66, s * 0.62] });
-      parts.push({ geo: new THREE.BoxGeometry(s * 0.3, s * 0.22, s * 0.26), color: dark, pos: [0, s * 0.5, s * 0.98] });
-      for (const side of [-1, 1]) {
-        parts.push({
-          geo: new THREE.ConeGeometry(s * 0.11, s * 0.5, 6),
-          color: 0xfff0d0,
-          pos: [side * s * 0.22, s * 0.88, s * 0.7],
-          rot: [-0.6, 0, side * 0.3],
-        });
-      }
-      parts.push({ geo: new THREE.ConeGeometry(s * 0.09, s * 0.3, 6), color: dark, pos: [0, s * 0.7, -s * 0.55], rot: [2.2, 0, 0] });
-      monsterEyes(parts, [0, s * 0.66, s * 0.62], s * 0.44, s * 0.18);
+      // 额前灵角
+      parts.push({
+        geo: new THREE.ConeGeometry(s * 0.055, s * 0.2, 5),
+        color: 0xffd27a,
+        pos: [0, headY + hr * 0.9, headZ + s * 0.1],
+        rot: [-0.3, 0, 0],
+        glow: true,
+      });
+      bigEyes(parts, [0, headY, headZ], hr, { spread: 0.42, eye: 0.36, tilt: 0.34 });
       break;
     }
 
-    // 藤甲兵：龟甲 + 甲刺 + 短足，缓慢推进
+    // 藤甲兵：扁而宽的龟壳 + 三片大甲板，壳沿深色勾边
     case 'vinery': {
+      const headY = s * 0.34;
+      const headZ = s * 0.92;
+      // 壳
       parts.push({
-        geo: new THREE.SphereGeometry(s * 0.85, 12, 9),
-        color: main,
-        pos: [0, s * 0.62, 0],
-        scale: [1, 0.62, 1.15],
+        geo: new THREE.SphereGeometry(s * 0.8, 16, 10),
+        color: dark,
+        pos: [0, s * 0.42, -s * 0.06],
+        scale: [1.02, 0.5, 1.1],
       });
-      parts.push({ geo: new THREE.CylinderGeometry(s * 0.62, s * 0.58, s * 0.18, 12), color: dark, pos: [0, s * 0.26, 0] });
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
+      // 壳沿
+      parts.push({
+        geo: new THREE.CylinderGeometry(s * 0.83, s * 0.87, s * 0.18, 18),
+        color: dark,
+        pos: [0, s * 0.2, -s * 0.06],
+      });
+      // 三片大甲板沿脊线贴在壳面上（按壳的弧面求高度，不能埋进壳里）
+      for (let i = 0; i < 3; i += 1) {
+        const pz = s * (0.42 - i * 0.42);
+        const py = s * 0.42 + s * 0.4 * Math.sqrt(Math.max(0, 1 - (pz / (s * 0.86)) ** 2)) + s * 0.01;
+        parts.push({
+          geo: new THREE.CylinderGeometry(s * 0.26, s * 0.28, s * 0.08, 6),
+          color: light,
+          pos: [0, py, pz],
+        });
+      }
+      // 壳沿两侧的发光藤蔓
+      for (const side of [-1, 1]) {
+        parts.push({
+          geo: new THREE.TorusGeometry(s * 0.78, s * 0.05, 6, 18),
+          color: 0x8ef07a,
+          pos: [0, s * 0.34, -s * 0.06],
+          rot: [Math.PI / 2 - 0.12, 0, side * 0.2],
+          glow: true,
+        });
+        parts.push({
+          geo: new THREE.OctahedronGeometry(s * 0.13),
+          color: 0x9be05a,
+          pos: [side * s * 0.62, s * 0.48, s * 0.34],
+          rot: [0.4, side * 0.5, 0],
+          scale: [1, 1, 0.45],
+          glow: true,
+        });
+      }
+      // 头 + 浅色口鼻
+      parts.push({ geo: new THREE.SphereGeometry(s * 0.32, 12, 9), color: main, pos: [0, headY, headZ] });
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.18, 10, 8),
+        color: light,
+        pos: [0, headY - s * 0.02, headZ + s * 0.22],
+        scale: [1.15, 0.9, 0.9],
+      });
+      // 尾
+      parts.push({
+        geo: new THREE.ConeGeometry(s * 0.1, s * 0.3, 5),
+        color: dark,
+        pos: [0, s * 0.22, -s * 0.9],
+        rot: [1.6, 0, 0],
+      });
+      // 四足
+      for (const side of [-1, 1]) {
+        for (const sz of [0.44, -0.42]) {
           parts.push({
-            geo: new THREE.BoxGeometry(s * 0.2, s * 0.22, s * 0.26),
+            geo: new THREE.CapsuleGeometry(s * 0.11, s * 0.08, 3, 8),
             color: dark,
-            pos: [sx * s * 0.45, s * 0.12, sz * s * 0.5],
+            pos: [side * s * 0.5, s * 0.13, sz * s],
           });
         }
       }
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.28, 10, 8), color: light, pos: [0, s * 0.5, s * 0.85] });
-      // 甲壳脊线：俯视可辨的横向棱
-      for (let i = 0; i < 3; i += 1) {
-        parts.push({
-          geo: new THREE.BoxGeometry(s * (1.2 - i * 0.16), s * 0.1, s * 0.16),
-          color: dark,
-          pos: [0, s * 0.98 - i * s * 0.05, -s * 0.35 + i * s * 0.35],
-        });
-      }
-      for (let i = 0; i < 4; i += 1) {
-        const angle = (i / 4) * Math.PI * 2 + 0.55;
-        const px = Math.cos(angle) * s * 0.4;
-        const pz = Math.sin(angle) * s * 0.5;
-        parts.push({
-          geo: new THREE.ConeGeometry(s * 0.13, s * 0.42, 5),
-          color: light,
-          pos: [px, s * 0.98, pz],
-          rot: [Math.sin(angle) * 0.35, 0, -Math.cos(angle) * 0.35],
-        });
-      }
-      monsterEyes(parts, [0, s * 0.5, s * 0.85], s * 0.28, s * 0.1);
+      bigEyes(parts, [0, headY, headZ], s * 0.32, { spread: 0.46, eye: 0.44, tilt: 0.4 });
       break;
     }
 
-    // 潮涌虫：鼓胀甲虫，成群蠕动
+    // 潮涌虫：亮蓝甲虫，鞘翅分开、六足外撑
     case 'swarm': {
-      parts.push({ geo: new THREE.SphereGeometry(s, 10, 8), color: main, pos: [0, s * 0.72, 0], scale: [1, 0.82, 1.08] });
+      const bodyY = s * 0.36;
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.58, 14, 10),
+        color: main,
+        pos: [0, bodyY, -s * 0.08],
+        scale: [1.08, 0.8, 1.2],
+      });
+      // 鞘翅两片
       for (const side of [-1, 1]) {
         parts.push({
-          geo: new THREE.SphereGeometry(s * 0.62, 9, 7),
+          geo: new THREE.SphereGeometry(s * 0.52, 12, 9),
           color: dark,
-          pos: [side * s * 0.42, s * 1.0, -s * 0.15],
-          scale: [0.55, 0.4, 0.95],
+          pos: [side * s * 0.25, bodyY + s * 0.24, -s * 0.2],
+          scale: [0.62, 0.5, 1.02],
         });
-        // 鞘翅亮斑
         parts.push({
-          geo: new THREE.SphereGeometry(s * 0.16, 7, 6),
+          geo: new THREE.SphereGeometry(s * 0.1, 8, 6),
+          color: 0x9df0ff,
+          pos: [side * s * 0.27, bodyY + s * 0.4, -s * 0.16],
+          scale: [1, 0.5, 1.4],
+          glow: true,
+        });
+        // 鞘翅纵纹
+        parts.push({
+          geo: new THREE.SphereGeometry(s * 0.34, 10, 8),
           color: light,
-          pos: [side * s * 0.4, s * 1.18, -s * 0.1],
-          scale: [1, 0.4, 1.4],
+          pos: [side * s * 0.24, bodyY + s * 0.28, -s * 0.24],
+          scale: [0.16, 0.3, 0.92],
         });
       }
+      // 腹部亮带
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.3, 10, 8),
+        color: light,
+        pos: [0, bodyY + s * 0.04, -s * 0.5],
+        scale: [1, 0.7, 0.9],
+      });
+      const headY = bodyY + s * 0.1;
+      parts.push({ geo: new THREE.SphereGeometry(s * 0.32, 12, 9), color: main, pos: [0, headY, s * 0.58] });
       for (const side of [-1, 1]) {
         parts.push({
-          geo: new THREE.CylinderGeometry(s * 0.03, s * 0.03, s * 0.55, 4),
+          geo: new THREE.CylinderGeometry(s * 0.035, s * 0.035, s * 0.4, 5),
           color: dark,
-          pos: [side * s * 0.22, s * 1.5, s * 0.15],
-          rot: [0.35, 0, side * -0.5],
+          pos: [side * s * 0.16, headY + s * 0.26, s * 0.66],
+          rot: [0.5, 0, side * -0.6],
         });
-        parts.push({ geo: new THREE.SphereGeometry(s * 0.06, 6, 5), color: light, pos: [side * s * 0.36, s * 1.76, s * 0.26] });
-      }
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
+        parts.push({
+          geo: new THREE.SphereGeometry(s * 0.075, 7, 6),
+          color: 0xbdf6ff,
+          pos: [side * s * 0.28, headY + s * 0.44, s * 0.76],
+          glow: true,
+        });
+        for (const sz of [0.34, 0, -0.36]) {
           parts.push({
-            geo: new THREE.CylinderGeometry(s * 0.05, s * 0.05, s * 0.4, 4),
+            geo: new THREE.CapsuleGeometry(s * 0.06, s * 0.32, 3, 6),
             color: dark,
-            pos: [sx * s * 0.65, s * 0.45, sz * s * 0.3],
-            rot: [0, 0, sx * 0.8],
+            pos: [side * s * 0.5, s * 0.16, sz * s],
+            rot: [0, 0, side * 0.9],
           });
         }
       }
-      monsterEyes(parts, [0, s * 0.75, s * 0.72], s * 0.34, s * 0.14);
+      bigEyes(parts, [0, headY, s * 0.58], s * 0.32, { spread: 0.48, eye: 0.46, tilt: 0.42 });
       break;
     }
 
-    // 自爆菇：斑点蘑菇，鼓包定时自爆
+    // 自爆菇：紫色斑点蘑菇，脸长在菌柄上
     case 'bomber': {
-      parts.push({ geo: new THREE.CylinderGeometry(s * 0.3, s * 0.42, s * 0.7, 10), color: light, pos: [0, s * 0.35, 0] });
       parts.push({
-        geo: new THREE.SphereGeometry(s * 0.95, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-        color: main,
-        pos: [0, s * 0.7, 0],
+        geo: new THREE.CylinderGeometry(s * 0.27, s * 0.38, s * 0.6, 12),
+        color: light,
+        pos: [0, s * 0.3, 0],
       });
-      // 伞面斑点：沿球面角度分布，微微嵌入表面
-      for (let i = 0; i < 5; i += 1) {
-        const angle = (i / 5) * Math.PI * 2;
-        const tilt = 0.62;
-        const horiz = Math.sin(tilt) * s * 0.95 * 0.96;
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.9, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+        color: main,
+        pos: [0, s * 0.56, 0],
+        scale: [1, 0.8, 1],
+      });
+      parts.push({
+        geo: new THREE.TorusGeometry(s * 0.82, s * 0.07, 6, 18),
+        color: dark,
+        pos: [0, s * 0.58, 0],
+        rot: [Math.PI / 2, 0, 0],
+      });
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2;
+        const rr = s * 0.46;
+        const yy = s * 0.56 + s * 0.72 * Math.sqrt(Math.max(0, 1 - (rr / (s * 0.9)) ** 2)) * 0.88;
         parts.push({
-          geo: new THREE.SphereGeometry(s * 0.15, 7, 6),
-          color: 0xf0e2ff,
-          pos: [Math.cos(angle) * horiz, s * 0.7 + Math.cos(tilt) * s * 0.91, Math.sin(angle) * horiz],
-          scale: [1, 0.55, 1],
+          geo: new THREE.SphereGeometry(s * 0.15, 9, 7),
+          color: 0xf6e8ff,
+          pos: [Math.cos(a) * rr, yy, Math.sin(a) * rr],
+          scale: [1, 0.5, 1],
         });
       }
-      for (const side of [-1, 1]) {
-        parts.push({ geo: new THREE.SphereGeometry(s * 0.14, 7, 6), color: dark, pos: [side * s * 0.26, s * 0.08, s * 0.1] });
-      }
-      monsterEyes(parts, [0, s * 0.48, s * 0.02], s * 0.42, s * 0.15);
-      break;
-    }
-
-    // 浮翼妖：蝙蝠形，扑翼滑翔
-    case 'flyer': {
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.6, 10, 8), color: main, pos: [0, 0, 0], scale: [0.8, 0.72, 1.2] });
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.34, 10, 8), color: light, pos: [0, s * 0.16, s * 0.55] });
+      // 菌盖下的孢子光
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.13, 8, 6),
+        color: 0xe4a6ff,
+        pos: [0, s * 0.6, 0],
+        glow: true,
+      });
       for (const side of [-1, 1]) {
         parts.push({
-          geo: new THREE.ConeGeometry(s * 0.5, s * 1.5, 4),
+          geo: new THREE.SphereGeometry(s * 0.15, 9, 7),
           color: dark,
-          pos: [side * s * 0.95, s * 0.3, -s * 0.1],
-          rot: [0, 0, side * 1.75],
-          scale: [1, 1, 0.22],
+          pos: [side * s * 0.24, s * 0.08, s * 0.05],
+          scale: [1, 0.7, 1.2],
         });
-      }
-      parts.push({ geo: new THREE.ConeGeometry(s * 0.18, s * 0.8, 5), color: dark, pos: [0, 0, -s * 1.05], rot: [1.9, 0, 0] });
-      monsterEyes(parts, [0, s * 0.16, s * 0.55], s * 0.34, s * 0.12);
-      break;
-    }
-
-    // 咒术师：长袍 + 兜帽 + 法杖咒球，中场驻停施咒
-    case 'caster': {
-      parts.push({ geo: new THREE.ConeGeometry(s * 0.75, s * 1.7, 10), color: main, pos: [0, s * 0.85, 0] });
-      parts.push({ geo: new THREE.ConeGeometry(s * 0.42, s * 0.62, 8), color: dark, pos: [0, s * 1.5, s * 0.02] });
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.2, 9, 7), color: 0x1a1424, pos: [0, s * 1.3, s * 0.14] });
-      monsterEyes(parts, [0, s * 1.3, s * 0.16], s * 0.2, s * 0.08, false);
-      parts.push({ geo: new THREE.CylinderGeometry(s * 0.05, s * 0.05, s * 1.75, 6), color: dark, pos: [s * 0.72, s * 0.95, s * 0.1] });
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.17, 8, 6), color: 0xffc85a, pos: [s * 0.72, s * 1.92, s * 0.1], glow: true });
-      parts.push({ geo: new THREE.CylinderGeometry(s * 0.07, s * 0.09, s * 0.5, 6), color: main, pos: [s * 0.52, s * 1.05, s * 0.1], rot: [0, 0, -0.9] });
-      break;
-    }
-
-    // 腐岩巨像：岩块巨躯 + 肩岩 + 双角 + 巨拳
-    case 'bossStomp': {
-      parts.push({ geo: new THREE.BoxGeometry(s * 1.5, s * 1.4, s * 1.2), color: main, pos: [0, s * 0.8, 0] });
-      parts.push({ geo: new THREE.BoxGeometry(s * 0.9, s * 0.7, s * 0.9), color: dark, pos: [0, s * 1.85, s * 0.1] });
-      parts.push({ geo: new THREE.BoxGeometry(s * 0.72, s * 0.2, s * 0.4), color: 0x6a4226, pos: [0, s * 1.62, s * 0.5] });
-      for (const side of [-1, 1]) {
-        parts.push({ geo: new THREE.BoxGeometry(s * 0.4, s * 1.05, s * 0.4), color: main, pos: [side * s * 0.95, s * 0.85, 0] });
-        parts.push({ geo: new THREE.DodecahedronGeometry(s * 0.34), color: dark, pos: [side * s * 0.95, s * 0.32, s * 0.1] });
-        parts.push({ geo: new THREE.DodecahedronGeometry(s * 0.35), color: light, pos: [side * s * 0.88, s * 1.62, 0] });
+        // 伞沿发光裂缝
         parts.push({
-          geo: new THREE.ConeGeometry(s * 0.17, s * 0.55, 6),
-          color: light,
-          pos: [side * s * 0.28, s * 2.18, s * 0.1],
-          rot: [0, 0, side * -0.28],
+          geo: new THREE.BoxGeometry(s * 0.05, s * 0.1, s * 0.16),
+          color: 0xd08aff,
+          pos: [side * s * 0.5, s * 0.62, s * 0.34],
+          rot: [0, 0, side * 0.4],
+          glow: true,
         });
       }
+      const faceY = s * 0.42;
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.22, 10, 8),
+        color: light,
+        pos: [0, faceY, s * 0.26],
+        scale: [1, 1, 0.55],
+      });
+      bigEyes(parts, [0, faceY, s * 0.26], s * 0.22, { spread: 0.42, eye: 0.42, tilt: 0.2 });
+      break;
+    }
+
+    // 浮翼妖：青色小蝙蝠，宽膜翼 + 尖耳
+    case 'flyer': {
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.48, 14, 10),
+        color: main,
+        pos: [0, s * 0.38, -s * 0.06],
+        scale: [0.95, 0.9, 1.06],
+      });
+      const headY = s * 0.58;
+      const headZ = s * 0.3;
+      parts.push({ geo: new THREE.SphereGeometry(s * 0.38, 14, 10), color: main, pos: [0, headY, headZ] });
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.16, 10, 8),
+        color: light,
+        pos: [0, headY - s * 0.06, headZ + s * 0.28],
+        scale: [1.2, 0.8, 0.7],
+      });
+      for (const side of [-1, 1]) {
+        // 膜翼：三根「指骨」伸出去，边缘呈锯齿，俯视也像蝙蝠翼而不是方板
+        for (let k = 0; k < 3; k += 1) {
+          const len = s * (0.95 - k * 0.18);
+          parts.push({
+            geo: new THREE.ConeGeometry(s * (0.46 - k * 0.08), len, 4),
+            color: k === 0 ? main : dark,
+            pos: [side * (s * 0.3 + len * 0.5), s * 0.42, s * (0.2 - k * 0.28)],
+            rot: [0, 0, side * -Math.PI / 2],
+            scale: [0.3, 1, 1],
+          });
+        }
+        // 大耳
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.17, s * 0.44, 6),
+          color: dark,
+          pos: [side * s * 0.23, headY + s * 0.34, headZ - s * 0.02],
+          rot: [0, 0, side * -0.32],
+        });
+      }
+      // 尾
+      parts.push({
+        geo: new THREE.ConeGeometry(s * 0.11, s * 0.55, 5),
+        color: dark,
+        pos: [0, s * 0.3, -s * 0.6],
+        rot: [1.9, 0, 0],
+      });
+      bigEyes(parts, [0, headY, headZ], s * 0.38, { spread: 0.5, eye: 0.42, tilt: 0.42, pupil: 0x123040 });
+      break;
+    }
+
+    // 咒术师：紫袍兜帽，法杖咒球 + 浮空符文
+    case 'caster': {
+      parts.push({
+        geo: new THREE.ConeGeometry(s * 0.72, s * 1.5, 12),
+        color: main,
+        pos: [0, s * 0.74, 0],
+      });
+      parts.push({
+        geo: new THREE.TorusGeometry(s * 0.34, s * 0.06, 6, 16),
+        color: dark,
+        pos: [0, s * 1.16, s * 0.02],
+        rot: [Math.PI / 2, 0, 0],
+      });
+      // 兜帽（向后压，露出脸）
+      parts.push({
+        geo: new THREE.ConeGeometry(s * 0.4, s * 0.56, 10),
+        color: dark,
+        pos: [0, s * 1.62, -s * 0.12],
+        rot: [0.34, 0, 0],
+      });
+      const faceY = s * 1.36;
+      const faceZ = s * 0.18;
+      parts.push({ geo: new THREE.SphereGeometry(s * 0.24, 12, 9), color: light, pos: [0, faceY, faceZ] });
+      bigEyes(parts, [0, faceY, faceZ], s * 0.24, { spread: 0.42, eye: 0.4, tilt: 0.3, pupil: 0x3a2a10 });
+      // 法杖
+      parts.push({
+        geo: new THREE.CylinderGeometry(s * 0.06, s * 0.06, s * 1.6, 6),
+        color: 0x4a3258,
+        pos: [s * 0.66, s * 0.82, s * 0.22],
+      });
+      parts.push({
+        geo: new THREE.IcosahedronGeometry(s * 0.18, 0),
+        color: 0xd6a6ff,
+        pos: [s * 0.66, s * 1.68, s * 0.22],
+        glow: true,
+      });
+      // 浮空符文
+      for (let i = 0; i < 3; i += 1) {
+        const a = (i / 3) * Math.PI * 2 + 0.5;
+        parts.push({
+          geo: new THREE.OctahedronGeometry(s * 0.12),
+          color: 0xc48cff,
+          pos: [Math.cos(a) * s * 0.8, s * (0.95 + i * 0.26), Math.sin(a) * s * 0.8],
+          rot: [i * 0.5, i * 0.7, 0],
+          glow: true,
+        });
+      }
+      // 袍袖
+      for (const side of [-1, 1]) {
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.15, s * 0.36, 7),
+          color: main,
+          pos: [side * s * 0.4, s * 0.94, s * 0.22],
+          rot: [0.9, 0, side * 0.5],
+        });
+      }
+      break;
+    }
+
+    // 腐岩巨像：岩块巨人，胸口熔火裂缝 + 巨拳
+    case 'bossStomp': {
+      parts.push({
+        geo: new THREE.DodecahedronGeometry(s * 0.86, 0),
+        color: main,
+        pos: [0, s * 0.98, 0],
+        scale: [1.2, 1.02, 1],
+      });
+      // 胸腹岩板
       for (let i = 0; i < 3; i += 1) {
         parts.push({
-          geo: new THREE.BoxGeometry(s * 0.85 - i * s * 0.2, s * 0.13, s * 0.45),
-          color: dark,
-          pos: [0, s * 1.5 + i * s * 0.14, -s * 0.62],
+          geo: new THREE.BoxGeometry(s * (0.6 - i * 0.1), s * 0.16, s * 0.2),
+          color: light,
+          pos: [0, s * (1.3 - i * 0.26), s * 0.6 - i * 0.02],
+          rot: [0.12, 0, 0],
         });
       }
-      parts.push({ geo: new THREE.BoxGeometry(s * 0.34, s * 0.12, s * 0.3), color: 0x2a1a10, pos: [0, s * 1.72, s * 0.5] });
-      monsterEyes(parts, [0, s * 1.85, s * 0.1], s * 0.45, s * 0.2);
-      break;
-    }
-
-    // 深渊巨喙：巨鸟 + 发光口环 + 背鳍，召唤小怪
-    case 'bossSummon': {
-      parts.push({ geo: new THREE.SphereGeometry(s, 12, 9), color: main, pos: [0, s, 0], scale: [1.15, 1, 1.35] });
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.55, 11, 8), color: dark, pos: [0, s * 1.15, s * 0.85], scale: [1, 0.85, 1.1] });
-      parts.push({ geo: new THREE.ConeGeometry(s * 0.38, s * 0.95, 7), color: light, pos: [0, s * 1.05, s * 1.42], rot: [Math.PI / 2, 0, 0] });
-      parts.push({ geo: new THREE.TorusGeometry(s * 0.4, s * 0.07, 6, 16), color: 0xffb45a, pos: [0, s * 1.1, s * 1.18], glow: true });
-      parts.push({ geo: new THREE.ConeGeometry(s * 0.32, s * 1.1, 4), color: dark, pos: [0, s * 2.05, -s * 0.2] });
+      const headY = s * 1.78;
+      parts.push({
+        geo: new THREE.DodecahedronGeometry(s * 0.46, 0),
+        color: dark,
+        pos: [0, headY, s * 0.12],
+        scale: [1.05, 0.95, 1],
+      });
+      parts.push({
+        geo: new THREE.BoxGeometry(s * 0.5, s * 0.14, s * 0.3),
+        color: 0x6a4226,
+        pos: [0, headY - s * 0.34, s * 0.36],
+      });
       for (const side of [-1, 1]) {
         parts.push({
-          geo: new THREE.ConeGeometry(s * 0.32, s * 1.05, 4),
-          color: dark,
-          pos: [side * s * 1.12, s * 1.35, -s * 0.35],
-          rot: [0, 0, side * -0.95],
-          scale: [1, 1, 0.5],
+          geo: new THREE.DodecahedronGeometry(s * 0.36, 0),
+          color: light,
+          pos: [side * s * 0.78, s * 1.5, -s * 0.02],
         });
         parts.push({
-          geo: new THREE.ConeGeometry(s * 0.2, s * 0.8, 5),
+          geo: new THREE.ConeGeometry(s * 0.15, s * 0.5, 6),
+          color: light,
+          pos: [side * s * 0.24, headY + s * 0.34, s * 0.06],
+          rot: [0, 0, side * -0.3],
+        });
+        parts.push({
+          geo: new THREE.CapsuleGeometry(s * 0.2, s * 0.5, 3, 10),
           color: main,
-          pos: [side * s * 0.6, s * 0.12, -s * 0.3],
-          rot: [0.2, 0, side * 0.3],
+          pos: [side * s * 0.9, s * 0.88, s * 0.08],
+        });
+        parts.push({
+          geo: new THREE.DodecahedronGeometry(s * 0.32, 0),
+          color: dark,
+          pos: [side * s * 0.94, s * 0.42, s * 0.14],
+        });
+        parts.push({
+          geo: new THREE.CapsuleGeometry(s * 0.22, s * 0.26, 3, 10),
+          color: dark,
+          pos: [side * s * 0.4, s * 0.3, 0],
+        });
+        // 眼光 + 熔火裂纹
+        parts.push({
+          geo: new THREE.SphereGeometry(s * 0.1, 8, 6),
+          color: 0xffd27a,
+          pos: [side * s * 0.19, headY + s * 0.04, s * 0.42],
+          glow: true,
+        });
+        parts.push({
+          geo: new THREE.BoxGeometry(s * 0.07, s * 0.4, s * 0.05),
+          color: 0xff7a20,
+          pos: [side * s * 0.36, s * 1.16, s * 0.6],
+          rot: [0, 0, side * 0.5],
+          glow: true,
         });
       }
-      monsterEyes(parts, [0, s * 1.15, s * 0.85], s * 0.55, s * 0.24);
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.22, 10, 8),
+        color: 0xffa03c,
+        pos: [0, s * 1.02, s * 0.68],
+        glow: true,
+      });
       break;
     }
 
-    // 霜蚀女皇：冰晶长裙 + 王冠 + 环绕浮冰，寒潮冰冻英雄
+    // 深渊巨喙：巨鸟，大喙 + 发光口环，召唤小怪
+    case 'bossSummon': {
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.86, 16, 12),
+        color: main,
+        pos: [0, s * 0.98, -s * 0.16],
+        scale: [1.04, 0.92, 1.16],
+      });
+      const headY = s * 1.3;
+      const headZ = s * 0.62;
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.58, 14, 10),
+        color: dark,
+        pos: [0, headY, headZ],
+        scale: [1, 0.95, 1],
+      });
+      // 上下喙
+      parts.push({
+        geo: new THREE.ConeGeometry(s * 0.34, s * 0.95, 7),
+        color: light,
+        pos: [0, headY - s * 0.02, headZ + s * 0.62],
+        rot: [Math.PI / 2, 0, 0],
+      });
+      parts.push({
+        geo: new THREE.ConeGeometry(s * 0.26, s * 0.66, 6),
+        color: 0xe8eef8,
+        pos: [0, headY - s * 0.24, headZ + s * 0.44],
+        rot: [Math.PI / 2 - 0.1, 0, 0],
+      });
+      parts.push({
+        geo: new THREE.TorusGeometry(s * 0.33, s * 0.055, 6, 18),
+        color: 0xffb45a,
+        pos: [0, headY - s * 0.05, headZ + s * 0.34],
+        glow: true,
+      });
+      // 冠羽
+      for (let i = 0; i < 3; i += 1) {
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.1, s * 0.48 - i * s * 0.08, 5),
+          color: 0x6a7ea6,
+          pos: [(i - 1) * s * 0.16, headY + s * 0.5, headZ - s * 0.18],
+          rot: [-0.34, 0, (1 - i) * 0.22],
+          glow: i === 1,
+        });
+      }
+      for (const side of [-1, 1]) {
+        // 膜翼
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.4, s * 1.15, 4),
+          color: dark,
+          pos: [side * s * 0.98, s * 1.15, -s * 0.5],
+          rot: [0, 0, side * -1.05],
+          scale: [1, 1, 0.4],
+        });
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.44, s * 1.05, 4),
+          color: main,
+          pos: [side * s * 0.94, s * 1.12, -s * 0.46],
+          rot: [0, 0, side * -1.02],
+          scale: [1, 1, 0.18],
+        });
+        // 爪
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.16, s * 0.6, 5),
+          color: 0x8a9ec2,
+          pos: [side * s * 0.46, s * 0.16, -s * 0.2],
+          rot: [0.12, 0, side * 0.22],
+        });
+      }
+      bigEyes(parts, [0, headY, headZ], s * 0.56, { spread: 0.5, eye: 0.34, tilt: 0.42, pupil: 0x2a1208 });
+      break;
+    }
+
+    // 霜蚀女皇：冰晶长裙 + 王冠 + 环绕浮冰
     case 'bossFrost': {
-      parts.push({ geo: new THREE.ConeGeometry(s * 0.74, s * 1.7, 10), color: main, pos: [0, s * 0.85, 0] });
-      parts.push({ geo: new THREE.ConeGeometry(s * 0.5, s * 0.9, 9), color: dark, pos: [0, s * 1.55, 0] });
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.34, 11, 8), color: light, pos: [0, s * 2.12, 0] });
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.16, 9, 7), color: 0xdff4ff, pos: [0, s * 2.12, s * 0.2] });
-      // 三尖王冠
-      parts.push({ geo: new THREE.ConeGeometry(s * 0.1, s * 0.42, 5), color: 0xeafcff, pos: [0, s * 2.44, 0], glow: true });
+      parts.push({
+        geo: new THREE.ConeGeometry(s * 0.58, s * 1.5, 8),
+        color: main,
+        pos: [0, s * 0.75, 0],
+      });
+      parts.push({
+        geo: new THREE.TorusGeometry(s * 0.46, s * 0.1, 7, 18),
+        color: light,
+        pos: [0, s * 0.3, 0],
+        rot: [Math.PI / 2, 0, 0],
+      });
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.32, 14, 10),
+        color: main,
+        pos: [0, s * 1.28, 0],
+        scale: [1, 0.9, 1],
+      });
+      // 披肩：一圈浅色领甲，肩头立冰晶
+      parts.push({
+        geo: new THREE.TorusGeometry(s * 0.34, s * 0.1, 6, 16),
+        color: light,
+        pos: [0, s * 1.42, 0],
+        rot: [Math.PI / 2 - 0.18, 0, 0],
+      });
+      for (const side of [-1, 1]) {
+        parts.push({
+          geo: new THREE.OctahedronGeometry(s * 0.24),
+          color: light,
+          pos: [side * s * 0.42, s * 1.4, 0],
+          scale: [1, 0.8, 0.9],
+        });
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.1, s * 0.34, 5),
+          color: 0xeafcff,
+          pos: [side * s * 0.44, s * 1.62, 0],
+          rot: [0, 0, side * -0.4],
+          glow: true,
+        });
+      }
+      const headY = s * 1.92;
+      parts.push({ geo: new THREE.SphereGeometry(s * 0.3, 14, 10), color: light, pos: [0, headY, s * 0.04] });
+      // 王冠
+      parts.push({
+        geo: new THREE.CylinderGeometry(s * 0.24, s * 0.26, s * 0.1, 12),
+        color: 0xeafcff,
+        pos: [0, headY + s * 0.28, s * 0.02],
+        glow: true,
+      });
+      parts.push({
+        geo: new THREE.ConeGeometry(s * 0.1, s * 0.42, 5),
+        color: 0xeafcff,
+        pos: [0, headY + s * 0.52, s * 0.02],
+        glow: true,
+      });
       for (const side of [-1, 1]) {
         parts.push({
           geo: new THREE.ConeGeometry(s * 0.08, s * 0.3, 5),
           color: 0xeafcff,
-          pos: [side * s * 0.18, s * 2.34, 0],
-          rot: [0, 0, side * -0.35],
+          pos: [side * s * 0.17, headY + s * 0.46, s * 0.02],
+          rot: [0, 0, side * -0.36],
           glow: true,
         });
-        parts.push({ geo: new THREE.OctahedronGeometry(s * 0.26), color: light, pos: [side * s * 0.56, s * 1.78, 0] });
-        parts.push({ geo: new THREE.OctahedronGeometry(s * 0.14), color: 0xeafcff, pos: [side * s * 1.02, s * 1.45, s * 0.15], glow: true });
-      }
-      // 浮冰：环绕半圈，不进入身体
-      for (let i = 0; i < 4; i += 1) {
-        const angle = (i / 4) * Math.PI * 2 + 0.5;
+        // 手臂 + 冰晶
         parts.push({
-          geo: new THREE.OctahedronGeometry(s * 0.13),
+          geo: new THREE.CapsuleGeometry(s * 0.1, s * 0.4, 3, 8),
+          color: light,
+          pos: [side * s * 0.46, s * 1.24, s * 0.16],
+          rot: [0, 0, side * 0.72],
+        });
+        parts.push({
+          geo: new THREE.OctahedronGeometry(s * 0.16),
           color: 0xeafcff,
-          pos: [Math.cos(angle) * s * 1.05, s * (0.9 + (i % 2) * 0.5), Math.sin(angle) * s * 1.05],
+          pos: [side * s * 0.64, s * 1.02, s * 0.2],
+          glow: true,
+        });
+      }
+      // 环绕浮冰
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i / 4) * Math.PI * 2 + 0.6;
+        parts.push({
+          geo: new THREE.OctahedronGeometry(s * 0.15),
+          color: 0xd6f2ff,
+          pos: [Math.cos(a) * s * 0.95, s * (0.7 + (i % 2) * 0.5), Math.sin(a) * s * 0.95],
           rot: [i * 0.4, i * 0.6, 0],
           glow: true,
         });
       }
-      monsterEyes(parts, [0, s * 2.12, s * 0.2], s * 0.3, s * 0.1, false);
+      bigEyes(parts, [0, headY, s * 0.04], s * 0.3, { spread: 0.44, eye: 0.4, tilt: 0.42, pupil: 0x2a5a8a });
       break;
     }
 
-    // 熔核暴君：熔岩巨躯 + 胸口熔核 + 弯角，召陨石
+    // 熔核暴君：熔岩巨躯 + 胸口熔核 + 弯角
     case 'bossMagma': {
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.85, 12, 10), color: main, pos: [0, s * 1.0, 0], scale: [1.22, 1.08, 1] });
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.42, 11, 8), color: dark, pos: [0, s * 2.02, s * 0.08] });
-      // 胸口熔核 + 裂纹
-      parts.push({ geo: new THREE.SphereGeometry(s * 0.3, 9, 7), color: 0xffb038, pos: [0, s * 1.1, s * 0.66], glow: true });
-      parts.push({ geo: new THREE.BoxGeometry(s * 0.09, s * 0.5, s * 0.05), color: 0xff7a20, pos: [-s * 0.42, s * 1.32, s * 0.6], rot: [0, 0, 0.5], glow: true });
-      parts.push({ geo: new THREE.BoxGeometry(s * 0.09, s * 0.5, s * 0.05), color: 0xff7a20, pos: [s * 0.42, s * 1.32, s * 0.6], rot: [0, 0, -0.5], glow: true });
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.86, 16, 12),
+        color: main,
+        pos: [0, s * 1.0, 0],
+        scale: [1.18, 1.0, 1],
+      });
+      const headY = s * 1.92;
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.42, 14, 10),
+        color: dark,
+        pos: [0, headY, s * 0.1],
+        scale: [1.05, 0.92, 1],
+      });
+      // 熔核 + 裂纹
+      parts.push({
+        geo: new THREE.SphereGeometry(s * 0.3, 12, 9),
+        color: 0xffb038,
+        pos: [0, s * 1.05, s * 0.66],
+        glow: true,
+      });
       for (const side of [-1, 1]) {
         parts.push({
-          geo: new THREE.ConeGeometry(s * 0.13, s * 0.7, 6),
+          geo: new THREE.BoxGeometry(s * 0.09, s * 0.46, s * 0.05),
+          color: 0xff7a20,
+          pos: [side * s * 0.42, s * 1.28, s * 0.56],
+          rot: [0, 0, side * 0.5],
+          glow: true,
+        });
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.12, s * 0.6, 6),
           color: 0x3a2418,
-          pos: [side * s * 0.28, s * 2.34, s * 0.05],
+          pos: [side * s * 0.3, headY + s * 0.28, s * 0.06],
           rot: [0, 0, side * -0.5],
         });
-        parts.push({ geo: new THREE.DodecahedronGeometry(s * 0.36), color: dark, pos: [side * s * 0.95, s * 1.42, 0] });
-        parts.push({ geo: new THREE.BoxGeometry(s * 0.42, s * 1.05, s * 0.42), color: main, pos: [side * s * 1.0, s * 0.72, 0] });
-        parts.push({ geo: new THREE.DodecahedronGeometry(s * 0.3), color: 0x2a1a12, pos: [side * s * 1.0, s * 0.16, s * 0.08] });
-        // 背部熔刺
         parts.push({
-          geo: new THREE.ConeGeometry(s * 0.14, s * 0.5, 5),
+          geo: new THREE.DodecahedronGeometry(s * 0.34, 0),
+          color: dark,
+          pos: [side * s * 0.9, s * 1.34, 0],
+        });
+        parts.push({
+          geo: new THREE.CapsuleGeometry(s * 0.19, s * 0.46, 3, 10),
+          color: main,
+          pos: [side * s * 0.94, s * 0.9, s * 0.06],
+        });
+        parts.push({
+          geo: new THREE.DodecahedronGeometry(s * 0.3, 0),
+          color: 0x2a1a12,
+          pos: [side * s * 0.98, s * 0.42, s * 0.1],
+        });
+        parts.push({
+          geo: new THREE.CapsuleGeometry(s * 0.23, s * 0.24, 3, 10),
+          color: dark,
+          pos: [side * s * 0.42, s * 0.3, 0],
+        });
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.13, s * 0.44, 5),
           color: 0xff8a30,
-          pos: [side * s * 0.35, s * 1.85, -s * 0.62],
+          pos: [side * s * 0.34, s * 1.76, -s * 0.58],
           rot: [-0.5, 0, 0],
           glow: true,
         });
       }
-      monsterEyes(parts, [0, s * 2.02, s * 0.08], s * 0.42, s * 0.18);
+      bigEyes(parts, [0, headY, s * 0.1], s * 0.42, { spread: 0.44, eye: 0.38, tilt: 0.42, pupil: 0x2a0c04 });
       break;
     }
   }
 
-  return bakeParts(parts, registry);
+  return bakeParts(parts, registry, Math.min(0.062, Math.max(0.016, s * 0.042)));
 }
 
 /** 生命指示：怪物头顶的小血条用两个小平面表示，随血量缩放 */

@@ -46,7 +46,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 3,
     lineDamage: 5,
     size: 0.6,
-    color: 0xe8894a,
+    color: 0xf27c36,
   },
   vinery: {
     id: 'vinery',
@@ -57,7 +57,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 3,
     lineDamage: 5,
     size: 0.74,
-    color: 0x5a9e4a,
+    color: 0x6bc44a,
     armor: 0.5,
   },
   swarm: {
@@ -69,7 +69,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 3,
     lineDamage: 5,
     size: 0.46,
-    color: 0x4aa8d8,
+    color: 0x3cbaee,
   },
   bomber: {
     id: 'bomber',
@@ -80,7 +80,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 3,
     lineDamage: 5,
     size: 0.6,
-    color: 0xb46ad8,
+    color: 0xbe66ea,
   },
   flyer: {
     id: 'flyer',
@@ -91,7 +91,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 3,
     lineDamage: 5,
     size: 0.52,
-    color: 0x66c8e8,
+    color: 0x5cd2f4,
   },
   caster: {
     id: 'caster',
@@ -102,7 +102,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 3,
     lineDamage: 5,
     size: 0.66,
-    color: 0x9a6ae0,
+    color: 0x9c5cf2,
   },
   bossStomp: {
     id: 'bossStomp',
@@ -113,7 +113,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 40,
     lineDamage: 30,
     size: 1.35,
-    color: 0x8a5a3c,
+    color: 0x9e6642,
     boss: true,
   },
   bossSummon: {
@@ -125,7 +125,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 40,
     lineDamage: 30,
     size: 1.45,
-    color: 0x3c4a6a,
+    color: 0x48587e,
     boss: true,
   },
   bossFrost: {
@@ -137,7 +137,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 40,
     lineDamage: 30,
     size: 1.4,
-    color: 0x5a9ee0,
+    color: 0x66acf4,
     boss: true,
   },
   bossMagma: {
@@ -149,7 +149,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 40,
     lineDamage: 30,
     size: 1.5,
-    color: 0xe04818,
+    color: 0xec4814,
     boss: true,
   },
 };

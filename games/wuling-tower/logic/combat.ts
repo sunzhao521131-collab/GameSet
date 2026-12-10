@@ -89,6 +89,14 @@ export interface Monster {
   punchT: number;
   /** 出场基础缩放（精英 / BOSS） */
   baseScale: number;
+  /** 视觉占位半宽（世界单位，已含缩放）：分离用 */
+  radius: number;
+  /** 视觉占位半深（世界单位，已含缩放）：分离用 */
+  depth: number;
+  /** 鼻尖到身体中心的前伸距离：决定多早算「抵达防线」，避免大怪埋进英雄格 */
+  front: number;
+  /** 推挤质量：越大越难被推动（BOSS 几乎不挪） */
+  mass: number;
 }
 
 export interface CombatEvents {
@@ -115,6 +123,19 @@ export interface CombatEvents {
 
 const tmpA = new THREE.Vector3();
 const tmpB = new THREE.Vector3();
+
+/** 造型包围盒（models.ts 在合并网格后写进 userData.footprint） */
+interface Footprint {
+  rx: number;
+  back: number;
+  front: number;
+  height: number;
+}
+
+function footprintOf(group: THREE.Object3D, def: MonsterDef): Footprint {
+  const raw = group.userData.footprint as Footprint | undefined;
+  return raw ?? { rx: def.size * 0.8, back: def.size * 0.8, front: def.size, height: def.size * 1.8 };
+}
 
 /** 怪物管理器：预建各类型池，负责行为、状态与生死 */
 export class MonsterManager {
@@ -152,8 +173,9 @@ export class MonsterManager {
     const root = template.clone();
     root.visible = false;
     this.scene.add(root);
+    const footprint = footprintOf(template, def);
     const hb = buildHealthBar(this.registry);
-    hb.root.position.y = def.size * 1.7 + 0.35;
+    hb.root.position.y = footprint.height + 0.34;
     hb.root.scale.setScalar(Math.max(0.75, def.size * 1.15));
     hb.root.visible = false;
     root.add(hb.root);
@@ -188,6 +210,10 @@ export class MonsterManager {
       ttl: 0,
       punchT: 0,
       baseScale: 1,
+      radius: footprint.rx,
+      depth: (footprint.front + footprint.back) / 2,
+      front: footprint.front,
+      mass: def.boss ? 8 : 1,
     };
     // 血条面向相机（60° 俯视）
     hb.root.rotation.x = -Math.PI / 3;
@@ -204,7 +230,6 @@ export class MonsterManager {
     monster.maxHp = hp;
     monster.elite = elite;
     monster.speed = monster.def.speed;
-    monster.baseX = x;
     monster.phase = Math.random() * Math.PI * 2;
     monster.slowT = 0;
     monster.slowFactor = 1;
@@ -225,11 +250,21 @@ export class MonsterManager {
     monster.punchT = 0;
     const scale = elite ? ELITE.scale : monster.def.boss ? 1.3 : 1;
     monster.baseScale = scale;
+    // 占位尺寸随缩放走：精英 / BOSS 更大，分离距离同步放大才不穿模
+    const fp = footprintOf(monster.root, monster.def);
+    const hover = monster.def.behavior === 'flyer' ? 0.74 : 1;
+    monster.radius = Math.max(0.16, fp.rx * scale * 0.96 * hover);
+    monster.depth = Math.max(0.16, ((fp.front + fp.back) / 2) * scale * 0.96 * hover);
+    monster.front = fp.front * scale;
+    monster.mass = monster.def.boss ? 8 : elite ? 2 : 1;
     monster.root.scale.setScalar(scale);
-    monster.root.position.set(x, 0, z);
+    const spawnX = this.freeSpawnX(x, z, monster.radius, monster.depth);
+    monster.baseX = spawnX;
+    monster.root.position.set(spawnX, 0, z);
     monster.root.rotation.y = 0;
     monster.root.visible = true;
-    monster.hbRoot.visible = true;
+    // 满血不显示小血条：密集怪群里少一层红条干扰，掉血才出现
+    monster.hbRoot.visible = false;
     monster.hbFillMat.color.setHex(monster.def.boss ? 0xffa03c : elite ? 0xffd94a : 0xff5d5d);
     this.active.push(monster);
     return monster;
@@ -305,14 +340,24 @@ export class MonsterManager {
       } else {
         const step = monster.speed * slowed * hasted * dt;
         monster.root.position.z += step;
+        // 摆动用「速度」叠加而不是直接写 x：否则每帧覆盖会让分离推开的位置失效，虫群会叠成一坨
+        const steer = (monster.baseX - monster.root.position.x) * Math.min(1, dt * 1.2);
         if (monster.def.behavior === 'swarm') {
-          monster.root.position.x = monster.baseX + Math.sin(time * 3 + monster.phase) * 0.6;
+          monster.root.position.x = THREE.MathUtils.clamp(
+            monster.root.position.x + Math.cos(time * 3 + monster.phase) * 1.8 * dt + steer,
+            -ARENA_HALF_WIDTH + 0.3,
+            ARENA_HALF_WIDTH - 0.3,
+          );
         } else if (monster.def.behavior === 'flyer') {
-          monster.root.position.x = monster.baseX + Math.sin(time * 1.6 + monster.phase) * 1.3;
+          monster.root.position.x = THREE.MathUtils.clamp(
+            monster.root.position.x + Math.cos(time * 1.6 + monster.phase) * 2.08 * dt + steer,
+            -ARENA_HALF_WIDTH + 0.3,
+            ARENA_HALF_WIDTH - 0.3,
+          );
           // 飞行单位上下漂浮
           monster.root.position.y = 0.7 + Math.sin(time * 2.4 + monster.phase) * 0.12;
         } else {
-          monster.root.position.x += (monster.baseX - monster.root.position.x) * Math.min(1, dt * 2);
+          monster.root.position.x += steer;
           monster.root.position.y = 0;
         }
 
@@ -370,8 +415,8 @@ export class MonsterManager {
         }
       }
 
-      // ---- 抵达防线 ----
-      if (monster.root.position.z >= LINE_Z) {
+      // ---- 抵达防线：按「鼻尖」判定，大怪不会把半个身子埋进英雄格 ----
+      if (monster.root.position.z + monster.front >= LINE_Z) {
         events.leak(monster);
         this.recycle(monster, i);
         continue;
@@ -388,25 +433,77 @@ export class MonsterManager {
     this.separate(dt);
   }
 
-  /** 轻量横向分离：同层怪物不互相叠成一坨（避免视觉穿模） */
+  /** 入场点避让：优先用给定的 x，被占就在附近找一个空位（避免刚出生就叠在一起） */
+  private freeSpawnX(x: number, z: number, radius: number, depth: number): number {
+    const offsets = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.85, -1.85];
+    const limit = ARENA_HALF_WIDTH - radius * 0.9;
+    for (const offset of offsets) {
+      const candidate = THREE.MathUtils.clamp(x + offset, -limit, limit);
+      let blocked = false;
+      for (const other of this.active) {
+        if (!other.active) continue;
+        const dx = (candidate - other.root.position.x) / (radius + other.radius);
+        const dz = (z - other.root.position.z) / (depth + other.depth);
+        if (dx * dx + dz * dz < 0.8) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) return candidate;
+    }
+    return THREE.MathUtils.clamp(x, -limit, limit);
+  }
+
+  /**
+   * 占位分离：把每只怪当成「半宽 × 半深」的椭圆做软推挤。
+   * 只沿 x 推会让长条怪在超车时整只穿过去，这里按椭圆梯度在 x / z 双向让位，
+   * 并按质量分配位移（BOSS 几乎不动，小怪绕开），所以在密集怪群里也看不到互相穿模。
+   */
   private separate(dt: number): void {
     const list = this.active;
-    const push = Math.min(1, dt * 7);
+    if (list.length < 2) return;
+    const k = Math.min(0.45, dt * 22);
+    const limit = ARENA_HALF_WIDTH - 0.28;
     for (let i = 0; i < list.length; i += 1) {
       const a = list[i];
-      if (!a.active || a.def.boss) continue;
+      if (!a.active) continue;
       for (let j = i + 1; j < list.length; j += 1) {
         const b = list[j];
-        if (!b.active || b.def.boss) continue;
-        const dz = b.root.position.z - a.root.position.z;
-        const minD = (a.def.size + b.def.size) * 0.95;
-        if (Math.abs(dz) > minD * 0.75) continue;
+        if (!b.active) continue;
         const dx = b.root.position.x - a.root.position.x;
-        if (Math.abs(dx) >= minD) continue;
-        const overlap = (minD - Math.abs(dx)) * 0.5 * push;
-        const dir = dx === 0 ? (a.phase > Math.PI ? 1 : -1) : Math.sign(dx);
-        a.root.position.x = THREE.MathUtils.clamp(a.root.position.x - dir * overlap, -ARENA_HALF_WIDTH + 0.35, ARENA_HALF_WIDTH - 0.35);
-        b.root.position.x = THREE.MathUtils.clamp(b.root.position.x + dir * overlap, -ARENA_HALF_WIDTH + 0.35, ARENA_HALF_WIDTH - 0.35);
+        const dz = b.root.position.z - a.root.position.z;
+        const ix = a.radius + b.radius;
+        const iz = a.depth + b.depth;
+        const nx = dx / ix;
+        const nz = dz / iz;
+        const norm = nx * nx + nz * nz;
+        if (norm >= 1) continue;
+
+        let gx: number;
+        let gz: number;
+        if (norm < 1e-6) {
+          // 完全重合：用相位取一个稳定方向，避免每帧抖动
+          gx = Math.cos(a.phase);
+          gz = Math.sin(a.phase);
+        } else {
+          // 距离场梯度：椭圆越「扁」，该轴上的分离力越强
+          gx = dx / (ix * ix);
+          gz = dz / (iz * iz);
+          const len = Math.hypot(gx, gz) || 1;
+          gx /= len;
+          gz /= len;
+        }
+
+        const overlap = (1 - Math.sqrt(Math.min(1, norm))) * Math.min(ix, iz) * k;
+        const wa = 1 / a.mass;
+        const wb = 1 / b.mass;
+        const total = wa + wb;
+        const moveA = (overlap * wa) / total;
+        const moveB = (overlap * wb) / total;
+        a.root.position.x = THREE.MathUtils.clamp(a.root.position.x - gx * moveA, -limit, limit);
+        a.root.position.z -= gz * moveA;
+        b.root.position.x = THREE.MathUtils.clamp(b.root.position.x + gx * moveB, -limit, limit);
+        b.root.position.z += gz * moveB;
       }
     }
   }
@@ -486,6 +583,8 @@ export class MonsterManager {
 
   private refreshBar(monster: Monster): void {
     const ratio = Math.max(0, monster.hp / monster.maxHp);
+    const damaged = monster.hp < monster.maxHp - 0.01;
+    if (monster.hbRoot.visible !== damaged) monster.hbRoot.visible = damaged;
     monster.hbFill.scale.x = ratio;
     monster.hbFill.position.x = -(1 - ratio) / 2;
     // 血条面向相机（固定俯视角，绕 x 反转即可）
