@@ -1,0 +1,131 @@
+{
+ "theme": null,
+ "format": "ogg",
+ "formats": [
+  "ogg",
+  "mp3"
+ ],
+ "sounds": [
+  {
+   "name": "slide_1",
+   "file": "slide_1.ogg",
+   "files": [
+    "slide_1.ogg",
+    "slide_1.mp3"
+   ],
+   "sound": "whoosh_fast/tight",
+   "dur_s": 0.485,
+   "lufs_max": -16.5,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "slide_2",
+   "file": "slide_2.ogg",
+   "files": [
+    "slide_2.ogg",
+    "slide_2.mp3"
+   ],
+   "sound": "whoosh_fast/tight",
+   "dur_s": 0.48,
+   "lufs_max": -16.6,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "slide_3",
+   "file": "slide_3.ogg",
+   "files": [
+    "slide_3.ogg",
+    "slide_3.mp3"
+   ],
+   "sound": "whoosh_fast/tight",
+   "dur_s": 0.548,
+   "lufs_max": -16.1,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "blocked",
+   "file": "blocked.ogg",
+   "files": [
+    "blocked.ogg",
+    "blocked.mp3"
+   ],
+   "sound": "shield/block",
+   "dur_s": 0.685,
+   "lufs_max": -16.7,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "clear",
+   "file": "clear.ogg",
+   "files": [
+    "clear.ogg",
+    "clear.mp3"
+   ],
+   "sound": "level_up/fanfare",
+   "dur_s": 2.599,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "G5"
+  },
+  {
+   "name": "combo",
+   "file": "combo.ogg",
+   "files": [
+    "combo.ogg",
+    "combo.mp3"
+   ],
+   "sound": "like/twinkle",
+   "dur_s": 1.774,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "C6"
+  },
+  {
+   "name": "tick",
+   "file": "tick.ogg",
+   "files": [
+    "tick.ogg",
+    "tick.mp3"
+   ],
+   "sound": "tock/glass",
+   "dur_s": 0.192,
+   "lufs_max": -14.9,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "start",
+   "file": "start.ogg",
+   "files": [
+    "start.ogg",
+    "start.mp3"
+   ],
+   "sound": "menu/select",
+   "dur_s": 2.063,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "A5"
+  },
+  {
+   "name": "fail",
+   "file": "fail.ogg",
+   "files": [
+    "fail.ogg",
+    "fail.mp3"
+   ],
+   "sound": "lose/descend",
+   "dur_s": 3.358,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "C5"
+  }
+ ]
+}

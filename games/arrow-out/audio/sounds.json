@@ -1,0 +1,12 @@
+{
+  "format": "ogg,mp3",
+  "sounds": [
+    { "name": "slide", "sound": "whoosh_fast/tight", "n": 3 },
+    { "name": "blocked", "sound": "shield/block", "n": 1 },
+    { "name": "clear", "sound": "level_up/fanfare", "n": 1 },
+    { "name": "combo", "sound": "like/twinkle", "n": 1 },
+    { "name": "tick", "sound": "tock/glass", "n": 1 },
+    { "name": "start", "sound": "menu/select", "n": 1 },
+    { "name": "fail", "sound": "lose/descend", "n": 1 }
+  ]
+}

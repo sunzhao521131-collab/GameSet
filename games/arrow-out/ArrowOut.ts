@@ -25,6 +25,8 @@ const CLEAR_TIME = 0.95;
 const SHAKE_TIME = 0.26;
 /** 连击上限，也是每支箭头的最高倍率 */
 const MAX_COMBO = 10;
+/** 最后这几秒开始每秒滴答一下，提醒时间要没了 */
+const TICK_FROM = 10;
 
 interface Slide {
   piece: Piece;
@@ -76,6 +78,8 @@ export class ArrowOut implements GameModule {
   private lastShownLevel = -1;
   private lastShownTime = -1;
   private lastShownHearts = -1;
+  /** 上一次滴答落在哪一秒，防止同一秒连响 */
+  private lastTickSecond = -1;
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
@@ -107,7 +111,9 @@ export class ArrowOut implements GameModule {
   }
 
   onStart(): void {
-    this.sfx.ensure();
+    // 在「开始」这个手势里解锁音频，倒计时和结算音效才放得出来；start 要马上响，别空跑
+    this.sfx.unlock(['start']);
+    this.sfx.play('start', 0.55);
     this.score = 0;
     this.combo = 0;
     this.shake = 0;
@@ -129,6 +135,7 @@ export class ArrowOut implements GameModule {
         this.fail('time');
         return;
       }
+      this.updateTick();
       this.updateHover(pointer.px, pointer.py);
     } else if (this.phase === 'clearing') {
       this.clearTimer -= dt;
@@ -168,6 +175,7 @@ export class ArrowOut implements GameModule {
     this.lastShownLevel = -1;
     this.lastShownTime = -1;
     this.lastShownHearts = -1;
+    this.lastTickSecond = -1;
     this.syncHud();
     this.dirty = true;
     this.paint();
@@ -185,13 +193,14 @@ export class ArrowOut implements GameModule {
     const bonus = Math.floor(this.timeLeft) * 2 + this.hearts * 20;
     this.score += bonus;
     this.banner = { title: '过关', sub: `奖励 +${bonus} 分`, alpha: 1 };
-    this.sfx.play('clear');
+    this.sfx.play('clear', 0.8);
     this.dirty = true;
   }
 
   private fail(reason: 'hearts' | 'time' = 'hearts'): void {
     if (this.phase === 'ending') return;
     this.phase = 'ending';
+    this.sfx.play('fail', 0.8);
     // 结算面板是外壳统一的，这里在收尾的 0.4 秒里先说清为什么结束
     this.banner = {
       title: reason === 'time' ? '时间到' : '爱心用完',
@@ -219,7 +228,6 @@ export class ArrowOut implements GameModule {
     const gy = (py - layout.y) / layout.cell;
     const piece = pieceAt(this.board, gx, gy, 0.75);
     if (!piece) return;
-    this.sfx.ensure();
 
     if (!isRemovable(this.board, piece)) {
       // 同一支已经标过「卡住」的不再扣心，避免连点把心点光
@@ -230,14 +238,14 @@ export class ArrowOut implements GameModule {
         this.combo = 0;
         if (this.hearts <= 0) {
           this.shake = 1;
-          this.sfx.play('blocked');
+          this.sfx.play('blocked', 0.9);
           this.dirty = true;
           this.fail();
           return;
         }
       }
       this.shake = 1;
-      this.sfx.play('blocked');
+      this.sfx.play('blocked', 0.9);
       this.dirty = true;
       return;
     }
@@ -256,11 +264,24 @@ export class ArrowOut implements GameModule {
     refreshBlocked(this.board);
     this.combo = Math.min(MAX_COMBO, this.combo + 1);
     this.score += 10 * this.combo;
-    this.sfx.play('slide', this.combo);
-    if (this.combo >= 5) this.sfx.play('combo');
+    // 连击越高，滑出声越尖、越亮；样本本身三个 take 轮换，不会听着像复读
+    this.sfx.play('slide', 0.5 + Math.min(MAX_COMBO, this.combo) * 0.012, 1 + Math.min(MAX_COMBO, this.combo) * 0.02);
+    if (this.combo === 5 || this.combo === MAX_COMBO) this.sfx.play('combo', 0.5);
     this.hoverId = null;
     this.dirty = true;
     if (this.board.pieces.length === 0) this.startClearing();
+  }
+
+  /** 最后 10 秒每秒滴答一次，越接近 0 越响 */
+  private updateTick(): void {
+    if (this.timeLeft > TICK_FROM) {
+      this.lastTickSecond = -1;
+      return;
+    }
+    const second = Math.ceil(this.timeLeft);
+    if (second === this.lastTickSecond) return;
+    this.lastTickSecond = second;
+    this.sfx.play('tick', 0.4 + (TICK_FROM - second) * 0.03);
   }
 
   private updateHover(px: number, py: number): void {
