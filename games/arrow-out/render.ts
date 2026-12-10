@@ -30,6 +30,15 @@ export interface SlideView {
   readonly steps: number;
 }
 
+/** 飘起来的加分数字 */
+export interface Popup {
+  readonly x: number;
+  readonly y: number;
+  readonly text: string;
+  /** 0 → 1 的生命进度 */
+  readonly life: number;
+}
+
 export interface RenderState {
   readonly board: Board;
   readonly layout: Layout;
@@ -40,6 +49,7 @@ export interface RenderState {
   /** 0 → 1，点错时的抖动强度 */
   readonly shake: number;
   readonly banner: { readonly title: string; readonly sub: string; readonly alpha: number } | null;
+  readonly popups: readonly Popup[];
   readonly time: number;
 }
 
@@ -115,7 +125,21 @@ export class BoardRenderer {
     for (const slide of state.slides) this.drawSlide(state, slide);
     if (shaking) c2d.restore();
 
+    for (const popup of state.popups) this.drawPopup(state, popup);
     if (state.banner) this.drawBanner(state, state.banner);
+  }
+
+  private drawPopup(state: RenderState, popup: Popup): void {
+    const { c2d } = this;
+    const size = Math.max(12, state.layout.cell * 0.42);
+    c2d.save();
+    c2d.globalAlpha = Math.max(0, 1 - popup.life);
+    c2d.textAlign = 'center';
+    c2d.textBaseline = 'middle';
+    c2d.font = `700 ${size}px ${FONT_STACK}`;
+    c2d.fillStyle = '#e8ecf8';
+    c2d.fillText(popup.text, popup.x, popup.y - popup.life * state.layout.cell * 1.1);
+    c2d.restore();
   }
 
   private drawBackground(width: number, height: number): void {
