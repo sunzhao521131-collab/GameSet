@@ -3770,9 +3770,11 @@ export class GraveTrials implements GameModule {
   }
 
   /**
-   * 程序化道路：把所有可走区域画到整幅 CanvasTexture 上——
-   * 土色基层 + 整体软边模糊 + 碎石/土壤噪点 + 沿走廊的踩踏磨损纹，
-   * 再沿路缘铺一圈 3D 小石子，替代旧的纯色矩形色块。
+   * 程序化地表：整幅 CanvasTexture 先铺一层带斑驳的林地地面，再把所有可走区域画上去——
+   * 地表底色 + 大块明暗斑 + 土路基层 + 整体软边模糊 + 碎石/土壤噪点 + 沿走廊的踩踏磨损纹，
+   * 再沿路缘铺一圈 3D 小石子。
+   * 全幅铺底是关键：以前只画路、路外留透明，露出下面纯色的地面平面，
+   * 远看就是一大片没有细节的暗色板，像一层“黑影”压在图上。
    */
   private buildRoads(zone: ZoneDef): void {
     const SIZE = 2048;
@@ -3789,6 +3791,24 @@ export class GraveTrials implements GameModule {
     ctx.height = SIZE;
     const out = ctx.getContext('2d');
     if (!bctx || !out) return;
+
+    // 林地地面：本区地面色略向路色靠一点，压低“路 vs 地面”的明度差，避免地面看着像阴影
+    const floor = new THREE.Color(zone.ground).lerp(new THREE.Color(zone.path), 0.2);
+    const floorLight = floor.clone().lerp(new THREE.Color(0xffffff), 0.18);
+    const floorDark = floor.clone().lerp(new THREE.Color(0x000000), 0.26);
+    bctx.fillStyle = `#${floor.getHexString()}`;
+    bctx.fillRect(0, 0, SIZE, SIZE);
+    // 大块明暗：草皮/岩面的干湿与起伏，让地面不是一个死板的纯色
+    for (let i = 0; i < 380; i++) {
+      const cx = Math.random() * SIZE;
+      const cy = Math.random() * SIZE;
+      bctx.fillStyle = Math.random() < 0.5 ? floorLight.getStyle() : floorDark.getStyle();
+      bctx.globalAlpha = 0.06 + Math.random() * 0.1;
+      bctx.beginPath();
+      bctx.arc(cx, cy, (2 + Math.random() * 7) * unit, 0, Math.PI * 2);
+      bctx.fill();
+    }
+    bctx.globalAlpha = 1;
 
     // 土色基层：路径色略压暗，保留各区色调（雪原偏灰白、熔岩偏暗红）
     const dirt = new THREE.Color(zone.path).lerp(new THREE.Color(0x574434), 0.3);
@@ -3817,6 +3837,16 @@ export class GraveTrials implements GameModule {
     out.filter = `blur(${Math.max(2, Math.round(0.3 * unit))}px)`;
     out.drawImage(base, 0, 0);
     out.filter = 'none';
+
+    // 地表细颗粒：整幅撒一层淡噪点，路外也有砂砾感（路面上再叠一层更亮的，见下）
+    for (let i = 0; i < 16000; i++) {
+      out.fillStyle = Math.random() < 0.5 ? floorLight.getStyle() : floorDark.getStyle();
+      out.globalAlpha = 0.05 + Math.random() * 0.09;
+      out.beginPath();
+      out.arc(Math.random() * SIZE, Math.random() * SIZE, (0.4 + Math.random() * 0.9) * unit * 0.24, 0, Math.PI * 2);
+      out.fill();
+    }
+    out.globalAlpha = 1;
 
     const inPath = (wx: number, wz: number): boolean => {
       for (const [x1, x2, z1, z2] of WALKABLE) {
