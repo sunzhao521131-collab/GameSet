@@ -46,7 +46,7 @@ export const MONSTERS: Record<string, MonsterDef> = {
     xp: 3,
     lineDamage: 5,
     size: 0.6,
-    color: 0xf27c36,
+    color: 0xff8a3c,
   },
   vinery: {
     id: 'vinery',

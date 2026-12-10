@@ -400,7 +400,7 @@ function toonKit(registry: Registry): ToonKit {
   // MeshToonMaterial 的辐照度不除 π，同样灯光下比 Standard 亮一档；
   // 用材质色压回正常曝光，卡通色块才不会发白
   const body = registry.track(
-    new THREE.MeshToonMaterial({ color: 0xb2b2b2, vertexColors: true, gradientMap: gradient }),
+    new THREE.MeshToonMaterial({ color: 0xb8b8b8, vertexColors: true, gradientMap: gradient }),
   );
   const kit: ToonKit = { ink, body };
   TOON_KITS.set(registry, kit);
@@ -512,9 +512,9 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
   // 小怪在俯视镜头下偏小，整体放大一点更醒目（BOSS 本来就占屏幕，不再放大）
   const s = def.size * (def.boss ? 1 : 1.14);
   const base = new THREE.Color(def.color);
-  const main = base.clone().lerp(new THREE.Color(0xffffff), 0.14).getHex();
+  const main = base.clone().lerp(new THREE.Color(0xffffff), 0.05).getHex();
   const light = base.clone().lerp(new THREE.Color(0xfff3dc), 0.62).getHex();
-  const dark = base.clone().multiplyScalar(0.62).getHex();
+  const dark = base.clone().multiplyScalar(0.55).getHex();
   const parts: Part[] = [];
 
   switch (def.behavior) {
@@ -554,8 +554,8 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
       parts.push({
         geo: new THREE.SphereGeometry(s * 0.2, 10, 8),
         color: light,
-        pos: [0, headY - s * 0.06, headZ + s * 0.38],
-        scale: [1.2, 0.85, 0.85],
+        pos: [0, headY - s * 0.08, headZ + s * 0.36],
+        scale: [1.35, 0.72, 0.82],
       });
       for (const side of [-1, 1]) {
         parts.push({
@@ -564,12 +564,12 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
           pos: [side * s * 0.08, headY - s * 0.03, headZ + s * 0.51],
           glow: true,
         });
-        // 獠牙
+        // 獠牙：从口鼻两侧向上外翻，越大越像野猪
         parts.push({
-          geo: new THREE.ConeGeometry(s * 0.065, s * 0.22, 6),
-          color: 0xfff6e2,
-          pos: [side * s * 0.19, headY - s * 0.16, headZ + s * 0.34],
-          rot: [-0.5, 0, side * 0.28],
+          geo: new THREE.ConeGeometry(s * 0.115, s * 0.36, 6),
+          color: 0xfffaf0,
+          pos: [side * s * 0.33, headY - s * 0.06, headZ + s * 0.2],
+          rot: [-1.0, 0, side * 0.72],
         });
         // 耳朵
         parts.push({
@@ -694,7 +694,7 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
       for (const side of [-1, 1]) {
         parts.push({
           geo: new THREE.SphereGeometry(s * 0.52, 12, 9),
-          color: dark,
+          color: main,
           pos: [side * s * 0.25, bodyY + s * 0.24, -s * 0.2],
           scale: [0.62, 0.5, 1.02],
         });
@@ -709,8 +709,8 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
         parts.push({
           geo: new THREE.SphereGeometry(s * 0.34, 10, 8),
           color: light,
-          pos: [side * s * 0.24, bodyY + s * 0.28, -s * 0.24],
-          scale: [0.16, 0.3, 0.92],
+          pos: [side * s * 0.24, bodyY + s * 0.29, -s * 0.24],
+          scale: [0.24, 0.3, 0.94],
         });
       }
       // 腹部亮带
@@ -830,17 +830,39 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
         scale: [1.2, 0.8, 0.7],
       });
       for (const side of [-1, 1]) {
-        // 膜翼：三根「指骨」伸出去，边缘呈锯齿，俯视也像蝙蝠翼而不是方板
+        // 膜翼：压扁的椭球做翼面（俯视是圆润的翅膀），外加两道深色指骨和爪尖
+        parts.push({
+          geo: new THREE.SphereGeometry(s * 0.66, 14, 8),
+          color: main,
+          pos: [side * s * 0.8, s * 0.42, s * 0.02],
+          rot: [-0.08, 0, side * -0.14],
+          scale: [1.02, 0.11, 0.86],
+        });
+        // 翼面后缘加深，俯视能看出翅膀厚度
+        parts.push({
+          geo: new THREE.SphereGeometry(s * 0.62, 12, 8),
+          color: dark,
+          pos: [side * s * 0.8, s * 0.38, -s * 0.06],
+          rot: [-0.08, 0, side * -0.14],
+          scale: [0.95, 0.1, 0.8],
+        });
+        // 指骨：从肩部放射到翼尖，深色细棱
         for (let k = 0; k < 3; k += 1) {
-          const len = s * (0.95 - k * 0.18);
+          const len = s * (0.94 - k * 0.14);
           parts.push({
-            geo: new THREE.ConeGeometry(s * (0.46 - k * 0.08), len, 4),
-            color: k === 0 ? main : dark,
-            pos: [side * (s * 0.3 + len * 0.5), s * 0.42, s * (0.2 - k * 0.28)],
-            rot: [0, 0, side * -Math.PI / 2],
-            scale: [0.3, 1, 1],
+            geo: new THREE.CapsuleGeometry(s * 0.045, len, 3, 6),
+            color: dark,
+            pos: [side * (s * 0.3 + len * 0.46), s * 0.47, s * (0.3 - k * 0.3)],
+            rot: [Math.PI / 2, 0, side * -Math.PI / 2],
           });
         }
+        // 翼尖小爪
+        parts.push({
+          geo: new THREE.ConeGeometry(s * 0.06, s * 0.2, 5),
+          color: 0xfff6e2,
+          pos: [side * s * 1.34, s * 0.45, s * 0.16],
+          rot: [0, 0, side * -1.9],
+        });
         // 大耳
         parts.push({
           geo: new THREE.ConeGeometry(s * 0.17, s * 0.44, 6),
