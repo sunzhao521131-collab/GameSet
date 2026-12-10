@@ -158,6 +158,8 @@ interface Enemy {
   slamTimer: number;
   /** 出手前的抬手程度 0–1（冷却尾声抬臂，出手瞬间归零，纯表现不参与判定） */
   windUp: number;
+  /** 是否露过面：首领一旦被看到就一直可见，走远也不凭空消失 */
+  seen: boolean;
 }
 
 interface Nest {
@@ -1370,6 +1372,23 @@ export class GraveTrials implements GameModule {
   }
 
   /** 整幅重绘：铺一次云团底图（静止），再按云形擦除已探明区域。 */
+  /**
+   * 这个世界坐标上方的云是否已经被吹开（= 玩家来过这一带）。
+   * 迷雾是按 fogPoints 擦出来的，所以判定和擦除用同一套坐标换算，
+   * 比「离玩家多少距离」更贴近玩家看到的画面。
+   */
+  private isExplored(wx: number, wz: number): boolean {
+    if (this.fogPoints.length === 0) return false;
+    const px = ((wx + FOG_PARALLAX_X + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
+    const py = ((wz + FOG_PARALLAX_Z + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
+    const radius = (FOG_REVEAL / (FOG_HALF * 2)) * FOG_CANVAS;
+    for (const point of this.fogPoints) {
+      // 乘 1.1：擦除用的云形蒙版比半径略大，判定给一点余量免得边缘闪烁
+      if (Math.hypot(point.x - px, point.y - py) < radius * point.r * 1.1) return true;
+    }
+    return false;
+  }
+
   private redrawFog(): void {
     const ctx = this.fogCanvas?.getContext('2d');
     if (!ctx || !this.fogTexture || !this.cloudCanvas) return;
@@ -2722,8 +2741,15 @@ export class GraveTrials implements GameModule {
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
 
-      // 迷雾里的敌人整体隐藏（模型 + 头顶血条）
-      const revealed = enemy.mesh.position.distanceTo(playerPos) < FOG_REVEAL + 2.5;
+      // 迷雾里的敌人整体隐藏（模型 + 头顶血条）。
+      // 判定不能只看「离玩家多远」：已经吹开云的区域，怪物走到视野边缘也该一直看得见，
+      // 首领更不该因为玩家退开两步就凭空消失。
+      const near = enemy.mesh.position.distanceTo(playerPos) < FOG_REVEAL + 2.5;
+      if (near) enemy.seen = true;
+      const revealed =
+        near ||
+        (enemy.isBoss && enemy.seen) ||
+        this.isExplored(enemy.mesh.position.x, enemy.mesh.position.z);
       enemy.mesh.visible = revealed;
       enemy.barGroup.visible = revealed;
 
@@ -3331,6 +3357,7 @@ export class GraveTrials implements GameModule {
       lastZ: position.z,
       slamTimer: 0,
       windUp: 0,
+      seen: false,
     };
     this.enemies.push(enemy);
     if (enemy.isBoss) {
