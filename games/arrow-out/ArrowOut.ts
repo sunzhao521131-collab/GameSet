@@ -64,8 +64,6 @@ export class ArrowOut implements GameModule {
   private phase: 'play' | 'clearing' | 'ending' = 'play';
 
   private level = 1;
-  /** 失败后「再来一局」从这个关卡继续 */
-  private retryLevel: number | null = null;
   private score = 0;
   private combo = 0;
   private hearts = MAX_HEARTS;
@@ -117,7 +115,9 @@ export class ArrowOut implements GameModule {
     this.banner = null;
     this.hoverId = null;
     this.phase = 'play';
-    this.applyLevel(this.retryLevel ?? 1, true);
+    // 「再来一局」从当前这一关重来：首次进入是第 1 关，失败后停在失败的那一关。
+    // 分数每局归零（外壳也这么做），但关卡进度不倒退，避免辛苦打上去的关被清掉。
+    this.applyLevel(this.level, true);
   }
 
   update(dt: number): void {
@@ -192,11 +192,10 @@ export class ArrowOut implements GameModule {
   private fail(reason: 'hearts' | 'time' = 'hearts'): void {
     if (this.phase === 'ending') return;
     this.phase = 'ending';
-    this.retryLevel = this.level;
     // 结算面板是外壳统一的，这里在收尾的 0.4 秒里先说清为什么结束
     this.banner = {
       title: reason === 'time' ? '时间到' : '爱心用完',
-      sub: `第 ${this.level} 关 · 点「再来一局」重来`,
+      sub: `第 ${this.level} 关 · 点「再来一局」从这一关重来`,
       alpha: 1,
     };
     this.ctx.setScore(this.score);
