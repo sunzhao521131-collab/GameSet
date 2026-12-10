@@ -311,6 +311,8 @@ interface Part {
   scale?: [number, number, number];
   /** true = 自发光层（眼睛 / 熔核 / 晶体），用无光照材质 */
   glow?: boolean;
+  /** 需要单独驱动的部件（翅膀 / 浮空符文）：同名零件会合并成一个子 Group，便于做动作 */
+  part?: 'wingL' | 'wingR' | 'runes';
 }
 
 function concatGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -407,10 +409,48 @@ function toonKit(registry: Registry): ToonKit {
   return kit;
 }
 
-/** 零件表 → Group（卡通实体网格 + 自发光网格 + 反向外壳墨线） */
+/** 零件表 → Group（卡通实体网格 + 自发光网格 + 反向外壳墨线）。
+ *  带 part 标记的零件会单独成组（翅膀 / 符文），其余合并成一组，
+ *  这样一只怪仍然是「少量网格」，需要动的部件也还有自己的枢轴。 */
 function bakeParts(parts: readonly Part[], registry: Registry, inkWidth: number): THREE.Group {
   const kit = toonKit(registry);
-  const group = new THREE.Group();
+  const root = new THREE.Group();
+  const buckets = new Map<string, Part[]>();
+  for (const part of parts) {
+    const key = part.part ?? 'body';
+    const list = buckets.get(key);
+    if (list) list.push(part);
+    else buckets.set(key, [part]);
+  }
+
+  for (const [name, list] of buckets) {
+    const target = name === 'body' ? root : new THREE.Group();
+    if (name !== 'body') {
+      target.name = name;
+      root.add(target);
+    }
+    buildMerged(list, kit, registry, inkWidth, target);
+  }
+
+  // 记录包围盒：战斗逻辑用它算占位半径与「鼻尖到防线」的距离
+  const box = new THREE.Box3().setFromObject(root);
+  root.userData.footprint = {
+    rx: Math.max(Math.abs(box.min.x), box.max.x),
+    back: Math.max(0.05, -box.min.z),
+    front: Math.max(0.05, box.max.z),
+    height: Math.max(0.2, box.max.y),
+  };
+  return root;
+}
+
+/** 一组零件 → 3 个网格（实体 / 墨线 / 自发光），挂到 target 下 */
+function buildMerged(
+  parts: readonly Part[],
+  kit: ToonKit,
+  registry: Registry,
+  inkWidth: number,
+  target: THREE.Group,
+): void {
   const solid: THREE.BufferGeometry[] = [];
   const glow: THREE.BufferGeometry[] = [];
   const matrix = new THREE.Matrix4();
@@ -445,29 +485,19 @@ function bakeParts(parts: readonly Part[], registry: Registry, inkWidth: number)
     const geo = concatGeos(solid);
     const body = new THREE.Mesh(geo, kit.body);
     body.castShadow = true;
-    group.add(body);
+    target.add(body);
     const outline = new THREE.Mesh(registry.track(buildInkGeometry(geo, inkWidth)), kit.ink);
     outline.castShadow = false;
     outline.receiveShadow = false;
-    group.add(outline);
+    target.add(outline);
   }
   if (glow.length > 0) {
     const lit = new THREE.Mesh(
       concatGeos(glow),
       registry.track(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true })),
     );
-    group.add(lit);
+    target.add(lit);
   }
-
-  // 记录包围盒：战斗逻辑用它算占位半径与「鼻尖到防线」的距离
-  const box = new THREE.Box3().setFromObject(group);
-  group.userData.footprint = {
-    rx: Math.max(Math.abs(box.min.x), box.max.x),
-    back: Math.max(0.05, -box.min.z),
-    front: Math.max(0.05, box.max.z),
-    height: Math.max(0.2, box.max.y),
-  };
-  return group;
 }
 
 /** 俯视 60° 也能看清的大眼睛：眼白 + 瞳孔 + 高光，沿「上-前」方向贴在头球表面 */
@@ -830,13 +860,15 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
         scale: [1.2, 0.8, 0.7],
       });
       for (const side of [-1, 1]) {
-        // 膜翼：压扁的椭球做翼面（俯视是圆润的翅膀），外加两道深色指骨和爪尖
+        // 翼面 / 指骨 / 爪都打进同一侧的子组，战斗逻辑按组扇动
+        const wing: 'wingL' | 'wingR' = side < 0 ? 'wingL' : 'wingR';
         parts.push({
           geo: new THREE.SphereGeometry(s * 0.66, 14, 8),
           color: main,
           pos: [side * s * 0.8, s * 0.42, s * 0.02],
           rot: [-0.08, 0, side * -0.14],
           scale: [1.02, 0.11, 0.86],
+          part: wing,
         });
         // 翼面后缘加深，俯视能看出翅膀厚度
         parts.push({
@@ -845,6 +877,7 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
           pos: [side * s * 0.8, s * 0.38, -s * 0.06],
           rot: [-0.08, 0, side * -0.14],
           scale: [0.95, 0.1, 0.8],
+          part: wing,
         });
         // 指骨：从肩部放射到翼尖，深色细棱
         for (let k = 0; k < 3; k += 1) {
@@ -854,6 +887,7 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
             color: dark,
             pos: [side * (s * 0.3 + len * 0.46), s * 0.47, s * (0.3 - k * 0.3)],
             rot: [Math.PI / 2, 0, side * -Math.PI / 2],
+            part: wing,
           });
         }
         // 翼尖小爪
@@ -862,6 +896,7 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
           color: 0xfff6e2,
           pos: [side * s * 1.34, s * 0.45, s * 0.16],
           rot: [0, 0, side * -1.9],
+          part: wing,
         });
         // 大耳
         parts.push({
@@ -927,6 +962,7 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
           pos: [Math.cos(a) * s * 0.8, s * (0.95 + i * 0.26), Math.sin(a) * s * 0.8],
           rot: [i * 0.5, i * 0.7, 0],
           glow: true,
+          part: 'runes',
         });
       }
       // 袍袖
@@ -1256,7 +1292,14 @@ export function buildMonster(def: MonsterDef, registry: Registry): THREE.Group {
     }
   }
 
-  return bakeParts(parts, registry, Math.min(0.062, Math.max(0.016, s * 0.042)));
+  // 外壳 root 只管位置 / 朝向 / 缩放；走路起伏、摇摆、压扁都作用在 rig 上，
+  // 这样挂在 root 上的血条不会被怪物的摇摆带着一起晃。
+  const rig = bakeParts(parts, registry, Math.min(0.062, Math.max(0.016, s * 0.042)));
+  rig.name = 'rig';
+  const root = new THREE.Group();
+  root.add(rig);
+  root.userData.footprint = rig.userData.footprint;
+  return root;
 }
 
 /** 生命指示：怪物头顶的小血条用两个小平面表示，随血量缩放 */

@@ -58,6 +58,12 @@ export interface HeroUnit {
 
 export interface Monster {
   readonly root: THREE.Group;
+  /** 动作层：走路起伏 / 摇摆 / 压扁都作用在它身上，root 只负责位置和朝向 */
+  readonly rig: THREE.Object3D;
+  /** 需要驱动的子部件（浮翼妖的两片翼、咒术师的浮空符文） */
+  readonly wingL: THREE.Object3D | null;
+  readonly wingR: THREE.Object3D | null;
+  readonly runes: THREE.Object3D | null;
   readonly hbRoot: THREE.Group;
   readonly hbFill: THREE.Mesh;
   readonly hbFillMat: THREE.MeshBasicMaterial;
@@ -181,6 +187,10 @@ export class MonsterManager {
     root.add(hb.root);
     const monster: Monster = {
       root,
+      rig: root.getObjectByName('rig') ?? root,
+      wingL: root.getObjectByName('wingL') ?? null,
+      wingR: root.getObjectByName('wingR') ?? null,
+      runes: root.getObjectByName('runes') ?? null,
       hbRoot: hb.root,
       hbFill: hb.fill,
       hbFillMat: hb.fill.material as THREE.MeshBasicMaterial,
@@ -262,6 +272,8 @@ export class MonsterManager {
     monster.baseX = spawnX;
     monster.root.position.set(spawnX, 0, z);
     monster.root.rotation.y = 0;
+    monster.rig.position.set(0, 0, 0);
+    monster.rig.rotation.set(0, 0, 0);
     monster.root.visible = true;
     // 满血不显示小血条：密集怪群里少一层红条干扰，掉血才出现
     monster.hbRoot.visible = false;
@@ -317,12 +329,9 @@ export class MonsterManager {
       if (monster.stunImmuneT > 0) monster.stunImmuneT -= dt;
       if (monster.slowT > 0) monster.slowT -= dt;
       if (monster.hasteT > 0) monster.hasteT -= dt;
-      if (monster.punchT > 0) {
-        monster.punchT -= dt;
-        monster.root.scale.setScalar(monster.baseScale * (1 + Math.max(0, monster.punchT) * 0.9));
-      } else if (Math.abs(monster.root.scale.x - monster.baseScale) > 0.001) {
-        monster.root.scale.setScalar(monster.baseScale);
-      }
+      if (monster.punchT > 0) monster.punchT -= dt;
+      // 这一帧会不会走：跑动和待机用两套动作
+      const moving = monster.stunT <= 0 && !(monster.def.behavior === 'caster' && monster.stopT > 0);
       const slowed = monster.slowT > 0 ? monster.slowFactor : 1;
       const hasted = monster.hasteT > 0 ? 1.3 : 1;
       monster.ttl -= dt;
@@ -354,11 +363,8 @@ export class MonsterManager {
             -ARENA_HALF_WIDTH + 0.3,
             ARENA_HALF_WIDTH - 0.3,
           );
-          // 飞行单位上下漂浮
-          monster.root.position.y = 0.7 + Math.sin(time * 2.4 + monster.phase) * 0.12;
         } else {
           monster.root.position.x += steer;
-          monster.root.position.y = 0;
         }
 
         // 咒术师进入中场后驻停施咒
@@ -427,6 +433,7 @@ export class MonsterManager {
         continue;
       }
 
+      this.animate(monster, dt, time, moving);
       this.refreshBar(monster);
     }
 
@@ -579,6 +586,90 @@ export class MonsterManager {
     monster.hbRoot.visible = false;
     const at = index ?? this.active.indexOf(monster);
     if (at >= 0) this.active.splice(at, 1);
+  }
+
+  /**
+   * 程序化动作：起伏 / 摇摆 / 前倾 / 落地压扁 / 翅膀扇动 / 符文自转。
+   * 全部由 time + 每只怪自己的 phase 推导，不存额外状态，重开也不会残留；
+   * 只改 rig 和子部件，root 的位移 / 朝向 / 占位判定完全不受影响。
+   */
+  private animate(monster: Monster, dt: number, time: number, moving: boolean): void {
+    const rig = monster.rig;
+    // 每种行为一套步态：频率（步频）、lift（弹跳高度）、roll（左右摆幅）、
+    // lean（前倾，往前拱的怪更大）、squash（落地压缩）、yaw（左右摆头）、hover（悬浮高度）
+    let freq = 6.5;
+    let lift = 0.06;
+    let roll = 0.09;
+    let lean = 0.06;
+    let squash = 0.07;
+    let yaw = 0.06;
+    let hover = 0;
+    switch (monster.def.behavior) {
+      case 'rusher':
+        freq = 9.5; lift = 0.08; roll = 0.1; lean = 0.15; squash = 0.06;
+        break;
+      case 'vinery':
+        freq = 3.6; lift = 0.04; roll = 0.19; lean = 0.02; squash = 0.05; yaw = 0.05;
+        break;
+      case 'swarm':
+        freq = 15; lift = 0.035; roll = 0.07; lean = 0.05; squash = 0.05; yaw = 0.11;
+        break;
+      case 'bomber':
+        // 蘑菇是蹦着走的：弹得高、落地压得扁
+        freq = 4.6; lift = 0.24; roll = 0.06; lean = 0.03; squash = 0.15;
+        break;
+      case 'flyer':
+        freq = 2.4; lift = 0.17; roll = 0.13; lean = 0; squash = 0.04; yaw = 0.09; hover = 0.72;
+        break;
+      case 'caster':
+        freq = 1.9; lift = 0.06; roll = 0.04; lean = 0; squash = 0.03; yaw = 0.04; hover = 0.06;
+        break;
+      case 'bossStomp':
+      case 'bossSummon':
+      case 'bossFrost':
+      case 'bossMagma':
+        // BOSS 步伐沉：慢频、抬起高、落地砸得扁
+        freq = 2.6; lift = 0.11; roll = 0.05; lean = 0.05; squash = 0.1; yaw = 0.03;
+        break;
+    }
+
+    const t = time * freq + monster.phase * 2.3;
+    const beat = Math.abs(Math.sin(t)); // 0 = 落地，1 = 腾空顶点
+    const amp = moving ? 1 : 0.32; // 待机 / 施法时幅度收小，只留呼吸感
+    const punch = monster.punchT > 0 ? 1 + Math.max(0, monster.punchT) * 0.9 : 1;
+
+    // 上下起伏
+    rig.position.y = beat * lift * amp;
+
+    // 落地压扁、腾空拉长：卡通 squash & stretch
+    const sq = (1 - beat) * squash * amp;
+    const scale = monster.baseScale * punch;
+    monster.root.scale.set(scale * (1 + sq * 0.55), scale * (1 - sq), scale * (1 + sq * 0.55));
+
+    let rollAngle = Math.sin(t * 0.5) * roll * amp;
+    let pitchAngle = lean * (moving ? 1 : 0.3) + Math.sin(t) * 0.02;
+    let yawAngle = Math.sin(t * 0.37) * yaw * amp;
+    if (monster.stunT > 0) {
+      // 眩晕：高频小抽搐，比站着不动更像被打懵
+      rollAngle = Math.sin(time * 18 + monster.phase) * 0.16;
+      pitchAngle = 0.02;
+      yawAngle = Math.sin(time * 13 + monster.phase) * 0.2;
+    }
+    rig.rotation.set(pitchAngle, yawAngle, rollAngle);
+
+    // 悬浮高度（浮翼妖 / 咒术师）
+    monster.root.position.y = hover;
+
+    // 翅膀：左右交替上下扇，翼面再叠一点滞后，免得像一块硬板
+    if (monster.wingL && monster.wingR) {
+      const phase = time * 9.5 + monster.phase;
+      const flap = Math.sin(phase) * (moving ? 0.52 : 0.3);
+      const feather = Math.cos(phase) * 0.09;
+      monster.wingL.rotation.set(feather, 0, flap);
+      monster.wingR.rotation.set(feather, 0, -flap);
+    }
+    // 符文：绕着咒术师慢慢转
+    if (monster.runes) monster.runes.rotation.y += dt * 1.6;
   }
 
   private refreshBar(monster: Monster): void {
