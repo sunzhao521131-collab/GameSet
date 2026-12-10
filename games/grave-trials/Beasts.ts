@@ -392,7 +392,10 @@ function buildThrower(ctx: BeastContext): BeastTemplate {
   const orb = part(new THREE.OctahedronGeometry(0.17, 0), rune, [0.31, 0.62, 0.1]);
   orb.name = 'orb';
   armRight.add(orb);
-  armRight.add(halo(ctx, 0xc37bff, 0.5, 0.8, [0.31, 0.62, 0.1]));
+  // 杖尖光晕命名，蓄力时由 GraveTrials 放大，出手前一拍最亮
+  const orbGlow = halo(ctx, 0xc37bff, 0.45, 0.8, [0.31, 0.62, 0.1]);
+  orbGlow.name = 'orbGlow';
+  armRight.add(orbGlow);
   group.add(armRight);
 
   // 背后的骨刺与骨符，让侧后方也有细节

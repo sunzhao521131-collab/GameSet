@@ -145,6 +145,9 @@ interface Pickup {
   readonly to: THREE.Vector3;
   life: number;
   readonly maxLife: number;
+  /** 抛物线抬多高：材料飞向角色时抬高一些，施法吸能时几乎是直线。 */
+  readonly arc: number;
+  readonly size: number;
 }
 
 interface Enemy {
@@ -192,6 +195,8 @@ interface Enemy {
     orbit?: THREE.Object3D;
     /** 法杖顶端的水晶：出手前按剩余冷却缩放，起到蓄力预告的作用 */
     orb?: THREE.Object3D;
+    /** 水晶外面的光晕：蓄力时一起变亮，出手后立刻回落 */
+    orbGlow?: THREE.Sprite;
   };
   walkPhase: number;
   lastX: number;
@@ -200,6 +205,8 @@ interface Enemy {
   slamTimer: number;
   /** 出手前的抬手程度 0–1（冷却尾声抬臂，出手瞬间归零，纯表现不参与判定） */
   windUp: number;
+  /** 本次预告（危险圈 / 瞄准线）是否已经画过，避免每帧重复生成 */
+  telegraphShown: boolean;
   /** 是否露过面：首领一旦被看到就一直可见，走远也不凭空消失 */
   seen: boolean;
 }
@@ -236,6 +243,8 @@ interface Effect {
   readonly vy?: number;
   /** true 时不再做缩放动画（长条光束等固定形状的特效）。 */
   readonly fixed?: boolean;
+  /** 峰值不透明度：淡出从这一档开始，而不是所有特效都从 0.9 起。 */
+  readonly peak: number;
 }
 
 interface Spark {
@@ -263,6 +272,8 @@ export class GraveTrials implements GameModule {
   private readonly resourceNodes: ResourceNode[] = [];
   /** 采集时飞向角色的小料块 */
   private readonly pickups: Pickup[] = [];
+  /** 延时动作队列：召唤仪式这类需要“先出法阵、后出小怪”的演出用它，暂停时自然停表 */
+  private readonly timers: { delay: number; action: () => void }[] = [];
   private readonly pickupGeometries: Record<'wood' | 'stone', THREE.BufferGeometry> = {
     wood: new THREE.BoxGeometry(0.15, 0.09, 0.24),
     stone: new THREE.DodecahedronGeometry(0.11, 0),
@@ -271,6 +282,8 @@ export class GraveTrials implements GameModule {
     wood: new THREE.MeshBasicMaterial({ color: 0xd8a469 }),
     stone: new THREE.MeshBasicMaterial({ color: 0xc9d4da }),
   };
+  /** 汇聚光点按颜色缓存材质，避免每次施法都新建 */
+  private readonly moteMaterials = new Map<number, THREE.MeshBasicMaterial>();
   /** 当前站在圈里、正在采的那个点 */
   private gatherNode: ResourceNode | null = null;
   /** 营地篝火：出生点的材料消耗入口 */
@@ -332,14 +345,19 @@ export class GraveTrials implements GameModule {
   private readonly effectGeometry = new THREE.SphereGeometry(1, 12, 8);
   /** 地面魔法阵：扁平圆环。 */
   private readonly ringGeometry = new THREE.TorusGeometry(1, 0.07, 6, 28);
-  /** 贴地光晕：径向渐变平面。 */
-  private readonly glowPlaneGeometry = new THREE.PlaneGeometry(2, 2);
+  /** 重冲击波：更粗的环，砸地这种“重的”用粗环，细环只做余波。 */
+  private readonly thickRingGeometry = new THREE.TorusGeometry(1, 0.17, 6, 30);
+  /**
+   * 贴地圆盘：实心圆，不加贴图。
+   * 带径向贴图的平面在某些渲染路径下会被整块画成方块，地面光斑统一用这个几何。
+   */
+  private readonly discGeometry = new THREE.CircleGeometry(1, 30);
   /** 斩击痕 / 光束：细长条。 */
   private readonly slashGeometry = new THREE.BoxGeometry(1, 0.06, 0.16);
   /** 冰晶碎片：小锥体。 */
   private readonly shardGeometry = new THREE.ConeGeometry(0.16, 0.55, 5);
   private readonly effectMaterials = new Map<number, THREE.MeshBasicMaterial>();
-  private readonly sparkGeometry = new THREE.SphereGeometry(0.09, 6, 4);
+  private readonly sparkGeometry = new THREE.SphereGeometry(0.11, 6, 4);
   /** 采集点脚下的高亮环（几何共享，材质每个点一份，方便各自淡入淡出）。 */
   private readonly nodeMarkerGeometry = new THREE.TorusGeometry(1.06, 0.075, 6, 34);
   private readonly sparks: Spark[] = [];
@@ -409,6 +427,8 @@ export class GraveTrials implements GameModule {
       this.shardGeometry,
       this.sparkGeometry,
       this.nodeMarkerGeometry,
+      this.discGeometry,
+      this.thickRingGeometry,
       this.barBackgroundMaterial,
       this.projectileGeometry,
     );
@@ -477,6 +497,7 @@ export class GraveTrials implements GameModule {
     this.updateResources(dt);
     this.updateCamp(dt);
     this.updatePickups(dt);
+    this.updateTimers(dt);
     this.updateProjectiles(dt);
     this.updateEffects(dt);
     this.updateNestVisuals(dt);
@@ -1619,7 +1640,7 @@ export class GraveTrials implements GameModule {
     mesh.position.copy(from);
     mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
     this.scene.add(mesh);
-    this.pickups.push({ mesh, from, to, life: 0.42, maxLife: 0.42 });
+    this.pickups.push({ mesh, from, to, life: 0.42, maxLife: 0.42, arc: 1.1, size: 1 });
   }
 
   private updatePickups(dt: number): void {
@@ -1629,13 +1650,28 @@ export class GraveTrials implements GameModule {
       const progress = 1 - Math.max(0, pickup.life) / pickup.maxLife;
       // 抛物线：起点 → 角色，中途抬高一点，看着像被“吸”过去
       pickup.mesh.position.lerpVectors(pickup.from, pickup.to, progress);
-      pickup.mesh.position.y += Math.sin(progress * Math.PI) * 1.1;
+      pickup.mesh.position.y += Math.sin(progress * Math.PI) * pickup.arc;
       pickup.mesh.rotation.y += dt * 9;
-      pickup.mesh.scale.setScalar(Math.max(0.2, 1 - progress * 0.6));
+      pickup.mesh.scale.setScalar(pickup.size * Math.max(0.25, 1 - progress * 0.55));
       if (pickup.life <= 0) {
         pickup.mesh.removeFromParent();
         this.pickups.splice(index, 1);
       }
+    }
+  }
+
+  /** 延时动作：按真实游戏时间倒计时，暂停时不会偷偷走表。 */
+  private schedule(delay: number, action: () => void): void {
+    this.timers.push({ delay, action });
+  }
+
+  private updateTimers(dt: number): void {
+    for (let index = this.timers.length - 1; index >= 0; index--) {
+      const timer = this.timers[index];
+      timer.delay -= dt;
+      if (timer.delay > 0) continue;
+      this.timers.splice(index, 1);
+      timer.action();
     }
   }
 
@@ -2332,6 +2368,7 @@ export class GraveTrials implements GameModule {
     this.sparks.length = 0;
     for (const pickup of this.pickups) pickup.mesh.removeFromParent();
     this.pickups.length = 0;
+    this.timers.length = 0;
     this.gatherNode = null;
     this.campNear = false;
     this.campButton.hidden = true;
@@ -2576,6 +2613,17 @@ export class GraveTrials implements GameModule {
       if (distance <= enemy.range + 0.5 && enemy.attackTimer > 0) {
         enemy.windUp = enemy.attackTimer < WINDUP_TIME ? 1 - enemy.attackTimer / WINDUP_TIME : 0;
       }
+      // 预告开始时给一次地面/瞄准提示：首领画危险圈，远程怪拉瞄准线
+      if (enemy.windUp > 0 && !enemy.telegraphShown) {
+        enemy.telegraphShown = true;
+        if (enemy.isBoss) {
+          this.spawnTelegraph(enemy.mesh.position, enemy.range + 0.6, WINDUP_TIME, 0xff5340);
+        } else if (def.ranged) {
+          this.spawnAimLine(enemy.mesh.position, target.mesh.position, 0xc9a0ff);
+        }
+      } else if (enemy.windUp === 0) {
+        enemy.telegraphShown = false;
+      }
 
       if (def.ranged) {
         if (distance > enemy.range) {
@@ -2596,40 +2644,59 @@ export class GraveTrials implements GameModule {
         // 首领近战砸地：双臂高举砸下（动画由 slamTimer 驱动）+ 白热爆闪 + 双层地裂环 + 碎石 + 震屏
         if (enemy.isBoss) {
           enemy.slamTimer = 0.5;
-          this.spawnBossSlam(target.mesh.position, ENEMIES[enemy.type].accent);
+          this.spawnBossSlam(target.mesh.position, ENEMIES[enemy.type].accent, enemy.type);
         } else {
-          this.spawnEnemyStrike(target.mesh.position, ENEMIES[enemy.type].accent);
+          this.spawnEnemyStrike(target.mesh.position, ENEMIES[enemy.type].accent, enemy.type);
         }
       }
 
       if (enemy.isBoss && !this.bossSummoned && enemy.hp <= enemy.maxHp * 0.5) {
         this.bossSummoned = true;
-        // 召唤仪式：紫色法阵扩散 + 火花 + 震屏，随后两只藤蔓偶从法阵两侧爬出
-        const ritualAccent = ENEMIES[enemy.type].accent;
-        this.spawnFlash(this.effectGeometry, 0xb18fe8, enemy.mesh.position, {
-          base: 1.0,
-          growth: 4.2,
-          life: 0.8,
-          offsetY: 0.35,
-          opacity: 0.6,
-        });
-        this.spawnFlash(this.effectGeometry, ritualAccent, enemy.mesh.position, {
-          base: 0.7,
-          growth: 2.8,
-          life: 0.6,
-          offsetY: 0.3,
-          opacity: 0.8,
-        });
-        this.spawnSparks(enemy.mesh.position, 0xb18fe8, 16, 5.5);
+        // 召唤仪式：大法阵 + 两层冲击环 + 上浮碎光，两个召唤点先亮预告圈，0.75 秒后才钻出藤蔓偶
+        const ritual = 0xb18fe8;
+        const ritualHot = 0xd6bfff;
+        const at = enemy.mesh.position.clone();
+        const leftSpawn = new THREE.Vector3(at.x - 2, 0, at.z + 1);
+        const rightSpawn = new THREE.Vector3(at.x + 2, 0, at.z + 1);
+        enemy.slamTimer = 0.9;
         this.shake = 0.4;
-        enemy.slamTimer = 0.8;
-        const leftSpawn = new THREE.Vector3(enemy.mesh.position.x - 2, 0, enemy.mesh.position.z + 1);
-        const rightSpawn = new THREE.Vector3(enemy.mesh.position.x + 2, 0, enemy.mesh.position.z + 1);
-        this.spawnEnemy('wisp', leftSpawn, null);
-        this.spawnEnemy('wisp', rightSpawn, null);
-        this.addEffect(leftSpawn, 0xb18fe8, 0.8);
-        this.addEffect(rightSpawn, 0xb18fe8, 0.8);
+        this.spawnMagicCircle(at, ritual, 3.4);
+        this.spawnFlash(this.ringGeometry, ritualHot, at, {
+          base: 0.7,
+          growth: 4.6,
+          life: 0.9,
+          offsetY: 0.12,
+          rotationX: -Math.PI / 2,
+          opacity: 0.55,
+          additive: true,
+        });
+        for (let index = 0; index < 9; index++) {
+          this.spawnFlash(this.effectGeometry, ritual, this.jitter(at, 1.6), {
+            base: 0.14,
+            growth: -0.04,
+            life: 0.7 + Math.random() * 0.35,
+            offsetY: 0.2,
+            vy: 2.2,
+            opacity: 0.9,
+            additive: true,
+          });
+        }
+        this.spawnSparks(at, ritual, 14, 4.6);
+        this.spawnTelegraph(leftSpawn, 0.9, 0.9, ritual);
+        this.spawnTelegraph(rightSpawn, 0.9, 0.9, ritual);
+        this.spawnMote(leftSpawn.clone().setY(0.4), new THREE.Vector3(at.x, 1.7, at.z), ritual, 0.6, 1.1);
+        this.spawnMote(rightSpawn.clone().setY(0.4), new THREE.Vector3(at.x, 1.7, at.z), ritual, 0.6, 1.1);
         this.setStatus(`${ENEMIES[enemy.type].name}开始召唤藤蔓偶`, 2);
+        this.schedule(0.75, () => {
+          if (!enemy.alive) return;
+          this.spawnEnemy('wisp', leftSpawn, null);
+          this.spawnEnemy('wisp', rightSpawn, null);
+          this.spawnMagicCircle(leftSpawn, ritual, 1.0);
+          this.spawnMagicCircle(rightSpawn, ritual, 1.0);
+          this.spawnSparks(leftSpawn, ritualHot, 8, 3.4);
+          this.spawnSparks(rightSpawn, ritualHot, 8, 3.4);
+          this.shake = Math.max(this.shake, 0.22);
+        });
       }
     }
   }
@@ -2789,11 +2856,14 @@ export class GraveTrials implements GameModule {
     for (let index = this.effects.length - 1; index >= 0; index--) {
       const effect = this.effects[index];
       effect.life -= dt;
-      const progress = 1 - effect.life / effect.maxLife;
-      if (!effect.fixed) effect.mesh.scale.setScalar(effect.base + progress * effect.growth);
+      const progress = Math.min(1, 1 - effect.life / effect.maxLife);
+      // 缓出：开头冲得快、尾巴慢下来，冲击波才有“炸开再摊平”的手感
+      const eased = 1 - (1 - progress) * (1 - progress);
+      if (!effect.fixed) effect.mesh.scale.setScalar(effect.base + eased * effect.growth);
       if (effect.vy) effect.mesh.position.y += effect.vy * dt;
       if (effect.spin) effect.mesh.rotation.y += dt * effect.spin;
-      effect.material.opacity = 0.9 * (1 - progress);
+      // 从各自的峰值淡出，而不是统一 0.9 起：预警环、尾焰这类淡入淡出的层次才分得开
+      effect.material.opacity = effect.peak * Math.pow(1 - progress, 1.5);
       if (effect.life <= 0) {
         effect.mesh.removeFromParent();
         effect.material.dispose();
@@ -3126,12 +3196,14 @@ export class GraveTrials implements GameModule {
         tail: mesh.getObjectByName('tail'),
         orbit: mesh.getObjectByName('orbit'),
         orb: mesh.getObjectByName('orb'),
+        orbGlow: mesh.getObjectByName('orbGlow') as THREE.Sprite | undefined,
       },
       walkPhase: Math.random() * Math.PI * 2,
       lastX: position.x,
       lastZ: position.z,
       slamTimer: 0,
       windUp: 0,
+      telegraphShown: false,
       seen: false,
     };
     this.enemies.push(enemy);
@@ -3181,6 +3253,12 @@ export class GraveTrials implements GameModule {
       const pulse = 1 + Math.sin(this.time * 14) * 0.14 * charge;
       orb.scale.setScalar((0.6 + charge * 0.7) * pulse);
       orb.rotation.y += dt * (1.6 + charge * 5.5);
+      // 光晕跟着涨：平时只是一点微光，快出手时整颗杖尖亮起来
+      const orbGlow = enemy.parts.orbGlow;
+      if (orbGlow) {
+        orbGlow.scale.setScalar((0.45 + charge * 0.9) * pulse);
+        orbGlow.material.opacity = 0.2 + charge * 0.55;
+      }
     }
     if (body) {
       // 待机呼吸：整体躯干轻微起伏；悬浮体（幽火/鬼影）摇摆
@@ -3443,7 +3521,7 @@ export class GraveTrials implements GameModule {
     flash.position.copy(position);
     flash.position.y += 0.9;
     this.scene.add(flash);
-    this.effects.push({ mesh: flash, material, life: 0.3, maxLife: 0.3, base: 0.25 * scale, growth: 1.6 * scale, spin: 1.5 });
+    this.effects.push({ mesh: flash, material, life: 0.3, maxLife: 0.3, base: 0.25 * scale, growth: 1.6 * scale, spin: 1.5, peak: 0.85 });
 
     // 贴地冲击环：命中反馈更清晰
     this.spawnFlash(this.ringGeometry, color, position, {
@@ -3482,6 +3560,8 @@ export class GraveTrials implements GameModule {
       additive?: boolean;
     } = {},
   ): void {
+    // 同屏特效上限：大面积团战里宁可少一枚，也不要掉帧
+    if (this.effects.length > 140) return;
     const material = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
@@ -3515,6 +3595,7 @@ export class GraveTrials implements GameModule {
       vy: options.vy,
       // 非等比缩放的形状（光束等）不再套用等比缩放动画
       fixed: options.scaleX !== undefined || options.scaleY !== undefined || options.scaleZ !== undefined,
+      peak: options.opacity ?? 0.9,
     });
   }
 
@@ -3551,15 +3632,14 @@ export class GraveTrials implements GameModule {
       rotationX: -Math.PI / 2,
       opacity: 0.75,
     });
-    this.spawnFlash(this.glowPlaneGeometry, color, position, {
-      map: this.getGlowTexture(),
+    this.spawnFlash(this.discGeometry, color, position, {
       additive: true,
-      base: 0.75 * scale,
+      base: 0.7 * scale,
       growth: 0.6 * scale,
       life: 0.28,
       offsetY: 0.1,
       rotationX: -Math.PI / 2,
-      opacity: 0.8,
+      opacity: 0.7,
     });
     for (let index = 0; index < 3; index++) {
       this.spawnFlash(this.shardGeometry, color, position, {
@@ -3587,114 +3667,216 @@ export class GraveTrials implements GameModule {
     return tint.getHex();
   }
 
-  /** 首领砸地：白热爆闪 + 双层地裂环 + 贴地光池 + 崩起的碎石 + 两组火星。 */
-  private spawnBossSlam(impact: THREE.Vector3, accentColor: number): void {
+  /** 首领砸地：白热爆闪 + 双层地裂环 + 贴地光池 + 崩起的碎石 + 两组火星 + 按首领主题的余韵。 */
+  private spawnBossSlam(impact: THREE.Vector3, accentColor: number, type?: EnemyType): void {
     const accent = this.glowColor(accentColor, 0.5);
     const hot = this.glowColor(accentColor, 0.85);
-    const ground = this.tmp.copy(impact);
-    this.addEffect(impact, accent, 1.3);
-    // 砸下去的那一下：白热核心先闪，短而亮
-    this.spawnFlash(this.effectGeometry, hot, impact, {
-      base: 0.55,
-      growth: 1.7,
-      life: 0.16,
-      offsetY: 0.35,
-      opacity: 0.95,
+    // 崩起来的碎块按首领材质换色：木头 / 石灰 / 冰 / 熔渣
+    const debris = type === 'boss4' ? 0xbfe8ff : type === 'boss5' ? 0xffb066 : type === 'boss3' ? 0x9aa39a : 0x9d7a4e;
+    // 落点白闪：压扁的光斑，先把那块地面照亮
+    this.spawnFlash(this.discGeometry, hot, impact, {
       additive: true,
-    });
-    // 外层地裂环：敌色，加色混合，向外炸开
-    this.spawnFlash(this.ringGeometry, accent, impact, {
-      base: 0.85,
-      growth: 3.9,
-      life: 0.52,
-      offsetY: 0.1,
-      rotationX: -Math.PI / 2,
-      opacity: 0.95,
-      additive: true,
-    });
-    // 内层白热环：慢半拍，做出冲击波拖尾
-    this.spawnFlash(this.ringGeometry, hot, impact, {
-      base: 0.42,
-      growth: 2.3,
-      life: 0.7,
+      base: 0.9,
+      growth: 1.8,
+      life: 0.26,
       offsetY: 0.06,
       rotationX: -Math.PI / 2,
-      opacity: 0.6,
-      additive: true,
+      opacity: 0.95,
     });
-    // 贴地光池：让被砸中的那块地面亮起来，俯视视角下最抓眼
-    this.spawnFlash(this.glowPlaneGeometry, accent, impact, {
-      map: this.getGlowTexture(),
-      additive: true,
-      base: 2.2,
-      growth: 1.5,
-      life: 0.46,
-      offsetY: 0.03,
+    // 主冲击环：粗环 + 实色。亮色 accent（熔岩 / 余烬）直接用原色，深色（苔绿 / 石灰）先提亮一档
+    const ringColor = type === 'boss2' || type === 'boss5' ? accentColor : this.glowColor(accentColor, 0.34);
+    this.spawnFlash(this.thickRingGeometry, ringColor, impact, {
+      base: 0.55,
+      growth: 4.0,
+      life: 0.6,
+      offsetY: 0.09,
       rotationX: -Math.PI / 2,
-      opacity: 0.55,
+      opacity: 0.95,
     });
-    // 碎石：从砸点四周崩起来再落回
-    for (let index = 0; index < 4; index++) {
-      this.spawnFlash(this.shardGeometry, accentColor, ground, {
-        base: 0.7,
-        growth: -0.32,
-        life: 0.5,
-        offsetY: 0.35,
-        vy: 3.2,
-        spin: 6,
-        opacity: 0.9,
+    // 白热粗环：快而短，负责“这一下很重”的第一印象
+    this.spawnFlash(this.thickRingGeometry, 0xfff0d8, impact, {
+      base: 0.4,
+      growth: 1.6,
+      life: 0.22,
+      offsetY: 0.14,
+      rotationX: -Math.PI / 2,
+      opacity: 0.95,
+      additive: true,
+    });
+    // 贴地余温只给冰 / 熔岩这两种会发光的首领；木石首领靠扬尘和碎屑，不用色光
+    if (type === 'boss4' || type === 'boss5') {
+      this.spawnFlash(this.discGeometry, accent, impact, {
+        additive: true,
+        base: 1.7,
+        growth: 1.2,
+        life: 0.55,
+        offsetY: 0.03,
+        rotationX: -Math.PI / 2,
+        opacity: 0.3,
       });
-      ground.x += Math.random() * 1.5 - 0.75;
-      ground.z += Math.random() * 1.5 - 0.75;
     }
+    // 碎石：八块从砸点四周崩起来再落回，块头放大一点才看得见
+    for (let index = 0; index < 8; index++) {
+      this.spawnFlash(this.shardGeometry, index % 3 === 0 ? this.glowColor(debris, 0.35) : debris, this.jitter(impact, 0.6), {
+        base: 1.1 + Math.random() * 0.6,
+        growth: -0.75,
+        life: 0.5 + Math.random() * 0.2,
+        offsetY: 0.28,
+        vy: 3.2 + Math.random() * 0.8,
+        spin: 6 + Math.random() * 4,
+        opacity: 0.95,
+      });
+    }
+
+    // 余韵：一层迟迟不退的地裂环，砸完的地方看起来“还热着”
+    this.spawnFlash(this.ringGeometry, accent, impact, {
+      base: 1.15,
+      growth: 0.85,
+      life: 1.25,
+      offsetY: 0.05,
+      rotationX: -Math.PI / 2,
+      opacity: 0.2,
+      additive: true,
+    });
+
+    // 按首领主题补一口“材质感”：霜雾 / 熔池 / 扬尘 / 木屑苔光
+    if (type === 'boss4') {
+      this.spawnFlash(this.discGeometry, 0x8fc4dd, impact, {
+        base: 1.5,
+        growth: 1.9,
+        life: 0.85,
+        offsetY: 0.13,
+        rotationX: -Math.PI / 2,
+        opacity: 0.3,
+      });
+      this.spawnFlash(this.discGeometry, 0xd8f6ff, impact, {
+        additive: true,
+        base: 1.7,
+        growth: 1.6,
+        life: 0.6,
+        offsetY: 0.15,
+        rotationX: -Math.PI / 2,
+        opacity: 0.2,
+      });
+      for (let index = 0; index < 3; index++) {
+        this.spawnFlash(this.shardGeometry, 0xbfe8ff, this.jitter(impact, 1.1), {
+          base: 0.55,
+          growth: -0.2,
+          life: 0.48,
+          offsetY: 0.5,
+          vy: 2.8,
+          spin: 8,
+          opacity: 0.9,
+        });
+      }
+    } else if (type === 'boss5') {
+      this.spawnFlash(this.discGeometry, 0xa83412, impact, {
+        base: 1.6,
+        growth: 1.5,
+        life: 1.1,
+        offsetY: 0.1,
+        rotationX: -Math.PI / 2,
+        opacity: 0.42,
+      });
+      this.spawnFlash(this.discGeometry, 0xff8a3c, impact, {
+        additive: true,
+        base: 2.0,
+        growth: 1.2,
+        life: 0.7,
+        offsetY: 0.12,
+        rotationX: -Math.PI / 2,
+        opacity: 0.3,
+      });
+      for (let index = 0; index < 6; index++) {
+        this.spawnFlash(this.effectGeometry, 0xffb066, this.jitter(impact, 1.3), {
+          base: 0.11,
+          growth: -0.04,
+          life: 0.55 + Math.random() * 0.3,
+          offsetY: 0.2,
+          vy: 2.4,
+          opacity: 0.95,
+          additive: true,
+        });
+      }
+    } else if (type === 'boss3') {
+      this.spawnFlash(this.discGeometry, 0xb9b2a4, impact, {
+        additive: true,
+        base: 2.1,
+        growth: 1.7,
+        life: 0.85,
+        offsetY: 0.16,
+        rotationX: -Math.PI / 2,
+        opacity: 0.18,
+      });
+    } else {
+      // 木质首领：木屑之外再飘几粒苔绿光点
+      this.spawnMote(this.jitter(impact, 1.2), this.jitter(impact, 2.2).setY(2.4), 0x9dff9a, 0.5, 1);
+      this.spawnMote(this.jitter(impact, 1.2), this.jitter(impact, 2.2).setY(2.2), 0x9dff9a, 0.45, 0.8);
+    }
+
     this.spawnSparks(impact, 0xc2ad8c, 12, 4.8);
     this.spawnSparks(impact, hot, 10, 4.2);
     this.sfx.play('slam', 0.95);
     this.shake = 0.32;
   }
 
-  /** 怪物抬手出手：杖顶一团光爆 + 向外炸开的魔法环 + 脚下微光，给弹道一个明确起点。 */
+  /** 怪物抬手出手：杖顶白热核心 + 炸开的魔法环 + 脚下法阵 + 从四周吸进杖尖的碎光。 */
   private spawnEnemyCast(enemy: Enemy, color: number): void {
-    const hot = this.glowColor(color, 0.7);
+    const hot = this.glowColor(color, 0.75);
     const glow = this.glowColor(color, 0.35);
-    const head = this.tmp.copy(enemy.mesh.position);
-    head.y += 1.05;
+    const origin = enemy.mesh.position;
+    const head = new THREE.Vector3(origin.x, origin.y + 1.05, origin.z);
+
+    // 杖尖：短促白闪 + 两道先后炸开的环，做出“聚够了、放出来”的一瞬间
     this.spawnFlash(this.effectGeometry, hot, head, {
-      base: 0.22,
-      growth: 0.75,
-      life: 0.18,
+      base: 0.2,
+      growth: 0.72,
+      life: 0.14,
       offsetY: 0,
       opacity: 1,
       additive: true,
     });
     this.spawnFlash(this.ringGeometry, glow, head, {
-      base: 0.14,
-      growth: 0.72,
-      life: 0.26,
+      base: 0.12,
+      growth: 0.78,
+      life: 0.22,
       offsetY: 0,
       rotationX: -Math.PI / 2,
-      opacity: 0.75,
+      opacity: 0.9,
       additive: true,
     });
-    this.spawnFlash(this.glowPlaneGeometry, glow, enemy.mesh.position, {
-      map: this.getGlowTexture(),
-      additive: true,
-      base: 0.8,
-      growth: 0.5,
+    this.spawnFlash(this.ringGeometry, hot, head, {
+      base: 0.08,
+      growth: 0.4,
       life: 0.3,
-      offsetY: 0.06,
+      offsetY: 0.02,
       rotationX: -Math.PI / 2,
-      opacity: 0.45,
+      opacity: 0.55,
+      additive: true,
     });
-    this.spawnSparks(head, hot, 4, 1.6);
-    this.playAt('enemyCast', enemy.mesh.position, 0.5);
+    // 脚下法阵：给施法者一个“站定了在念咒”的交代
+    this.spawnMagicCircle(origin, glow, 1.1);
+    // 吸能：五颗碎光从四周收进杖尖，比单纯闪一下更像在蓄力
+    for (let index = 0; index < 7; index++) {
+      const angle = Math.random() * Math.PI * 2;
+      const from = new THREE.Vector3(
+        origin.x + Math.cos(angle) * (0.9 + Math.random() * 0.45),
+        origin.y + 0.4 + Math.random() * 0.5,
+        origin.z + Math.sin(angle) * (0.9 + Math.random() * 0.45),
+      );
+      this.spawnMote(from, head, hot, 0.26 + Math.random() * 0.12, 1.25);
+    }
+    this.spawnSparks(head, hot, 3, 1.4);
+    this.playAt('enemyCast', origin, 0.5);
   }
 
   /** 怪物近战命中：爪痕 + 冲击环 + 贴地光池 + 火星 + 皮屑，被打到要有明确反馈。 */
-  private spawnEnemyStrike(position: THREE.Vector3, color: number): void {
-    const hot = this.glowColor(color, 0.65);
+  private spawnEnemyStrike(position: THREE.Vector3, color: number, type: EnemyType): void {
+    const hot = this.glowColor(color, 0.7);
     const glow = this.glowColor(color, 0.3);
-    this.spawnSlash(position, hot, 2, 0.95);
+    // 幽灵是三道更长的爪痕，藤蔓偶只有两下抽打
+    const claws = type === 'wraith' ? 3 : 2;
+    this.spawnSlash(position, hot, claws, type === 'wraith' ? 1.15 : 0.95);
     this.spawnFlash(this.effectGeometry, hot, position, {
       base: 0.26,
       growth: 0.85,
@@ -3712,30 +3894,65 @@ export class GraveTrials implements GameModule {
       opacity: 0.8,
       additive: true,
     });
-    this.spawnFlash(this.glowPlaneGeometry, glow, position, {
-      map: this.getGlowTexture(),
+    this.spawnFlash(this.discGeometry, glow, position, {
       additive: true,
-      base: 0.9,
+      base: 0.8,
       growth: 0.55,
       life: 0.32,
       offsetY: 0.05,
       rotationX: -Math.PI / 2,
-      opacity: 0.5,
+      opacity: 0.45,
     });
     this.spawnSparks(position, hot, 6, 3.2);
-    for (let index = 0; index < 2; index++) {
-      this.tmp.copy(position);
-      this.tmp.x += Math.random() * 0.7 - 0.35;
-      this.tmp.z += Math.random() * 0.7 - 0.35;
-      this.spawnFlash(this.shardGeometry, color, this.tmp, {
-        base: 0.42,
-        growth: -0.2,
-        life: 0.34,
-        offsetY: 0.7,
-        vy: 2.6,
-        spin: 6,
-        opacity: 0.85,
+
+    if (type === 'wisp') {
+      // 藤蔓抽打：三根带汁的藤刺弹出去，再加几滴绿色树汁
+      for (let index = 0; index < 3; index++) {
+        const angle = Math.random() * Math.PI * 2;
+        const from = new THREE.Vector3(
+          position.x + Math.cos(angle) * 0.25,
+          position.y + 0.55,
+          position.z + Math.sin(angle) * 0.25,
+        );
+        this.spawnFlash(this.shardGeometry, 0x7fce62, from, {
+          base: 0.5,
+          growth: -0.22,
+          life: 0.4,
+          offsetY: 0,
+          vy: 2.4,
+          spin: 9,
+          opacity: 0.9,
+        });
+      }
+      this.spawnSparks(position, 0xa6e884, 4, 2.2);
+    } else if (type === 'wraith') {
+      // 阴风：一圈慢慢摊开的冷雾，外加几点霜屑
+      this.spawnFlash(this.discGeometry, 0xcfefff, position, {
+        additive: true,
+        base: 1.0,
+        growth: 1.5,
+        life: 0.62,
+        offsetY: 0.12,
+        rotationX: -Math.PI / 2,
+        opacity: 0.2,
       });
+      this.spawnSparks(position, 0xcfe8ff, 3, 1.5);
+    } else {
+      // 掷骨者万一被贴脸：掉两块骨屑
+      for (let index = 0; index < 2; index++) {
+        this.tmp.copy(position);
+        this.tmp.x += Math.random() * 0.7 - 0.35;
+        this.tmp.z += Math.random() * 0.7 - 0.35;
+        this.spawnFlash(this.shardGeometry, color, this.tmp, {
+          base: 0.42,
+          growth: -0.2,
+          life: 0.34,
+          offsetY: 0.7,
+          vy: 2.6,
+          spin: 6,
+          opacity: 0.85,
+        });
+      }
     }
   }
 
@@ -3750,15 +3967,106 @@ export class GraveTrials implements GameModule {
       spin: 2.6,
       opacity: 0.85,
     });
-    this.spawnFlash(this.glowPlaneGeometry, color, position, {
-      map: this.getGlowTexture(),
+    this.spawnFlash(this.discGeometry, color, position, {
       additive: true,
-      base: radius * 0.85,
+      base: radius * 0.8,
       growth: radius * 0.5,
       life: 0.55,
       offsetY: 0.1,
       rotationX: -Math.PI / 2,
-      opacity: 0.55,
+      opacity: 0.5,
+    });
+  }
+
+  /**
+   * 危险预警：一圈红环从外向里收，收完正好挨打。
+   * 内圈反向扩张做“对准”，中间再压一层地面光斑，俯视视角下最难忽略。
+   */
+  private spawnTelegraph(position: THREE.Vector3, radius: number, life: number, color = 0xff5340): void {
+    // 外圈用普通混合：加色混合在土路上会被亮底吃掉，红圈根本看不出危险
+    this.spawnFlash(this.ringGeometry, color, position, {
+      base: radius,
+      growth: -radius * 0.55,
+      life,
+      offsetY: 0.09,
+      rotationX: -Math.PI / 2,
+      opacity: 0.85,
+    });
+    this.spawnFlash(this.ringGeometry, 0xffd0c0, position, {
+      base: radius * 0.3,
+      growth: radius * 0.45,
+      life,
+      offsetY: 0.1,
+      rotationX: -Math.PI / 2,
+      opacity: 0.5,
+      additive: true,
+    });
+    this.spawnFlash(this.discGeometry, color, position, {
+      additive: true,
+      base: radius * 0.8,
+      growth: radius * 0.3,
+      life,
+      offsetY: 0.04,
+      rotationX: -Math.PI / 2,
+      opacity: 0.26,
+    });
+  }
+
+  /** 瞄准线：远程怪蓄力时贴地拉一条线到目标脚下，再在目标脚下点一个小圈。 */
+  private spawnAimLine(from: THREE.Vector3, to: THREE.Vector3, color: number, life = WINDUP_TIME): void {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const length = Math.max(0.6, Math.hypot(dx, dz));
+    const mid = new THREE.Vector3((from.x + to.x) / 2, 0.13, (from.z + to.z) / 2);
+    // 贴地细线用普通混合：加色线在土路上会被亮底吃掉
+    this.spawnFlash(this.slashGeometry, color, mid, {
+      base: 1,
+      scaleX: length,
+      scaleY: 2.2,
+      scaleZ: 1.5,
+      life,
+      offsetY: 0,
+      rotationY: Math.atan2(-dz, dx),
+      opacity: 0.72,
+    });
+    // 目标脚下的小圈
+    this.spawnFlash(this.ringGeometry, color, to, {
+      base: 0.4,
+      growth: 0.12,
+      life,
+      offsetY: 0.1,
+      rotationX: -Math.PI / 2,
+      opacity: 0.6,
+    });
+  }
+
+  /** 汇聚光点：从 from 飞向 to，用在施法吸能、召唤仪式这些“把能量收过来”的场合。 */
+  private spawnMote(from: THREE.Vector3, to: THREE.Vector3, color: number, life = 0.32, size = 1): void {
+    if (this.pickups.length > 40) return;
+    let material = this.moteMaterials.get(color);
+    if (!material) {
+      material = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.moteMaterials.set(color, material);
+      this.disposables.push(material);
+    }
+    const mesh = new THREE.Mesh(this.sparkGeometry, material);
+    mesh.scale.setScalar(size);
+    mesh.position.copy(from);
+    this.scene.add(mesh);
+    this.pickups.push({
+      mesh,
+      from: from.clone(),
+      to: to.clone(),
+      life,
+      maxLife: life,
+      arc: 0.22,
+      size,
     });
   }
 
@@ -3776,7 +4084,7 @@ export class GraveTrials implements GameModule {
           offsetY: 0.85,
           opacity: 0.55,
         });
-        for (let index = 0; index < 5; index++) {
+        for (let index = 0; index < 7; index++) {
           this.tmp.copy(position);
           this.tmp.x += Math.cos(index * 1.9) * 0.8;
           this.tmp.z += Math.sin(index * 1.9) * 0.8;
@@ -3971,6 +4279,13 @@ export class GraveTrials implements GameModule {
         return;
       }
     }
+  }
+
+  /** 在以 origin 为圆心、半径 radius 的圆盘里随机取一点：碎块 / 余烬散布用。 */
+  private jitter(origin: THREE.Vector3, radius: number): THREE.Vector3 {
+    const angle = Math.random() * Math.PI * 2;
+    const distance = Math.sqrt(Math.random()) * radius;
+    return new THREE.Vector3(origin.x + Math.cos(angle) * distance, origin.y, origin.z + Math.sin(angle) * distance);
   }
 
   private spawnSparks(position: THREE.Vector3, color: number, count: number, speed: number): void {
