@@ -4,7 +4,7 @@
 > 每次阶段门禁（G0–G5）变化时更新一次，不要每个小改动都改。
 > 人工列（阶段、负责人、分支、线上、备注）手写；自动列由 `npm run status -- --write` 生成。
 > 线上写已部署的游戏链接；工作区未提交的改动不会自动上线。
-> 最后更新：2026-12-09
+> 最后更新：2026-12-10
 
 ## 人工状态
 
@@ -19,27 +19,29 @@
 | `merge-snake` | G5 已发布（新模式待实玩验收） | — | `main`（`d910a02`） | <https://sunzhao521131-collab.github.io/GameSet/games/merge-snake/> | 三模式已接线；2026-12-07 smoke 通过；三模式均可启动、无报错；第 11 节 8 组新模式验收未勾选 |
 | `hole-feast` | G5 已发布（完整验收待补） | — | `main`（`42c374f`） | <https://sunzhao521131-collab.github.io/GameSet/games/hole-feast/> | 缩略图已补；已修结算扣分与横幅/倒计时重叠（`ff5243e`、`42c374f`）；线上三视口开局 0 报错；第 11 节完整一局/等级/AI/音频验收未勾选 |
 | `gt-fortune` | G5 已发布 | — | `main`（`698b270`） | <https://sunzhao521131-collab.github.io/GameSet/games/gt-fortune/> | 超跑发财记：1500 米算术门跑酷 + 8 辆超跑车库；2026-12-07 赛博霓虹场景 + 载具灯效（`9374f78`）；2026-12-07 修复手机点击不转向：轻点左右半屏换道、按住持续转向、拖动跟手，停在护栏边不再反复刮蹭（`698b270`）；三视口 smoke、G5、线上复验 0 报错；真机触控 / Safari 音频 / 低端机帧率待测 |
+| `arrow-out` | G5 已发布（真机待测） | — | `main`（`03501fe`） | <https://sunzhao521131-collab.github.io/GameSet/games/arrow-out/> | 箭阵开路：箭头解谜复刻（满盘盘绕箭头，点「正前方通道畅通」的那支让它滑出，清空过关）；程序生成关卡（反向放置保证有解，1–200 关离线抽查全部有解）、5 心 / 每关倒计时 / 连击计分、悬停绿虚线或红色阻挡圈、WebAudio 合成音效；三视口 smoke、G5、check:dist 通过；真机触控 / Safari 音频 / 低端机帧率待测 |
 
 ## 自动事实
 
 <!-- AUTO:START -->
 <!-- 由 npm run status --write 生成，请不要手改这一段 -->
 
-最后更新：2026-12-08
+最后更新：2026-12-10
 
 | id | 门禁 | DESIGN | REVIEW | 手机 | controls | 缩略图 | smoke | 失败 | 警告 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| arrow-out | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
 | boxhead | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
-| burrow-blast | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
+| burrow-blast | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
 | dodge | G0 | ✗ | ✗ | ✓ | ✓ | ✓ | ✓ | 2 | 3 |
 | grave-trials | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
-| gt-fortune | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
+| gt-fortune | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
 | hole-feast | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
-| merge-snake | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
+| merge-snake | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
 | neon-rush | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
 | snake-guard | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
-| waterslide | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
-| wuling-tower | G5 | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | 0 | 0 |
+| waterslide | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 1 |
+| wuling-tower | G5 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 0 | 0 |
 
 <!-- AUTO:END -->
 
