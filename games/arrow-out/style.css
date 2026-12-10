@@ -1,0 +1,72 @@
+/*
+ * 箭阵开路的 HUD 补丁。外壳的顶栏 / HUD 位置是通用的，这里只做两件事：
+ * 1) 把安全区算进去，刘海屏上不压字；
+ * 2) 窄屏把数字和心缩小，三项挤在一行也不破版。
+ */
+
+#app .gs-topbar {
+  padding-top: calc(12px + env(safe-area-inset-top, 0px));
+  padding-left: calc(16px + env(safe-area-inset-left, 0px));
+  padding-right: calc(16px + env(safe-area-inset-right, 0px));
+}
+
+#app .gs-hud {
+  top: calc(60px + env(safe-area-inset-top, 0px));
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  align-items: flex-start;
+}
+
+/* 爱心：外壳没有这种 HUD 项，这里自己排一行 */
+.ao-hearts {
+  display: flex;
+  gap: 3px;
+  font-size: 26px;
+  line-height: 1.15;
+  letter-spacing: 0;
+}
+
+.ao-heart {
+  color: #fb7185;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  transition: color 0.16s ease, transform 0.16s ease;
+}
+
+.ao-heart.is-off {
+  color: #3b4459;
+  transform: scale(0.9);
+}
+
+/* 最后 15 秒把时间标红 */
+#app .gs-stat.is-low span {
+  color: #fb7185;
+}
+
+@media (max-width: 560px) {
+  #app .gs-stat {
+    font-size: 20px;
+  }
+
+  #app .gs-stat small {
+    font-size: 11px;
+  }
+
+  .ao-hearts {
+    font-size: 19px;
+    gap: 2px;
+  }
+}
+
+@media (max-height: 460px) {
+  #app .gs-hud {
+    top: calc(50px + env(safe-area-inset-top, 0px));
+  }
+
+  #app .gs-stat {
+    font-size: 18px;
+  }
+
+  .ao-hearts {
+    font-size: 17px;
+  }
+}
