@@ -29,6 +29,8 @@ const CELL = 4;
 const AGGRO_RADIUS = 8;
 const AGGRO_RADIUS_BOSS = 12;
 const DEAGGRO_RADIUS = 16;
+/** 出手预告时长：冷却最后这段时间抬臂 / 涨杖，纯表现，不参与伤害判定。 */
+const WINDUP_TIME = 0.45;
 const FOG_REVEAL = 11;
 /** 迷雾层高度：高于树冠（2.6），雾下的树林、水晶、资源全部遮住。 */
 const FOG_PLANE_Y = 3.4;
@@ -146,12 +148,16 @@ interface Enemy {
     legL?: THREE.Object3D;
     legR?: THREE.Object3D;
     orbit?: THREE.Object3D;
+    /** 法杖顶端的水晶：出手前按剩余冷却缩放，起到蓄力预告的作用 */
+    orb?: THREE.Object3D;
   };
   walkPhase: number;
   lastX: number;
   lastZ: number;
   /** 首领砸地攻击动画计时器（>0 时双臂高举砸下） */
   slamTimer: number;
+  /** 出手前的抬手程度 0–1（冷却尾声抬臂，出手瞬间归零，纯表现不参与判定） */
+  windUp: number;
 }
 
 interface Nest {
@@ -250,6 +256,8 @@ export class GraveTrials implements GameModule {
   private fogPoints: { x: number; y: number; r: number; a: number }[] = [];
   private puffMask: HTMLCanvasElement | null = null;
   private readonly tmp = new THREE.Vector3();
+  /** 特效配色的临时色槽，避免每次出手都 new 一个 Color。 */
+  private readonly tmpColor = new THREE.Color();
   private readonly effectGeometry = new THREE.SphereGeometry(1, 12, 8);
   /** 地面魔法阵：扁平圆环。 */
   private readonly ringGeometry = new THREE.TorusGeometry(1, 0.07, 6, 28);
@@ -269,6 +277,7 @@ export class GraveTrials implements GameModule {
   });
   private readonly projectileGeometry = new THREE.SphereGeometry(0.14, 8, 6);
   private readonly projectileMaterialCache = new Map<number, THREE.MeshBasicMaterial>();
+  private readonly projectileGlowCache = new Map<number, THREE.SpriteMaterial>();
 
   private progress: Progress;
   private active: PartyMember | null = null;
@@ -1730,299 +1739,488 @@ export class GraveTrials implements GameModule {
 
   private buildEnemyTemplates(): void {
     const wisp = new THREE.Group();
-    // 幽火主体：圆润灯笼形，微微自发光
-    const wispBodyGeometry = new THREE.SphereGeometry(0.55, 14, 10);
+    // 藤蔓偶：矮胖南瓜形身体 + 浅色肚皮 + 头顶嫩芽 + 大眼睛，卡通植物小怪
+    const wispBodyGeometry = new THREE.SphereGeometry(0.5, 16, 12);
     const wispBodyMaterial = new THREE.MeshStandardMaterial({
       color: ENEMIES.wisp.color,
       emissive: ENEMIES.wisp.accent,
-      emissiveIntensity: 0.45,
-      roughness: 0.55,
+      emissiveIntensity: 0.28,
+      roughness: 0.72,
     });
     const wispBody = new THREE.Mesh(wispBodyGeometry, wispBodyMaterial);
-    wispBody.position.y = 0.68;
+    wispBody.position.y = 0.6;
+    wispBody.scale.set(1.08, 1, 1);
     wispBody.castShadow = true;
     wispBody.name = 'body';
     wisp.add(wispBody);
 
-    // 破旧尖帽：歪戴的帽尖 + 帽檐
-    const wispHatGeometry = new THREE.ConeGeometry(0.38, 0.62, 8);
-    const wispHatMaterial = new THREE.MeshStandardMaterial({ color: ENEMIES.wisp.accent, roughness: 0.8 });
-    const wispHat = new THREE.Mesh(wispHatGeometry, wispHatMaterial);
-    wispHat.position.set(0.04, 1.24, 0);
-    wispHat.rotation.z = 0.14;
-    wisp.add(wispHat);
-    const wispBrimGeometry = new THREE.TorusGeometry(0.42, 0.055, 6, 14);
-    const wispBrim = new THREE.Mesh(wispBrimGeometry, wispHatMaterial);
-    wispBrim.rotation.x = Math.PI / 2;
-    wispBrim.position.y = 1.0;
-    wisp.add(wispBrim);
+    // 浅色肚皮：正面一块圆润浅绿，形成三色分层
+    const wispBellyGeometry = new THREE.SphereGeometry(0.33, 12, 10);
+    const wispBellyMaterial = new THREE.MeshStandardMaterial({ color: 0xaadf8e, roughness: 0.8 });
+    const wispBelly = new THREE.Mesh(wispBellyGeometry, wispBellyMaterial);
+    wispBelly.position.set(0, 0.5, 0.33);
+    wispBelly.scale.set(1.05, 0.9, 0.62);
+    wisp.add(wispBelly);
 
-    // 发光双眼
-    const wispEyeGeometry = new THREE.SphereGeometry(0.075, 8, 6);
-    const wispEyeMaterial = new THREE.MeshBasicMaterial({ color: 0xd9ffe8 });
-    const wispEyeLeft = new THREE.Mesh(wispEyeGeometry, wispEyeMaterial);
-    wispEyeLeft.position.set(-0.17, 0.78, 0.48);
-    wisp.add(wispEyeLeft);
-    const wispEyeRight = wispEyeLeft.clone();
-    wispEyeRight.position.x = 0.17;
-    wisp.add(wispEyeRight);
+    // 藤蔓绿材质：茎、叶、手臂共用
+    const wispVineMaterial = new THREE.MeshStandardMaterial({ color: 0x357f42, roughness: 0.8 });
 
-    // 下摆破布条：三片倒挂小锥
-    const wispSkirtGeometry = new THREE.ConeGeometry(0.15, 0.42, 5);
-    for (const [dx, dz, tilt] of [
-      [-0.22, 0.12, 0.3],
-      [0.2, 0.18, -0.25],
-      [0, -0.26, 0],
-    ] as const) {
-      const skirt = new THREE.Mesh(wispSkirtGeometry, wispHatMaterial);
-      skirt.position.set(dx, 0.22, dz);
-      skirt.rotation.x = Math.PI;
-      skirt.rotation.z = tilt;
-      wisp.add(skirt);
+    // 头顶嫩芽：短茎 + 两片压扁的叶子
+    const wispStemGeometry = new THREE.CylinderGeometry(0.032, 0.05, 0.24, 6);
+    const wispStem = new THREE.Mesh(wispStemGeometry, wispVineMaterial);
+    wispStem.position.set(0, 1.1, -0.02);
+    wisp.add(wispStem);
+    const wispLeafGeometry = new THREE.SphereGeometry(0.18, 10, 6);
+    for (const side of [-1, 1] as const) {
+      const leaf = new THREE.Mesh(wispLeafGeometry, wispVineMaterial);
+      leaf.position.set(side * 0.15, 1.22, -0.02);
+      leaf.scale.set(1.25, 0.32, 0.62);
+      leaf.rotation.z = side * 0.55;
+      leaf.rotation.y = side * 0.4;
+      wisp.add(leaf);
     }
 
+    // 花苞：暖黄圆珠，自带一点暖光
+    const wispBudGeometry = new THREE.SphereGeometry(0.09, 8, 6);
+    const wispBudMaterial = new THREE.MeshStandardMaterial({
+      color: 0xf6d06a,
+      emissive: 0x8a5f1a,
+      emissiveIntensity: 0.5,
+      roughness: 0.6,
+    });
+    const wispBud = new THREE.Mesh(wispBudGeometry, wispBudMaterial);
+    wispBud.position.set(0, 1.34, -0.02);
+    wisp.add(wispBud);
+
+    // 大眼睛：白眼 + 深瞳，卡通感最强的一笔
+    const wispEyeGeometry = new THREE.SphereGeometry(0.115, 12, 10);
+    const wispEyeMaterial = new THREE.MeshStandardMaterial({ color: 0xfbfdf3, roughness: 0.35 });
+    const wispPupilGeometry = new THREE.SphereGeometry(0.056, 8, 6);
+    const wispPupilMaterial = new THREE.MeshBasicMaterial({ color: 0x1d2a1a });
+    for (const side of [-1, 1] as const) {
+      const eye = new THREE.Mesh(wispEyeGeometry, wispEyeMaterial);
+      eye.position.set(side * 0.19, 0.72, 0.46);
+      wisp.add(eye);
+      const pupil = new THREE.Mesh(wispPupilGeometry, wispPupilMaterial);
+      pupil.position.set(side * 0.19, 0.71, 0.56);
+      wisp.add(pupil);
+    }
+
+    // 粗短藤蔓手臂：挂在枢轴上，走路/出手摆动
+    const wispArmGeometry = new THREE.CylinderGeometry(0.06, 0.08, 0.36, 6);
+    for (const side of [-1, 1] as const) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.5, 0.66, 0.04);
+      pivot.name = side < 0 ? 'armL' : 'armR';
+      const arm = new THREE.Mesh(wispArmGeometry, wispVineMaterial);
+      arm.position.set(side * 0.05, -0.16, 0);
+      arm.rotation.z = side * -0.28;
+      pivot.add(arm);
+      wisp.add(pivot);
+    }
+
+    // 扁圆小脚丫
+    const wispFootGeometry = new THREE.SphereGeometry(0.15, 8, 6);
+    for (const side of [-1, 1] as const) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.21, 0.2, 0.04);
+      pivot.name = side < 0 ? 'legL' : 'legR';
+      const foot = new THREE.Mesh(wispFootGeometry, wispBodyMaterial);
+      foot.position.y = -0.1;
+      foot.scale.set(1, 0.7, 1.35);
+      pivot.add(foot);
+      wisp.add(pivot);
+    }
+
+    // 体表柔光：暗地面上也能一眼看出这是活物
+    const wispGlowMaterial = new THREE.SpriteMaterial({
+      map: this.getGlowTexture(),
+      color: 0x9dff9a,
+      transparent: true,
+      opacity: 0.3,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const wispGlow = new THREE.Sprite(wispGlowMaterial);
+    wispGlow.position.y = 0.66;
+    wispGlow.scale.setScalar(1.6);
+    wisp.add(wispGlow);
+
     this.disposables.push(
-      wispBodyGeometry, wispBodyMaterial, wispHatGeometry, wispHatMaterial,
-      wispBrimGeometry, wispEyeGeometry, wispEyeMaterial, wispSkirtGeometry,
+      wispBodyGeometry, wispBodyMaterial, wispBellyGeometry, wispBellyMaterial,
+      wispVineMaterial, wispStemGeometry, wispLeafGeometry, wispBudGeometry, wispBudMaterial,
+      wispEyeGeometry, wispEyeMaterial, wispPupilGeometry, wispPupilMaterial,
+      wispArmGeometry, wispFootGeometry, wispGlowMaterial,
     );
 
     const wraith = new THREE.Group();
-    // 锥形躯干 + 兜帽罩头
-    const wraithBodyGeometry = new THREE.ConeGeometry(0.55, 1.5, 10);
+    // 墓穴游魂：浅紫飘浮斗篷 + 深色兜帽开口 + 一对发光大眼，卡通幽灵轮廓
+    const wraithBodyGeometry = new THREE.ConeGeometry(0.6, 1.34, 14);
     const wraithBodyMaterial = new THREE.MeshStandardMaterial({
       color: ENEMIES.wraith.color,
       emissive: ENEMIES.wraith.accent,
-      emissiveIntensity: 0.5,
-      roughness: 0.45,
+      emissiveIntensity: 0.32,
+      roughness: 0.62,
     });
     const wraithBody = new THREE.Mesh(wraithBodyGeometry, wraithBodyMaterial);
-    wraithBody.position.y = 0.85;
+    wraithBody.position.y = 0.76;
     wraithBody.castShadow = true;
     wraithBody.name = 'body';
     wraith.add(wraithBody);
 
-    const wraithHoodGeometry = new THREE.SphereGeometry(0.33, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
-    const wraithHoodMaterial = new THREE.MeshStandardMaterial({ color: ENEMIES.wraith.accent, roughness: 0.75 });
-    const wraithHood = new THREE.Mesh(wraithHoodGeometry, wraithHoodMaterial);
-    wraithHood.position.y = 1.3;
-    wraith.add(wraithHood);
+    const wraithHoodMaterial = new THREE.MeshStandardMaterial({ color: ENEMIES.wraith.accent, roughness: 0.72 });
 
-    // 幽蓝双眼
-    const wraithEyeGeometry = new THREE.SphereGeometry(0.08, 8, 6);
-    const wraithEyeMaterial = new THREE.MeshBasicMaterial({ color: 0xe8d7ff });
-    const eye = new THREE.Mesh(wraithEyeGeometry, wraithEyeMaterial);
-    eye.position.set(-0.16, 1.14, 0.3);
-    wraith.add(eye);
-    const eyeRight = eye.clone();
-    eyeRight.position.x = 0.16;
-    wraith.add(eyeRight);
+    // 下摆锯齿：一圈倒挂尖角，风一吹就像破布
+    const wraithHemGeometry = new THREE.ConeGeometry(0.13, 0.36, 5);
+    for (let index = 0; index < 7; index++) {
+      const angle = (index / 7) * Math.PI * 2;
+      const hem = new THREE.Mesh(wraithHemGeometry, wraithHoodMaterial);
+      hem.position.set(Math.cos(angle) * 0.42, 0.2, Math.sin(angle) * 0.42);
+      hem.rotation.x = Math.PI;
+      hem.rotation.z = Math.cos(angle) * 0.25;
+      wraith.add(hem);
+    }
 
-    // 前伸的幽灵手臂（挂到枢轴上，追击时前后挥动）
-    const wraithArmGeometry = new THREE.ConeGeometry(0.09, 0.55, 5);
-    const wraithArmPivotLeft = new THREE.Group();
-    wraithArmPivotLeft.position.set(-0.34, 1.1, 0.1);
-    wraithArmPivotLeft.name = 'armL';
-    const wraithArmLeft = new THREE.Mesh(wraithArmGeometry, wraithBodyMaterial);
-    wraithArmLeft.position.set(-0.16, -0.1, 0.12);
-    wraithArmLeft.rotation.z = 1.15;
-    wraithArmPivotLeft.add(wraithArmLeft);
-    wraith.add(wraithArmPivotLeft);
-    const wraithArmPivotRight = new THREE.Group();
-    wraithArmPivotRight.position.set(0.34, 1.1, 0.1);
-    wraithArmPivotRight.name = 'armR';
-    const wraithArmRight = new THREE.Mesh(wraithArmGeometry, wraithBodyMaterial);
-    wraithArmRight.position.set(0.16, -0.1, 0.12);
-    wraithArmRight.rotation.z = -1.15;
-    wraithArmPivotRight.add(wraithArmRight);
-    wraith.add(wraithArmPivotRight);
+    // 头：圆润的浅紫脑袋 + 深色脸窝 + 罩在顶上的兜帽壳（帽尖向后歪）
+    // 头：深色兜帽包住整个脑袋，只剩黑脸窝 + 一对发光眼（最经典的卡通幽灵脸）
+    const wraithHeadGeometry = new THREE.SphereGeometry(0.34, 14, 12);
+    const wraithHead = new THREE.Mesh(wraithHeadGeometry, wraithHoodMaterial);
+    wraithHead.position.set(0, 1.24, 0.02);
+    wraithHead.castShadow = true;
+    wraith.add(wraithHead);
+    const wraithFaceGeometry = new THREE.SphereGeometry(0.19, 12, 10);
+    const wraithFaceMaterial = new THREE.MeshStandardMaterial({ color: 0x171122, roughness: 0.9 });
+    const wraithFace = new THREE.Mesh(wraithFaceGeometry, wraithFaceMaterial);
+    wraithFace.position.set(0, 1.23, 0.27);
+    wraithFace.scale.set(1, 1.18, 0.35);
+    wraith.add(wraithFace);
+    const wraithCapGeometry = new THREE.SphereGeometry(0.38, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.45);
+    const wraithCap = new THREE.Mesh(wraithCapGeometry, wraithHoodMaterial);
+    wraithCap.position.set(0, 1.36, -0.08);
+    wraithCap.scale.set(1, 0.92, 1);
+    wraith.add(wraithCap);
+    const wraithTipGeometry = new THREE.ConeGeometry(0.13, 0.42, 8);
+    const wraithTip = new THREE.Mesh(wraithTipGeometry, wraithHoodMaterial);
+    wraithTip.position.set(0, 1.62, -0.16);
+    wraithTip.rotation.x = -0.5;
+    wraith.add(wraithTip);
+
+    // 幽蓝双眼 + 眼部辉光（远处也能看清“这里有只鬼”）
+    const wraithEyeGeometry = new THREE.SphereGeometry(0.075, 8, 6);
+    const wraithEyeMaterial = new THREE.MeshBasicMaterial({ color: 0xe4fbff });
+    for (const side of [-1, 1] as const) {
+      const eye = new THREE.Mesh(wraithEyeGeometry, wraithEyeMaterial);
+      eye.position.set(side * 0.095, 1.25, 0.33);
+      wraith.add(eye);
+    }
+    const wraithEyeGlowMaterial = new THREE.SpriteMaterial({
+      map: this.getGlowTexture(),
+      color: 0xa9f0ff,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const wraithEyeGlow = new THREE.Sprite(wraithEyeGlowMaterial);
+    wraithEyeGlow.position.set(0, 1.26, 0.44);
+    wraithEyeGlow.scale.setScalar(0.9);
+    wraith.add(wraithEyeGlow);
+
+    // 细长幽灵手臂 + 三指爪（挂在枢轴上，追击时前后挥动）
+    const wraithArmGeometry = new THREE.CylinderGeometry(0.05, 0.07, 0.4, 6);
+    const wraithClawGeometry = new THREE.ConeGeometry(0.03, 0.13, 4);
+    for (const side of [-1, 1] as const) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.3, 0.98, 0.04);
+      pivot.name = side < 0 ? 'armL' : 'armR';
+      const arm = new THREE.Mesh(wraithArmGeometry, wraithBodyMaterial);
+      arm.position.set(side * 0.06, -0.2, 0.02);
+      arm.rotation.z = side * 0.28;
+      pivot.add(arm);
+      for (const finger of [-1, 0, 1] as const) {
+        const claw = new THREE.Mesh(wraithClawGeometry, wraithHoodMaterial);
+        claw.position.set(side * 0.12 + finger * 0.045, -0.42, 0.07);
+        claw.rotation.x = Math.PI - 0.25;
+        claw.rotation.z = finger * 0.25;
+        pivot.add(claw);
+      }
+      wraith.add(pivot);
+    }
 
     // 底部飘散的雾尾
-    const wraithTailGeometry = new THREE.ConeGeometry(0.12, 0.34, 5);
+    const wraithTailGeometry = new THREE.ConeGeometry(0.11, 0.4, 5);
     for (const [dx, dz] of [
       [-0.18, 0.1],
       [0.16, -0.08],
       [0, 0.2],
     ] as const) {
       const tail = new THREE.Mesh(wraithTailGeometry, wraithHoodMaterial);
-      tail.position.set(dx, 0.14, dz);
+      tail.position.set(dx, 0.06, dz);
       tail.rotation.x = Math.PI;
       wraith.add(tail);
     }
+
+    const wraithGlowMaterial = new THREE.SpriteMaterial({
+      map: this.getGlowTexture(),
+      color: 0xbfa8ff,
+      transparent: true,
+      opacity: 0.26,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const wraithGlow = new THREE.Sprite(wraithGlowMaterial);
+    wraithGlow.position.y = 0.9;
+    wraithGlow.scale.setScalar(1.85);
+    wraith.add(wraithGlow);
+
     this.disposables.push(
-      wraithBodyGeometry, wraithBodyMaterial, wraithHoodGeometry, wraithHoodMaterial,
-      wraithEyeGeometry, wraithEyeMaterial, wraithArmGeometry,
+      wraithBodyGeometry, wraithBodyMaterial, wraithHoodMaterial, wraithHemGeometry,
+      wraithHeadGeometry, wraithFaceGeometry, wraithFaceMaterial, wraithCapGeometry,
+      wraithTipGeometry, wraithEyeGeometry, wraithEyeMaterial, wraithEyeGlowMaterial,
+      wraithArmGeometry, wraithClawGeometry, wraithTailGeometry, wraithGlowMaterial,
     );
 
     const thrower = new THREE.Group();
-    // 骸骨法师：锥形破旧长袍 + 骷髅头 + 兜帽，替代旧方块机器人造型
-    const throwerBodyGeometry = new THREE.CylinderGeometry(0.3, 0.6, 1.1, 9);
-    const throwerBodyMaterial = new THREE.MeshStandardMaterial({
-      color: ENEMIES.thrower.color,
+    // 掷骨者：深紫长袍 + 大骷髅头 + 尖兜帽 + 骨杖，卡通骨法师
+    const throwerBodyGeometry = new THREE.CylinderGeometry(0.32, 0.66, 1.0, 12);
+    const throwerRobeMaterial = new THREE.MeshStandardMaterial({
+      color: 0x655379,
       emissive: ENEMIES.thrower.accent,
-      emissiveIntensity: 0.15,
-      roughness: 0.85,
+      emissiveIntensity: 0.12,
+      roughness: 0.86,
     });
-    const throwerBody = new THREE.Mesh(throwerBodyGeometry, throwerBodyMaterial);
-    throwerBody.position.y = 0.68;
+    const throwerBody = new THREE.Mesh(throwerBodyGeometry, throwerRobeMaterial);
+    throwerBody.position.y = 0.62;
     throwerBody.castShadow = true;
     throwerBody.name = 'body';
     thrower.add(throwerBody);
 
+    const skullMaterial = new THREE.MeshStandardMaterial({ color: 0xf4edda, roughness: 0.66 });
+    const boneTrimMaterial = new THREE.MeshStandardMaterial({ color: 0xd8d3c1, roughness: 0.72 });
+
     // 破烂下摆：一圈倒挂小锥
-    const throwerHemGeometry = new THREE.ConeGeometry(0.14, 0.34, 5);
-    for (const [dx, dz] of [
-      [-0.3, 0.12],
-      [0.28, 0.18],
-      [0, -0.34],
-      [0.12, 0.32],
-      [-0.18, -0.28],
-    ] as const) {
-      const hem = new THREE.Mesh(throwerHemGeometry, throwerBodyMaterial);
-      hem.position.set(dx, 0.12, dz);
+    const throwerHemGeometry = new THREE.ConeGeometry(0.15, 0.36, 5);
+    for (let index = 0; index < 8; index++) {
+      const angle = (index / 8) * Math.PI * 2;
+      const hem = new THREE.Mesh(throwerHemGeometry, throwerRobeMaterial);
+      hem.position.set(Math.cos(angle) * 0.46, 0.18, Math.sin(angle) * 0.46);
       hem.rotation.x = Math.PI;
+      hem.rotation.z = Math.cos(angle) * 0.2;
       thrower.add(hem);
     }
 
+    // 腰带：一圈骨色边，把上下身分开
+    const throwerBeltGeometry = new THREE.TorusGeometry(0.42, 0.045, 6, 18);
+    const throwerBelt = new THREE.Mesh(throwerBeltGeometry, boneTrimMaterial);
+    throwerBelt.position.y = 0.78;
+    throwerBelt.rotation.x = Math.PI / 2;
+    thrower.add(throwerBelt);
+
     // 长袍下的小脚（走路时在袍底摆动）
     const throwerLegGeometry = new THREE.ConeGeometry(0.09, 0.26, 5);
-    const throwerLegPivotLeft = new THREE.Group();
-    throwerLegPivotLeft.position.set(-0.17, 0.3, 0);
-    throwerLegPivotLeft.name = 'legL';
-    const throwerLegLeft = new THREE.Mesh(throwerLegGeometry, throwerBodyMaterial);
-    throwerLegLeft.rotation.x = Math.PI;
-    throwerLegLeft.position.y = -0.1;
-    throwerLegPivotLeft.add(throwerLegLeft);
-    thrower.add(throwerLegPivotLeft);
-    const throwerLegPivotRight = new THREE.Group();
-    throwerLegPivotRight.position.set(0.17, 0.3, 0);
-    throwerLegPivotRight.name = 'legR';
-    const throwerLegRight = throwerLegLeft.clone();
-    throwerLegPivotRight.add(throwerLegRight);
-    thrower.add(throwerLegPivotRight);
+    for (const side of [-1, 1] as const) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.17, 0.28, 0);
+      pivot.name = side < 0 ? 'legL' : 'legR';
+      const foot = new THREE.Mesh(throwerLegGeometry, boneTrimMaterial);
+      foot.rotation.x = Math.PI;
+      foot.position.y = -0.1;
+      pivot.add(foot);
+      thrower.add(pivot);
+    }
 
-    // 骷髅头 + 发光紫瞳眼窝 + 下颌
-    const skullGeometry = new THREE.SphereGeometry(0.28, 10, 8);
-    const skullMaterial = new THREE.MeshStandardMaterial({ color: 0xf1ead6, roughness: 0.7 });
+    // 大骷髅头：整颗露在兜帽外，眼窝凹进去、紫瞳发光
+    const skullGeometry = new THREE.SphereGeometry(0.37, 16, 14);
     const skull = new THREE.Mesh(skullGeometry, skullMaterial);
-    skull.position.y = 1.48;
+    skull.position.set(0, 1.44, 0.02);
+    skull.scale.set(1, 1.04, 0.96);
     skull.rotation.x = 0.12;
     skull.castShadow = true;
     thrower.add(skull);
-    const socketGeometry = new THREE.SphereGeometry(0.07, 6, 4);
-    const socketMaterial = new THREE.MeshBasicMaterial({ color: 0xc37bff });
-    const socketLeft = new THREE.Mesh(socketGeometry, socketMaterial);
-    socketLeft.position.set(-0.11, 1.55, 0.23);
-    thrower.add(socketLeft);
-    const socketRight = socketLeft.clone();
-    socketRight.position.x = 0.11;
-    thrower.add(socketRight);
-    const jawGeometry = new THREE.BoxGeometry(0.28, 0.09, 0.2);
+    const socketGeometry = new THREE.SphereGeometry(0.1, 10, 8);
+    const socketMaterial = new THREE.MeshStandardMaterial({ color: 0x241d33, roughness: 0.9 });
+    const pupilGeometry = new THREE.SphereGeometry(0.05, 8, 6);
+    const pupilMaterial = new THREE.MeshBasicMaterial({ color: 0xd98bff });
+    for (const side of [-1, 1] as const) {
+      const socket = new THREE.Mesh(socketGeometry, socketMaterial);
+      socket.position.set(side * 0.14, 1.5, 0.29);
+      socket.scale.set(1, 1.05, 0.7);
+      thrower.add(socket);
+      const pupil = new THREE.Mesh(pupilGeometry, pupilMaterial);
+      pupil.position.set(side * 0.14, 1.5, 0.37);
+      thrower.add(pupil);
+    }
+    // 鼻洞 + 下颌 + 牙
+    const noseGeometry = new THREE.ConeGeometry(0.055, 0.11, 4);
+    const nose = new THREE.Mesh(noseGeometry, socketMaterial);
+    nose.position.set(0, 1.37, 0.35);
+    nose.rotation.x = Math.PI;
+    thrower.add(nose);
+    const jawGeometry = new THREE.BoxGeometry(0.32, 0.1, 0.24);
     const jaw = new THREE.Mesh(jawGeometry, skullMaterial);
-    jaw.position.set(0, 1.28, 0.08);
+    jaw.position.set(0, 1.22, 0.14);
     thrower.add(jaw);
+    const toothGeometry = new THREE.ConeGeometry(0.034, 0.1, 4);
+    for (const tx of [-0.1, -0.034, 0.034, 0.1]) {
+      const tooth = new THREE.Mesh(toothGeometry, boneTrimMaterial);
+      tooth.position.set(tx, 1.15, 0.22);
+      tooth.rotation.x = Math.PI;
+      thrower.add(tooth);
+    }
 
-    // 歪斜的破兜帽
-    const hoodGeometry = new THREE.ConeGeometry(0.36, 0.5, 8);
-    const hoodMaterial = new THREE.MeshStandardMaterial({ color: 0x4a3d55, roughness: 0.85 });
+    // 兜帽：脖子处的深色帽领 + 向后歪的尖帽，骷髅脸完全露出来
+    const hoodMaterial = new THREE.MeshStandardMaterial({ color: 0x3a2f4f, roughness: 0.85 });
+    const hoodGeometry = new THREE.TorusGeometry(0.35, 0.1, 8, 20);
     const hood = new THREE.Mesh(hoodGeometry, hoodMaterial);
-    hood.position.set(0.03, 1.78, -0.04);
-    hood.rotation.z = 0.16;
+    hood.position.set(0, 1.18, 0.02);
+    hood.rotation.x = Math.PI / 2;
     thrower.add(hood);
+    const hoodTipGeometry = new THREE.ConeGeometry(0.3, 0.55, 9);
+    const hoodTip = new THREE.Mesh(hoodTipGeometry, hoodMaterial);
+    hoodTip.position.set(0, 1.6, -0.36);
+    hoodTip.rotation.x = -0.6;
+    thrower.add(hoodTip);
 
-    // 骨节手臂（圆柱+关节球）；右手枢轴托着发光头骨弹丸，投掷时后仰前甩
-    const throwerArmGeometry = new THREE.CylinderGeometry(0.07, 0.1, 0.5, 6);
-    const throwerJointGeometry = new THREE.SphereGeometry(0.09, 6, 5);
-    const throwerArmLeft = new THREE.Group();
-    throwerArmLeft.position.set(-0.44, 1.02, 0.12);
-    const armLeftMesh = new THREE.Mesh(throwerArmGeometry, throwerBodyMaterial);
+    // 骨节手臂：左手自然下垂，右手举骨杖（杖顶紫晶即抛出的弹丸源头）
+    const throwerArmGeometry = new THREE.CylinderGeometry(0.06, 0.085, 0.46, 6);
+    const throwerJointGeometry = new THREE.SphereGeometry(0.085, 8, 6);
+    const armLeftPivot = new THREE.Group();
+    armLeftPivot.position.set(-0.44, 1.0, 0.1);
+    armLeftPivot.name = 'armL';
+    const armLeftMesh = new THREE.Mesh(throwerArmGeometry, boneTrimMaterial);
     armLeftMesh.rotation.z = 0.5;
-    armLeftMesh.position.set(-0.12, -0.1, 0);
-    throwerArmLeft.add(armLeftMesh);
+    armLeftMesh.position.set(-0.12, -0.16, 0);
+    armLeftPivot.add(armLeftMesh);
     const jointLeft = new THREE.Mesh(throwerJointGeometry, skullMaterial);
-    jointLeft.position.set(-0.22, -0.18, 0);
-    throwerArmLeft.add(jointLeft);
-    thrower.add(throwerArmLeft);
-    const throwerArmPivotRight = new THREE.Group();
-    throwerArmPivotRight.position.set(0.44, 1.06, 0.05);
-    throwerArmPivotRight.name = 'armR';
-    const armRightMesh = new THREE.Mesh(throwerArmGeometry, throwerBodyMaterial);
-    armRightMesh.rotation.z = -0.7;
-    armRightMesh.position.set(0.16, -0.2, 0.04);
-    throwerArmPivotRight.add(armRightMesh);
+    jointLeft.position.set(-0.22, -0.34, 0);
+    armLeftPivot.add(jointLeft);
+    thrower.add(armLeftPivot);
+
+    const armRightPivot = new THREE.Group();
+    armRightPivot.position.set(0.44, 1.02, 0.04);
+    armRightPivot.name = 'armR';
+    const armRightMesh = new THREE.Mesh(throwerArmGeometry, boneTrimMaterial);
+    armRightMesh.rotation.z = -0.42;
+    armRightMesh.position.set(0.1, -0.16, 0.02);
+    armRightPivot.add(armRightMesh);
     const jointRight = new THREE.Mesh(throwerJointGeometry, skullMaterial);
-    jointRight.position.set(0.3, -0.32, 0.08);
-    throwerArmPivotRight.add(jointRight);
-    thrower.add(throwerArmPivotRight);
-    const orbGeometry = new THREE.SphereGeometry(0.15, 8, 6);
+    jointRight.position.set(0.2, -0.34, 0.04);
+    armRightPivot.add(jointRight);
+
+    // 骨杖：杖身 + 三根骨爪 + 紫晶
+    const staffGeometry = new THREE.CylinderGeometry(0.052, 0.062, 1.34, 6);
+    const staffMaterial = new THREE.MeshStandardMaterial({ color: 0xc9bda4, roughness: 0.78 });
+    const staff = new THREE.Mesh(staffGeometry, staffMaterial);
+    staff.position.set(0.34, -0.08, 0.06);
+    staff.rotation.z = -0.07;
+    armRightPivot.add(staff);
+    const staffProngGeometry = new THREE.ConeGeometry(0.04, 0.22, 4);
+    for (const angle of [-0.9, 0, 0.9] as const) {
+      const prong = new THREE.Mesh(staffProngGeometry, boneTrimMaterial);
+      prong.position.set(0.34 + Math.sin(angle) * 0.12, 0.57, 0.06 + Math.cos(angle) * 0.02);
+      prong.rotation.z = -angle * 0.6;
+      armRightPivot.add(prong);
+    }
+    const orbGeometry = new THREE.OctahedronGeometry(0.21, 0);
     const orbMaterial = new THREE.MeshStandardMaterial({
       color: 0xc37bff,
       emissive: 0xc37bff,
-      emissiveIntensity: 1.1,
-      transparent: true,
-      opacity: 0.9,
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
     });
     const orb = new THREE.Mesh(orbGeometry, orbMaterial);
-    orb.position.set(0.34, -0.5, 0.18);
-    throwerArmPivotRight.add(orb);
+    orb.position.set(0.34, 0.72, 0.08);
+    orb.name = 'orb';
+    armRightPivot.add(orb);
     const orbGlowMaterial = new THREE.SpriteMaterial({
       map: this.getGlowTexture(),
       color: 0xc37bff,
       transparent: true,
-      opacity: 0.6,
+      opacity: 0.55,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const orbGlow = new THREE.Sprite(orbGlowMaterial);
-    orbGlow.scale.setScalar(0.7);
+    orbGlow.scale.setScalar(0.85);
     orbGlow.position.copy(orb.position);
-    throwerArmPivotRight.add(orbGlow);
+    armRightPivot.add(orbGlow);
+    thrower.add(armRightPivot);
 
     // 肩部骨刺 + 胸前符文光点
-    const shoulderGeometry = new THREE.ConeGeometry(0.11, 0.3, 5);
-    const shoulderMaterial = new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.75 });
-    const shoulderLeft = new THREE.Mesh(shoulderGeometry, shoulderMaterial);
-    shoulderLeft.position.set(-0.34, 1.26, 0);
-    shoulderLeft.rotation.z = -0.3;
-    thrower.add(shoulderLeft);
-    const shoulderRight = shoulderLeft.clone();
-    shoulderRight.position.x = 0.34;
-    shoulderRight.rotation.z = 0.3;
-    thrower.add(shoulderRight);
+    const shoulderGeometry = new THREE.ConeGeometry(0.1, 0.26, 5);
+    for (const side of [-1, 1] as const) {
+      const shoulder = new THREE.Mesh(shoulderGeometry, boneTrimMaterial);
+      shoulder.position.set(side * 0.3, 1.14, 0);
+      shoulder.rotation.z = side * -0.4;
+      thrower.add(shoulder);
+    }
     const runeMaterial = new THREE.MeshBasicMaterial({ color: 0xc37bff });
-    const runeGeometry = new THREE.SphereGeometry(0.045, 6, 4);
+    const runeGeometry = new THREE.SphereGeometry(0.042, 6, 4);
     for (const [rx, ry] of [
-      [-0.12, 0.86],
-      [0.1, 0.68],
-      [0, 1.02],
+      [-0.13, 1.0],
+      [0.13, 0.92],
+      [0, 1.06],
     ] as const) {
       const rune = new THREE.Mesh(runeGeometry, runeMaterial);
       rune.position.set(rx, ry, 0.42);
       thrower.add(rune);
     }
+
+    const throwerGlowMaterial = new THREE.SpriteMaterial({
+      map: this.getGlowTexture(),
+      color: 0xb98cff,
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const throwerGlow = new THREE.Sprite(throwerGlowMaterial);
+    throwerGlow.position.y = 1.2;
+    throwerGlow.scale.setScalar(1.9);
+    thrower.add(throwerGlow);
+
     this.disposables.push(
-      throwerBodyGeometry, throwerBodyMaterial, throwerHemGeometry, throwerLegGeometry,
-      skullGeometry, skullMaterial, socketGeometry, socketMaterial, jawGeometry,
-      hoodGeometry, hoodMaterial, throwerArmGeometry, throwerJointGeometry,
-      orbGeometry, orbMaterial, orbGlowMaterial, shoulderGeometry, shoulderMaterial,
-      runeGeometry, runeMaterial,
+      throwerBodyGeometry, throwerRobeMaterial, skullMaterial, boneTrimMaterial,
+      throwerHemGeometry, throwerBeltGeometry, throwerLegGeometry, skullGeometry,
+      socketGeometry, socketMaterial, pupilGeometry, pupilMaterial, noseGeometry,
+      jawGeometry, toothGeometry, hoodMaterial, hoodGeometry, hoodTipGeometry,
+      throwerArmGeometry, throwerJointGeometry, staffGeometry, staffMaterial,
+      staffProngGeometry, orbGeometry, orbMaterial, orbGlowMaterial,
+      shoulderGeometry, runeGeometry, runeMaterial, throwerGlowMaterial,
     );
 
     const bossTypes = ['boss1', 'boss2', 'boss3', 'boss4', 'boss5'] as const;
-    const boneMaterial = new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.7 });
-    const clawMaterial = new THREE.MeshStandardMaterial({ color: 0x2c241c, roughness: 0.5, metalness: 0.3 });
+    const boneMaterial = new THREE.MeshStandardMaterial({
+      color: 0xefe6cf,
+      roughness: 0.6,
+      flatShading: true,
+    });
+    // 拳套/脚掌的深色硬壳：不能太黑，纯黑块在俯视视角下像画面破了个洞
+    const clawMaterial = new THREE.MeshStandardMaterial({
+      color: 0x4a3a2b,
+      roughness: 0.55,
+      metalness: 0.15,
+      flatShading: true,
+    });
     this.disposables.push(boneMaterial, clawMaterial);
     for (const bossType of bossTypes) {
       const def = ENEMIES[bossType];
       const boss = new THREE.Group();
       const isFinal = bossType === 'boss5';
 
+      // 卡通魔幻：低面数 + 平面着色（faceted）比光滑球体更像手办
       const armorMaterial = new THREE.MeshStandardMaterial({
         color: def.color,
         emissive: def.accent,
-        emissiveIntensity: 0.12,
-        roughness: 0.85,
+        emissiveIntensity: 0.1,
+        roughness: 0.8,
+        flatShading: true,
       });
-      const plateMaterial = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.6 });
+      const plateMaterial = new THREE.MeshStandardMaterial({
+        color: this.glowColor(def.accent, 0.22),
+        roughness: 0.55,
+        flatShading: true,
+      });
       const coreMaterial = new THREE.MeshStandardMaterial({
         color: def.accent,
         emissive: def.accent,
@@ -2053,6 +2251,19 @@ export class GraveTrials implements GameModule {
       const core = new THREE.Mesh(coreGeometry, coreMaterial);
       core.position.set(0, 2.0, 0.42);
       bodyGroup.add(core);
+      // 熔核外溢的光：甲缝里透出来的暖光
+      const coreGlowMaterial = new THREE.SpriteMaterial({
+        map: this.getGlowTexture(),
+        color: def.accent,
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const coreGlow = new THREE.Sprite(coreGlowMaterial);
+      coreGlow.position.set(0, 2.0, 0.58);
+      coreGlow.scale.setScalar(1.7);
+      bodyGroup.add(coreGlow);
       // 胸口栅栏：三根横肋遮住熔核，透光不露形
       const ribGeometry = new THREE.BoxGeometry(1.1, 0.12, 0.1);
       for (const [rx, ry] of [
@@ -2065,21 +2276,22 @@ export class GraveTrials implements GameModule {
         bodyGroup.add(rib);
       }
 
-      // 双肩巨甲 + 肩刺
-      const pauldronGeometry = new THREE.SphereGeometry(0.62, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
+      // 双肩巨甲 + 肩刺：压扁成盔檐，别让两颗球把脑袋挡住
+      const pauldronGeometry = new THREE.SphereGeometry(0.56, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
       const shoulderSpikeGeometry = new THREE.ConeGeometry(0.16, 0.55, 5);
       for (const side of [-1, 1] as const) {
         const pauldron = new THREE.Mesh(pauldronGeometry, plateMaterial);
-        pauldron.position.set(side * 1.0, 2.5, 0);
-        pauldron.rotation.z = side * -0.5;
+        pauldron.position.set(side * 1.02, 2.46, 0);
+        pauldron.scale.set(1.15, 0.86, 1.15);
+        pauldron.rotation.z = side * -0.45;
         pauldron.castShadow = true;
         bodyGroup.add(pauldron);
         for (const [sx, sy, tilt] of [
-          [-0.12, 0.42, -0.25],
-          [0.12, 0.42, 0.25],
+          [-0.12, 0.4, -0.25],
+          [0.12, 0.4, 0.25],
         ] as const) {
           const spike = new THREE.Mesh(shoulderSpikeGeometry, boneMaterial);
-          spike.position.set(side * 1.0 + sx, 2.5 + sy, 0);
+          spike.position.set(side * 1.02 + sx, 2.46 + sy, 0);
           spike.rotation.z = tilt;
           bodyGroup.add(spike);
         }
@@ -2089,31 +2301,45 @@ export class GraveTrials implements GameModule {
       const headGroup = new THREE.Group();
       headGroup.position.y = 3.0;
       bodyGroup.add(headGroup);
-      const crownGeometry = new THREE.BoxGeometry(0.95, 0.55, 0.8);
+      const crownGeometry = new THREE.SphereGeometry(0.5, 14, 12);
       const crown = new THREE.Mesh(crownGeometry, armorMaterial);
+      crown.scale.set(1.32, 0.84, 1.06);
       crown.castShadow = true;
       headGroup.add(crown);
-      const jawGeometry = new THREE.BoxGeometry(0.7, 0.22, 0.6);
+      const jawGeometry = new THREE.BoxGeometry(0.78, 0.24, 0.66);
       const jaw = new THREE.Mesh(jawGeometry, plateMaterial);
-      jaw.position.set(0, -0.32, 0.08);
+      jaw.position.set(0, -0.34, 0.1);
       headGroup.add(jaw);
-      const toothGeometry = new THREE.ConeGeometry(0.06, 0.16, 4);
-      for (const tx of [-0.22, -0.08, 0.08, 0.22]) {
+      const toothGeometry = new THREE.ConeGeometry(0.07, 0.19, 4);
+      for (const tx of [-0.24, -0.08, 0.08, 0.24]) {
         const tooth = new THREE.Mesh(toothGeometry, boneMaterial);
-        tooth.position.set(tx, -0.24, 0.36);
+        tooth.position.set(tx, -0.26, 0.4);
         tooth.rotation.x = Math.PI;
         headGroup.add(tooth);
       }
-      const eyeGeometry = new THREE.SphereGeometry(0.12, 10, 8);
+      const eyeGeometry = new THREE.SphereGeometry(0.15, 10, 8);
       for (const side of [-1, 1] as const) {
         const eye = new THREE.Mesh(eyeGeometry, eyeMaterial);
-        eye.position.set(side * 0.26, 0.05, 0.4);
+        eye.position.set(side * 0.3, 0.06, 0.44);
         headGroup.add(eye);
       }
+      // 眼部光晕：远处也能看出首领在盯着你
+      const eyeGlowMaterial = new THREE.SpriteMaterial({
+        map: this.getGlowTexture(),
+        color: isFinal ? 0xffd23c : 0xffe08a,
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const eyeGlow = new THREE.Sprite(eyeGlowMaterial);
+      eyeGlow.position.set(0, 0.07, 0.56);
+      eyeGlow.scale.setScalar(1.7);
+      headGroup.add(eyeGlow);
       const hornGeometry = new THREE.ConeGeometry(0.17, 0.85, 6);
       for (const side of [-1, 1] as const) {
         const horn = new THREE.Mesh(hornGeometry, boneMaterial);
-        horn.position.set(side * 0.42, 0.42, 0);
+        horn.position.set(side * 0.48, 0.46, 0);
         horn.rotation.z = side * -0.7;
         horn.rotation.x = -0.25;
         headGroup.add(horn);
@@ -2134,7 +2360,9 @@ export class GraveTrials implements GameModule {
 
       // —— 双臂（肩部枢轴：攻击时前砸，走路摆动）——
       const upperArmGeometry = new THREE.CylinderGeometry(0.24, 0.2, 1.1, 8);
-      const fistGeometry = new THREE.BoxGeometry(0.55, 0.5, 0.55);
+      // 拳头改成多面球：方块拳在俯视视角下只是几个黑方块，圆石拳才有“巨像”的体积
+      const fistGeometry = new THREE.SphereGeometry(0.34, 9, 7);
+      const cuffGeometry = new THREE.TorusGeometry(0.26, 0.08, 5, 10);
       const clawGeometry = new THREE.ConeGeometry(0.1, 0.32, 4);
       for (const side of [-1, 1] as const) {
         const armPivot = new THREE.Group();
@@ -2145,16 +2373,23 @@ export class GraveTrials implements GameModule {
         upperArm.position.y = -0.55;
         upperArm.castShadow = true;
         armPivot.add(upperArm);
-        const fist = new THREE.Mesh(fistGeometry, clawMaterial);
-        fist.position.y = -1.25;
+        const fist = new THREE.Mesh(fistGeometry, plateMaterial);
+        fist.position.y = -1.24;
+        fist.scale.set(1.05, 1, 1.05);
+        fist.castShadow = true;
         armPivot.add(fist);
+        // 腕环：把手臂和拳头之间的接缝藏住，看起来是一整只石臂
+        const cuff = new THREE.Mesh(cuffGeometry, clawMaterial);
+        cuff.position.y = -0.98;
+        cuff.rotation.x = Math.PI / 2;
+        armPivot.add(cuff);
         for (const [cx, cz] of [
-          [-0.14, 0.2],
+          [-0.16, 0.18],
           [0, 0.24],
-          [0.14, 0.2],
+          [0.16, 0.18],
         ] as const) {
           const claw = new THREE.Mesh(clawGeometry, boneMaterial);
-          claw.position.set(cx, -1.4, cz);
+          claw.position.set(cx, -1.44, cz);
           claw.rotation.x = 1.2;
           armPivot.add(claw);
         }
@@ -2200,29 +2435,37 @@ export class GraveTrials implements GameModule {
 
       // 最终 boss（熔烬领主）专属：背后双层炽热浮环 + 头冠熔焰冠羽
       if (isFinal) {
-        const haloGeometry = new THREE.TorusGeometry(1.35, 0.06, 8, 40);
-        const haloMaterial = new THREE.MeshBasicMaterial({ color: def.accent, transparent: true, opacity: 0.75 });
+        const haloMaterial = new THREE.MeshBasicMaterial({
+          color: this.glowColor(def.accent, 0.45),
+          transparent: true,
+          opacity: 0.8,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const haloGeometry = new THREE.TorusGeometry(1.35, 0.09, 8, 40);
         const haloBack = new THREE.Mesh(haloGeometry, haloMaterial);
         haloBack.position.set(0, 2.5, -0.7);
         haloBack.rotation.y = 0.4;
         boss.add(haloBack);
-        const haloGeometry2 = new THREE.TorusGeometry(1.0, 0.05, 8, 36);
+        const haloGeometry2 = new THREE.TorusGeometry(1.0, 0.07, 8, 36);
         const haloFront = new THREE.Mesh(haloGeometry2, haloMaterial);
         haloFront.position.set(0, 3.2, -0.55);
         haloFront.rotation.y = -0.35;
         boss.add(haloFront);
-        const crestGeometry = new THREE.ConeGeometry(0.09, 0.5, 4);
+        // 冠羽：四根熔焰冠，中间高两侧低，像一顶火冠
+        const crestGeometry = new THREE.ConeGeometry(0.075, 0.62, 4);
         for (const cx of [-0.3, -0.1, 0.1, 0.3]) {
           const crest = new THREE.Mesh(crestGeometry, coreMaterial);
-          crest.position.set(cx, 0.5 + Math.abs(cx) * -0.3, 0);
-          crest.position.y = 0.44;
+          crest.position.set(cx, 0.52, 0);
+          crest.rotation.z = -cx * 0.9;
           headGroup.add(crest);
         }
-        this.disposables.push(haloGeometry, haloMaterial, haloGeometry2);
+        this.disposables.push(haloGeometry, haloMaterial, haloGeometry2, crestGeometry);
       }
 
       this.disposables.push(
         armorMaterial, plateMaterial, coreMaterial, eyeMaterial,
+        eyeGlowMaterial, coreGlowMaterial,
         skirtGeometry, chestGeometry, coreGeometry, ribGeometry,
         pauldronGeometry, shoulderSpikeGeometry,
         crownGeometry, jawGeometry, toothGeometry, eyeGeometry, hornGeometry, finGeometry,
@@ -2491,6 +2734,7 @@ export class GraveTrials implements GameModule {
 
       enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
       enemy.tauntTimer = Math.max(0, enemy.tauntTimer - dt);
+      enemy.windUp = 0;
       this.updateEnemyAnim(enemy, dt);
       if (enemy.hitFlash > 0) {
         enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
@@ -2539,6 +2783,11 @@ export class GraveTrials implements GameModule {
       enemy.attackTimer = Math.max(0, enemy.attackTimer - dt);
       const def = ENEMIES[enemy.type];
 
+      // 进入攻击距离后，冷却最后 0.45 秒抬臂/涨杖，给玩家一个“要出手了”的预告
+      if (distance <= enemy.range + 0.5 && enemy.attackTimer > 0) {
+        enemy.windUp = enemy.attackTimer < WINDUP_TIME ? 1 - enemy.attackTimer / WINDUP_TIME : 0;
+      }
+
       if (def.ranged) {
         if (distance > enemy.range) {
           this.moveEnemyToward(enemy, target.mesh.position, dt, speedScale);
@@ -2546,6 +2795,7 @@ export class GraveTrials implements GameModule {
           this.tmp.copy(enemy.mesh.position).sub(target.mesh.position).normalize();
           enemy.mesh.position.addScaledVector(this.tmp, enemy.speed * speedScale * dt * 0.8);
         } else if (enemy.attackTimer <= 0) {
+          this.spawnEnemyCast(enemy, 0xc37bff);
           this.spawnProjectile(enemy.mesh.position, target, enemy.atk, false, 0xc37bff, 1.35);
           enemy.attackTimer = enemy.cooldown;
         }
@@ -2554,19 +2804,12 @@ export class GraveTrials implements GameModule {
       } else if (enemy.attackTimer <= 0) {
         this.damageMember(target, enemy.atk);
         enemy.attackTimer = enemy.cooldown;
-        // 首领近战砸地：双臂高举砸下（动画由 slamTimer 驱动）+ 地面冲击环 + 屏幕震动
+        // 首领近战砸地：双臂高举砸下（动画由 slamTimer 驱动）+ 白热爆闪 + 双层地裂环 + 碎石 + 震屏
         if (enemy.isBoss) {
           enemy.slamTimer = 0.5;
-          this.addEffect(target.mesh.position, ENEMIES[enemy.type].accent, 1.3);
-          this.spawnFlash(this.effectGeometry, ENEMIES[enemy.type].accent, target.mesh.position, {
-            base: 0.9,
-            growth: 2.6,
-            life: 0.4,
-            offsetY: 0.4,
-            opacity: 0.55,
-          });
-          this.spawnSparks(target.mesh.position, 0xffb27a, 10, 4);
-          this.shake = 0.32;
+          this.spawnBossSlam(target.mesh.position, ENEMIES[enemy.type].accent);
+        } else {
+          this.spawnEnemyStrike(target.mesh.position, ENEMIES[enemy.type].accent);
         }
       }
 
@@ -2667,6 +2910,11 @@ export class GraveTrials implements GameModule {
     mesh.position.copy(from);
     mesh.position.y += 0.75;
     mesh.scale.setScalar(size);
+    // 外层加一枚加色光晕：弹丸在云层和地面上都看得见，不再是一个紫色小球。
+    // 光晕是 mesh 的子节点，会跟着 size 一起放大，1.2 已经够亮，再大就把怪物整个糊住。
+    const glow = new THREE.Sprite(this.projectileGlowMaterial(color));
+    glow.scale.setScalar(1.2);
+    mesh.add(glow);
     this.scene.add(mesh);
     this.projectiles.push({
       mesh,
@@ -2690,6 +2938,24 @@ export class GraveTrials implements GameModule {
     return material;
   }
 
+  /** 弹丸外层的加色光晕材质，按颜色缓存。 */
+  private projectileGlowMaterial(color: number): THREE.SpriteMaterial {
+    let material = this.projectileGlowCache.get(color);
+    if (!material) {
+      material = new THREE.SpriteMaterial({
+        map: this.getGlowTexture(),
+        color,
+        transparent: true,
+        opacity: 0.6,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.projectileGlowCache.set(color, material);
+      this.disposables.push(material);
+    }
+    return material;
+  }
+
   private updateProjectiles(dt: number): void {
     for (let index = this.projectiles.length - 1; index >= 0; index--) {
       const projectile = this.projectiles[index];
@@ -2704,7 +2970,7 @@ export class GraveTrials implements GameModule {
       const direction = this.tmp.sub(projectile.mesh.position);
       const distance = direction.length();
       if (distance < 0.65) {
-        this.spawnSparks(projectile.mesh.position, projectile.color, 4, 2.6);
+        this.spawnImpact(projectile.mesh.position, projectile.color, 1);
         if (target.kind === 'enemy') this.damageEnemy(target, projectile.damage);
         else this.damageMember(target, projectile.damage);
         projectile.mesh.removeFromParent();
@@ -3058,11 +3324,13 @@ export class GraveTrials implements GameModule {
         legL: mesh.getObjectByName('legL'),
         legR: mesh.getObjectByName('legR'),
         orbit: mesh.getObjectByName('orbit'),
+        orb: mesh.getObjectByName('orb'),
       },
       walkPhase: Math.random() * Math.PI * 2,
       lastX: position.x,
       lastZ: position.z,
       slamTimer: 0,
+      windUp: 0,
     };
     this.enemies.push(enemy);
     if (enemy.isBoss) {
@@ -3092,6 +3360,20 @@ export class GraveTrials implements GameModule {
       const swing = moving ? Math.sin(enemy.walkPhase) * 0.4 : Math.sin(enemy.walkPhase) * 0.12;
       armL.rotation.x += (swing - armL.rotation.x) * Math.min(1, dt * 8);
       armR.rotation.x += (-swing - armR.rotation.x) * Math.min(1, dt * 8);
+    }
+    // 出手预告：冷却尾声抬臂（远程举杖、近战举爪），出手瞬间落回，读起来像“起手—放出”
+    if (enemy.windUp > 0) {
+      const raise = -1.3 * enemy.windUp;
+      if (armR) armR.rotation.x += (raise - armR.rotation.x) * Math.min(1, dt * 14);
+      if (armL && enemy.type === 'wraith') armL.rotation.x += (raise - armL.rotation.x) * Math.min(1, dt * 14);
+    }
+    // 杖顶水晶随蓄力放大并加速自转，是远程怪最直接的“要打了”信号
+    const orb = enemy.parts.orb;
+    if (orb) {
+      const charge = enemy.cooldown > 0 ? Math.max(0, 1 - enemy.attackTimer / enemy.cooldown) : 0;
+      const pulse = 1 + Math.sin(this.time * 14) * 0.14 * charge;
+      orb.scale.setScalar((0.6 + charge * 0.7) * pulse);
+      orb.rotation.y += dt * (1.6 + charge * 5.5);
     }
     if (body) {
       // 待机呼吸：整体躯干轻微起伏；悬浮体（幽火/鬼影）摇摆
@@ -3372,7 +3654,8 @@ export class GraveTrials implements GameModule {
       color,
       transparent: true,
       opacity: options.opacity ?? 0.9,
-      map: options.map,
+      // 没有贴图时不要传 map: undefined，否则 three 每次都会打一条警告
+      ...(options.map ? { map: options.map } : {}),
       ...(options.additive
         ? { blending: THREE.AdditiveBlending, depthWrite: false }
         : {}),
@@ -3415,6 +3698,209 @@ export class GraveTrials implements GameModule {
         rotationY: angle,
         rotationZ: angle * 0.9 - 0.4,
         opacity: 0.95,
+      });
+    }
+  }
+
+  /** 弹着点：光爆 + 贴地冲击环 + 碎片 + 火星，四种元素凑齐才像“炸开”。 */
+  private spawnImpact(position: THREE.Vector3, color: number, scale = 1): void {
+    this.spawnFlash(this.effectGeometry, color, position, {
+      base: 0.3 * scale,
+      growth: 1.4 * scale,
+      life: 0.24,
+      offsetY: 0.6 * scale,
+      opacity: 0.9,
+    });
+    this.spawnFlash(this.ringGeometry, color, position, {
+      base: 0.26 * scale,
+      growth: 1.05 * scale,
+      life: 0.34,
+      offsetY: 0.12,
+      rotationX: -Math.PI / 2,
+      opacity: 0.75,
+    });
+    this.spawnFlash(this.glowPlaneGeometry, color, position, {
+      map: this.getGlowTexture(),
+      additive: true,
+      base: 0.75 * scale,
+      growth: 0.6 * scale,
+      life: 0.28,
+      offsetY: 0.1,
+      rotationX: -Math.PI / 2,
+      opacity: 0.8,
+    });
+    for (let index = 0; index < 3; index++) {
+      this.spawnFlash(this.shardGeometry, color, position, {
+        base: 0.5 * scale,
+        growth: -0.24,
+        life: 0.36,
+        offsetY: 0.65 * scale,
+        vy: 2.4,
+        spin: 7,
+        opacity: 0.85,
+      });
+    }
+    this.spawnSparks(position, color, Math.round(6 * scale), 3.4 * scale);
+  }
+
+  /**
+   * 特效配色：怪物的 accent 大多是深色（深绿 / 暗紫 / 土灰），
+   * 直接拿去当自发光用会糊成一摊泥，先在色相不变的前提下往白里提。
+   */
+  private glowColor(color: number, amount: number): number {
+    const tint = this.tmpColor.set(color);
+    tint.r += (1 - tint.r) * amount;
+    tint.g += (1 - tint.g) * amount;
+    tint.b += (1 - tint.b) * amount;
+    return tint.getHex();
+  }
+
+  /** 首领砸地：白热爆闪 + 双层地裂环 + 贴地光池 + 崩起的碎石 + 两组火星。 */
+  private spawnBossSlam(impact: THREE.Vector3, accentColor: number): void {
+    const accent = this.glowColor(accentColor, 0.5);
+    const hot = this.glowColor(accentColor, 0.85);
+    const ground = this.tmp.copy(impact);
+    this.addEffect(impact, accent, 1.3);
+    // 砸下去的那一下：白热核心先闪，短而亮
+    this.spawnFlash(this.effectGeometry, hot, impact, {
+      base: 0.55,
+      growth: 1.7,
+      life: 0.16,
+      offsetY: 0.35,
+      opacity: 0.95,
+      additive: true,
+    });
+    // 外层地裂环：敌色，加色混合，向外炸开
+    this.spawnFlash(this.ringGeometry, accent, impact, {
+      base: 0.85,
+      growth: 3.9,
+      life: 0.52,
+      offsetY: 0.1,
+      rotationX: -Math.PI / 2,
+      opacity: 0.95,
+      additive: true,
+    });
+    // 内层白热环：慢半拍，做出冲击波拖尾
+    this.spawnFlash(this.ringGeometry, hot, impact, {
+      base: 0.42,
+      growth: 2.3,
+      life: 0.7,
+      offsetY: 0.06,
+      rotationX: -Math.PI / 2,
+      opacity: 0.6,
+      additive: true,
+    });
+    // 贴地光池：让被砸中的那块地面亮起来，俯视视角下最抓眼
+    this.spawnFlash(this.glowPlaneGeometry, accent, impact, {
+      map: this.getGlowTexture(),
+      additive: true,
+      base: 2.2,
+      growth: 1.5,
+      life: 0.46,
+      offsetY: 0.03,
+      rotationX: -Math.PI / 2,
+      opacity: 0.55,
+    });
+    // 碎石：从砸点四周崩起来再落回
+    for (let index = 0; index < 4; index++) {
+      this.spawnFlash(this.shardGeometry, accentColor, ground, {
+        base: 0.7,
+        growth: -0.32,
+        life: 0.5,
+        offsetY: 0.35,
+        vy: 3.2,
+        spin: 6,
+        opacity: 0.9,
+      });
+      ground.x += Math.random() * 1.5 - 0.75;
+      ground.z += Math.random() * 1.5 - 0.75;
+    }
+    this.spawnSparks(impact, 0xc2ad8c, 12, 4.8);
+    this.spawnSparks(impact, hot, 10, 4.2);
+    this.shake = 0.32;
+  }
+
+  /** 怪物抬手出手：杖顶一团光爆 + 向外炸开的魔法环 + 脚下微光，给弹道一个明确起点。 */
+  private spawnEnemyCast(enemy: Enemy, color: number): void {
+    const hot = this.glowColor(color, 0.7);
+    const glow = this.glowColor(color, 0.35);
+    const head = this.tmp.copy(enemy.mesh.position);
+    head.y += 1.05;
+    this.spawnFlash(this.effectGeometry, hot, head, {
+      base: 0.22,
+      growth: 0.75,
+      life: 0.18,
+      offsetY: 0,
+      opacity: 1,
+      additive: true,
+    });
+    this.spawnFlash(this.ringGeometry, glow, head, {
+      base: 0.14,
+      growth: 0.72,
+      life: 0.26,
+      offsetY: 0,
+      rotationX: -Math.PI / 2,
+      opacity: 0.75,
+      additive: true,
+    });
+    this.spawnFlash(this.glowPlaneGeometry, glow, enemy.mesh.position, {
+      map: this.getGlowTexture(),
+      additive: true,
+      base: 0.8,
+      growth: 0.5,
+      life: 0.3,
+      offsetY: 0.06,
+      rotationX: -Math.PI / 2,
+      opacity: 0.45,
+    });
+    this.spawnSparks(head, hot, 4, 1.6);
+  }
+
+  /** 怪物近战命中：爪痕 + 冲击环 + 贴地光池 + 火星 + 皮屑，被打到要有明确反馈。 */
+  private spawnEnemyStrike(position: THREE.Vector3, color: number): void {
+    const hot = this.glowColor(color, 0.65);
+    const glow = this.glowColor(color, 0.3);
+    this.spawnSlash(position, hot, 2, 0.95);
+    this.spawnFlash(this.effectGeometry, hot, position, {
+      base: 0.26,
+      growth: 0.85,
+      life: 0.16,
+      offsetY: 0.5,
+      opacity: 0.9,
+      additive: true,
+    });
+    this.spawnFlash(this.ringGeometry, glow, position, {
+      base: 0.24,
+      growth: 1.0,
+      life: 0.32,
+      offsetY: 0.12,
+      rotationX: -Math.PI / 2,
+      opacity: 0.8,
+      additive: true,
+    });
+    this.spawnFlash(this.glowPlaneGeometry, glow, position, {
+      map: this.getGlowTexture(),
+      additive: true,
+      base: 0.9,
+      growth: 0.55,
+      life: 0.32,
+      offsetY: 0.05,
+      rotationX: -Math.PI / 2,
+      opacity: 0.5,
+    });
+    this.spawnSparks(position, hot, 6, 3.2);
+    for (let index = 0; index < 2; index++) {
+      this.tmp.copy(position);
+      this.tmp.x += Math.random() * 0.7 - 0.35;
+      this.tmp.z += Math.random() * 0.7 - 0.35;
+      this.spawnFlash(this.shardGeometry, color, this.tmp, {
+        base: 0.42,
+        growth: -0.2,
+        life: 0.34,
+        offsetY: 0.7,
+        vy: 2.6,
+        spin: 6,
+        opacity: 0.85,
       });
     }
   }
