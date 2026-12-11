@@ -240,6 +240,8 @@ export class ArrowOut implements GameModule {
     const gy = (py - layout.y) / layout.cell;
     const piece = pieceAt(this.board, gx, gy, 0.75);
     if (!piece) return;
+    // 手指点下去时也会被当成「悬停」，压一下提示音，别和点错的 blocked 撞在一起
+    this.bumpCooldown = Math.max(this.bumpCooldown, 0.3);
 
     if (!isRemovable(this.board, piece)) {
       // 同一支已经标过「卡住」的不再扣心，避免连点把心点光
