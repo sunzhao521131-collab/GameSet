@@ -60,9 +60,31 @@ const FOG_PARALLAX_X = (13 * FOG_PLANE_Y) / 16.4;
 const FOG_PARALLAX_Z = (15 * FOG_PLANE_Y) / 16.4;
 /** 迷雾/地面视觉范围远大于可探索区域（±44），保证地图边缘永远不会出现在画面里。 */
 const FOG_HALF = 96;
-/** 迷雾画布分辨率：192 世界单位映射到 2048px，云团细节在屏幕上不糊。 */
+/**
+ * 迷雾平面的世界半径：比地面（±FOG_HALF）再往外一圈。
+ * 迷雾在 y=3.4、地面在 y=0，相机斜着看时同一束光打进迷雾的位置比打在地面上近约 4 个世界单位，
+ * 迷雾能盖住的地面范围天生比地面小一圈。横屏看不出来，竖屏（视锥高 65 世界单位）时
+ * 那一圈会变成画面底部一条没盖雾的亮带。往外扩一圈兜住，云团尺寸同比放大（更好看）。
+ */
+const FOG_SPAN = 120;
+/** 清屏色：和迷雾云海同一个灰蓝，用来填竖屏最下沿那条画不出几何的缝。 */
+const FOG_BACKDROP = 0xaeb4bf;
+/** 迷雾画布分辨率：FOG_SPAN×2 世界单位映射到 2048px，云团细节在屏幕上不糊。 */
 const FOG_CANVAS = 2048;
 const START = new THREE.Vector3(0, 0, 34);
+/* ── 外环地貌：护城河式的河谷 + 桥 + 山脉 ─────────────────────────────────────
+   河道与山脉都落在可行走区（±44）之外，纯视觉，不参与碰撞与寻路。 */
+/** 河谷中心线半径：刚好在边界密林（±42）之外。 */
+const RIVER_RADIUS = 52;
+/** 河道宽度（不含摆动）。 */
+const RIVER_WIDTH = 6.4;
+/** 四座桥所在的方位（东西南北四个路口正对外）。 */
+const BRIDGE_DIRS: readonly [number, number][] = [
+  [0, 1],
+  [0, -1],
+  [1, 0],
+  [-1, 0],
+];
 /** 可行走矩形表 [x1, x2, z1, z2]：主路走廊 + 各空地，其余区域是密林边界。所有连接口 ≥4 格宽。 */
 const WALKABLE: readonly [number, number, number, number][] = [
   [-38, 38, -4, 4], // 东西主路
@@ -360,6 +382,10 @@ export class GraveTrials implements GameModule {
   private cloudCanvas: HTMLCanvasElement | null = null;
   private fogPoints: { x: number; y: number; r: number; a: number }[] = [];
   private puffMask: HTMLCanvasElement | null = null;
+  /** 河谷水面的流动贴图与材质（每帧滚动 offset，换区域时跟着重建）。 */
+  private waterTexture: THREE.CanvasTexture | null = null;
+  private waterMaterial: THREE.MeshStandardMaterial | null = null;
+  private waterFlow = 0.012;
   private readonly tmp = new THREE.Vector3();
   /** 特效配色的临时色槽，避免每次出手都 new 一个 Color。 */
   private readonly tmpColor = new THREE.Color();
@@ -522,6 +548,11 @@ export class GraveTrials implements GameModule {
     this.updateProjectiles(dt);
     this.updateEffects(dt);
     this.updateNestVisuals(dt);
+    // 河水沿环向缓慢流动：贴图 u 方向就是环向
+    if (this.waterTexture) {
+      const offset = this.waterTexture.offset;
+      offset.x = (offset.x + dt * this.waterFlow) % 1;
+    }
     this.updateFog(dt);
     this.updateCamera(dt);
     this.markCell();
@@ -700,6 +731,8 @@ export class GraveTrials implements GameModule {
   }
 
   private buildZone(zoneIndex: number): void {
+    this.waterTexture = null;
+    this.waterMaterial = null;
     for (const item of this.zoneDisposables) item.dispose();
     this.zoneDisposables.length = 0;
     this.zoneGroup.clear();
@@ -708,7 +741,9 @@ export class GraveTrials implements GameModule {
     this.gateBarrier = null;
 
     const zone = ZONES[zoneIndex] ?? ZONES[0];
-    if (this.scene.background instanceof THREE.Color) this.scene.background.setHex(zone.fog);
+    // 清屏色用云海的灰蓝：竖屏画面最下沿有一小条落在相机近裁剪面之后，任何几何都画不进去，
+    // 只有清屏色能填。做成和云海同一个色，底部就和雾毯接成一片云；用原来的深色雾色会切出一条黑边。
+    if (this.scene.background instanceof THREE.Color) this.scene.background.setHex(FOG_BACKDROP);
     this.scene.fog = new THREE.Fog(zone.fog, 30, 80);
     this.buildArena(zone, zoneIndex);
     this.buildNests(zone);
@@ -724,7 +759,9 @@ export class GraveTrials implements GameModule {
     this.zoneGroup.add(ground);
 
     // 真实感道路：整幅路径贴图（软边 + 碎石噪点 + 踩踏磨损）+ 路缘散落石子
-    this.buildRoads(zone);
+    this.buildRoads(zone, zoneIndex);
+    // 外环地貌：河谷 / 桥 / 山脉
+    this.buildScenery(zone, zoneIndex);
 
     // 墓碑 / 石碑：各空地散布
     const stones: [number, number, number][] = [
@@ -841,6 +878,7 @@ export class GraveTrials implements GameModule {
     this.colliders.push({ x: -4.4, z: -35.7, r: 0.6 }, { x: 4.4, z: -35.7, r: 0.6 });
     this.gateBarrier = this.addBox(7.6, 2.3, 0.34, zoneIndex === 4 ? 0xb33939 : 0x8f3544, 0, 1.15, -35.7);
 
+    this.buildTerrainDetails(zone, zoneIndex);
     this.buildResourceNodes(zone);
     this.buildRefinements(zone, zoneIndex);
     this.buildCampfire();
@@ -871,6 +909,10 @@ export class GraveTrials implements GameModule {
         const px = x + (random() - 0.5) * 3;
         const pz = z + (random() - 0.5) * 3;
         if (this.insideWalkable(px, pz)) continue;
+        // 桥头引道要清出来，否则桥会被树封住，看着像摆设
+        if (this.onBridgeApproach(px, pz)) continue;
+        // 河道里不长树
+        if (this.insideRiver(px, pz)) continue;
         if (random() < 0.26) continue;
         const kind = random();
         if (zoneIndex === 2 || zoneIndex === 4) {
@@ -1816,7 +1858,7 @@ export class GraveTrials implements GameModule {
       this.fogTexture = new THREE.CanvasTexture(canvas);
       this.fogTexture.generateMipmaps = false;
       this.fogTexture.minFilter = THREE.LinearFilter;
-      const geometry = new THREE.PlaneGeometry(FOG_HALF * 2, FOG_HALF * 2);
+      const geometry = new THREE.PlaneGeometry(FOG_SPAN * 2, FOG_SPAN * 2);
       const material = new THREE.MeshBasicMaterial({
         map: this.fogTexture,
         transparent: true,
@@ -1829,7 +1871,19 @@ export class GraveTrials implements GameModule {
       // 避免与同组透明物按距离排序翻转，导致手机上灯光忽明忽暗地闪
       this.fogPlane.renderOrder = 10;
       this.scene.add(this.fogPlane);
-      this.disposables.push(geometry, material, this.fogTexture);
+
+      // 低空雾毯：同一张云图在地面高度上再铺一层。
+      // 迷雾抬高到 3.4 后，斜看的正交相机在画面最下沿会先穿过迷雾平面的近裁剪面，
+      // 那一小条地面就没有雾可盖——横屏看不出来，竖屏（视锥高 65）时就是底部那条亮带。
+      // 雾毯几乎贴地（0.12），裁剪线和地面基本重合，把这条缝补上；贴图与高空迷雾共用，
+      // 所以铲开过的区域两层的透明位置完全一致，不会在大地图上留下两套雾。
+      const carpetGeometry = new THREE.PlaneGeometry(FOG_SPAN * 2, FOG_SPAN * 2);
+      const carpet = new THREE.Mesh(carpetGeometry, material);
+      carpet.rotation.x = -Math.PI / 2;
+      carpet.position.y = 0.12;
+      carpet.renderOrder = 9;
+      this.scene.add(carpet);
+      this.disposables.push(geometry, carpetGeometry, material, this.fogTexture);
     }
     this.buildCloudTexture();
     this.resetFog();
@@ -1881,9 +1935,9 @@ export class GraveTrials implements GameModule {
 
   /** 记录一个已探明点（画布坐标），近距离去重，超量时抽稀旧点。返回是否新增。 */
   private addExploredPoint(wx: number, wz: number): boolean {
-    const px = ((wx + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
+    const px = ((wx + FOG_SPAN) / (FOG_SPAN * 2)) * FOG_CANVAS;
     // 画布 y 轴与纹理 v 轴相反，需要翻转才能对齐世界 z
-    const py = ((wz + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
+    const py = ((wz + FOG_SPAN) / (FOG_SPAN * 2)) * FOG_CANVAS;
     const last = this.fogPoints[this.fogPoints.length - 1];
     if (last && Math.hypot(last.x - px, last.y - py) < 3.5) return false;
     this.fogPoints.push({
@@ -1906,9 +1960,9 @@ export class GraveTrials implements GameModule {
    */
   private isExplored(wx: number, wz: number): boolean {
     if (this.fogPoints.length === 0) return false;
-    const px = ((wx + FOG_PARALLAX_X + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
-    const py = ((wz + FOG_PARALLAX_Z + FOG_HALF) / (FOG_HALF * 2)) * FOG_CANVAS;
-    const radius = (FOG_REVEAL / (FOG_HALF * 2)) * FOG_CANVAS;
+    const px = ((wx + FOG_PARALLAX_X + FOG_SPAN) / (FOG_SPAN * 2)) * FOG_CANVAS;
+    const py = ((wz + FOG_PARALLAX_Z + FOG_SPAN) / (FOG_SPAN * 2)) * FOG_CANVAS;
+    const radius = (FOG_REVEAL / (FOG_SPAN * 2)) * FOG_CANVAS;
     for (const point of this.fogPoints) {
       // 乘 1.1：擦除用的云形蒙版比半径略大，判定给一点余量免得边缘闪烁
       if (Math.hypot(point.x - px, point.y - py) < radius * point.r * 1.1) return true;
@@ -1926,7 +1980,7 @@ export class GraveTrials implements GameModule {
     ctx.drawImage(this.cloudCanvas, 0, 0, FOG_CANVAS, FOG_CANVAS);
 
     ctx.globalCompositeOperation = 'destination-out';
-    const radius = (FOG_REVEAL / (FOG_HALF * 2)) * FOG_CANVAS;
+    const radius = (FOG_REVEAL / (FOG_SPAN * 2)) * FOG_CANVAS;
     const mask = this.buildPuffMask();
     for (const point of this.fogPoints) {
       const r = radius * point.r;
@@ -4644,7 +4698,7 @@ export class GraveTrials implements GameModule {
    * 全幅铺底是关键：以前只画路、路外留透明，露出下面纯色的地面平面，
    * 远看就是一大片没有细节的暗色板，像一层“黑影”压在图上。
    */
-  private buildRoads(zone: ZoneDef): void {
+  private buildRoads(zone: ZoneDef, zoneIndex: number): void {
     const SIZE = 2048;
     const WORLD = FOG_HALF * 2;
     const unit = SIZE / WORLD;
@@ -4700,6 +4754,10 @@ export class GraveTrials implements GameModule {
         bctx.fill();
       }
     }
+
+    // 桥头引道 + 河谷：都在可行走区之外，先把地面铺出来
+    this.paintBridgeApproaches(bctx, toPx, unit, zone);
+    this.paintRiverBand(bctx, toPx, zone, zoneIndex);
 
     // 软边：整体轻微模糊后再画细节
     out.filter = `blur(${Math.max(2, Math.round(0.3 * unit))}px)`;
@@ -4858,6 +4916,699 @@ export class GraveTrials implements GameModule {
     pebbles.receiveShadow = true;
     this.zoneDisposables.push(pebbleGeometry, pebbleMaterial, pebbles);
     this.zoneGroup.add(pebbles);
+  }
+
+  /* ── 外环地貌：河谷 / 桥 / 山脉 ─────────────────────────────────────────── */
+
+  /**
+   * 空地里的地形细节：倒下的树干、苔藓石堆。
+   * 只放在各空地的边角，带碰撞，走过去要绕——地图不再是一整块平地。
+   */
+  private buildTerrainDetails(zone: ZoneDef, zoneIndex: number): void {
+    const woodColor = zoneIndex === 4 ? 0x35201a : zoneIndex === 3 ? 0x4a4238 : 0x53402c;
+    const logGeometry = new THREE.CylinderGeometry(0.34, 0.4, 2.7, 7);
+    const logMaterial = new THREE.MeshStandardMaterial({
+      color: woodColor,
+      roughness: 0.96,
+      flatShading: true,
+    });
+    const cutGeometry = new THREE.CircleGeometry(0.33, 7);
+    const cutMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(woodColor).lerp(new THREE.Color(0xc0a878), 0.5),
+      roughness: 0.9,
+      flatShading: true,
+    });
+    this.zoneDisposables.push(logGeometry, logMaterial, cutGeometry, cutMaterial);
+    // 倒木：横躺的树干，两端断面颜色浅一点，一眼看得出是木头
+    for (const [x, z, rot] of [
+      [-21, 21, 0.5],
+      [19, 23, -0.7],
+      [-25, -19, 0.2],
+      [23, -23, 1.1],
+      [15, 10, -0.3],
+      [-13, 24, 0.9],
+    ] as const) {
+      const log = new THREE.Mesh(logGeometry, logMaterial);
+      log.position.set(x, 0.36, z);
+      log.rotation.set(Math.PI / 2, 0, rot);
+      log.castShadow = true;
+      log.receiveShadow = true;
+      this.zoneGroup.add(log);
+      for (const side of [-1, 1] as const) {
+        const cut = new THREE.Mesh(cutGeometry, cutMaterial);
+        cut.position.set(x + Math.cos(rot) * 1.36 * side, 0.36, z - Math.sin(rot) * 1.36 * side);
+        cut.rotation.set(0, rot + (side < 0 ? Math.PI : 0), 0);
+        this.zoneGroup.add(cut);
+      }
+      this.colliders.push({ x, z, r: 0.9 });
+    }
+
+    // 苔藓石堆：几块大小不一的石头挤在一起，顶上再压一块苔藓
+    const boulderGeometry = new THREE.DodecahedronGeometry(0.55, 0);
+    const boulderMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(zone.prop).lerp(new THREE.Color(0x585b52), 0.45),
+      roughness: 0.96,
+      flatShading: true,
+    });
+    const mossMaterial = new THREE.MeshStandardMaterial({
+      color: zoneIndex === 3 ? 0x7fb0c2 : zoneIndex === 4 ? 0x5a3a2c : 0x46703c,
+      roughness: 0.95,
+      flatShading: true,
+    });
+    this.zoneDisposables.push(boulderGeometry, boulderMaterial, mossMaterial);
+    const random = this.seededRandom(zoneIndex * 311 + 7);
+    for (const [x, z] of [
+      [-24, 15],
+      [24, 17],
+      [-27, 27],
+      [27, -21],
+    ] as const) {
+      for (let i = 0; i < 3; i++) {
+        const scale = 0.7 + random() * 0.7;
+        const rock = new THREE.Mesh(boulderGeometry, boulderMaterial);
+        rock.position.set(x + (random() - 0.5) * 1.6, scale * 0.4, z + (random() - 0.5) * 1.6);
+        rock.rotation.set(random() * 0.5, random() * 3, random() * 0.4);
+        rock.scale.setScalar(scale);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        this.zoneGroup.add(rock);
+        if (i === 0) {
+          const moss = new THREE.Mesh(boulderGeometry, mossMaterial);
+          moss.position.copy(rock.position);
+          moss.position.y += scale * 0.32;
+          moss.scale.setScalar(scale * 0.62);
+          moss.rotation.copy(rock.rotation);
+          this.zoneGroup.add(moss);
+        }
+      }
+      this.colliders.push({ x, z, r: 1.1 });
+    }
+  }
+
+  /** 河道中心线半径：三条正弦叠加，避免出现「正圆护城河」的机械感。 */
+  private riverMid(angle: number): number {
+    return (
+      RIVER_RADIUS +
+      Math.sin(angle * 3) * 1.6 +
+      Math.sin(angle * 5 + 1.1) * 0.8 +
+      Math.sin(angle * 9 + 0.4) * 0.3
+    );
+  }
+
+  /** 河道半宽：宽窄不一，弯道处略宽（像被水流冲出来的）。 */
+  private riverHalf(angle: number): number {
+    return RIVER_WIDTH / 2 + Math.sin(angle * 7 + 2.1) * 0.55;
+  }
+
+  /** 该点是否落在河道里（含岸边缓冲）：河上不该长树。 */
+  private insideRiver(x: number, z: number, pad = 1.2): boolean {
+    const angle = Math.atan2(z, x);
+    const distance = Math.hypot(x, z);
+    return Math.abs(distance - this.riverMid(angle)) < this.riverHalf(angle) + pad;
+  }
+
+  /** 该点是否在桥头引道上（引道范围内不种树，让路真的通到桥上）。 */
+  private onBridgeApproach(x: number, z: number): boolean {
+    for (const [dx, dz] of BRIDGE_DIRS) {
+      // 沿桥轴的距离 / 侧向偏移
+      const along = x * dx + z * dz;
+      const cross = Math.abs(x * dz - z * dx);
+      if (along > 36 && along < 46.5 && cross < 3.6) return true;
+    }
+    return false;
+  }
+
+  /** 把河谷画进地面贴图：湿岸 + 河床，水面网格再盖在上面。 */
+  private paintRiverBand(
+    ctx: CanvasRenderingContext2D,
+    toPx: (world: number) => number,
+    zone: ZoneDef,
+    zoneIndex: number,
+  ): void {
+    const wet = new THREE.Color(zoneIndex === 4 ? 0x2a1412 : 0x1e2a26)
+      .lerp(new THREE.Color(zone.ground), 0.35)
+      .getHexString();
+    const bed = new THREE.Color(zoneIndex === 4 ? 0x431a12 : 0x162522).getHexString();
+    const rim = new THREE.Color(zoneIndex === 3 ? 0xd8eef7 : 0x9a8e78).getHexString();
+
+    const steps = 192;
+    const ring = (extra: number, inner: boolean, start: boolean): void => {
+      for (let i = 0; i <= steps; i++) {
+        const angle = (i / steps) * Math.PI * 2;
+        const half = this.riverHalf(angle) + extra;
+        const radius = this.riverMid(angle) + (inner ? -half : half);
+        const px = toPx(Math.cos(angle) * radius);
+        const py = toPx(Math.sin(angle) * radius);
+        if (start && i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+    };
+
+    // 湿泥岸：比水面宽一圈，读起来就是「被水浸过的河滩」
+    ctx.beginPath();
+    ring(1.7, false, true);
+    ring(1.7, true, false);
+    ctx.closePath();
+    ctx.fillStyle = `#${wet}`;
+    ctx.fill();
+
+    // 河床：水面下方的暗色，水波透明时露出来也不像地面
+    ctx.beginPath();
+    ring(0.3, false, true);
+    ring(0.3, true, false);
+    ctx.closePath();
+    ctx.fillStyle = `#${bed}`;
+    ctx.fill();
+
+    // 岸线碎石：沿两侧岸撒一圈浅色小点
+    for (let i = 0; i < 900; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const radius = this.riverMid(angle) + side * (this.riverHalf(angle) + 0.35 + Math.random() * 1.5);
+      ctx.globalAlpha = 0.25 + Math.random() * 0.4;
+      ctx.fillStyle = `#${rim}`;
+      ctx.beginPath();
+      ctx.arc(toPx(Math.cos(angle) * radius), toPx(Math.sin(angle) * radius), 1 + Math.random() * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** 桥头引道：从可行走边界一路铺到桥面，别让路在半路断掉。 */
+  private paintBridgeApproaches(
+    ctx: CanvasRenderingContext2D,
+    toPx: (world: number) => number,
+    unit: number,
+    zone: ZoneDef,
+  ): void {
+    const dirt = new THREE.Color(zone.path).lerp(new THREE.Color(0x574434), 0.3);
+    const light = dirt.clone().lerp(new THREE.Color(0xffffff), 0.16);
+    ctx.strokeStyle = `#${dirt.getHexString()}`;
+    ctx.lineWidth = 5.2 * unit;
+    ctx.lineCap = 'round';
+    for (const [dx, dz] of BRIDGE_DIRS) {
+      ctx.beginPath();
+      ctx.moveTo(toPx(dx * 36), toPx(dz * 36));
+      ctx.lineTo(toPx(dx * 46.5), toPx(dz * 46.5));
+      ctx.stroke();
+    }
+    // 车辙：引道中央一条亮纹
+    ctx.strokeStyle = `#${light.getHexString()}`;
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = 1.4 * unit;
+    for (const [dx, dz] of BRIDGE_DIRS) {
+      ctx.beginPath();
+      ctx.moveTo(toPx(dx * 36), toPx(dz * 36));
+      ctx.lineTo(toPx(dx * 46.5), toPx(dz * 46.5));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** 水面贴图：横向流动的波纹（左右各画一份，滚动时无缝）。 */
+  private buildWaterTexture(base: number, crest: number): THREE.CanvasTexture {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const baseColor = new THREE.Color(base);
+      const crestColor = new THREE.Color(crest);
+      ctx.fillStyle = `#${baseColor.getHexString()}`;
+      ctx.fillRect(0, 0, size, size);
+
+      // 深浅水团：大块低对比色斑
+      for (let i = 0; i < 90; i++) {
+        const shade = baseColor.clone().lerp(new THREE.Color(0x000000), 0.32 + Math.random() * 0.2);
+        ctx.globalAlpha = 0.12 + Math.random() * 0.16;
+        ctx.fillStyle = `#${shade.getHexString()}`;
+        const cx = Math.random() * size;
+        const cy = Math.random() * size;
+        const r = 20 + Math.random() * 70;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, r, r * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 波纹亮线：短横条，滚动时就是水流
+      for (let i = 0; i < 260; i++) {
+        const len = 12 + Math.random() * 52;
+        const thickness = 1 + Math.random() * 2.6;
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const tint = crestColor.clone().lerp(new THREE.Color(0xffffff), Math.random() * 0.45);
+        ctx.globalAlpha = 0.1 + Math.random() * 0.28;
+        ctx.strokeStyle = `#${tint.getHexString()}`;
+        ctx.lineWidth = thickness;
+        ctx.lineCap = 'round';
+        for (const offset of [-size, 0, size]) {
+          ctx.beginPath();
+          ctx.moveTo(x + offset, y);
+          ctx.quadraticCurveTo(x + offset + len * 0.5, y - 3, x + offset + len, y);
+          ctx.stroke();
+        }
+      }
+      // 高光碎点：太阳打在水面上的反光
+      for (let i = 0; i < 420; i++) {
+        ctx.globalAlpha = 0.18 + Math.random() * 0.4;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(Math.random() * size, Math.random() * size, Math.random() * 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.anisotropy = 4;
+    return texture;
+  }
+
+  /** 河谷水面：沿摆动圆环铺一条带状网格，贴图沿环向滚动。 */
+  private buildRiver(zone: ZoneDef, zoneIndex: number): void {
+    const palette: readonly [number, number, number, number][] = [
+      [0x1d3f49, 0x5f8f8c, 0x0d1f24, 0.012], // 晨雾：青灰水面
+      [0x2b3f31, 0x76926a, 0x141c14, 0.009], // 枯木：发绿的死水
+      [0x274249, 0x6f9aa1, 0x101c20, 0.013], // 峡谷：冷调石水
+      [0x5d8ba3, 0xbfe4f2, 0x16272f, 0.005], // 霜寒：凝滞的冰河
+      [0x2e0f08, 0xff7a30, 0x2a0b06, 0.02], // 熔烬：岩浆河
+    ];
+    const [base, crest, _deep, flow] = palette[zoneIndex] ?? palette[0];
+    this.waterFlow = flow;
+
+    const segments = 192;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    for (let i = 0; i <= segments; i++) {
+      const angle = (i / segments) * Math.PI * 2;
+      const mid = this.riverMid(angle);
+      const half = this.riverHalf(angle) * 0.92;
+      for (let side = 0; side < 2; side++) {
+        const radius = mid + (side === 0 ? -half : half);
+        positions.push(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+        uvs.push((i / segments) * 9, side);
+      }
+    }
+    for (let i = 0; i < segments; i++) {
+      const a = i * 2;
+      indices.push(a, a + 2, a + 3, a, a + 3, a + 1);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+
+    this.waterTexture = this.buildWaterTexture(base, crest);
+    this.waterMaterial = new THREE.MeshStandardMaterial({
+      map: this.waterTexture,
+      transparent: true,
+      opacity: zoneIndex === 3 ? 0.97 : 0.95,
+      roughness: zoneIndex === 3 ? 0.6 : zoneIndex === 4 ? 0.55 : 0.42,
+      metalness: zoneIndex === 3 ? 0.05 : 0.06,
+      // 岩浆：自发光跟着贴图走（emissiveMap），只有亮纹在发光，
+      // 整片同色自发光会把河变成一条橙色马路
+      emissive: new THREE.Color(zoneIndex === 4 ? 0xff7a30 : 0x000000),
+      emissiveMap: zoneIndex === 4 ? this.waterTexture : null,
+      emissiveIntensity: zoneIndex === 4 ? 1.5 : 0,
+      depthWrite: false,
+    });
+    const water = new THREE.Mesh(geometry, this.waterMaterial);
+    water.position.y = 0.075;
+    water.renderOrder = 2;
+    this.zoneDisposables.push(geometry, this.waterTexture, this.waterMaterial);
+    this.zoneGroup.add(water);
+
+    // 岸线泡沫：沿水面两侧各贴一条窄带（跟着河道摆动走，不能用正圆环）
+    const foamColor = new THREE.Color(crest).lerp(new THREE.Color(0xffffff), 0.2);
+    const foamPositions: number[] = [];
+    const foamIndices: number[] = [];
+    for (let i = 0; i <= segments; i++) {
+      const angle = (i / segments) * Math.PI * 2;
+      const mid = this.riverMid(angle);
+      const half = this.riverHalf(angle) * 0.92;
+      for (const side of [-1, 1] as const) {
+        const radius = mid + side * half;
+        foamPositions.push(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+        foamPositions.push(Math.cos(angle) * (radius + side * 0.42), 0, Math.sin(angle) * (radius + side * 0.42));
+      }
+      if (i === segments) continue;
+      const base = i * 4;
+      foamIndices.push(base, base + 4, base + 5, base, base + 5, base + 1);
+      foamIndices.push(base + 2, base + 3, base + 7, base + 2, base + 7, base + 6);
+    }
+    const foamGeometry = new THREE.BufferGeometry();
+    foamGeometry.setAttribute('position', new THREE.Float32BufferAttribute(foamPositions, 3));
+    foamGeometry.setIndex(foamIndices);
+    foamGeometry.computeVertexNormals();
+    const foamMaterial = new THREE.MeshBasicMaterial({
+      color: foamColor.getHex(),
+      transparent: true,
+      opacity: 0.12,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const foam = new THREE.Mesh(foamGeometry, foamMaterial);
+    foam.position.y = 0.082;
+    foam.renderOrder = 3;
+    this.zoneDisposables.push(foamGeometry, foamMaterial);
+    this.zoneGroup.add(foam);
+
+    // 河滩芦苇 / 白石：只在岸外一圈，随机角度撒
+    const random = this.seededRandom(zoneIndex * 631 + 17);
+    const reedGeometry = new THREE.ConeGeometry(0.1, 0.9, 4);
+    const reedMaterial = new THREE.MeshStandardMaterial({
+      color: zoneIndex === 4 ? 0x3a1a14 : 0x6f8a5a,
+      roughness: 0.9,
+    });
+    const stoneGeometry = new THREE.DodecahedronGeometry(0.3, 0);
+    const stoneMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(zone.prop).lerp(new THREE.Color(0x6d6a63), 0.4),
+      roughness: 0.95,
+    });
+    const reeds = new THREE.InstancedMesh(reedGeometry, reedMaterial, 150);
+    const stones = new THREE.InstancedMesh(stoneGeometry, stoneMaterial, 90);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < 150; i++) {
+      const angle = random() * Math.PI * 2;
+      const side = random() < 0.5 ? -1 : 1;
+      const radius =
+        this.riverMid(angle) + side * (this.riverHalf(angle) + 0.35 + random() * 2.4);
+      dummy.position.set(Math.cos(angle) * radius, 0.45 + random() * 0.25, Math.sin(angle) * radius);
+      dummy.rotation.set((random() - 0.5) * 0.3, random() * 3, (random() - 0.5) * 0.3);
+      dummy.scale.setScalar(0.7 + random() * 0.8);
+      dummy.updateMatrix();
+      reeds.setMatrixAt(i, dummy.matrix);
+    }
+    for (let i = 0; i < 90; i++) {
+      const angle = random() * Math.PI * 2;
+      const side = random() < 0.5 ? -1 : 1;
+      const radius =
+        this.riverMid(angle) + side * (this.riverHalf(angle) + 0.2 + random() * 2.8);
+      dummy.position.set(Math.cos(angle) * radius, 0.12, Math.sin(angle) * radius);
+      dummy.rotation.set(random(), random() * 3, random());
+      dummy.scale.setScalar(0.5 + random() * 1.1);
+      dummy.updateMatrix();
+      stones.setMatrixAt(i, dummy.matrix);
+    }
+    reeds.instanceMatrix.needsUpdate = true;
+    stones.instanceMatrix.needsUpdate = true;
+    reeds.castShadow = true;
+    this.zoneDisposables.push(reedGeometry, reedMaterial, stoneGeometry, stoneMaterial, reeds, stones);
+    this.zoneGroup.add(reeds, stones);
+  }
+
+  /** 四座石桥：跨过河谷，把四个路口接出去。 */
+  private buildBridges(zone: ZoneDef, zoneIndex: number): void {
+    // 桥要用「石头」的灰，别用 zone.prop（霜寒/熔烬那种亮色会把桥面变成一块白板）
+    const stoneColor = new THREE.Color(0x3a3730).lerp(new THREE.Color(zone.prop), 0.12).getHex();
+    const deckColor = new THREE.Color(stoneColor).lerp(new THREE.Color(0x4e4a42), 0.4).getHex();
+    const woodColor = zoneIndex === 4 ? 0x40201c : 0x5c4030;
+    const glowColor = zoneIndex === 4 ? 0xff8a4a : 0xffd9a0;
+    const length = 14.6;
+    const width = 3.7;
+
+    for (const [dx, dz] of BRIDGE_DIRS) {
+      const group = new THREE.Group();
+      group.position.set(dx * RIVER_RADIUS, 0, dz * RIVER_RADIUS);
+      group.rotation.y = Math.atan2(dx, dz);
+      this.zoneGroup.add(group);
+
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(width, 0.3, length),
+        new THREE.MeshStandardMaterial({ color: deckColor, roughness: 0.88, flatShading: true }),
+      );
+      deck.position.y = 0.52;
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      group.add(deck);
+      this.zoneDisposables.push(deck.geometry, deck.material as THREE.Material);
+
+      // 桥台：两端压在岸上，桥面才不会悬空
+      for (const side of [-1, 1] as const) {
+        const abutment = new THREE.Mesh(
+          new THREE.BoxGeometry(width + 0.6, 1.1, 2),
+          new THREE.MeshStandardMaterial({ color: stoneColor, roughness: 0.92, flatShading: true }),
+        );
+        abutment.position.set(0, 0.02, side * (length / 2 - 1));
+        abutment.castShadow = true;
+        abutment.receiveShadow = true;
+        group.add(abutment);
+        this.zoneDisposables.push(abutment.geometry, abutment.material as THREE.Material);
+      }
+
+      // 拱肋：扁弧从水下抬起，桥身就有了「拱桥」的剪影
+      for (const side of [-1, 1] as const) {
+        const rib = new THREE.Mesh(
+          new THREE.TorusGeometry(4.2, 0.22, 6, 14, Math.PI),
+          new THREE.MeshStandardMaterial({ color: stoneColor, roughness: 0.92 }),
+        );
+        rib.rotation.y = Math.PI / 2;
+        rib.rotation.z = Math.PI;
+        rib.scale.set(1, 0.3, 1);
+        rib.position.set(side * 1.5, -0.6, 0);
+        group.add(rib);
+        this.zoneDisposables.push(rib.geometry, rib.material as THREE.Material);
+      }
+
+      // 栏杆：立柱 + 上下两道横杆
+      const postGeometry = new THREE.BoxGeometry(0.2, 0.86, 0.2);
+      const postMaterial = new THREE.MeshStandardMaterial({ color: woodColor, roughness: 0.85 });
+      const railGeometry = new THREE.BoxGeometry(0.16, 0.13, length - 0.6);
+      const railMaterial = new THREE.MeshStandardMaterial({ color: woodColor, roughness: 0.8 });
+      this.zoneDisposables.push(postGeometry, postMaterial, railGeometry, railMaterial);
+      for (const side of [-1, 1] as const) {
+        for (let i = 0; i < 6; i++) {
+          const post = new THREE.Mesh(postGeometry, postMaterial);
+          post.position.set(side * (width / 2 - 0.12), 1.02, -length / 2 + 0.9 + i * ((length - 1.8) / 5));
+          post.castShadow = true;
+          group.add(post);
+        }
+        for (const railY of [0.98, 1.38] as const) {
+          const rail = new THREE.Mesh(railGeometry, railMaterial);
+          rail.position.set(side * (width / 2 - 0.12), railY, 0);
+          rail.castShadow = true;
+          group.add(rail);
+        }
+      }
+
+      // 桥头灯：夜里过桥有个亮点，构图也稳
+      const lampMaterial = new THREE.MeshStandardMaterial({
+        color: glowColor,
+        emissive: glowColor,
+        emissiveIntensity: 1.4,
+        roughness: 0.4,
+      });
+      const glowMaterial = new THREE.SpriteMaterial({
+        map: this.getGlowTexture(),
+        color: glowColor,
+        transparent: true,
+        opacity: 0.4,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.zoneDisposables.push(lampMaterial, glowMaterial);
+      for (const side of [-1, 1] as const) {
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), lampMaterial);
+        lamp.position.set(0, 1.55, side * (length / 2 - 0.4));
+        group.add(lamp);
+        const glow = new THREE.Sprite(glowMaterial);
+        glow.position.copy(lamp.position);
+        glow.scale.setScalar(1.7);
+        group.add(glow);
+      }
+    }
+  }
+
+  /**
+   * 山脉：只铺在「远离相机」的半边（x + z < 0）。
+   * 相机在 +x+z 上方俯视，近侧的高峰会把战场挡掉，远侧的高峰才会成为背景。
+   * 用实例化网格画，几十座峰只有两次 draw call。
+   */
+  private buildMountains(zone: ZoneDef, zoneIndex: number): void {
+    const random = this.seededRandom(zoneIndex * 7877 + 1337);
+    // 山体比地面亮一档：从云海上方看就是一道石灰色山脊
+    const rock = new THREE.Color(zone.prop).lerp(new THREE.Color(0x4a4942), 0.72);
+    const rockDark = rock.clone().lerp(new THREE.Color(zone.fog), 0.45);
+    const rockLight = rock.clone().lerp(new THREE.Color(0xa8a49a), 0.5);
+    const capColor = new THREE.Color(
+      zoneIndex === 3 ? 0xe6f6ff : zoneIndex === 4 ? 0xff8a4a : 0xc9d6db,
+    );
+    const upperTint = new THREE.Color(
+      zoneIndex === 4 ? 0xd07a4a : zoneIndex === 3 ? 0xcfe4ec : 0xb9b3a6,
+    );
+
+    const peaks: { x: number; z: number; radius: number; height: number; spin: number; shade: number }[] = [];
+    const addPeak = (x: number, z: number, radius: number, height: number): void => {
+      peaks.push({ x, z, radius, height, spin: random() * Math.PI, shade: random() });
+    };
+
+    for (let i = 0; i < 46; i++) {
+      const angle = (i / 46) * Math.PI * 2 + (random() - 0.5) * 0.09;
+      // 近侧不要（会挡住战场）；四个桥口留出山隘缺口
+      if (Math.cos(angle) + Math.sin(angle) > 0.05) continue;
+      let blocked = false;
+      for (const [dx, dz] of BRIDGE_DIRS) {
+        const axis = Math.atan2(dz, dx);
+        let diff = Math.abs(angle - axis);
+        diff = Math.min(diff, Math.PI * 2 - diff);
+        if (diff < 0.22) blocked = true;
+      }
+      if (blocked && random() < 0.75) continue;
+
+      // 近岸山脊：紧贴河对岸（半径 51~57），远山再往后叠一层
+      const inner = random() < 0.58;
+      const radius = inner ? 57 + random() * 7 : 65 + random() * 18;
+      const height = inner ? 9 + random() * 9 : 16 + random() * 15;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      addPeak(x, z, (inner ? 2.8 : 4.6) + random() * (inner ? 1.8 : 4.2), height);
+
+      // 副峰：主峰旁边再堆一座小的，连起来就是山脊而不是孤零零的锥子
+      if (random() < 0.7) {
+        const offsetAngle = angle + (random() - 0.5) * 0.16;
+        const offsetRadius = radius + (random() - 0.5) * 7;
+        addPeak(
+          Math.cos(offsetAngle) * offsetRadius,
+          Math.sin(offsetAngle) * offsetRadius,
+          height * (0.45 + random() * 0.35),
+          height * (0.55 + random() * 0.3),
+        );
+      }
+    }
+
+    const rockGeometry = new THREE.ConeGeometry(1, 1, 7, 1);
+    rockGeometry.computeVertexNormals();
+    const rockMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.95,
+      flatShading: true,
+    });
+    const upperMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.9,
+      flatShading: true,
+    });
+    const capMaterial = new THREE.MeshStandardMaterial({
+      color: capColor,
+      roughness: 0.8,
+      flatShading: true,
+      emissive: new THREE.Color(zoneIndex === 4 ? 0xff6a2a : 0x000000),
+      emissiveIntensity: zoneIndex === 4 ? 1.1 : 0,
+    });
+
+    // 三层：暗色山脚 / 亮色上半 / 雪顶。分层上色比单锥体多了明暗过渡，远看才像山
+    const tall = peaks.filter((peak) => peak.height > 12);
+    const snowy = peaks.filter((peak) => peak.height > 16);
+    const rockMeshes = new THREE.InstancedMesh(rockGeometry, rockMaterial, peaks.length);
+    const upperMeshes = new THREE.InstancedMesh(rockGeometry, upperMaterial, Math.max(1, tall.length));
+    const capMeshes = new THREE.InstancedMesh(rockGeometry, capMaterial, Math.max(1, snowy.length));
+
+    const dummy = new THREE.Object3D();
+    for (const [index, peak] of peaks.entries()) {
+      dummy.position.set(peak.x, peak.height / 2 - 1.1, peak.z);
+      dummy.rotation.set(0, peak.spin, 0);
+      dummy.scale.set(peak.radius, peak.height, peak.radius * (0.82 + random() * 0.4));
+      dummy.updateMatrix();
+      rockMeshes.setMatrixAt(index, dummy.matrix);
+      const shade = rockDark
+        .clone()
+        .lerp(rockLight, peak.shade * 0.5)
+        .multiplyScalar(0.9);
+      rockMeshes.setColorAt(index, shade);
+    }
+    for (const [index, peak] of tall.entries()) {
+      const upperHeight = peak.height * 0.48;
+      dummy.position.set(peak.x, peak.height - upperHeight / 2 - 1.1, peak.z);
+      dummy.rotation.set(0, peak.spin, 0);
+      dummy.scale.set(peak.radius * 0.68, upperHeight, peak.radius * 0.56);
+      dummy.updateMatrix();
+      upperMeshes.setMatrixAt(index, dummy.matrix);
+      upperMeshes.setColorAt(index, rockLight.clone().multiplyScalar(0.46).lerp(upperTint, 0.25));
+    }
+    for (const [index, peak] of snowy.entries()) {
+      const capHeight = peak.height * 0.26;
+      dummy.position.set(peak.x, peak.height - capHeight / 2 - 1.1, peak.z);
+      dummy.rotation.set(0, peak.spin, 0);
+      dummy.scale.set(peak.radius * 0.32, capHeight, peak.radius * 0.27);
+      dummy.updateMatrix();
+      capMeshes.setMatrixAt(index, dummy.matrix);
+    }
+    rockMeshes.instanceMatrix.needsUpdate = true;
+    if (rockMeshes.instanceColor) rockMeshes.instanceColor.needsUpdate = true;
+    upperMeshes.instanceMatrix.needsUpdate = true;
+    if (upperMeshes.instanceColor) upperMeshes.instanceColor.needsUpdate = true;
+    capMeshes.instanceMatrix.needsUpdate = true;
+    this.zoneDisposables.push(
+      rockGeometry, rockMaterial, upperMaterial, capMaterial, rockMeshes, upperMeshes, capMeshes,
+    );
+    this.zoneGroup.add(rockMeshes, upperMeshes, capMeshes);
+  }
+
+  /** 河对岸的荒林：远侧稀疏散几棵树和石头，别让云海下面的空地是一块纯色板。 */
+  private buildOuterRing(zone: ZoneDef, zoneIndex: number): void {
+    const random = this.seededRandom(zoneIndex * 4319 + 97);
+    const count = 110;
+    const trunkGeometry = new THREE.CylinderGeometry(0.18, 0.26, 1.5, 5);
+    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x4c382a, roughness: 0.95 });
+    const foliageGeometry = new THREE.ConeGeometry(0.95, 1.7, 6);
+    const foliageMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(zone.ground).lerp(new THREE.Color(0x1d2a22), 0.55),
+      roughness: 0.9,
+      flatShading: true,
+    });
+    const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, count);
+    const crowns = new THREE.InstancedMesh(foliageGeometry, foliageMaterial, count);
+    const dummy = new THREE.Object3D();
+    let placed = 0;
+    for (let i = 0; i < count * 4 && placed < count; i++) {
+      const angle = random() * Math.PI * 2;
+      // 只铺远侧（x + z < 0）：近侧的高树会挡住战场下沿
+      if (Math.cos(angle) + Math.sin(angle) > -0.05) continue;
+      const radius = 60 + random() * 20;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      const scale = 0.8 + random() * 0.9;
+      dummy.position.set(x, 0.75 * scale, z);
+      dummy.rotation.set(0, random() * 3, 0);
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(placed, dummy.matrix);
+      const crownHeight = 1.9 * scale;
+      dummy.position.set(x, crownHeight, z);
+      dummy.rotation.set(0, random() * 3, 0);
+      dummy.scale.set(scale, scale * (0.8 + random() * 0.6), scale);
+      dummy.rotation.y = random() * 3;
+      dummy.updateMatrix();
+      crowns.setMatrixAt(placed, dummy.matrix);
+      placed += 1;
+    }
+    for (let i = placed; i < count; i++) {
+      dummy.position.set(0, -20, 0);
+      dummy.scale.setScalar(0.01);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+      crowns.setMatrixAt(i, dummy.matrix);
+    }
+    trunks.instanceMatrix.needsUpdate = true;
+    crowns.instanceMatrix.needsUpdate = true;
+    this.zoneDisposables.push(
+      trunkGeometry, trunkMaterial, foliageGeometry, foliageMaterial, trunks, crowns,
+    );
+    this.zoneGroup.add(trunks, crowns);
+  }
+
+  /** 外环地貌总装：河谷 → 桥 → 山脉 → 对岸荒林。全在可行走区之外，不参与碰撞。 */
+  private buildScenery(zone: ZoneDef, zoneIndex: number): void {
+    this.buildRiver(zone, zoneIndex);
+    this.buildBridges(zone, zoneIndex);
+    this.buildMountains(zone, zoneIndex);
+    this.buildOuterRing(zone, zoneIndex);
   }
 
   private addBox(
