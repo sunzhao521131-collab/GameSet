@@ -27,9 +27,21 @@ const HEAD_GROW = 0.045;
  * 0 就是整支刚性平移（看着像整块搬走），0.4 左右头先出去、尾巴被拖着甩出来。
  */
 const TAIL_STAGGER = 0.44;
-/** 拖影往回调几个采样、每个采样跨多少进度：取多个更早时刻的整支形状，连起来是一道蛇身 */
-const TRAIL_SAMPLES = 7;
-const TRAIL_STEP = 0.06;
+/**
+ * 位移曲线的指数。1 是匀速，越大末段越冲。
+ * 1.2 的峰值速度只有平均速度的 1.2 倍（1.45 是 1.45 倍）：
+ * 末段单帧位移小一截，箭头才不会一格一格「跳」出去。
+ */
+const TRAVEL_POWER = 1.2;
+/**
+ * 拖影按「空间」采样而不是按进度采样：
+ * 每层往回退多少格由当前速度决定，层数再按总长度摊开，
+ * 保证任何速度下相邻两层都不超过 TRAIL_GAP 格——不会在快段散成几个分身，也不会在慢段糊成一坨。
+ */
+const TRAIL_GAP = 0.2;
+const TRAIL_SPAN = 0.28;
+const TRAIL_MIN = 4;
+const TRAIL_MAX = 10;
 const FONT_STACK = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
 
 export interface Layout {
@@ -102,6 +114,12 @@ export class BoardRenderer {
   private readonly c2d: CanvasRenderingContext2D;
   /** 画布实际像素比，用于把 CSS 坐标换算成像素坐标 */
   private scale = 1;
+  /** 背景（渐变 + 柔光）与尺寸无关地缓存一份，每帧只 drawImage，不再重建渐变 */
+  private backdrop: HTMLCanvasElement | null = null;
+  private backdropKey = '';
+  /** 静止箭头层：滑出动画期间复用，避免每帧把整盘箭头重画一遍 */
+  private still: HTMLCanvasElement | null = null;
+  private stillKey = '';
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -127,26 +145,58 @@ export class BoardRenderer {
     c2d.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     c2d.clearRect(0, 0, width, height);
 
-    this.drawBackground(width, height);
-    this.drawBoardSurface(state);
-
+    this.drawStage(state);
     const shaking = state.shake > 0.001;
+    // 有箭头在滑出时，静止的那些箭头这一帧并不会动，却要陪着重画一遍（整盘二十多支 = 上百次路径绘制）：
+    // 缓存成一层图，滑出期间每帧只贴一次图，再画蛇形的那一支
+    const still = this.stillPieces(state);
     if (shaking) {
       const amount = state.shake * state.shake * 5;
       c2d.save();
       c2d.translate((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
     }
 
-    for (const piece of state.board.pieces) {
-      const hovered = piece.id === state.hoverId;
-      const wobble = hovered ? this.hoverWobble(state, piece) : { x: 0, y: 0 };
-      this.drawPiece(state, piece, wobble.x, wobble.y, 1, hovered);
+    if (still) {
+      c2d.drawImage(still, 0, 0, width, height);
+    } else {
+      for (const piece of state.board.pieces) {
+        const hovered = piece.id === state.hoverId;
+        const wobble = hovered ? this.hoverWobble(state, piece) : { x: 0, y: 0 };
+        this.drawPiece(state, piece, wobble.x, wobble.y, 1, hovered);
+      }
     }
     for (const slide of state.slides) this.drawSlide(state, slide);
     if (shaking) c2d.restore();
 
     for (const popup of state.popups) this.drawPopup(state, popup);
     if (state.banner) this.drawBanner(state, state.banner);
+  }
+
+  /**
+   * 静止箭头层：只在「确实有箭头在滑出」时启用，而且悬停高亮（会抖动、会外扩）期间不用缓存。
+   * 用内容签名判断要不要重画：棋盘、每支箭头的 id / 长度 / 朝向 / 是否变灰 / 颜色，任一变了就重建。
+   */
+  private stillPieces(state: RenderState): HTMLCanvasElement | null {
+    if (state.slides.length === 0) return null;
+    if (state.hoverId !== null || state.hoverShake > 0.001) return null;
+    const { board, layout } = state;
+    let key = `${layout.cell},${layout.x},${layout.y},${board.cols},${board.pieces.length}`;
+    for (const piece of board.pieces) {
+      key += `|${piece.id},${piece.cells.length},${piece.dir},${piece.blocked ? 1 : 0},${piece.color}`;
+    }
+    if (this.still && this.stillKey === key) return this.still;
+
+    const layer = this.still ?? document.createElement('canvas');
+    layer.width = this.canvas.width;
+    layer.height = this.canvas.height;
+    const layerCtx = layer.getContext('2d');
+    if (!layerCtx) return null;
+    layerCtx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    layerCtx.clearRect(0, 0, state.width, state.height);
+    for (const piece of board.pieces) this.drawPiece(state, piece, 0, 0, 1, false, layerCtx);
+    this.still = layer;
+    this.stillKey = key;
+    return layer;
   }
 
   private drawPopup(state: RenderState, popup: Popup): void {
@@ -162,8 +212,31 @@ export class BoardRenderer {
     c2d.restore();
   }
 
-  private drawBackground(width: number, height: number): void {
+  /**
+   * 背景 + 盘面（渐变、柔光、圆角底、点阵）都是静态的：合并成一层离屏 canvas 缓存，
+   * 每帧只 drawImage 一次。点阵一屏一百多个小圆，滑出时每帧重画很不划算。
+   */
+  private drawStage(state: RenderState): void {
     const { c2d } = this;
+    const { width, height, layout, board } = state;
+    const key = `${width}x${height}@${this.scale}|${layout.cell},${layout.x},${layout.y},${board.cols},${board.rows}`;
+    if (!this.backdrop || this.backdropKey !== key) {
+      const layer = this.backdrop ?? document.createElement('canvas');
+      layer.width = this.canvas.width;
+      layer.height = this.canvas.height;
+      const layerCtx = layer.getContext('2d');
+      if (!layerCtx) return;
+      layerCtx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+      layerCtx.clearRect(0, 0, width, height);
+      this.paintBackground(layerCtx, width, height);
+      this.drawBoardSurface(state, layerCtx);
+      this.backdrop = layer;
+      this.backdropKey = key;
+    }
+    c2d.drawImage(this.backdrop, 0, 0, width, height);
+  }
+
+  private paintBackground(c2d: CanvasRenderingContext2D, width: number, height: number): void {
     const gradient = c2d.createLinearGradient(0, 0, 0, height);
     gradient.addColorStop(0, PAGE_TOP);
     gradient.addColorStop(1, PAGE_BOTTOM);
@@ -177,8 +250,8 @@ export class BoardRenderer {
     c2d.fillRect(0, 0, width, height);
   }
 
-  private drawBoardSurface(state: RenderState): void {
-    const { c2d } = this;
+  private drawBoardSurface(state: RenderState, ctx: CanvasRenderingContext2D = this.c2d): void {
+    const c2d = ctx;
     const { layout, board } = state;
     const pad = layout.cell * 0.42;
     const x = layout.x - pad;
@@ -237,13 +310,14 @@ export class BoardRenderer {
     offsetY: number,
     alpha: number,
     hovered: boolean,
+    ctx: CanvasRenderingContext2D = this.c2d,
   ): void {
     const points = this.piecePoints(state, piece);
     for (const point of points) {
       point.x += offsetX;
       point.y += offsetY;
     }
-    this.paintPiece(state, piece, points, alpha, hovered);
+    this.paintPiece(state, piece, points, alpha, hovered, false, ctx);
   }
 
   /** 按已经算好位置的点把一支箭头画出来；点是逐节给的，所以每节可以各走各的 */
@@ -253,8 +327,10 @@ export class BoardRenderer {
     points: { x: number; y: number }[],
     alpha: number,
     hovered: boolean,
+    trail = false,
+    ctx: CanvasRenderingContext2D = this.c2d,
   ): void {
-    const { c2d } = this;
+    const c2d = ctx;
     const cell = state.layout.cell;
     const color = piece.blocked ? BLOCKED_COLOR : PALETTE[piece.color % PALETTE.length];
     const shaft = cell * SHAFT_RATIO;
@@ -264,6 +340,18 @@ export class BoardRenderer {
     c2d.globalAlpha = alpha;
     c2d.lineJoin = 'round';
     c2d.lineCap = 'round';
+
+    // 拖影只画「一根略粗的杆 + 一个头」：它本来就半透明，
+    // 柔光和深色描边看不出来，却要多一倍以上的路径绘制——滑出时每帧十几次，正是掉帧的来源
+    if (trail) {
+      c2d.strokeStyle = color;
+      c2d.lineWidth = shaft * 1.4;
+      strokePath(c2d, points);
+      c2d.fillStyle = color;
+      this.drawHead(c2d, head, piece.dir, cell, 0, color, false);
+      c2d.restore();
+      return;
+    }
 
     // 外圈柔光：不真的用 shadowBlur，代价太高，叠一层半透明的粗线就够
     c2d.strokeStyle = color;
@@ -357,13 +445,21 @@ export class BoardRenderer {
     );
     c2d.clip();
 
-    // 由远及近铺拖影：越早的采样越淡，叠起来是一条收细的尾巴，而不是一整块糊影
-    for (let index = TRAIL_SAMPLES; index >= 1; index--) {
-      const back = t - index * TRAIL_STEP;
-      if (back <= 0.004) continue;
-      const weight = 1 - index / (TRAIL_SAMPLES + 1);
-      const alpha = 0.115 * weight * (1 - t * 0.55);
-      this.paintPiece(state, slide.piece, this.slidePoints(state, slide, back), alpha, false);
+    // 当前速度（每 1 进度走多少格，位移曲线求导）。t 很小时不让它贴近 0，否则下面除不动
+    const perProgress = (slide.steps + 1.3) * TRAVEL_POWER * Math.pow(Math.max(t, 0.06), TRAVEL_POWER - 1);
+    // 拖影盖住「刚过去的一小段时间」，总长随速度伸缩，但每层间距卡在 TRAIL_GAP 以内
+    const dragCells = Math.min(slide.steps + 1.3, perProgress * TRAIL_SPAN);
+    const layers = Math.max(TRAIL_MIN, Math.min(TRAIL_MAX, Math.round(dragCells / TRAIL_GAP)));
+    // 本体出盘时（t → 1）拖影可能还有一截留在盘里，若跟着进度归零就会被「啪」地抹掉；
+    // 末段单独淡出，尾巴是散掉的，不是被剪断的
+    const tailFade = 1 - Math.min(1, Math.max(0, (t - 0.7) / 0.3));
+    for (let index = layers; index >= 1; index--) {
+      const sample = t - (dragCells * index) / layers / perProgress;
+      if (sample <= 0.004) continue;
+      // 平方衰减：靠近本体的两三层托住形状，远端只剩一层薄雾，连成一条尾巴而不是一串分身
+      const weight = 1 - index / (layers + 1);
+      const alpha = 0.16 * Math.pow(weight, 1.5) * (1 - t * 0.35) * tailFade;
+      this.paintPiece(state, slide.piece, this.slidePoints(state, slide, sample), alpha, false, true);
     }
     this.paintPiece(state, slide.piece, this.slidePoints(state, slide, t), 1, false);
     c2d.restore();
@@ -383,9 +479,9 @@ export class BoardRenderer {
     const cell = layout.cell;
     const [dx, dy] = DIR_VECTORS[piece.dir];
     const t = Math.min(1, Math.max(0, progress));
-    // 点下去立刻就动，末段越来越快，读起来像「被抽出去射走」；
+    // 点下去立刻就动，末段略快，读起来像「被抽出去射走」；
     // 多走一格多：棋盘外还有 0.42 格的内边距，只走 steps 会在边沿留一小截尾巴再突然消失
-    const travel = cell * (slide.steps + 1.3) * Math.pow(t, 1.45);
+    const travel = cell * (slide.steps + 1.3) * Math.pow(t, TRAVEL_POWER);
 
     const base = this.piecePoints(state, piece);
     const head = base[base.length - 1];
@@ -397,9 +493,10 @@ export class BoardRenderer {
 
     const last = base.length - 1;
     return base.map((_, index) => {
-      // fromHead：0 是头、1 是尾；尾巴起步晚，t → 1 时差距归零，不会留半截在盘里
+      // fromHead：0 是头、1 是尾。尾部滞后用 (1-t)^1.7 收敛：
+      // 中段就把弯折捋顺得差不多，最后一段尾巴不会被突然甩出去（那样尾巴反而比头快，看着像弹一下）
       const fromHead = last === 0 ? 0 : (last - index) / last;
-      const reach = 1 - TAIL_STAGGER * fromHead * (1 - t);
+      const reach = 1 - TAIL_STAGGER * fromHead * Math.pow(1 - t, 1.7);
       return sampleTrack(track, index * cell + travel * reach, cell);
     });
   }
