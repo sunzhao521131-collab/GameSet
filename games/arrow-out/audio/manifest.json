@@ -59,6 +59,25 @@
    "ok": true
   },
   {
+   "name": "bump",
+   "file": "bump.ogg",
+   "files": [
+    "bump.ogg",
+    "bump.mp3"
+   ],
+   "sound": "conga/muted",
+   "dur_s": 0.568,
+   "lufs_max": -18.2,
+   "loop": false,
+   "ok": true,
+   "pitch": "E2 -6c",
+   "member": {
+    "n": 3,
+    "of": 3,
+    "recording": "recording 3 of 3"
+   }
+  },
+  {
    "name": "clear",
    "file": "clear.ogg",
    "files": [

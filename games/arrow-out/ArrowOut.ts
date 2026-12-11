@@ -78,6 +78,8 @@ export class ArrowOut implements GameModule {
   private hoverId: number | null = null;
   /** 悬停到走不动的箭头时抖一下，1 → 0 衰减 */
   private hoverShake = 0;
+  /** 悬停提示音的冷却：鼠标扫过一串被挡箭头时别连成一串闷响 */
+  private bumpCooldown = 0;
   private dirty = true;
   private lastShownLevel = -1;
   private lastShownTime = -1;
@@ -125,6 +127,7 @@ export class ArrowOut implements GameModule {
     this.banner = null;
     this.hoverId = null;
     this.hoverShake = 0;
+    this.bumpCooldown = 0;
     this.phase = 'play';
     // 「再来一局」从当前这一关重来：首次进入是第 1 关，失败后停在失败的那一关。
     // 分数每局归零（外壳也这么做），但关卡进度不倒退，避免辛苦打上去的关被清掉。
@@ -151,6 +154,7 @@ export class ArrowOut implements GameModule {
     this.updateSlides(dt);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt / SHAKE_TIME);
     if (this.hoverShake > 0) this.hoverShake = Math.max(0, this.hoverShake - dt / HOVER_SHAKE_TIME);
+    if (this.bumpCooldown > 0) this.bumpCooldown = Math.max(0, this.bumpCooldown - dt);
     this.syncHud();
     if (this.needsRedraw()) this.paint();
   }
@@ -183,6 +187,7 @@ export class ArrowOut implements GameModule {
     this.lastShownHearts = -1;
     this.lastTickSecond = -1;
     this.hoverShake = 0;
+    this.bumpCooldown = 0;
     this.syncHud();
     this.dirty = true;
     this.paint();
@@ -299,8 +304,14 @@ export class ArrowOut implements GameModule {
     const nextId = piece ? piece.id : null;
     if (nextId !== this.hoverId) {
       this.hoverId = nextId;
-      // 悬停到走不动的箭头：抖一下当作提示，盘面上不再画红圈
-      if (piece && !isRemovable(this.board, piece)) this.hoverShake = 1;
+      // 悬停到走不动的箭头：抖一下 + 一记闷响当作提示，盘面上不再画红圈
+      if (piece && !isRemovable(this.board, piece)) {
+        this.hoverShake = 1;
+        if (this.bumpCooldown <= 0) {
+          this.bumpCooldown = 0.18;
+          this.sfx.play('bump', 0.34);
+        }
+      }
       this.dirty = true;
     }
   }

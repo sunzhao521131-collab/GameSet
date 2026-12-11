@@ -128,6 +128,7 @@
   | --- | --- | --- | --- |
   | `slide` | 箭头滑出（3 个 take 轮换） | `whoosh_fast/tight` | 0.5→0.62，随连击升，播放速率 1.0→1.2 |
   | `blocked` | 点错（掉心） | `shield/block` | 0.9 |
+  | `bump` | 悬停到走不动的箭头（跟随抖动，0.18 秒冷却） | `conga/muted` | 0.34 |
   | `combo` | 连击到 5 / 10 | `like/twinkle` | 0.5 |
   | `tick` | 最后 10 秒每秒 | `tock/glass` | 0.4→0.67，越接近 0 越响 |
   | `clear` | 清盘过关 | `level_up/fanfare` | 0.8 |
@@ -179,7 +180,7 @@
 1. 垂直切片：外壳开始 → 第 1 关铺盘 → 点一支滑出 → 清盘 → 过关 → 失败 → 重开。
 2. 核心机制：判定、被挡标记、连击、扣心、倒计时。
 3. 内容与难度：生成算法参数化、关卡曲线、种子。
-4. 表现与音效：滑出残影、抖动、红晕、过关横幅、7 个音效（含最后 10 秒滴答）。
+4. 表现与音效：滑出残影、抖动、红晕、过关横幅、8 个音效（含最后 10 秒滴答、悬停被挡的闷响）。
 5. 移动端与打磨：竖屏 / 横屏布局、命中容错、safe-area、缩略图。
 
 ## 11. 验收标准
@@ -229,6 +230,7 @@
 | 2026-12-11 | v1.5 | 滑出改成蛇形：轨道 = 身体折线 + 头部之后沿箭头方向的直线延长，每节按弧长各走各的（尾部滞后 TAIL_STAGGER），弯折部分边走边被捋直；拖影改为沿轨道采更早时刻的形状。临时放慢到 2.4 秒逐帧核对 L 形箭头：头部先出、拐角沿身体往回走、尾部连成渐隐尾巴，刚性平移感消失；测完还原 0.32 秒 | 通过 |
 | 2026-12-11 | v1.5 | `npm run typecheck` / `SITE_REPO=GameSet npm run build` / `smoke -- arrow-out --build`（三视口）/ `check:game --gate G5 --local` / `check:dist` | 全部通过 |
 | 2026-12-11 | v1.6 | 去掉悬停的绿色方向虚线（只剩被挡时阻挡格的红色圆圈），避免一眼看穿哪支能走；`typecheck` / `SITE_REPO=GameSet npm run build` / `smoke -- arrow-out --build` / `check:game --gate G5 --local` / `check:dist` | 全部通过 |
+| 2026-12-11 | v1.8 | 补悬停提示音：spec 加 `bump`（`conga/muted`，0.57 s，peak 0.04 s，-18 LUFS），`earshot make` 一次重生成 10 个音效（无 `makes no` 替身）；hook `HTMLMediaElement.play` 实测：开局 10 次静音空跑 + start，悬停被挡箭头响一次 bump、移到可动箭头不响；20 个音频文件齐、无 404 | 通过 |
 | 2026-12-11 | v1.7 | 红圈也去掉：悬停到走不动的箭头时，整支沿垂直方向抖 2 下（`hoverShake` 1 → 0 衰减 0.34 秒，幅度 0.16 格），不再在阻挡格上画圈；临时把幅度放大到 0.6 格、时长放到 2.4 秒逐帧确认真在抖且方向正确（垂直于箭头），测完还原；`typecheck` / `SITE_REPO=GameSet npm run build` / `smoke -- arrow-out --build` / `check:game --gate G5 --local` / `check:dist` | 全部通过 |
 
 未验证：真机触控手感、iOS Safari 音频、低端机帧率（无头浏览器用的是软件渲染，帧率不代表真机）。

@@ -3,12 +3,13 @@
  * 一次性音效复用同一批 <audio> 元素（每种 1~3 个声部），连点时既不会反复创建元素，
  * 也不会互相打断；三个 slide take 轮换，连击时再升一点播放速率。
  */
-export type SoundName = 'slide' | 'blocked' | 'clear' | 'combo' | 'tick' | 'start' | 'fail';
+export type SoundName = 'slide' | 'blocked' | 'bump' | 'clear' | 'combo' | 'tick' | 'start' | 'fail';
 
 /** 每种音效的声部数：连点时能叠几个。slide 有 3 个 take，正好一个声部一个 */
 const VOICES: Record<SoundName, number> = {
   slide: 3,
   blocked: 2,
+  bump: 1,
   clear: 1,
   combo: 1,
   tick: 1,
@@ -20,6 +21,7 @@ const VOICES: Record<SoundName, number> = {
 const TAKES: Record<SoundName, readonly string[]> = {
   slide: ['slide_1', 'slide_2', 'slide_3'],
   blocked: ['blocked'],
+  bump: ['bump'],
   clear: ['clear'],
   combo: ['combo'],
   tick: ['tick'],
@@ -44,6 +46,10 @@ const FILES: Record<string, { ogg: string; mp3: string }> = {
   blocked: {
     ogg: new URL('./audio/blocked.ogg', import.meta.url).href,
     mp3: new URL('./audio/blocked.mp3', import.meta.url).href,
+  },
+  bump: {
+    ogg: new URL('./audio/bump.ogg', import.meta.url).href,
+    mp3: new URL('./audio/bump.mp3', import.meta.url).href,
   },
   clear: {
     ogg: new URL('./audio/clear.ogg', import.meta.url).href,
