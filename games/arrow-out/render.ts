@@ -22,6 +22,14 @@ const HEAD_BACK = 0.06;
 const HEAD_HALF = 0.3;
 /** 悬停高亮时三角形外扩的量（格） */
 const HEAD_GROW = 0.045;
+/**
+ * 蛇行滑出：每往尾部走一个身位，就比它前面那节少走这么多比例的位移。
+ * 0 就是整支刚性平移（看着像整块搬走），0.4 左右头先出去、尾巴被拖着甩出来。
+ */
+const TAIL_STAGGER = 0.44;
+/** 拖影往回调几个采样、每个采样跨多少进度：取多个更早时刻的整支形状，连起来是一道蛇身 */
+const TRAIL_SAMPLES = 7;
+const TRAIL_STEP = 0.06;
 const FONT_STACK = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
 
 export interface Layout {
@@ -244,6 +252,15 @@ export class BoardRenderer {
     c2d.restore();
   }
 
+  /** 每节身体所在的格子中心（CSS 像素），顺序和 `piece.cells` 一致，头部在最后 */
+  private piecePoints(state: RenderState, piece: Piece): { x: number; y: number }[] {
+    const { layout, board } = state;
+    return piece.cells.map((cellIndex) => ({
+      x: layout.x + ((cellIndex % board.cols) + 0.5) * layout.cell,
+      y: layout.y + (Math.floor(cellIndex / board.cols) + 0.5) * layout.cell,
+    }));
+  }
+
   private drawPiece(
     state: RenderState,
     piece: Piece,
@@ -252,15 +269,25 @@ export class BoardRenderer {
     alpha: number,
     hovered: boolean,
   ): void {
-    const { c2d } = this;
-    const { layout, board } = state;
-    const cell = layout.cell;
-    const color = piece.blocked ? BLOCKED_COLOR : PALETTE[piece.color % PALETTE.length];
-    const points = piece.cells.map((cellIndex) => ({
-      x: layout.x + ((cellIndex % board.cols) + 0.5) * cell + offsetX,
-      y: layout.y + (Math.floor(cellIndex / board.cols) + 0.5) * cell + offsetY,
-    }));
+    const points = this.piecePoints(state, piece);
+    for (const point of points) {
+      point.x += offsetX;
+      point.y += offsetY;
+    }
+    this.paintPiece(state, piece, points, alpha, hovered);
+  }
 
+  /** 按已经算好位置的点把一支箭头画出来；点是逐节给的，所以每节可以各走各的 */
+  private paintPiece(
+    state: RenderState,
+    piece: Piece,
+    points: { x: number; y: number }[],
+    alpha: number,
+    hovered: boolean,
+  ): void {
+    const { c2d } = this;
+    const cell = state.layout.cell;
+    const color = piece.blocked ? BLOCKED_COLOR : PALETTE[piece.color % PALETTE.length];
     const shaft = cell * SHAFT_RATIO;
     const head = points[points.length - 1];
 
@@ -337,18 +364,16 @@ export class BoardRenderer {
   }
 
   /**
-   * 滑出中的箭头：沿着箭头自己的方向加速射出去，带一小截运动模糊。
-   * 用棋盘矩形裁剪，箭头滑到盘边就被切掉——看着是钻出画面，而不是飘在背景上。
+   * 滑出中的箭头：把整支箭头当成一列挂在「自己身体这条轨道」上的车厢。
+   * 每节都沿身体原来的折线往前挪，越过头部之后才直着冲出去，
+   * 所以弯折的部分会像蛇身一样一段段被捋直、最后从尾巴甩出去，而不是整块平移。
+   * 拖影取的是几个更早时刻的位置，沿着走过的轨道连成一条收细的尾巴。
+   * 用棋盘矩形裁剪，滑到盘边就被切掉：看着是钻出画面，而不是飘在背景上。
    */
   private drawSlide(state: RenderState, slide: SlideView): void {
     const { c2d } = this;
     const { layout, board } = state;
-    const [dx, dy] = DIR_VECTORS[slide.piece.dir];
     const t = Math.min(1, Math.max(0, slide.progress));
-    // 点下去立刻就动，末段越来越快，读起来像「被抽出去射走」；
-    // 原来的 easeOut 是先快后慢、到边沿几乎停住，所以整块看着像在平移。
-    // 多走一格多：棋盘外还有 0.42 格的内边距，只走 steps 会在边沿留一小截尾巴再突然消失
-    const travel = layout.cell * (slide.steps + 1.3) * Math.pow(t, 1.45);
 
     const pad = layout.cell * 0.42;
     c2d.save();
@@ -363,16 +388,51 @@ export class BoardRenderer {
     );
     c2d.clip();
 
-    // 运动模糊：采样点间距不到细杆宽度，叠起来是一道连续拖影，而不是一串分身
-    const blur = layout.cell * (0.25 + 1.5 * t) * t;
-    const samples = 10;
-    const ghostAlpha = 0.085 * (1 - t * 0.8);
-    for (let index = samples - 1; index >= 1; index--) {
-      const back = (blur * index) / samples;
-      this.drawPiece(state, slide.piece, dx * (travel - back), dy * (travel - back), ghostAlpha, false);
+    // 由远及近铺拖影：越早的采样越淡，叠起来是一条收细的尾巴，而不是一整块糊影
+    for (let index = TRAIL_SAMPLES; index >= 1; index--) {
+      const back = t - index * TRAIL_STEP;
+      if (back <= 0.004) continue;
+      const weight = 1 - index / (TRAIL_SAMPLES + 1);
+      const alpha = 0.115 * weight * (1 - t * 0.55);
+      this.paintPiece(state, slide.piece, this.slidePoints(state, slide, back), alpha, false);
     }
-    this.drawPiece(state, slide.piece, dx * travel, dy * travel, 1, false);
+    this.paintPiece(state, slide.piece, this.slidePoints(state, slide, t), 1, false);
     c2d.restore();
+  }
+
+  /**
+   * 某个进度下整支箭头各节的位置。
+   *
+   * 轨道 = 身体折线 + 头部之外沿箭头方向的直线延长；相邻格子的中心刚好隔一格，
+   * 于是「第 i 节走 s 距离」= 在轨道上取弧长 `i * 格宽 + s` 处的点。
+   * 头部最靠前，越往尾部走得越少（TAIL_STAGGER），到末尾再追平，
+   * 这样弯的箭头前半截先被拉直、后半截还留在原来的弯道上，看着就是蛇在往外滑。
+   */
+  private slidePoints(state: RenderState, slide: SlideView, progress: number): { x: number; y: number }[] {
+    const { layout } = state;
+    const { piece } = slide;
+    const cell = layout.cell;
+    const [dx, dy] = DIR_VECTORS[piece.dir];
+    const t = Math.min(1, Math.max(0, progress));
+    // 点下去立刻就动，末段越来越快，读起来像「被抽出去射走」；
+    // 多走一格多：棋盘外还有 0.42 格的内边距，只走 steps 会在边沿留一小截尾巴再突然消失
+    const travel = cell * (slide.steps + 1.3) * Math.pow(t, 1.45);
+
+    const base = this.piecePoints(state, piece);
+    const head = base[base.length - 1];
+    const track = base.slice();
+    const extra = Math.ceil(slide.steps + 3);
+    for (let step = 1; step <= extra; step++) {
+      track.push({ x: head.x + dx * cell * step, y: head.y + dy * cell * step });
+    }
+
+    const last = base.length - 1;
+    return base.map((_, index) => {
+      // fromHead：0 是头、1 是尾；尾巴起步晚，t → 1 时差距归零，不会留半截在盘里
+      const fromHead = last === 0 ? 0 : (last - index) / last;
+      const reach = 1 - TAIL_STAGGER * fromHead * (1 - t);
+      return sampleTrack(track, index * cell + travel * reach, cell);
+    });
   }
 
   private drawBanner(state: RenderState, banner: { title: string; sub: string; alpha: number }): void {
@@ -399,6 +459,20 @@ export class BoardRenderer {
     c2d.fillText(banner.sub, width / 2, centerY + titleSize * 0.55);
     c2d.restore();
   }
+}
+
+/**
+ * 沿折线取弧长 `distance` 处的点。轨道上相邻节点的间距就是一格，
+ * 所以下标可以直接由弧长除以格宽得到；超出末端就停在最后一个节点（那已经在盘外）。
+ */
+function sampleTrack(track: { x: number; y: number }[], distance: number, step: number): { x: number; y: number } {
+  const position = distance / step;
+  const index = Math.min(track.length - 2, Math.max(0, Math.floor(position)));
+  if (track.length === 1) return track[0];
+  const fraction = Math.min(1, Math.max(0, position - index));
+  const from = track[index];
+  const to = track[index + 1];
+  return { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction };
 }
 
 function strokePath(c2d: CanvasRenderingContext2D, points: { x: number; y: number }[]): void {
