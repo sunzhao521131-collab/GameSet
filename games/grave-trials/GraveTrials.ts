@@ -44,6 +44,14 @@ const GATHER_TIME = 0.65;
 const CAMP_RADIUS = 3.6;
 /** 出手预告时长：冷却最后这段时间抬臂 / 涨杖，纯表现，不参与伤害判定。 */
 const WINDUP_TIME = 0.45;
+/** AI 队友的索敌半径（以操控者为圆心）：超出这个范围不主动去引战，免得把整张地图拖成一锅。 */
+const AI_ENGAGE_RADIUS = 9;
+/** 远程队友手更长，允许更早介入（实际半径 = AI_ENGAGE_RADIUS + 这个值）。 */
+const AI_ENGAGE_BONUS_RANGED = 4;
+/** 队友追击上限：目标离自己超过这么远就不追了，原地归队。 */
+const AI_CHASE_RADIUS = 13;
+/** 队友参战时的移动速度：略快于操控者，才追得上怪。 */
+const COMPANION_SPEED = 7.2;
 const FOG_REVEAL = 11;
 /** 迷雾层高度：高于树冠（2.6），雾下的树林、水晶、资源全部遮住。 */
 const FOG_PLANE_Y = 3.4;
@@ -115,6 +123,10 @@ interface PartyMember {
   walkPhase: number;
   lastX: number;
   lastZ: number;
+  /** 追击时被地形卡住的累计时长（超过阈值就先放弃这只怪） */
+  chaseStuck: number;
+  /** 放弃追击后的冷却，这段时间只归队不索敌 */
+  chaseRest: number;
 }
 
 interface ResourceNode {
@@ -207,6 +219,15 @@ interface Enemy {
   windUp: number;
   /** 本次预告（危险圈 / 瞄准线）是否已经画过，避免每帧重复生成 */
   telegraphShown: boolean;
+  /** 刚发现玩家时的短冲刺（秒）：小怪扑上来要有“发现了”的爆发 */
+  chargeTimer: number;
+  /** 出手后向前扑的余势（秒）+ 方向，纯位移表现，不额外造成伤害 */
+  lungeTimer: number;
+  lungeX: number;
+  lungeZ: number;
+  /** 近战冷却期间绕着目标侧移：换向计时与方向 */
+  circleTimer: number;
+  circleDir: number;
   /** 是否露过面：首领一旦被看到就一直可见，走远也不凭空消失 */
   seen: boolean;
 }
@@ -2112,6 +2133,8 @@ export class GraveTrials implements GameModule {
         walkPhase: this.members.length * 1.7,
         lastX: 0,
         lastZ: 0,
+        chaseStuck: 0,
+        chaseRest: 0,
       });
       this.disposables.push(
         bodyGeometry,
@@ -2523,17 +2546,137 @@ export class GraveTrials implements GameModule {
       member.shield = Math.max(0, member.shield - dt);
       this.updateMemberAnim(member, dt);
 
-      if (this.active && member !== this.active) {
-        this.tmp.copy(this.active.mesh.position).add(member.followOffset);
-        member.mesh.position.lerp(this.tmp, Math.min(1, dt * 4));
+      if (member === this.active) {
+        // 玩家亲自操控：走位交给摇杆/键盘，这里只负责自动锁定、转身并出手
+        const target = this.findAttackTarget(member);
+        if (target) {
+          // 站桩输出时朝目标转过去，别背对着怪砍
+          if (!this.moving) {
+            const aim = Math.atan2(
+              target.mesh.position.x - member.mesh.position.x,
+              target.mesh.position.z - member.mesh.position.z,
+            );
+            let diff = aim - member.mesh.rotation.y;
+            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+            member.mesh.rotation.y += diff * Math.min(1, dt * 12);
+          }
+          this.tryAttack(member, target);
+        }
+      } else {
+        this.updateCompanion(member, dt);
       }
-
-      const target = this.findNearestEnemy(member.mesh.position, member.def.range);
-      if (target) this.tryAttack(member, target);
 
       // 技能冷却好后由 AI 自动施放（手动按钮/K 键仍然可用）
       if (member.skillCooldown <= 0) this.tryAutoSkill(member);
     }
+  }
+
+  /**
+   * AI 队友：先看附近有没有该打的敌人，够不着就自己走上去（否则一群人站在原地看敌人打自己）；
+   * 附近没敌人时才回到操控者身后的队形位。
+   */
+  private updateCompanion(member: PartyMember, dt: number): void {
+    const anchor = this.active?.mesh.position ?? member.mesh.position;
+    const target = member.chaseRest > 0 ? null : this.pickEngageTarget(member, anchor);
+    if (!target) {
+      this.followActive(member, anchor, dt);
+      return;
+    }
+
+    const enemyPos = target.mesh.position;
+    const reach = this.attackReach(member, target);
+    const gap = member.mesh.position.distanceTo(enemyPos) - reach;
+
+    if (gap <= 0.1) {
+      // 已经到位：站定、面向目标、开打
+      member.mesh.rotation.y = Math.atan2(
+        enemyPos.x - member.mesh.position.x,
+        enemyPos.z - member.mesh.position.z,
+      );
+      member.chaseStuck = 0;
+      this.tryAttack(member, target);
+      return;
+    }
+
+    // 目标身侧的落点：按队员序号用黄金角摊开，避免三个人挤在同一个点上互相埋没
+    const angle = this.standAngle(member);
+    const goalX = enemyPos.x + Math.cos(angle) * reach;
+    const goalZ = enemyPos.z + Math.sin(angle) * reach;
+    const dx = goalX - member.mesh.position.x;
+    const dz = goalZ - member.mesh.position.z;
+    const length = Math.hypot(dx, dz) || 1;
+    const step = Math.min(COMPANION_SPEED * dt, length);
+    const beforeX = member.mesh.position.x;
+    const beforeZ = member.mesh.position.z;
+    this.slideOnMap(member.mesh.position, (dx / length) * step, (dz / length) * step);
+    member.mesh.rotation.y = Math.atan2(dx, dz);
+    // 被树/石头卡住超过 0.7 秒就先放弃这只怪，回队形，别在原地撞墙
+    const travelled = Math.hypot(member.mesh.position.x - beforeX, member.mesh.position.z - beforeZ);
+    member.chaseStuck = travelled < step * 0.35 ? member.chaseStuck + dt : 0;
+    if (member.chaseStuck > 0.7) {
+      member.chaseStuck = 0;
+      member.chaseRest = 1.2;
+    }
+  }
+
+  /** 回队形：慢慢滑向操控者身后的位置。 */
+  private followActive(member: PartyMember, anchor: THREE.Vector3, dt: number): void {
+    member.chaseRest = Math.max(0, member.chaseRest - dt);
+    member.chaseStuck = 0;
+    this.tmp.copy(anchor).add(member.followOffset);
+    member.mesh.position.lerp(this.tmp, Math.min(1, dt * 4));
+  }
+
+  /**
+   * 队友该打谁：以操控者为圆心的索敌圈内挑最近的（远程队友圈更大）：
+   * 已经盯上小队的敌人（aggro）放宽一点，被追着打的时候不能还站着归队。
+   */
+  private pickEngageTarget(member: PartyMember, anchor: THREE.Vector3): Enemy | null {
+    const radius =
+      AI_ENGAGE_RADIUS + (member.def.range > 3 ? AI_ENGAGE_BONUS_RANGED : 0);
+    let best: Enemy | null = null;
+    let bestGap = AI_CHASE_RADIUS;
+    for (const enemy of this.enemies) {
+      if (!enemy.alive) continue;
+      const toAnchor = enemy.mesh.position.distanceTo(anchor);
+      if (toAnchor > (enemy.aggro ? radius + 4 : radius)) continue;
+      const gap =
+        enemy.mesh.position.distanceTo(member.mesh.position) - this.attackReach(member, enemy);
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = enemy;
+      }
+    }
+    return best;
+  }
+
+  /** 操控者身边最近的可攻击目标（射程内，按身体半径放宽）。 */
+  private findAttackTarget(member: PartyMember): Enemy | null {
+    let nearest: Enemy | null = null;
+    let bestGap = 0;
+    for (const enemy of this.enemies) {
+      if (!enemy.alive) continue;
+      const gap =
+        enemy.mesh.position.distanceTo(member.mesh.position) - this.attackReach(member, enemy);
+      if (gap <= 0 && gap < bestGap) {
+        bestGap = gap;
+        nearest = enemy;
+      }
+    }
+    return nearest;
+  }
+
+  /**
+   * 打到目标所需的中心距 = 角色射程 + 怪物占位半径。
+   * 不加大体型首领这一截，近战队友得把身体塞进首领模型里才算「够得着」。
+   */
+  private attackReach(member: PartyMember, enemy: Enemy): number {
+    return member.def.range + ENEMIES[enemy.type].scale * 0.5;
+  }
+
+  /** 围殴站位角度：黄金角按队员序号摊开。 */
+  private standAngle(member: PartyMember): number {
+    return Math.max(0, this.members.indexOf(member)) * 2.399963;
   }
 
   private updateEnemies(dt: number): void {
@@ -2555,7 +2698,7 @@ export class GraveTrials implements GameModule {
 
       // 浮空敌人轻微上下漂浮
       if (enemy.type === 'wisp') {
-        enemy.mesh.position.y = 0.18 + Math.sin(this.time * 3 + enemy.bobPhase) * 0.12;
+        enemy.mesh.position.y = 0.16 + Math.sin(this.time * 4.6 + enemy.bobPhase) * 0.11;
       }
 
       enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
@@ -2588,7 +2731,10 @@ export class GraveTrials implements GameModule {
         const aggroRadius = enemy.isBoss ? AGGRO_RADIUS_BOSS : AGGRO_RADIUS;
         if (target && distance < aggroRadius) {
           enemy.aggro = true;
+          // 发现玩家先炸一下：短冲刺 + 脚下扬尘，冲上来才有压迫感
+          enemy.chargeTimer = enemy.isBoss ? 0.35 : 0.8;
           this.addEffect(enemy.mesh.position, 0xff6a4a, 0.55);
+          this.spawnSparks(enemy.mesh.position, 0xd8c8a8, 4, 1.8);
         }
         continue;
       }
@@ -2607,17 +2753,20 @@ export class GraveTrials implements GameModule {
 
       const speedScale = enemy.slowTimer > 0 ? 0.5 : 1;
       enemy.attackTimer = Math.max(0, enemy.attackTimer - dt);
+      enemy.chargeTimer = Math.max(0, enemy.chargeTimer - dt);
       const def = ENEMIES[enemy.type];
+      // 小怪反应更快：蓄力窗口只有首领的六成，出手更急
+      const windupTime = enemy.isBoss ? WINDUP_TIME : WINDUP_TIME * 0.6;
 
-      // 进入攻击距离后，冷却最后 0.45 秒抬臂/涨杖，给玩家一个“要出手了”的预告
+      // 进入攻击距离后，冷却尾声抬臂/涨杖，给玩家一个“要出手了”的预告
       if (distance <= enemy.range + 0.5 && enemy.attackTimer > 0) {
-        enemy.windUp = enemy.attackTimer < WINDUP_TIME ? 1 - enemy.attackTimer / WINDUP_TIME : 0;
+        enemy.windUp = enemy.attackTimer < windupTime ? 1 - enemy.attackTimer / windupTime : 0;
       }
       // 预告开始时给一次地面/瞄准提示：首领画危险圈，远程怪拉瞄准线
       if (enemy.windUp > 0 && !enemy.telegraphShown) {
         enemy.telegraphShown = true;
         if (enemy.isBoss) {
-          this.spawnTelegraph(enemy.mesh.position, enemy.range + 0.6, WINDUP_TIME, 0xff5340);
+          this.spawnTelegraph(enemy.mesh.position, enemy.range + 0.6, windupTime, 0xff5340);
         } else if (def.ranged) {
           this.spawnAimLine(enemy.mesh.position, target.mesh.position, 0xc9a0ff);
         }
@@ -2625,9 +2774,12 @@ export class GraveTrials implements GameModule {
         enemy.telegraphShown = false;
       }
 
+      // 刚发现玩家的一次冲刺：小怪扑上来才有“追你”的气势
+      const burst = enemy.chargeTimer > 0 ? 1.45 : 1;
+
       if (def.ranged) {
         if (distance > enemy.range) {
-          this.moveEnemyToward(enemy, target.mesh.position, dt, speedScale);
+          this.moveEnemyToward(enemy, target.mesh.position, dt, speedScale * burst);
         } else if (distance < 3.5) {
           this.tmp.copy(enemy.mesh.position).sub(target.mesh.position).normalize();
           enemy.mesh.position.addScaledVector(this.tmp, enemy.speed * speedScale * dt * 0.8);
@@ -2635,9 +2787,12 @@ export class GraveTrials implements GameModule {
           this.spawnEnemyCast(enemy, 0xc37bff);
           this.spawnProjectile(enemy.mesh.position, target, enemy.atk, false, 0xc37bff, 1.35);
           enemy.attackTimer = enemy.cooldown;
+        } else {
+          // 射程内等冷却时左右游走，不站着当靶子
+          this.strafeAround(enemy, target.mesh.position, dt, speedScale, 0.45);
         }
       } else if (distance > enemy.range) {
-        this.moveEnemyToward(enemy, target.mesh.position, dt);
+        this.moveEnemyToward(enemy, target.mesh.position, dt, speedScale * burst);
       } else if (enemy.attackTimer <= 0) {
         this.damageMember(target, enemy.atk);
         enemy.attackTimer = enemy.cooldown;
@@ -2647,7 +2802,26 @@ export class GraveTrials implements GameModule {
           this.spawnBossSlam(target.mesh.position, ENEMIES[enemy.type].accent, enemy.type);
         } else {
           this.spawnEnemyStrike(target.mesh.position, ENEMIES[enemy.type].accent, enemy.type);
+          // 小怪出手时向前扑一小步：命中后还有余势，不像是站着挥空
+          const dx = target.mesh.position.x - enemy.mesh.position.x;
+          const dz = target.mesh.position.z - enemy.mesh.position.z;
+          const len = Math.hypot(dx, dz) || 1;
+          enemy.lungeX = dx / len;
+          enemy.lungeZ = dz / len;
+          enemy.lungeTimer = 0.16;
+          // 出手瞬间轻微一涨，读起来是“扑上去咬了一口”
+          enemy.hitFlash = Math.max(enemy.hitFlash, 0.12);
         }
+      } else {
+        // 冷却期间贴着目标侧移换位，别站桩
+        this.strafeAround(enemy, target.mesh.position, dt, speedScale, 0.62);
+      }
+
+      // 扑击余势：短、快，只走位移
+      if (enemy.lungeTimer > 0) {
+        enemy.lungeTimer = Math.max(0, enemy.lungeTimer - dt);
+        const step = 5.6 * dt;
+        this.slideOnMap(enemy.mesh.position, enemy.lungeX * step, enemy.lungeZ * step);
       }
 
       if (enemy.isBoss && !this.bossSummoned && enemy.hp <= enemy.maxHp * 0.5) {
@@ -3204,6 +3378,12 @@ export class GraveTrials implements GameModule {
       slamTimer: 0,
       windUp: 0,
       telegraphShown: false,
+      chargeTimer: 0,
+      lungeTimer: 0,
+      lungeX: 0,
+      lungeZ: 0,
+      circleTimer: 0,
+      circleDir: Math.random() < 0.5 ? -1 : 1,
       seen: false,
     };
     this.enemies.push(enemy);
@@ -3227,18 +3407,25 @@ export class GraveTrials implements GameModule {
     enemy.lastX = enemy.mesh.position.x;
     enemy.lastZ = enemy.mesh.position.z;
     const moving = speed > 0.25;
-    enemy.walkPhase += dt * (moving ? 8.5 : 2);
+    const small = !enemy.isBoss;
+    // 小怪步频更快；站着也在小幅抖动，不摆出“站桩”的样子
+    enemy.walkPhase += dt * (moving ? (small ? (enemy.type === 'wraith' ? 10.5 : 12.5) : 5.2) : (small ? 4.2 : 1.8));
     const { body, armL, armR, legL, legR, orbit, head, wingL, wingR, tail } = enemy.parts;
 
     if (legL && legR) {
-      const swing = moving ? Math.sin(enemy.walkPhase) * 0.55 : 0;
-      legL.rotation.x += (swing - legL.rotation.x) * Math.min(1, dt * 10);
-      legR.rotation.x += (-swing - legR.rotation.x) * Math.min(1, dt * 10);
+      // 摆腿幅度放大：小碎步跑起来才像在扑人
+      const swing = moving
+        ? Math.sin(enemy.walkPhase) * (small ? 0.9 : 0.5)
+        : Math.sin(enemy.walkPhase) * (small ? 0.16 : 0);
+      legL.rotation.x += (swing - legL.rotation.x) * Math.min(1, dt * 12);
+      legR.rotation.x += (-swing - legR.rotation.x) * Math.min(1, dt * 12);
     }
     if (armL && armR) {
-      const swing = moving ? Math.sin(enemy.walkPhase) * 0.4 : Math.sin(enemy.walkPhase) * 0.12;
-      armL.rotation.x += (swing - armL.rotation.x) * Math.min(1, dt * 8);
-      armR.rotation.x += (-swing - armR.rotation.x) * Math.min(1, dt * 8);
+      const swing = moving
+        ? Math.sin(enemy.walkPhase) * (small ? 0.62 : 0.4)
+        : Math.sin(enemy.walkPhase) * (small ? 0.24 : 0.12);
+      armL.rotation.x += (swing - armL.rotation.x) * Math.min(1, dt * 10);
+      armR.rotation.x += (-swing - armR.rotation.x) * Math.min(1, dt * 10);
     }
     // 出手预告：冷却尾声抬臂（远程举杖、近战举爪），出手瞬间落回，读起来像“起手—放出”
     if (enemy.windUp > 0) {
@@ -3262,11 +3449,16 @@ export class GraveTrials implements GameModule {
     }
     if (body) {
       // 待机呼吸：整体躯干轻微起伏；悬浮体（幽火/鬼影）摇摆
-      const breathe = 1 + Math.sin(enemy.walkPhase) * (moving ? 0.03 : 0.045);
+      const breathe = 1 + Math.sin(enemy.walkPhase) * (moving ? (small ? 0.05 : 0.03) : 0.04);
       body.scale.y = breathe;
       if (enemy.type === 'wisp' || enemy.type === 'wraith') {
-        body.rotation.z = Math.sin(enemy.walkPhase * 0.7) * 0.08;
+        // 游魂飘着走，左右摆得更明显；藤蔓偶是弹着走
+        const sway = enemy.type === 'wraith' ? 0.16 : 0.1;
+        body.rotation.z = Math.sin(enemy.walkPhase * 0.7) * (moving ? sway : sway * 0.5);
       }
+      // 跑起来上身微微前倾，像在往前扑；停下时缓回直立
+      const lean = moving && small ? Math.sin(enemy.walkPhase * 1.2) * 0.07 + 0.06 : 0;
+      body.rotation.x += (lean - body.rotation.x) * Math.min(1, dt * 8);
     }
     if (orbit) {
       orbit.rotation.y += dt * 1.6;
@@ -3274,7 +3466,9 @@ export class GraveTrials implements GameModule {
     }
     // 头：走路时轻微点头，蓄力时压低，让「要动手」更好读
     if (head) {
-      const nod = moving ? Math.sin(enemy.walkPhase * 2) * 0.05 : Math.sin(enemy.walkPhase * 0.8) * 0.03;
+      const nod = moving
+        ? Math.sin(enemy.walkPhase * 2) * (small ? 0.08 : 0.05)
+        : Math.sin(enemy.walkPhase * 0.8) * (small ? 0.05 : 0.03);
       head.rotation.x = nod - enemy.windUp * 0.12 + (enemy.slamTimer > 0 ? 0.18 : 0);
     }
     // 破翼：贴着身体缓慢开合，蓄力时张开一点
@@ -3314,6 +3508,32 @@ export class GraveTrials implements GameModule {
     this.tmp.normalize();
     this.slideOnMap(enemy.mesh.position, this.tmp.x * enemy.speed * speedScale * dt, this.tmp.z * enemy.speed * speedScale * dt);
     enemy.mesh.rotation.y = Math.atan2(this.tmp.x, this.tmp.z);
+  }
+
+  /**
+   * 绕着目标侧移：切向速度为主、径向小幅修正，保持在攻击距离附近。
+   * 近战在冷却里用它换位，远程在等冷却时用它游走——站着不动的怪最像靶子。
+   */
+  private strafeAround(enemy: Enemy, target: THREE.Vector3, dt: number, speedScale: number, rate: number): void {
+    enemy.circleTimer -= dt;
+    if (enemy.circleTimer <= 0) {
+      enemy.circleDir *= -1;
+      enemy.circleTimer = 0.8 + Math.random();
+    }
+    const ox = enemy.mesh.position.x - target.x;
+    const oz = enemy.mesh.position.z - target.z;
+    const distance = Math.hypot(ox, oz) || 1;
+    const nx = ox / distance;
+    const nz = oz / distance;
+    // 想停在 range*0.9 上：太远往回靠，太近往后退
+    const radial = Math.max(-1, Math.min(1, (enemy.range * 0.9 - distance) * 1.2));
+    const vx = -nz * enemy.circleDir + nx * radial;
+    const vz = nx * enemy.circleDir + nz * radial;
+    const length = Math.hypot(vx, vz) || 1;
+    const step = enemy.speed * speedScale * rate * dt;
+    this.slideOnMap(enemy.mesh.position, (vx / length) * step, (vz / length) * step);
+    // 侧移时仍然面朝目标，读起来是横着挪步而不是乱走
+    enemy.mesh.rotation.y = Math.atan2(-nx, -nz);
   }
 
   private findNearestEnemy(origin: THREE.Vector3, range: number): Enemy | null {
