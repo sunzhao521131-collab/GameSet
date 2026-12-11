@@ -2,7 +2,7 @@
  * 盘面绘制：全部画在一张 2D canvas 上，再交给 three.js 当纹理贴到全屏平面上。
  * 只在盘面变化（点掉一支、悬停、动画、横幅）时重绘，静止时零开销。
  */
-import { DIR_VECTORS, blockingCell, type Board, type Piece } from './board';
+import { DIR_VECTORS, type Board, type Piece } from './board';
 
 /** 箭头调色板：高饱和宝石色，深底上分得开 */
 const PALETTE = ['#7c8cff', '#22d3ee', '#34d399', '#fbbf24', '#fb7185', '#c084fc', '#f97316', '#38bdf8'];
@@ -63,6 +63,8 @@ export interface RenderState {
   readonly width: number;
   readonly height: number;
   readonly hoverId: number | null;
+  /** 0 → 1，悬停到「走不动」的箭头上时的抖动强度（代替原来的红圈） */
+  readonly hoverShake: number;
   readonly slides: readonly SlideView[];
   /** 0 → 1，点错时的抖动强度 */
   readonly shake: number;
@@ -135,10 +137,10 @@ export class BoardRenderer {
       c2d.translate((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
     }
 
-    if (state.hoverId !== null) this.drawGuide(state, state.hoverId);
     for (const piece of state.board.pieces) {
       const hovered = piece.id === state.hoverId;
-      this.drawPiece(state, piece, 0, 0, 1, hovered);
+      const wobble = hovered ? this.hoverWobble(state, piece) : { x: 0, y: 0 };
+      this.drawPiece(state, piece, wobble.x, wobble.y, 1, hovered);
     }
     for (const slide of state.slides) this.drawSlide(state, slide);
     if (shaking) c2d.restore();
@@ -209,25 +211,14 @@ export class BoardRenderer {
   }
 
   /**
-   * 悬停提示只剩「被挡」这一种：在挡路的格子上套个红圈。
-   * 能走的箭头不画任何引导线——要不要点、往哪边走，玩家自己看盘面判断。
+   * 悬停到「走不动」的箭头时的抖动：抖一下就停（`hoverShake` 由 1 衰减到 0），
+   * 垂直于箭头方向地摇，读起来是「这支卡住了、顶不动」，不用再在盘面上画红圈。
    */
-  private drawGuide(state: RenderState, hoverId: number): void {
-    const piece = state.board.pieces.find((item) => item.id === hoverId);
-    if (!piece) return;
-    const blocker = blockingCell(state.board, piece);
-    if (blocker < 0) return;
-    const { c2d } = this;
-    const { layout, board } = state;
-    const bx = layout.x + ((blocker % board.cols) + 0.5) * layout.cell;
-    const by = layout.y + (Math.floor(blocker / board.cols) + 0.5) * layout.cell;
-    c2d.save();
-    c2d.lineWidth = Math.max(2, layout.cell * 0.09);
-    c2d.strokeStyle = 'rgba(248, 113, 113, 0.85)';
-    c2d.beginPath();
-    c2d.arc(bx, by, layout.cell * 0.44, 0, Math.PI * 2);
-    c2d.stroke();
-    c2d.restore();
+  private hoverWobble(state: RenderState, piece: Piece): { x: number; y: number } {
+    if (state.hoverShake <= 0.001) return { x: 0, y: 0 };
+    const [dx, dy] = DIR_VECTORS[piece.dir];
+    const amount = Math.sin((1 - state.hoverShake) * Math.PI * 4) * state.layout.cell * 0.16 * state.hoverShake;
+    return { x: -dy * amount, y: dx * amount };
   }
 
   /** 每节身体所在的格子中心（CSS 像素），顺序和 `piece.cells` 一致，头部在最后 */

@@ -23,6 +23,8 @@ const SLIDE_TIME = 0.32;
 const CLEAR_TIME = 0.95;
 /** 点错抖动衰减时长（秒） */
 const SHAKE_TIME = 0.26;
+/** 悬停到走不动的箭头时抖一下的时长（秒） */
+const HOVER_SHAKE_TIME = 0.34;
 /** 连击上限，也是每支箭头的最高倍率 */
 const MAX_COMBO = 10;
 /** 最后这几秒开始每秒滴答一下，提醒时间要没了 */
@@ -74,6 +76,8 @@ export class ArrowOut implements GameModule {
   private shake = 0;
   private banner: { title: string; sub: string; alpha: number } | null = null;
   private hoverId: number | null = null;
+  /** 悬停到走不动的箭头时抖一下，1 → 0 衰减 */
+  private hoverShake = 0;
   private dirty = true;
   private lastShownLevel = -1;
   private lastShownTime = -1;
@@ -120,6 +124,7 @@ export class ArrowOut implements GameModule {
     this.slides = [];
     this.banner = null;
     this.hoverId = null;
+    this.hoverShake = 0;
     this.phase = 'play';
     // 「再来一局」从当前这一关重来：首次进入是第 1 关，失败后停在失败的那一关。
     // 分数每局归零（外壳也这么做），但关卡进度不倒退，避免辛苦打上去的关被清掉。
@@ -145,6 +150,7 @@ export class ArrowOut implements GameModule {
 
     this.updateSlides(dt);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt / SHAKE_TIME);
+    if (this.hoverShake > 0) this.hoverShake = Math.max(0, this.hoverShake - dt / HOVER_SHAKE_TIME);
     this.syncHud();
     if (this.needsRedraw()) this.paint();
   }
@@ -176,6 +182,7 @@ export class ArrowOut implements GameModule {
     this.lastShownTime = -1;
     this.lastShownHearts = -1;
     this.lastTickSecond = -1;
+    this.hoverShake = 0;
     this.syncHud();
     this.dirty = true;
     this.paint();
@@ -292,6 +299,8 @@ export class ArrowOut implements GameModule {
     const nextId = piece ? piece.id : null;
     if (nextId !== this.hoverId) {
       this.hoverId = nextId;
+      // 悬停到走不动的箭头：抖一下当作提示，盘面上不再画红圈
+      if (piece && !isRemovable(this.board, piece)) this.hoverShake = 1;
       this.dirty = true;
     }
   }
@@ -339,7 +348,14 @@ export class ArrowOut implements GameModule {
   }
 
   private needsRedraw(): boolean {
-    return this.dirty || this.slides.length > 0 || this.popups.length > 0 || this.shake > 0 || this.phase === 'clearing';
+    return (
+      this.dirty ||
+      this.slides.length > 0 ||
+      this.popups.length > 0 ||
+      this.shake > 0 ||
+      this.hoverShake > 0 ||
+      this.phase === 'clearing'
+    );
   }
 
   private paint(): void {
@@ -356,6 +372,7 @@ export class ArrowOut implements GameModule {
       width: size.width,
       height: size.height,
       hoverId: this.hoverId,
+      hoverShake: this.hoverShake,
       slides,
       shake: this.shake,
       banner: this.banner,
