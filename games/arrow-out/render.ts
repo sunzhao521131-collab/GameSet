@@ -336,39 +336,42 @@ export class BoardRenderer {
     if (glowTip) c2d.stroke();
   }
 
-  /** 滑出中的箭头：本体 + 三层残影，越拖越淡 */
+  /**
+   * 滑出中的箭头：沿着箭头自己的方向加速射出去，带一小截运动模糊。
+   * 用棋盘矩形裁剪，箭头滑到盘边就被切掉——看着是钻出画面，而不是飘在背景上。
+   */
   private drawSlide(state: RenderState, slide: SlideView): void {
+    const { c2d } = this;
     const { layout, board } = state;
     const [dx, dy] = DIR_VECTORS[slide.piece.dir];
-    const travel = layout.cell * slide.steps * easeOutCubic(slide.progress);
-    const mainAlpha = 1 - slide.progress * slide.progress;
-    for (let ghost = 3; ghost >= 1; ghost--) {
-      const lag = layout.cell * ghost * 0.55 * (1 - slide.progress * 0.4);
-      const alpha = mainAlpha * 0.14 * (4 - ghost);
-      if (alpha <= 0.01) continue;
-      this.drawPiece(
-        state,
-        slide.piece,
-        dx * (travel - lag),
-        dy * (travel - lag),
-        alpha,
-        false,
-      );
-    }
-    this.drawPiece(state, slide.piece, dx * travel, dy * travel, mainAlpha, false);
-    // 残留的淡淡轨迹点，暗示「这里刚清空」
-    const { c2d } = this;
-    const head = slide.piece.cells[slide.piece.cells.length - 1];
-    const hx = layout.x + ((head % board.cols) + 0.5) * layout.cell + dx * travel;
-    const hy = layout.y + (Math.floor(head / board.cols) + 0.5) * layout.cell + dy * travel;
+    const t = Math.min(1, Math.max(0, slide.progress));
+    // 点下去立刻就动，末段越来越快，读起来像「被抽出去射走」；
+    // 原来的 easeOut 是先快后慢、到边沿几乎停住，所以整块看着像在平移。
+    // 多走一格多：棋盘外还有 0.42 格的内边距，只走 steps 会在边沿留一小截尾巴再突然消失
+    const travel = layout.cell * (slide.steps + 1.3) * Math.pow(t, 1.45);
+
+    const pad = layout.cell * 0.42;
     c2d.save();
-    c2d.globalAlpha = 0.35 * (1 - slide.progress);
-    c2d.fillStyle = '#ffffff';
-    for (let i = 0; i < 3; i++) {
-      c2d.beginPath();
-      c2d.arc(hx - dx * layout.cell * (0.5 + i * 0.5), hy - dy * layout.cell * (0.5 + i * 0.5), Math.max(1, layout.cell * 0.04), 0, Math.PI * 2);
-      c2d.fill();
+    c2d.beginPath();
+    roundRect(
+      c2d,
+      layout.x - pad,
+      layout.y - pad,
+      board.cols * layout.cell + pad * 2,
+      board.rows * layout.cell + pad * 2,
+      Math.min(22, layout.cell * 0.7),
+    );
+    c2d.clip();
+
+    // 运动模糊：采样点间距不到细杆宽度，叠起来是一道连续拖影，而不是一串分身
+    const blur = layout.cell * (0.25 + 1.5 * t) * t;
+    const samples = 10;
+    const ghostAlpha = 0.085 * (1 - t * 0.8);
+    for (let index = samples - 1; index >= 1; index--) {
+      const back = (blur * index) / samples;
+      this.drawPiece(state, slide.piece, dx * (travel - back), dy * (travel - back), ghostAlpha, false);
     }
+    this.drawPiece(state, slide.piece, dx * travel, dy * travel, 1, false);
     c2d.restore();
   }
 
@@ -416,10 +419,5 @@ function roundRect(c2d: CanvasRenderingContext2D, x: number, y: number, w: numbe
   c2d.quadraticCurveTo(x, y + h, x, y + h - radius);
   c2d.lineTo(x, y + radius);
   c2d.quadraticCurveTo(x, y, x + radius, y);
-}
-
-function easeOutCubic(t: number): number {
-  const clamped = Math.min(1, Math.max(0, t));
-  return 1 - Math.pow(1 - clamped, 3);
 }
 

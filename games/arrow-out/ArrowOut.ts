@@ -18,7 +18,7 @@ import { Sfx } from './Sfx';
 /** 每关的爱心上限；点错一次扣一颗 */
 const MAX_HEARTS = 5;
 /** 滑出动画时长（秒） */
-const SLIDE_TIME = 0.26;
+const SLIDE_TIME = 0.24;
 /** 过关横幅停留时长（秒） */
 const CLEAR_TIME = 0.95;
 /** 点错抖动衰减时长（秒） */
