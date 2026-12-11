@@ -208,47 +208,25 @@ export class BoardRenderer {
     c2d.restore();
   }
 
-  /** 悬停提示：能走就画一条绿色虚线通到边界；被挡就在挡路的格子上画个红圈 */
+  /**
+   * 悬停提示只剩「被挡」这一种：在挡路的格子上套个红圈。
+   * 能走的箭头不画任何引导线——要不要点、往哪边走，玩家自己看盘面判断。
+   */
   private drawGuide(state: RenderState, hoverId: number): void {
     const piece = state.board.pieces.find((item) => item.id === hoverId);
     if (!piece) return;
+    const blocker = blockingCell(state.board, piece);
+    if (blocker < 0) return;
     const { c2d } = this;
     const { layout, board } = state;
-    const head = piece.cells[piece.cells.length - 1];
-    const [dx, dy] = DIR_VECTORS[piece.dir];
-    const hx = layout.x + ((head % board.cols) + 0.5) * layout.cell;
-    const hy = layout.y + (Math.floor(head / board.cols) + 0.5) * layout.cell;
-    const blocker = blockingCell(board, piece);
+    const bx = layout.x + ((blocker % board.cols) + 0.5) * layout.cell;
+    const by = layout.y + (Math.floor(blocker / board.cols) + 0.5) * layout.cell;
     c2d.save();
-
-    if (blocker < 0) {
-      let ex = hx;
-      let ey = hy;
-      while (true) {
-        const nx = ex + dx * layout.cell;
-        const ny = ey + dy * layout.cell;
-        const col = Math.round((nx - layout.x) / layout.cell);
-        const row = Math.round((ny - layout.y) / layout.cell);
-        if (col < 0 || col >= board.cols || row < 0 || row >= board.rows) break;
-        ex = nx;
-        ey = ny;
-      }
-      c2d.setLineDash([layout.cell * 0.16, layout.cell * 0.2]);
-      c2d.lineWidth = Math.max(1.5, layout.cell * 0.07);
-      c2d.strokeStyle = 'rgba(52, 211, 153, 0.55)';
-      c2d.beginPath();
-      c2d.moveTo(hx + dx * layout.cell * 0.5, hy + dy * layout.cell * 0.5);
-      c2d.lineTo(ex + dx * layout.cell * 0.9, ey + dy * layout.cell * 0.9);
-      c2d.stroke();
-    } else {
-      const bx = layout.x + ((blocker % board.cols) + 0.5) * layout.cell;
-      const by = layout.y + (Math.floor(blocker / board.cols) + 0.5) * layout.cell;
-      c2d.lineWidth = Math.max(2, layout.cell * 0.09);
-      c2d.strokeStyle = 'rgba(248, 113, 113, 0.85)';
-      c2d.beginPath();
-      c2d.arc(bx, by, layout.cell * 0.44, 0, Math.PI * 2);
-      c2d.stroke();
-    }
+    c2d.lineWidth = Math.max(2, layout.cell * 0.09);
+    c2d.strokeStyle = 'rgba(248, 113, 113, 0.85)';
+    c2d.beginPath();
+    c2d.arc(bx, by, layout.cell * 0.44, 0, Math.PI * 2);
+    c2d.stroke();
     c2d.restore();
   }
 
