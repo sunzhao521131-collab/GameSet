@@ -2,12 +2,17 @@
  * 棋盘数据与生成算法（纯逻辑，不碰 DOM）。
  *
  * 棋盘是一张 cols × rows 的格子网，每支「箭头」占据一串正交相连的格子：
- * 最后一个格子是头部，`dir` 是它要去的方向。整支箭头是刚性平移的，
- * 所以判定规则是：**这支箭头的每一个格子，沿 dir 到边界的那条直线都不能有别的箭头**。
- * 头在最前面，所以实际看的是「整支箭头的行进通道」。
+ * 最后一个格子是头部，`dir` 是它要去的方向。
+ *
+ * 判定规则只有一条：**头部正前方沿 `dir` 到边界的那条线（lane）上没有别的箭头**。
+ * 这是玩家唯一能读出来的信息——头朝哪、头前面通不通。
+ * 身体不用管：滑出时身体会沿自己原来的轨道被一节节拖出去（蛇形），
+ * 只会走到自己刚离开的格子，不会去撞旁边的箭头；所以「身体平移会撞」不该算阻挡。
+ * 之前按刚性平移判定，会出现「头部前方明明空着、却因为尾巴翘出去撞到旁边那支而判错」，
+ * 玩家看不出来，只觉得自己点对了却被扣心。
  *
  * 生成用「反向放置」保证有解：
- * 依次放置第 1、2、…、N 支，放第 i 支时棋盘上只有 1…i-1 支，而它自己的通道必须畅通。
+ * 依次放置第 1、2、…、N 支，放第 i 支时棋盘上只有 1…i-1 支，而它自己的 lane 必须畅通。
  * 于是移除顺序 N→1 恒成立：第 i 支被移除时，当初挡住它的那些（1…i-1）已经先走了。
  */
 
@@ -56,7 +61,7 @@ export function levelSpec(level: number): LevelSpec {
   const rows = Math.min(16, 11 + Math.floor(level / 3));
   // 生成器放不下这么多时会更早停手，这里只是上限
   const pieceCount = Math.max(14, Math.min(14 + level * 2, Math.floor((cols * rows) / 2.4)));
-  const maxLength = Math.min(6, 4 + Math.floor(level / 6));
+  const maxLength = Math.min(7, 5 + Math.floor(level / 7));
   const timeLimit = 0;
   return { cols, rows, pieceCount, maxLength, timeLimit };
 }
@@ -97,12 +102,18 @@ export function generateBoard(level: number): Board {
     const profile = peelProfile(board);
     if (!profile.solvable) continue;
     const opening = countRemovable(board);
-    const score = Math.min(opening, 6) * 10 + Math.min(profile.minRemovable, 4);
+    // 只看头部 lane 之后，可动数天然变多：20 支里开局能点 12 支就是送答案。
+    // 以「够活但不送」为目标挑盘：前几关给 5~8 条路，后面收到 3~6 条，
+    // 并且要求中途最少同时可动 ≥ 2（否则容易一步踩死自己）。
+    const low = wantEasy ? 6 : 4;
+    const high = wantEasy ? 9 : 8;
+    if (opening >= low && opening <= high && profile.minRemovable >= 2) return board;
+    // 兜底：可动数偏离目标越少越好，同样偏离时优先「中途不容易卡死」的盘
+    const score = -Math.abs(opening - (low + high) / 2) * 10 + Math.min(profile.minRemovable, 4);
     if (score > bestScore) {
       bestScore = score;
       best = board;
     }
-    if (wantEasy ? opening >= 4 && profile.minRemovable >= 2 : opening >= 3) return board;
   }
   return best ?? buildBoard(spec, seed);
 }
@@ -125,7 +136,7 @@ function buildBoard(spec: LevelSpec, seed: number): Board {
       const head = heads[Math.floor(random() * heads.length)];
       const cells = growBody(occupied, cols, rows, head, dir, spec.maxLength, random);
       if (cells.length < minLength) continue;
-      if (!tubeClear(occupied, cols, rows, cells, dir)) continue;
+      // 身体的格子全部落在头部后方（growBody 保证），所以放下去之后这条 lane 仍然是空的
       if (!best || cells.length > best.length) {
         best = cells;
         bestDir = dir;
@@ -166,21 +177,6 @@ function laneClear(occupied: Int16Array, cols: number, rows: number, x: number, 
   const [dx, dy] = DIR_VECTORS[dir];
   for (let cx = x + dx, cy = y + dy; cx >= 0 && cx < cols && cy >= 0 && cy < rows; cx += dx, cy += dy) {
     if (occupied[cy * cols + cx] >= 0) return false;
-  }
-  return true;
-}
-
-/** 整支箭头沿 dir 扫过去，通道里不能有别的箭头（放置前调用，own 还没写进 occupied） */
-function tubeClear(occupied: Int16Array, cols: number, rows: number, cells: number[], dir: Dir): boolean {
-  const [dx, dy] = DIR_VECTORS[dir];
-  for (const cell of cells) {
-    let x = (cell % cols) + dx;
-    let y = Math.floor(cell / cols) + dy;
-    while (x >= 0 && x < cols && y >= 0 && y < rows) {
-      if (occupied[y * cols + x] >= 0) return false;
-      x += dx;
-      y += dy;
-    }
   }
   return true;
 }
@@ -242,24 +238,19 @@ function growBody(
   return cells.reverse();
 }
 
-/** 挡住这支箭头的格子（没有则返回 -1）：整支箭头沿 dir 的通道里第一个别人的格子 */
+/** 挡住这支箭头的格子（没有则返回 -1）：只看头部正前方那条 lane 上第一个别人的格子 */
 export function blockingCell(board: Board, piece: Piece): number {
   const [dx, dy] = DIR_VECTORS[piece.dir];
-  let first = -1;
-  for (const cell of piece.cells) {
-    let x = (cell % board.cols) + dx;
-    let y = Math.floor(cell / board.cols) + dy;
-    while (x >= 0 && x < board.cols && y >= 0 && y < board.rows) {
-      const index = y * board.cols + x;
-      const owner = board.occupied[index];
-      if (owner >= 0 && board.pieces[owner] !== piece) {
-        if (first < 0 || index < first) first = index;
-      }
-      x += dx;
-      y += dy;
-    }
+  let x = (piece.cells[piece.cells.length - 1] % board.cols) + dx;
+  let y = Math.floor(piece.cells[piece.cells.length - 1] / board.cols) + dy;
+  while (x >= 0 && x < board.cols && y >= 0 && y < board.rows) {
+    const index = y * board.cols + x;
+    const owner = board.occupied[index];
+    if (owner >= 0 && board.pieces[owner] !== piece) return index;
+    x += dx;
+    y += dy;
   }
-  return first;
+  return -1;
 }
 
 /** 这支箭头现在能不能移出 */
