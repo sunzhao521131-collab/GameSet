@@ -28,6 +28,16 @@ const HEAD_GROW = 0.045;
  */
 const TAIL_STAGGER = 0.44;
 /**
+ * 滑出轨道在拐角处倒圆角的半径（格）。0 就是直角折线——身体沿轨道取样时，
+ * 相邻两点如果跨在拐角两侧，画出来就是一条斜穿拐角的直线，看着像被「切了个角」。
+ * 倒成圆弧之后蛇身过弯是连续的弧线；半径取 0.32 格，比杆宽略大、又不至于吃掉整段身位。
+ */
+const CORNER_RADIUS = 0.32;
+/** 每个拐角用几段折线近似圆弧（6 段时弦高误差 < 0.01 格，看不出来） */
+const CORNER_STEPS = 6;
+/** 蛇身沿轨道每隔多少格取一个绘制点；比一格细得多，拐弯处才是弧线而不是折线 */
+const BODY_SAMPLE = 0.2;
+/**
  * 位移曲线的指数。1 是匀速，越大末段越冲。
  * 1.2 的峰值速度只有平均速度的 1.2 倍（1.45 是 1.45 倍）：
  * 末段单帧位移小一截，箭头才不会一格一格「跳」出去。
@@ -433,6 +443,8 @@ export class BoardRenderer {
     const t = Math.min(1, Math.max(0, slide.progress));
 
     const pad = layout.cell * 0.42;
+    // 轨道只跟这一帧的进度有关，拖影采样共用同一份，别为每一层各建一次
+    const track = this.slideTrack(state, slide, t);
     c2d.save();
     c2d.beginPath();
     roundRect(
@@ -459,46 +471,70 @@ export class BoardRenderer {
       // 平方衰减：靠近本体的两三层托住形状，远端只剩一层薄雾，连成一条尾巴而不是一串分身
       const weight = 1 - index / (layers + 1);
       const alpha = 0.16 * Math.pow(weight, 1.5) * (1 - t * 0.35) * tailFade;
-      this.paintPiece(state, slide.piece, this.slidePoints(state, slide, sample), alpha, false, true);
+      // 拖影本来就是半透明的一层雾，取样比本体粗一倍就够，省下的路径点留给本体那支
+      this.paintPiece(state, slide.piece, this.slidePoints(state, slide, track, sample, BODY_SAMPLE * 2), alpha, false, true);
     }
-    this.paintPiece(state, slide.piece, this.slidePoints(state, slide, t), 1, false);
+    this.paintPiece(state, slide.piece, this.slidePoints(state, slide, track, t), 1, false);
     c2d.restore();
   }
 
   /**
-   * 某个进度下整支箭头各节的位置。
-   *
-   * 轨道 = 身体折线 + 头部之外沿箭头方向的直线延长；相邻格子的中心刚好隔一格，
-   * 于是「第 i 节走 s 距离」= 在轨道上取弧长 `i * 格宽 + s` 处的点。
-   * 头部最靠前，越往尾部走得越少（TAIL_STAGGER），到末尾再追平，
-   * 这样弯的箭头前半截先被拉直、后半截还留在原来的弯道上，看着就是蛇在往外滑。
+   * 滑出用的轨道：身体折线 + 头部之外沿箭头方向的直线延长，每个拐角倒成圆弧。
+   * 半径随进度渐显——刚点下的那一帧几乎还是静止时的尖角，不会「一出场形状就变软」。
    */
-  private slidePoints(state: RenderState, slide: SlideView, progress: number): { x: number; y: number }[] {
+  private slideTrack(state: RenderState, slide: SlideView, t: number): TrackPoint[] {
     const { layout } = state;
     const { piece } = slide;
     const cell = layout.cell;
     const [dx, dy] = DIR_VECTORS[piece.dir];
+    const nodes = this.piecePoints(state, piece);
+    const head = nodes[nodes.length - 1];
+    const extra = Math.ceil(slide.steps + 3);
+    for (let step = 1; step <= extra; step++) {
+      nodes.push({ x: head.x + dx * cell * step, y: head.y + dy * cell * step });
+    }
+    const radius = cell * CORNER_RADIUS * Math.min(1, t * 5);
+    return buildTrack(nodes, radius);
+  }
+
+  /**
+   * 某个进度下整支箭头的形状（沿轨道等弧长取的一串点）。
+   *
+   * 轨道从尾巴指向头部，身体上的点到尾端的弧长就是它「挂在轨道上的位置」：
+   * 头部最靠前（位移全给），越往尾部走得越少（TAIL_STAGGER），到末尾再追平，
+   * 所以弯折的部分是一段段被捋直的，而不是整块平移。
+   *
+   * 点是按 BODY_SAMPLE 细分取的、不是每格一个：一节一格的连线跨过拐角时会斜着切过去，
+   * 细分之后蛇身过弯是连续的弧线，头部方向也跟着弧线平滑转过去。
+   */
+  private slidePoints(
+    state: RenderState,
+    slide: SlideView,
+    track: TrackPoint[],
+    progress: number,
+    sample = BODY_SAMPLE,
+  ): { x: number; y: number }[] {
+    const cell = state.layout.cell;
+    const { piece } = slide;
     const t = Math.min(1, Math.max(0, progress));
     // 点下去立刻就动，末段略快，读起来像「被抽出去射走」；
     // 多走一格多：棋盘外还有 0.42 格的内边距，只走 steps 会在边沿留一小截尾巴再突然消失
     const travel = cell * (slide.steps + 1.3) * Math.pow(t, TRAVEL_POWER);
 
-    const base = this.piecePoints(state, piece);
-    const head = base[base.length - 1];
-    const track = base.slice();
-    const extra = Math.ceil(slide.steps + 3);
-    for (let step = 1; step <= extra; step++) {
-      track.push({ x: head.x + dx * cell * step, y: head.y + dy * cell * step });
-    }
+    const bodyCells = (piece.cells.length - 1) * cell;
+    if (bodyCells < 0.001) return [sampleTrack(track, travel)];
 
-    const last = base.length - 1;
-    return base.map((_, index) => {
+    const count = Math.max(2, Math.ceil(bodyCells / (cell * sample)) + 1);
+    const points: { x: number; y: number }[] = [];
+    for (let index = 0; index < count; index++) {
+      const at = (bodyCells * index) / (count - 1);
       // fromHead：0 是头、1 是尾。尾部滞后用 (1-t)^1.7 收敛：
       // 中段就把弯折捋顺得差不多，最后一段尾巴不会被突然甩出去（那样尾巴反而比头快，看着像弹一下）
-      const fromHead = last === 0 ? 0 : (last - index) / last;
+      const fromHead = 1 - at / bodyCells;
       const reach = 1 - TAIL_STAGGER * fromHead * Math.pow(1 - t, 1.7);
-      return sampleTrack(track, index * cell + travel * reach, cell);
-    });
+      points.push(sampleTrack(track, at + travel * reach));
+    }
+    return points;
   }
 
   private drawBanner(state: RenderState, banner: { title: string; sub: string; alpha: number }): void {
@@ -527,17 +563,74 @@ export class BoardRenderer {
   }
 }
 
+/** 轨道上的一个点，`s` 是从尾端起算的弧长 */
+type TrackPoint = { x: number; y: number; s: number };
+
 /**
- * 沿折线取弧长 `distance` 处的点。轨道上相邻节点的间距就是一格，
- * 所以下标可以直接由弧长除以格宽得到；超出末端就停在最后一个节点（那已经在盘外）。
+ * 把格心折线做成一条「拐角倒圆」的轨道，并带上累计弧长。
+ * 拐角用二次贝塞尔近似圆弧（控制点取拐点），直线段只留端点——
+ * 采样时在段内按弧长线性插值本来就是精确的，不必提前细分。
  */
-function sampleTrack(track: { x: number; y: number }[], distance: number, step: number): { x: number; y: number } {
-  const position = distance / step;
-  const index = Math.min(track.length - 2, Math.max(0, Math.floor(position)));
-  if (track.length === 1) return track[0];
-  const fraction = Math.min(1, Math.max(0, position - index));
+function buildTrack(nodes: { x: number; y: number }[], radius: number): TrackPoint[] {
+  const out: TrackPoint[] = [{ x: nodes[0].x, y: nodes[0].y, s: 0 }];
+  const push = (x: number, y: number): void => {
+    const prev = out[out.length - 1];
+    const step = Math.hypot(x - prev.x, y - prev.y);
+    if (step < 1e-4) return;
+    out.push({ x, y, s: prev.s + step });
+  };
+
+  for (let index = 1; index < nodes.length - 1; index++) {
+    const prev = nodes[index - 1];
+    const cur = nodes[index];
+    const next = nodes[index + 1];
+    const inLength = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    const outLength = Math.hypot(next.x - cur.x, next.y - cur.y);
+    if (inLength < 1e-4 || outLength < 1e-4) {
+      push(cur.x, cur.y);
+      continue;
+    }
+    const inX = (cur.x - prev.x) / inLength;
+    const inY = (cur.y - prev.y) / inLength;
+    const outX = (next.x - cur.x) / outLength;
+    const outY = (next.y - cur.y) / outLength;
+    // 直着过去就不用倒角
+    if (radius < 0.01 || inX * outX + inY * outY > 0.9995) {
+      push(cur.x, cur.y);
+      continue;
+    }
+    // 切点不能超过相邻线段的一半，否则紧挨着的两个拐角会互相吃掉
+    const cut = Math.min(radius, inLength * 0.45, outLength * 0.45);
+    const from = { x: cur.x - inX * cut, y: cur.y - inY * cut };
+    const to = { x: cur.x + outX * cut, y: cur.y + outY * cut };
+    push(from.x, from.y);
+    for (let step = 1; step <= CORNER_STEPS; step++) {
+      const u = step / CORNER_STEPS;
+      const w0 = (1 - u) * (1 - u);
+      const w1 = 2 * (1 - u) * u;
+      const w2 = u * u;
+      push(w0 * from.x + w1 * cur.x + w2 * to.x, w0 * from.y + w1 * cur.y + w2 * to.y);
+    }
+  }
+
+  if (nodes.length > 1) push(nodes[nodes.length - 1].x, nodes[nodes.length - 1].y);
+  return out;
+}
+
+/**
+ * 沿轨道取弧长 `distance` 处的点。轨道是几十个点的密集折线，
+ * 顺序扫一遍比二分更快也更简单；超出末端就停在最后一个点（那已经在盘外）。
+ */
+function sampleTrack(track: TrackPoint[], distance: number): { x: number; y: number } {
+  const last = track.length - 1;
+  if (last <= 0) return { x: track[0].x, y: track[0].y };
+  const target = Math.min(track[last].s, Math.max(0, distance));
+  let index = 0;
+  while (index < last && track[index + 1].s <= target) index++;
   const from = track[index];
-  const to = track[index + 1];
+  const to = track[Math.min(last, index + 1)];
+  const span = to.s - from.s;
+  const fraction = span > 1e-6 ? (target - from.s) / span : 0;
   return { x: from.x + (to.x - from.x) * fraction, y: from.y + (to.y - from.y) * fraction };
 }
 
