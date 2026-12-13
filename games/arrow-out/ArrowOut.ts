@@ -12,17 +12,17 @@ import {
   type Board,
   type Piece,
 } from './board';
-import { BoardRenderer, computeLayout, type Layout, type Popup, type SlideView } from './render';
+import { BoardRenderer, computeLayout, type Layout, type SlideView } from './render';
 import { Sfx } from './Sfx';
 
 /** 每关的爱心上限；点错一次扣一颗 */
 const MAX_HEARTS = 5;
 /**
- * 滑出动画时长（秒）。0.42 是「够快不误事」和「每帧位移小到看不出跳格」的折中：
- * 曲线指数降到 1.2 后峰值速度只有平均的 1.2 倍，60fps 下末段单帧约 0.3 格，
- * 再快就会一格一格地闪出去。
+ * 滑出动画时长（秒）。0.3 是「点下去就窜出去」和「每帧位移还看得出轨迹」的折中：
+ * 配合位移曲线 `t^0.9`（起步即接近全速、末段略收），60fps 下中段单帧约 0.35 格。
+ * 再短就开始一格一格地闪，反而不像滑出去。
  */
-const SLIDE_TIME = 0.42;
+const SLIDE_TIME = 0.3;
 /** 过关横幅停留时长（秒） */
 const CLEAR_TIME = 0.95;
 /** 点错抖动衰减时长（秒） */
@@ -68,7 +68,6 @@ export class ArrowOut implements GameModule {
   private board: Board = generateBoard(1);
   private layout: Layout = computeLayout(1, 1, 7, 9);
   private slides: Slide[] = [];
-  private popups: { x: number; y: number; text: string; life: number }[] = [];
   private phase: 'play' | 'clearing' | 'ending' = 'play';
 
   private level = 1;
@@ -182,7 +181,6 @@ export class ArrowOut implements GameModule {
     this.timeLeft = timeLimitFor(this.board);
     if (resetHearts) this.hearts = MAX_HEARTS;
     this.slides = [];
-    this.popups = [];
     this.banner = null;
     this.shake = 0;
     this.clearTimer = 0;
@@ -268,15 +266,6 @@ export class ArrowOut implements GameModule {
       return;
     }
 
-    // 加分数字从箭头头部飘起来
-    const head = piece.cells[piece.cells.length - 1];
-    const gain = 10 * Math.min(MAX_COMBO, this.combo + 1);
-    this.popups.push({
-      x: this.layout.x + ((head % this.board.cols) + 0.5) * this.layout.cell,
-      y: this.layout.y + (Math.floor(head / this.board.cols) + 0.5) * this.layout.cell,
-      text: this.combo >= 1 ? `+${gain} ×${Math.min(MAX_COMBO, this.combo + 1)}` : `+${gain}`,
-      life: 0,
-    });
     this.slides.push({ piece, progress: 0, steps: exitSteps(this.board, piece) });
     removePiece(this.board, piece);
     refreshBlocked(this.board);
@@ -323,11 +312,6 @@ export class ArrowOut implements GameModule {
   }
 
   private updateSlides(dt: number): void {
-    if (this.popups.length > 0) {
-      for (const popup of this.popups) popup.life += dt / 0.75;
-      this.popups = this.popups.filter((popup) => popup.life < 1);
-      this.dirty = true;
-    }
     if (this.slides.length === 0) return;
     const alive: Slide[] = [];
     for (const slide of this.slides) {
@@ -368,7 +352,6 @@ export class ArrowOut implements GameModule {
     return (
       this.dirty ||
       this.slides.length > 0 ||
-      this.popups.length > 0 ||
       this.shake > 0 ||
       this.hoverShake > 0 ||
       this.phase === 'clearing'
@@ -393,7 +376,6 @@ export class ArrowOut implements GameModule {
       slides,
       shake: this.shake,
       banner: this.banner,
-      popups: this.popups as Popup[],
       time: 0,
     });
     this.texture.needsUpdate = true;

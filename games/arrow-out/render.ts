@@ -29,11 +29,11 @@ const HEAD_GROW = 0.045;
  */
 const BODY_SAMPLE = 0.2;
 /**
- * 位移曲线的指数。1 是匀速，越大末段越冲。
- * 1.2 的峰值速度只有平均速度的 1.2 倍（1.45 是 1.45 倍）：
- * 末段单帧位移小一截，箭头才不会一格一格「跳」出去。
+ * 位移曲线的指数。1 是匀速，大于 1 末段冲、小于 1 起步快。
+ * 0.9 是「一按就窜」：第一帧就走掉约 8%，不存在前 100ms 慢悠悠的起步感，
+ * 末段只用一点点收速收尾（峰值速度约平均的 1.1 倍，单帧位移仍然连贯）。
  */
-const TRAVEL_POWER = 1.2;
+const TRAVEL_POWER = 0.9;
 /**
  * 拖影按「空间」采样而不是按进度采样：
  * 每层往回退多少格由当前速度决定，层数再按总长度摊开，
@@ -43,6 +43,13 @@ const TRAIL_GAP = 0.2;
 const TRAIL_SPAN = 0.28;
 const TRAIL_MIN = 4;
 const TRAIL_MAX = 10;
+/**
+ * 身体整支走到盘外之后，再多走几格才停在轨道末端（格）。
+ * 棋盘外面还有 0.42 格内边距，裁剪框就到那里为止：只要越过 0.42 格尾巴就看不见了，
+ * 留 0.9 格只是给圆头线帽一点余量，不必再多——多走的那段是「什么都没发生」的死时间，
+ * 会让人觉得动画慢半拍。
+ */
+const EXIT_OVER = 0.9;
 const FONT_STACK = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
 
 export interface Layout {
@@ -61,15 +68,6 @@ export interface SlideView {
   readonly steps: number;
 }
 
-/** 飘起来的加分数字 */
-export interface Popup {
-  readonly x: number;
-  readonly y: number;
-  readonly text: string;
-  /** 0 → 1 的生命进度 */
-  readonly life: number;
-}
-
 export interface RenderState {
   readonly board: Board;
   readonly layout: Layout;
@@ -82,7 +80,6 @@ export interface RenderState {
   /** 0 → 1，点错时的抖动强度 */
   readonly shake: number;
   readonly banner: { readonly title: string; readonly sub: string; readonly alpha: number } | null;
-  readonly popups: readonly Popup[];
   readonly time: number;
 }
 
@@ -169,7 +166,6 @@ export class BoardRenderer {
     for (const slide of state.slides) this.drawSlide(state, slide);
     if (shaking) c2d.restore();
 
-    for (const popup of state.popups) this.drawPopup(state, popup);
     if (state.banner) this.drawBanner(state, state.banner);
   }
 
@@ -198,19 +194,6 @@ export class BoardRenderer {
     this.still = layer;
     this.stillKey = key;
     return layer;
-  }
-
-  private drawPopup(state: RenderState, popup: Popup): void {
-    const { c2d } = this;
-    const size = Math.max(12, state.layout.cell * 0.42);
-    c2d.save();
-    c2d.globalAlpha = Math.max(0, 1 - popup.life);
-    c2d.textAlign = 'center';
-    c2d.textBaseline = 'middle';
-    c2d.font = `700 ${size}px ${FONT_STACK}`;
-    c2d.fillStyle = '#e8ecf8';
-    c2d.fillText(popup.text, popup.x, popup.y - popup.life * state.layout.cell * 1.1);
-    c2d.restore();
   }
 
   /**
@@ -449,9 +432,9 @@ export class BoardRenderer {
     c2d.clip();
 
     // 当前速度（每 1 进度走多少格，位移曲线求导）。t 很小时不让它贴近 0，否则下面除不动
-    const perProgress = (slide.steps + 1.3) * TRAVEL_POWER * Math.pow(Math.max(t, 0.06), TRAVEL_POWER - 1);
+    const perProgress = (slide.steps + EXIT_OVER) * TRAVEL_POWER * Math.pow(Math.max(t, 0.06), TRAVEL_POWER - 1);
     // 拖影盖住「刚过去的一小段时间」，总长随速度伸缩，但每层间距卡在 TRAIL_GAP 以内
-    const dragCells = Math.min(slide.steps + 1.3, perProgress * TRAIL_SPAN);
+    const dragCells = Math.min(slide.steps + EXIT_OVER, perProgress * TRAIL_SPAN);
     const layers = Math.max(TRAIL_MIN, Math.min(TRAIL_MAX, Math.round(dragCells / TRAIL_GAP)));
     // 本体出盘时（t → 1）拖影可能还有一截留在盘里，若跟着进度归零就会被「啪」地抹掉；
     // 末段单独淡出，尾巴是散掉的，不是被剪断的
@@ -506,9 +489,9 @@ export class BoardRenderer {
     const cell = state.layout.cell;
     const { piece } = slide;
     const t = Math.min(1, Math.max(0, progress));
-    // 点下去立刻就动，末段略快，读起来像「被抽出去射走」；
-    // 多走一格多：棋盘外还有 0.42 格的内边距，只走 steps 会在边沿留一小截尾巴再突然消失
-    const travel = cell * (slide.steps + 1.3) * Math.pow(t, TRAVEL_POWER);
+    // 点下去立刻就动（指数 0.9，起步即接近全速）；
+    // 整支走到盘外再多走 EXIT_OVER 格，越过 0.42 格内边距裁剪就收工，不让尾巴在边沿留一截
+    const travel = cell * (slide.steps + EXIT_OVER) * Math.pow(t, TRAVEL_POWER);
 
     const bodyCells = (piece.cells.length - 1) * cell;
     if (bodyCells < 0.001) return traceTrack(track, [travel]);
