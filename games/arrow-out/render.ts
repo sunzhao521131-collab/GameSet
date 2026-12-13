@@ -35,15 +35,6 @@ const BODY_SAMPLE = 0.2;
  */
 const TRAVEL_POWER = 0.9;
 /**
- * 拖影按「空间」采样而不是按进度采样：
- * 每层往回退多少格由当前速度决定，层数再按总长度摊开，
- * 保证任何速度下相邻两层都不超过 TRAIL_GAP 格——不会在快段散成几个分身，也不会在慢段糊成一坨。
- */
-const TRAIL_GAP = 0.2;
-const TRAIL_SPAN = 0.28;
-const TRAIL_MIN = 4;
-const TRAIL_MAX = 10;
-/**
  * 身体整支走到盘外之后，再多走几格才停在轨道末端（格）。
  * 棋盘外面还有 0.42 格内边距，裁剪框就到那里为止：只要越过 0.42 格尾巴就看不见了，
  * 留 0.9 格只是给圆头线帽一点余量，不必再多——多走的那段是「什么都没发生」的死时间，
@@ -301,7 +292,7 @@ export class BoardRenderer {
       point.x += offsetX;
       point.y += offsetY;
     }
-    this.paintPiece(state, piece, points, alpha, hovered, false, ctx);
+    this.paintPiece(state, piece, points, alpha, hovered, ctx);
   }
 
   /** 按已经算好位置的点把一支箭头画出来；点是逐节给的，所以每节可以各走各的 */
@@ -311,7 +302,6 @@ export class BoardRenderer {
     points: { x: number; y: number }[],
     alpha: number,
     hovered: boolean,
-    trail = false,
     ctx: CanvasRenderingContext2D = this.c2d,
   ): void {
     const c2d = ctx;
@@ -324,18 +314,6 @@ export class BoardRenderer {
     c2d.globalAlpha = alpha;
     c2d.lineJoin = 'round';
     c2d.lineCap = 'round';
-
-    // 拖影只画「一根略粗的杆 + 一个头」：它本来就半透明，
-    // 柔光和深色描边看不出来，却要多一倍以上的路径绘制——滑出时每帧十几次，正是掉帧的来源
-    if (trail) {
-      c2d.strokeStyle = color;
-      c2d.lineWidth = shaft * 1.4;
-      strokePath(c2d, points);
-      c2d.fillStyle = color;
-      this.drawHead(c2d, head, piece.dir, cell, 0, color, false);
-      c2d.restore();
-      return;
-    }
 
     // 外圈柔光：不真的用 shadowBlur，代价太高，叠一层半透明的粗线就够
     c2d.strokeStyle = color;
@@ -408,7 +386,7 @@ export class BoardRenderer {
    * 滑出中的箭头：把整支箭头当成一列挂在「自己身体这条轨道」上的车厢。
    * 每节都沿身体原来的折线往前挪，越过头部之后才直着冲出去，
    * 所以弯折的部分会像蛇身一样一段段被捋直、最后从尾巴甩出去，而不是整块平移。
-   * 拖影取的是几个更早时刻的位置，沿着走过的轨道连成一条收细的尾巴。
+   * 只画本体一支，不叠任何拖影/残像——滑出时每一帧都只有一个清晰的箭头。
    * 用棋盘矩形裁剪，滑到盘边就被切掉：看着是钻出画面，而不是飘在背景上。
    */
   private drawSlide(state: RenderState, slide: SlideView): void {
@@ -417,7 +395,6 @@ export class BoardRenderer {
     const t = Math.min(1, Math.max(0, slide.progress));
 
     const pad = layout.cell * 0.42;
-    // 轨道只跟这一帧的进度有关，拖影采样共用同一份，别为每一层各建一次
     const track = this.slideTrack(state, slide);
     c2d.save();
     c2d.beginPath();
@@ -431,23 +408,6 @@ export class BoardRenderer {
     );
     c2d.clip();
 
-    // 当前速度（每 1 进度走多少格，位移曲线求导）。t 很小时不让它贴近 0，否则下面除不动
-    const perProgress = (slide.steps + EXIT_OVER) * TRAVEL_POWER * Math.pow(Math.max(t, 0.06), TRAVEL_POWER - 1);
-    // 拖影盖住「刚过去的一小段时间」，总长随速度伸缩，但每层间距卡在 TRAIL_GAP 以内
-    const dragCells = Math.min(slide.steps + EXIT_OVER, perProgress * TRAIL_SPAN);
-    const layers = Math.max(TRAIL_MIN, Math.min(TRAIL_MAX, Math.round(dragCells / TRAIL_GAP)));
-    // 本体出盘时（t → 1）拖影可能还有一截留在盘里，若跟着进度归零就会被「啪」地抹掉；
-    // 末段单独淡出，尾巴是散掉的，不是被剪断的
-    const tailFade = 1 - Math.min(1, Math.max(0, (t - 0.7) / 0.3));
-    for (let index = layers; index >= 1; index--) {
-      const sample = t - (dragCells * index) / layers / perProgress;
-      if (sample <= 0.004) continue;
-      // 平方衰减：靠近本体的两三层托住形状，远端只剩一层薄雾，连成一条尾巴而不是一串分身
-      const weight = 1 - index / (layers + 1);
-      const alpha = 0.16 * Math.pow(weight, 1.5) * (1 - t * 0.35) * tailFade;
-      // 拖影本来就是半透明的一层雾，取样比本体粗一倍就够，省下的路径点留给本体那支
-      this.paintPiece(state, slide.piece, this.slidePoints(state, slide, track, sample, BODY_SAMPLE * 2), alpha, false, true);
-    }
     this.paintPiece(state, slide.piece, this.slidePoints(state, slide, track, t), 1, false);
     c2d.restore();
   }
@@ -484,7 +444,6 @@ export class BoardRenderer {
     slide: SlideView,
     track: TrackPoint[],
     progress: number,
-    sample = BODY_SAMPLE,
   ): { x: number; y: number }[] {
     const cell = state.layout.cell;
     const { piece } = slide;
@@ -496,7 +455,7 @@ export class BoardRenderer {
     const bodyCells = (piece.cells.length - 1) * cell;
     if (bodyCells < 0.001) return traceTrack(track, [travel]);
 
-    const count = Math.max(2, Math.ceil(bodyCells / (cell * sample)) + 1);
+    const count = Math.max(2, Math.ceil(bodyCells / (cell * BODY_SAMPLE)) + 1);
     const distances: number[] = [];
     for (let index = 0; index < count; index++) {
       const at = (bodyCells * index) / (count - 1);
