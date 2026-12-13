@@ -23,11 +23,6 @@ const HEAD_HALF = 0.3;
 /** 悬停高亮时三角形外扩的量（格） */
 const HEAD_GROW = 0.045;
 /**
- * 蛇行滑出：每往尾部走一个身位，就比它前面那节少走这么多比例的位移。
- * 0 就是整支刚性平移（看着像整块搬走），0.4 左右头先出去、尾巴被拖着甩出来。
- */
-const TAIL_STAGGER = 0.44;
-/**
  * 蛇身沿轨道每隔多少格取一个绘制点。轨道就是格心折线本身、拐角不倒圆，
  * 所以取样只决定弧线有多细：0.2 格时一个拐角两侧最多差 0.1 格，
  * 再靠「把拐点原样插进路径」保证身体一格都不偏。
@@ -497,8 +492,9 @@ export class BoardRenderer {
    * 某个进度下整支箭头的形状（沿轨道等弧长取的一串点）。
    *
    * 轨道从尾巴指向头部，身体上的点到尾端的弧长就是它「挂在轨道上的位置」：
-   * 头部最靠前（位移全给），越往尾部走得越少（TAIL_STAGGER），到末尾再追平，
-   * 所以弯折的部分是一段段被捋直的，而不是整块平移。
+   * 整支沿轨道平移同一个 `travel`，相邻两点之间的弧长始终是取样间距，
+   * 所以**身体长度一点都不会变**——弯折是固定的轨道带着身体走出来的（像列车过弯），
+   * 不是把身体拉长。早先给尾部加过滞后，结果是先滑的箭头被抻长了（离边越远拉得越明显）。
    */
   private slidePoints(
     state: RenderState,
@@ -521,11 +517,7 @@ export class BoardRenderer {
     const distances: number[] = [];
     for (let index = 0; index < count; index++) {
       const at = (bodyCells * index) / (count - 1);
-      // fromHead：0 是头、1 是尾。尾部滞后用 (1-t)^1.7 收敛：
-      // 中段就把弯折捋顺得差不多，最后一段尾巴不会被突然甩出去（那样尾巴反而比头快，看着像弹一下）
-      const fromHead = 1 - at / bodyCells;
-      const reach = 1 - TAIL_STAGGER * fromHead * Math.pow(1 - t, 1.7);
-      distances.push(at + travel * reach);
+      distances.push(at + travel);
     }
     return traceTrack(track, distances);
   }
@@ -579,6 +571,9 @@ function buildTrack(nodes: { x: number; y: number }[]): TrackPoint[] {
  * 不插顶点的话，跨在拐角两侧的相邻两点会被一条弦连起来，就是「斜切拐角」；
  * 插进去之后身体严丝合缝压在原轨迹上，拐弯不往内偏一点，
  * 视觉上的圆滑由描边的圆角接线（lineJoin / lineCap）负责。
+ *
+ * 只有**两个采样点之间**的顶点才算身体的一部分：第一个点之前的顶点是身体还没走到的地方，
+ * 一旦顺手画进去，尾巴后面就会多出一根伸回起点的长杆——看着就是滑出时箭头突然变长了。
  */
 function traceTrack(track: TrackPoint[], distances: number[]): { x: number; y: number }[] {
   const last = track.length - 1;
@@ -590,11 +585,11 @@ function traceTrack(track: TrackPoint[], distances: number[]): { x: number; y: n
     out.push({ x, y });
   };
   let index = 0;
-  for (const distance of distances) {
-    const target = Math.min(track[last].s, Math.max(0, distance));
+  for (let step = 0; step < distances.length; step++) {
+    const target = Math.min(track[last].s, Math.max(0, distances[step]));
     while (index < last && track[index + 1].s < target - 1e-4) {
       index++;
-      push(track[index].x, track[index].y);
+      if (step > 0) push(track[index].x, track[index].y);
     }
     const from = track[index];
     const to = track[Math.min(last, index + 1)];
