@@ -34,8 +34,6 @@ export interface Piece {
   readonly dir: Dir;
   /** 调色板下标 */
   readonly color: number;
-  /** 被点错标成「卡住」 */
-  blocked: boolean;
 }
 
 export interface Board {
@@ -150,7 +148,6 @@ function buildBoard(spec: LevelSpec, seed: number): Board {
       cells: best,
       dir: bestDir,
       color: pieces.length % 8,
-      blocked: false,
     };
     for (const cell of piece.cells) occupied[cell] = pieces.length;
     pieces.push(piece);
@@ -318,13 +315,6 @@ export function pieceAt(board: Board, x: number, y: number, tolerance: number): 
     }
   }
   return best;
-}
-
-/** 铺完一盘后清掉「卡住」标记：能动了就恢复本色 */
-export function refreshBlocked(board: Board): void {
-  for (const piece of board.pieces) {
-    if (piece.blocked && isRemovable(board, piece)) piece.blocked = false;
-  }
 }
 
 /** 贪心剥离的过程指标：是否可解、过程中最少同时有几支能动 */

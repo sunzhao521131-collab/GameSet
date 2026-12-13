@@ -7,7 +7,6 @@ import {
   isRemovable,
   pieceAt,
   timeLimitFor,
-  refreshBlocked,
   removePiece,
   type Board,
   type Piece,
@@ -69,6 +68,13 @@ export class ArrowOut implements GameModule {
   private board: Board = generateBoard(1);
   private layout: Layout = computeLayout(1, 1, 7, 9);
   private slides: Slide[] = [];
+  /**
+   * 本关点错过的箭头 id。只在这里按 id 记，不去改棋盘上的箭头：
+   * 标记跟着这一关走，点错几支就灰几支，直到过关/重开才一起清掉——
+   * 早先用的是箭头对象上的 `blocked`，成功移走一支后会顺手把「已经能动了」的灰清掉，
+   * 玩家连点几支错的，看起来就像「只有最后点的那个还灰着」。
+   */
+  private wrongIds = new Set<number>();
   private phase: 'play' | 'clearing' | 'ending' = 'play';
 
   private level = 1;
@@ -182,6 +188,7 @@ export class ArrowOut implements GameModule {
     this.timeLeft = timeLimitFor(this.board);
     if (resetHearts) this.hearts = MAX_HEARTS;
     this.slides = [];
+    this.wrongIds.clear();
     this.banner = null;
     this.shake = 0;
     this.clearTimer = 0;
@@ -247,10 +254,10 @@ export class ArrowOut implements GameModule {
     this.bumpCooldown = Math.max(this.bumpCooldown, 0.3);
 
     if (!isRemovable(this.board, piece)) {
-      // 同一支已经标过「卡住」的不再扣心，避免连点把心点光
-      const alreadyBlocked = piece.blocked;
-      piece.blocked = true;
-      if (!alreadyBlocked) {
+      // 同一支已经标过「点错」的不再扣心，避免连点把心点光；标记只加不减
+      const alreadyWrong = this.wrongIds.has(piece.id);
+      this.wrongIds.add(piece.id);
+      if (!alreadyWrong) {
         this.hearts = Math.max(0, this.hearts - 1);
         this.combo = 0;
         if (this.hearts <= 0) {
@@ -269,7 +276,6 @@ export class ArrowOut implements GameModule {
 
     this.slides.push({ piece, progress: 0, steps: exitSteps(this.board, piece) });
     removePiece(this.board, piece);
-    refreshBlocked(this.board);
     this.combo = Math.min(MAX_COMBO, this.combo + 1);
     this.score += 10 * this.combo;
     // 连击越高，滑出声越尖、越亮；样本本身三个 take 轮换，不会听着像复读
@@ -375,6 +381,7 @@ export class ArrowOut implements GameModule {
       hoverId: this.hoverId,
       hoverShake: this.hoverShake,
       slides,
+      wrongIds: this.wrongIds,
       shake: this.shake,
       banner: this.banner,
       time: 0,

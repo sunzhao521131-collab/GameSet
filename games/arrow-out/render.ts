@@ -6,8 +6,7 @@ import { DIR_VECTORS, type Board, type Piece } from './board';
 
 /** 箭头调色板：高饱和宝石色，深底上分得开 */
 const PALETTE = ['#7c8cff', '#22d3ee', '#34d399', '#fbbf24', '#fb7185', '#c084fc', '#f97316', '#38bdf8'];
-const BLOCKED_COLOR = '#5b6478';
-const BLOCKED_HALO = 'rgba(248, 113, 113, 0.45)';
+const WRONG_COLOR = '#5b6478';
 const BOARD_FILL = '#161f3a';
 const BOARD_EDGE = 'rgba(255, 255, 255, 0.07)';
 const PAGE_TOP = '#0b1020';
@@ -68,6 +67,8 @@ export interface RenderState {
   /** 0 → 1，悬停到「走不动」的箭头上时的抖动强度（代替原来的红圈） */
   readonly hoverShake: number;
   readonly slides: readonly SlideView[];
+  /** 本关点错过的箭头 id：这些箭头画成灰色，一直留到过关/重开 */
+  readonly wrongIds: ReadonlySet<number>;
   /** 0 → 1，点错时的抖动强度 */
   readonly shake: number;
   readonly banner: { readonly title: string; readonly sub: string; readonly alpha: number } | null;
@@ -170,7 +171,7 @@ export class BoardRenderer {
     const { board, layout } = state;
     let key = `${layout.cell},${layout.x},${layout.y},${board.cols},${board.pieces.length}`;
     for (const piece of board.pieces) {
-      key += `|${piece.id},${piece.cells.length},${piece.dir},${piece.blocked ? 1 : 0},${piece.color}`;
+      key += `|${piece.id},${piece.cells.length},${piece.dir},${state.wrongIds.has(piece.id) ? 1 : 0},${piece.color}`;
     }
     if (this.still && this.stillKey === key) return this.still;
 
@@ -306,7 +307,8 @@ export class BoardRenderer {
   ): void {
     const c2d = ctx;
     const cell = state.layout.cell;
-    const color = piece.blocked ? BLOCKED_COLOR : PALETTE[piece.color % PALETTE.length];
+    const wrong = state.wrongIds.has(piece.id);
+    const color = wrong ? WRONG_COLOR : PALETTE[piece.color % PALETTE.length];
     const shaft = cell * SHAFT_RATIO;
     const head = points[points.length - 1];
 
@@ -329,12 +331,8 @@ export class BoardRenderer {
       c2d.lineWidth = Math.max(1.5, cell * 0.05);
       this.drawHead(c2d, head, piece.dir, cell, HEAD_GROW, null, true);
     }
-    if (piece.blocked) {
-      c2d.strokeStyle = BLOCKED_HALO;
-      c2d.lineWidth = shaft * 2.2;
-      strokePath(c2d, points);
-    }
-
+    // 点错的箭头只换成灰色，不再套暗红色光晕：灰本身已经够说明「这支走不动」，
+    // 外圈红光在叠着好几支的时候会糊成一片，反而看不清箭头本身的形状
     // 深色描边：叠在一起的两支箭头之间留一道沟，边界才看得清
     c2d.strokeStyle = OUTLINE;
     c2d.lineWidth = shaft + cell * 0.05;
