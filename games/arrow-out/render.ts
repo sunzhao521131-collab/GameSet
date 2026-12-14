@@ -68,7 +68,8 @@ export interface RenderState {
   readonly hoverShake: number;
   readonly slides: readonly SlideView[];
   /** 本关点错过的箭头 id：这些箭头画成灰色，一直留到过关/重开 */
-  readonly wrongIds: ReadonlySet<number>;
+  /** 最近一次点错的那支箭头的 id；只留一支，别的都是本色 */
+  readonly wrongId: number | null;
   /** 0 → 1，点错时的抖动强度 */
   readonly shake: number;
   readonly banner: { readonly title: string; readonly sub: string; readonly alpha: number } | null;
@@ -171,7 +172,7 @@ export class BoardRenderer {
     const { board, layout } = state;
     let key = `${layout.cell},${layout.x},${layout.y},${board.cols},${board.pieces.length}`;
     for (const piece of board.pieces) {
-      key += `|${piece.id},${piece.cells.length},${piece.dir},${state.wrongIds.has(piece.id) ? 1 : 0},${piece.color}`;
+      key += `|${piece.id},${piece.cells.length},${piece.dir},${state.wrongId === piece.id ? 1 : 0},${piece.color}`;
     }
     if (this.still && this.stillKey === key) return this.still;
 
@@ -307,7 +308,7 @@ export class BoardRenderer {
   ): void {
     const c2d = ctx;
     const cell = state.layout.cell;
-    const wrong = state.wrongIds.has(piece.id);
+    const wrong = state.wrongId === piece.id;
     const color = wrong ? WRONG_COLOR : PALETTE[piece.color % PALETTE.length];
     const shaft = cell * SHAFT_RATIO;
     const head = points[points.length - 1];

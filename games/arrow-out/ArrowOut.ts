@@ -74,7 +74,8 @@ export class ArrowOut implements GameModule {
    * 早先用的是箭头对象上的 `blocked`，成功移走一支后会顺手把「已经能动了」的灰清掉，
    * 玩家连点几支错的，看起来就像「只有最后点的那个还灰着」。
    */
-  private wrongIds = new Set<number>();
+  /** 最近一次点错的那支箭头（只留一支：再点错别的，前一支立刻恢复本色） */
+  private wrongId: number | null = null;
   private phase: 'play' | 'clearing' | 'ending' = 'play';
 
   private level = 1;
@@ -188,7 +189,7 @@ export class ArrowOut implements GameModule {
     this.timeLeft = timeLimitFor(this.board);
     if (resetHearts) this.hearts = MAX_HEARTS;
     this.slides = [];
-    this.wrongIds.clear();
+    this.wrongId = null;
     this.banner = null;
     this.shake = 0;
     this.clearTimer = 0;
@@ -254,9 +255,9 @@ export class ArrowOut implements GameModule {
     this.bumpCooldown = Math.max(this.bumpCooldown, 0.3);
 
     if (!isRemovable(this.board, piece)) {
-      // 同一支已经标过「点错」的不再扣心，避免连点把心点光；标记只加不减
-      const alreadyWrong = this.wrongIds.has(piece.id);
-      this.wrongIds.add(piece.id);
+      // 同一支连着点两次不重复扣心；换一支点错就把标记挪过去，上一支恢复本色
+      const alreadyWrong = this.wrongId === piece.id;
+      this.wrongId = piece.id;
       if (!alreadyWrong) {
         this.hearts = Math.max(0, this.hearts - 1);
         this.combo = 0;
@@ -381,7 +382,7 @@ export class ArrowOut implements GameModule {
       hoverId: this.hoverId,
       hoverShake: this.hoverShake,
       slides,
-      wrongIds: this.wrongIds,
+      wrongId: this.wrongId,
       shake: this.shake,
       banner: this.banner,
       time: 0,
