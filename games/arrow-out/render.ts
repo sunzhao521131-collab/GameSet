@@ -299,8 +299,7 @@ export class BoardRenderer {
 
   /**
    * 按已经算好位置的点把一支箭头画出来；点是逐节给的，所以每节可以各走各的。
-   * `glow` 是本体外面那层同色柔光：静止的箭头需要它把边缘和点阵背景拉开，
-   * 滑出时不要——它跟着箭头一起动，看上去就是一圈发亮的光圈套着箭头在跑。
+   * 箭头就是「深色描边 + 纯色本体」两层，没有外发光——原版那种干净的实心箭头。
    */
   private paintPiece(
     state: RenderState,
@@ -309,7 +308,6 @@ export class BoardRenderer {
     alpha: number,
     hovered: boolean,
     ctx: CanvasRenderingContext2D = this.c2d,
-    glow = true,
   ): void {
     const c2d = ctx;
     const cell = state.layout.cell;
@@ -322,15 +320,6 @@ export class BoardRenderer {
     c2d.globalAlpha = alpha;
     c2d.lineJoin = 'round';
     c2d.lineCap = 'round';
-
-    if (glow) {
-      // 外圈柔光：不真的用 shadowBlur，代价太高，叠一层半透明的粗线就够
-      c2d.strokeStyle = color;
-      c2d.globalAlpha = alpha * 0.16;
-      c2d.lineWidth = shaft * 2.1;
-      strokePath(c2d, points);
-      c2d.globalAlpha = alpha;
-    }
 
     if (hovered) {
       c2d.strokeStyle = 'rgba(255, 255, 255, 0.22)';
@@ -414,8 +403,7 @@ export class BoardRenderer {
     );
     c2d.clip();
 
-    // 最后一个 false 是不画柔光：滑出的箭头只留深色描边 + 本体，干净一根，不带光圈
-    this.paintPiece(state, slide.piece, this.slidePoints(state, slide, track, t), 1, false, c2d, false);
+    this.paintPiece(state, slide.piece, this.slidePoints(state, slide, track, t), 1, false, c2d);
     c2d.restore();
   }
 
