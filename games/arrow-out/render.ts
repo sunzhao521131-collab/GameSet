@@ -26,18 +26,12 @@ const HEAD_HALF = 0.3;
  */
 const BODY_SAMPLE = 0.2;
 /**
- * 位移曲线的指数。1 是匀速，大于 1 末段冲、小于 1 起步快。
- * 0.9 是「一按就窜」：第一帧就走掉约 8%，不存在前 100ms 慢悠悠的起步感，
- * 末段只用一点点收速收尾（峰值速度约平均的 1.1 倍，单帧位移仍然连贯）。
- */
-const TRAVEL_POWER = 0.9;
-/**
- * 身体整支走到盘外之后，再多走几格才停在轨道末端（格）。
+ * 身体整支走到盘外之后，再多走几格才算走完（格）。这个量同时决定动画时长：
+ * 时长 = (steps + EXIT_OVER) × 每格用时，所以「每格用时」是唯一的速度参数。
  * 棋盘外面还有 0.42 格内边距，裁剪框就到那里为止：只要越过 0.42 格尾巴就看不见了，
- * 留 0.9 格只是给圆头线帽一点余量，不必再多——多走的那段是「什么都没发生」的死时间，
- * 会让人觉得动画慢半拍。
+ * 留 0.9 格只是给圆头线帽一点余量——再多走的那段是「什么都没发生」的死时间。
  */
-const EXIT_OVER = 0.9;
+export const EXIT_OVER = 0.9;
 const FONT_STACK = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
 
 export interface Layout {
@@ -396,9 +390,10 @@ export class BoardRenderer {
     const cell = state.layout.cell;
     const { piece } = slide;
     const t = Math.min(1, Math.max(0, progress));
-    // 点下去立刻就动（指数 0.9，起步即接近全速）；
-    // 整支走到盘外再多走 EXIT_OVER 格，越过 0.42 格内边距裁剪就收工，不让尾巴在边沿留一截
-    const travel = cell * (slide.steps + EXIT_OVER) * Math.pow(t, TRAVEL_POWER);
+    // 匀速：位移和进度成正比（原版就是这么走的——固定每格用时、没有缓入缓出）。
+    // 整支走到盘外再多走 EXIT_OVER 格，越过 0.42 格内边距裁剪就收工，不让尾巴在边沿留一截。
+    // 时长在 ArrowOut 那边按「格数 × 每格用时」算，所以不论箭头多长，屏幕上的速度都一样。
+    const travel = cell * (slide.steps + EXIT_OVER) * t;
 
     const bodyCells = (piece.cells.length - 1) * cell;
     if (bodyCells < 0.001) return traceTrack(track, [travel]);

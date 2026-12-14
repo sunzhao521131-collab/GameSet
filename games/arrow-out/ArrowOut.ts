@@ -11,18 +11,21 @@ import {
   type Board,
   type Piece,
 } from './board';
-import { BoardRenderer, computeLayout, type Layout, type SlideView } from './render';
+import { BoardRenderer, EXIT_OVER, computeLayout, type Layout, type SlideView } from './render';
 import { Sfx } from './Sfx';
 
 /** 每关的爱心上限；点错一次扣一颗 */
 const MAX_HEARTS = 5;
 /**
- * 滑出动画时长（秒）。0.25 是按手感调的「够快」值：
- * 配合位移曲线 `t^0.9`（起步即接近全速、末段略收），60fps 下中段单帧约 0.45~0.55 格，
- * 长箭头（7 格 + 3 格出盘）在屏幕上是「唰」一下，刚好还能看出是沿轨迹走的。
- * 再短就开始一格一格地闪，反而不像滑出去。
+ * 滑出速度：走完一格要多少秒。**每支箭头共用这个速度**，时长按自己的格数算
+ * （`(steps + EXIT_OVER) × SLIDE_CELL_TIME`）——所以短箭头 130 ms 就走完、
+ * 长箭头 230 ms，屏幕上的速度始终一致，不会「短的拖、长的窜」。
+ *
+ * 原版（Amaze Go）是固定 8 ms 一个 tick、3 tick 走一格 = 每格 24 ms、严格匀速；
+ * 这里取 26 ms，比原版略缓一档（我们的格子更大：手机 32 px、桌面 49 px，原版约 27 px，
+ * 60 fps 下单帧 0.64 格＝桌面约 31 px），速度观感基本对齐。
  */
-const SLIDE_TIME = 0.25;
+const SLIDE_CELL_TIME = 0.026;
 /** 过关横幅停留时长（秒） */
 const CLEAR_TIME = 0.95;
 /** 点错抖动衰减时长（秒） */
@@ -36,6 +39,8 @@ interface Slide {
   piece: Piece;
   progress: number;
   steps: number;
+  /** 这支自己要走多久（秒）：格数越多越长，速度恒定 */
+  duration: number;
 }
 
 /**
@@ -269,7 +274,9 @@ export class ArrowOut implements GameModule {
       return;
     }
 
-    this.slides.push({ piece, progress: 0, steps: exitSteps(this.board, piece) });
+    const steps = exitSteps(this.board, piece);
+    // 时长按时长算，不按固定 250 ms：所有箭头同一个速度，长短只影响走多久
+    this.slides.push({ piece, progress: 0, steps, duration: (steps + EXIT_OVER) * SLIDE_CELL_TIME });
     removePiece(this.board, piece);
     this.combo = Math.min(MAX_COMBO, this.combo + 1);
     this.score += 10 * this.combo;
@@ -314,7 +321,7 @@ export class ArrowOut implements GameModule {
     if (this.slides.length === 0) return;
     const alive: Slide[] = [];
     for (const slide of this.slides) {
-      slide.progress += dt / SLIDE_TIME;
+      slide.progress += dt / slide.duration;
       if (slide.progress < 1) alive.push(slide);
     }
     this.slides = alive;
