@@ -72,7 +72,11 @@ export function computeLayout(
   rows: number,
 ): Layout {
   const landscape = width > height;
-  const topInset = height < 520 ? 76 : 116;
+  /**
+   * 顶部留给 HUD 的高度。矮屏（横屏手机）是 84：正中那块大号计时牌
+   * 底边落在 73 左右，棋盘从 97 起，中间留得住一条缝；再小就贴着盘面了。
+   */
+  const topInset = height < 520 ? 84 : 116;
   const bottomInset = landscape ? 16 : 42;
   const sideInset = 14;
   const usableWidth = Math.max(80, width - sideInset * 2);

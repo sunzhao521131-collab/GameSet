@@ -67,7 +67,12 @@ export class ArrowOut implements GameModule {
   private readonly sfx = new Sfx();
 
   private readonly levelStat = createStat('关卡');
-  private readonly timeStat = createStat('时间');
+  /**
+   * 剩余时间：HUD 正中那块大号计时牌（比两侧的关卡、爱心大一档，一眼就能扫到）。
+   * 不用 `createStat`，因为它自带小标签 + 28px 数字，撑不出「盘面上方的计时牌」。
+   */
+  private readonly timerRoot = document.createElement('div');
+  private readonly timerValue = document.createElement('span');
   private readonly heartsRoot = document.createElement('div');
   private readonly heartNodes: HTMLElement[] = [];
 
@@ -123,7 +128,16 @@ export class ArrowOut implements GameModule {
       this.heartsRoot.append(heart);
       this.heartNodes.push(heart);
     }
-    ctx.hud.append(this.levelStat.root, this.heartsRoot, this.timeStat.root);
+
+    // 大号计时牌：只放数字，标签靠位置和字号自己说明；role=timer 让读屏知道这是倒计时
+    this.timerRoot.className = 'ao-timer';
+    this.timerRoot.setAttribute('role', 'timer');
+    this.timerRoot.setAttribute('aria-label', '剩余时间');
+    this.timerValue.className = 'ao-timer-value';
+    this.timerValue.textContent = '0:00';
+    this.timerRoot.append(this.timerValue);
+
+    ctx.hud.append(this.levelStat.root, this.timerRoot, this.heartsRoot);
 
     this.applyLevel(1, true);
     ctx.canvas.addEventListener('pointerdown', this.onPointerDown);
@@ -179,7 +193,7 @@ export class ArrowOut implements GameModule {
     this.geometry.dispose();
     this.sfx.dispose();
     this.levelStat.root.remove();
-    this.timeStat.root.remove();
+    this.timerRoot.remove();
     this.heartsRoot.remove();
   }
 
@@ -305,6 +319,18 @@ export class ArrowOut implements GameModule {
   }
 
   /**
+   * 最后 10 秒每秒弹一下：数字从 1.28 倍缩回原大小。
+   * 只用 transform（不触发重排），和那一记滴答声同步，余光也能感知到时间在掉。
+   */
+  private pulseTimer(): void {
+    if (typeof this.timerValue.animate !== 'function') return;
+    this.timerValue.animate([{ transform: 'scale(1.28)' }, { transform: 'scale(1)' }], {
+      duration: 280,
+      easing: 'cubic-bezier(0.22, 0.7, 0.3, 1)',
+    });
+  }
+
+  /**
    * 悬停只做一件事：移到一支走不动的箭头上时给一记闷响（有冷却）。
    * 盘面不改一个像素——不加白色描边、不抖，箭头就老老实实待在自己那几格里。
    */
@@ -401,8 +427,13 @@ export class ArrowOut implements GameModule {
       this.lastShownTime = seconds;
       const minutes = Math.floor(seconds / 60);
       const rest = seconds % 60;
-      this.timeStat.set(`${minutes}:${String(rest).padStart(2, '0')}`);
-      this.timeStat.root.classList.toggle('is-low', seconds <= 15);
+      this.timerValue.textContent = `${minutes}:${String(rest).padStart(2, '0')}`;
+      // 15 秒起转红（提醒），10 秒起进「危急」：更亮的红 + 每秒弹一下，配合滴答声
+      const low = seconds <= 15;
+      const critical = seconds <= TICK_FROM;
+      this.timerRoot.classList.toggle('is-low', low && !critical);
+      this.timerRoot.classList.toggle('is-critical', critical);
+      if (critical) this.pulseTimer();
     }
     if (this.hearts !== this.lastShownHearts) {
       this.lastShownHearts = this.hearts;

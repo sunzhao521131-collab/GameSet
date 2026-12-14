@@ -37,9 +37,49 @@
   transform: scale(0.9);
 }
 
-/* 最后 15 秒把时间标红 */
-#app .gs-stat.is-low span {
+/*
+ * 大号倒计时牌：HUD 正中、盘面上方，比两旁的关卡 / 爱心大一档。
+ * 绝对定位是为了不挤两侧：窄屏上三项按 20px 排会互相顶，计时牌脱离流后
+ * 关卡贴左、爱心贴右，它自己永远在正中。
+ */
+.ao-timer {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 18px 3px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  background: rgba(9, 14, 30, 0.5);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
+  color: var(--gs-fg, #e8ecf7);
+  font-size: 44px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: 0.005em;
+  line-height: 1.08;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(6px);
+  transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.ao-timer-value {
+  display: inline-block;
+  will-change: transform;
+}
+
+/* 15 秒起转红：只是提醒，还不弹 */
+.ao-timer.is-low {
   color: #fb7185;
+  border-color: rgba(251, 113, 133, 0.3);
+}
+
+/* 10 秒起进危急：更亮的红 + 深色底，每秒由 pulseTimer() 弹一下 */
+.ao-timer.is-critical {
+  border-color: rgba(251, 113, 133, 0.55);
+  background: rgba(58, 10, 24, 0.55);
+  color: #fecdd3;
+  box-shadow: 0 8px 24px rgba(248, 113, 113, 0.22);
 }
 
 @media (max-width: 560px) {
@@ -49,6 +89,11 @@
 
   #app .gs-stat small {
     font-size: 11px;
+  }
+
+  .ao-timer {
+    padding: 1px 13px 2px;
+    font-size: 33px;
   }
 
   .ao-hearts {
@@ -64,6 +109,14 @@
 
   #app .gs-stat {
     font-size: 18px;
+  }
+
+  /* 横屏矮屏只剩 37px 高：字号压到 23px、去掉圆角底，别压到盘面第一行 */
+  .ao-timer {
+    top: -3px;
+    padding: 0 10px 1px;
+    border-radius: 12px;
+    font-size: 23px;
   }
 
   .ao-hearts {
