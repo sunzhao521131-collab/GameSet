@@ -56,8 +56,7 @@ export interface RenderState {
   readonly width: number;
   readonly height: number;
   readonly slides: readonly SlideView[];
-  /** 本关点错过的箭头 id：这些箭头画成灰色，一直留到过关/重开 */
-  /** 最近一次点错的那支箭头的 id；只留一支，别的都是本色 */
+  /** 最近一次点错的那支箭头的 id（只留一支灰箭头；下一次点到别的箭头就恢复本色） */
   readonly wrongId: number | null;
   /** 0 → 1，点错时的抖动强度 */
   readonly shake: number;

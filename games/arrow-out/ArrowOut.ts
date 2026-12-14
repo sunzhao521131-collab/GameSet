@@ -75,12 +75,11 @@ export class ArrowOut implements GameModule {
   private layout: Layout = computeLayout(1, 1, 7, 9);
   private slides: Slide[] = [];
   /**
-   * 本关点错过的箭头 id。只在这里按 id 记，不去改棋盘上的箭头：
-   * 标记跟着这一关走，点错几支就灰几支，直到过关/重开才一起清掉——
-   * 早先用的是箭头对象上的 `blocked`，成功移走一支后会顺手把「已经能动了」的灰清掉，
-   * 玩家连点几支错的，看起来就像「只有最后点的那个还灰着」。
+   * 最近一次点错的那支箭头（只留一支灰箭头）：任何一次点到**别的**箭头——
+   * 无论它能不能走——都会让上一支恢复本色；点中能走的那支则连灰箭头都不留。
+   * 同一支连着点（还是走不动）保持灰、也不重复扣心；过关/重开时清空。
+   * 只在这里按 id 记，不去改棋盘上的箭头。
    */
-  /** 最近一次点错的那支箭头（只留一支：再点错别的，前一支立刻恢复本色） */
   private wrongId: number | null = null;
   private phase: 'play' | 'clearing' | 'ending' = 'play';
 
@@ -277,6 +276,8 @@ export class ArrowOut implements GameModule {
       return;
     }
 
+    // 点到一支能走的箭头 → 上一支灰箭头也恢复本色（连滑出的这支都不会带灰）
+    this.wrongId = null;
     const steps = exitSteps(this.board, piece);
     // 时长按时长算，不按固定 250 ms：所有箭头同一个速度，长短只影响走多久
     this.slides.push({ piece, progress: 0, steps, duration: (steps + EXIT_OVER) * SLIDE_CELL_TIME });
