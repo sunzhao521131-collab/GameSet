@@ -153,7 +153,9 @@ export class BoardRenderer {
   private stillPieces(state: RenderState): HTMLCanvasElement | null {
     if (state.slides.length === 0) return null;
     const { board, layout } = state;
-    let key = `${layout.cell},${layout.x},${layout.y},${board.cols},${board.pieces.length}`;
+    // 画布像素尺寸 / scale 也要进 key：resize（含 DPR 变化）会换掉 this.canvas 的尺寸，
+    // 若只按 layout 判断，缓存层还是旧尺寸，drawImage 会把旧层拉伸到新尺寸上
+    let key = `${this.canvas.width}x${this.canvas.height}@${this.scale}|${layout.cell},${layout.x},${layout.y},${board.cols},${board.pieces.length}`;
     for (const piece of board.pieces) {
       key += `|${piece.id},${piece.cells.length},${piece.dir},${state.wrongId === piece.id ? 1 : 0},${piece.color}`;
     }

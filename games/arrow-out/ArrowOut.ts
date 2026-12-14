@@ -192,6 +192,7 @@ export class ArrowOut implements GameModule {
     if (resetHearts) this.hearts = MAX_HEARTS;
     this.slides = [];
     this.wrongId = null;
+    this.hoverId = null;
     this.banner = null;
     this.shake = 0;
     this.clearTimer = 0;
