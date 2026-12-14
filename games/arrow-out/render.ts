@@ -6,7 +6,8 @@ import { DIR_VECTORS, type Board, type Piece } from './board';
 
 /** 箭头调色板：高饱和宝石色，深底上分得开 */
 const PALETTE = ['#7c8cff', '#22d3ee', '#34d399', '#fbbf24', '#fb7185', '#c084fc', '#f97316', '#38bdf8'];
-const WRONG_COLOR = '#5b6478';
+/** 点错时整支闪的鲜红（原版就是「红一下再变回去」，不留下任何持久标记） */
+const FLASH_COLOR = '#ff3b30';
 const BOARD_FILL = '#161f3a';
 const BOARD_EDGE = 'rgba(255, 255, 255, 0.07)';
 const PAGE_TOP = '#0b1020';
@@ -56,8 +57,10 @@ export interface RenderState {
   readonly width: number;
   readonly height: number;
   readonly slides: readonly SlideView[];
-  /** 最近一次点错的那支箭头的 id（只留一支灰箭头；下一次点到别的箭头就恢复本色） */
-  readonly wrongId: number | null;
+  /** 正在闪红的箭头 id；点了就走不动时置上，0.2 秒后自己褪回本色，不留标记 */
+  readonly flashId: number | null;
+  /** 闪红强度 0 → 1：1 是全红，往 0 走就是颜色褪回本色 */
+  readonly flash: number;
   /** 0 → 1，点错时的抖动强度 */
   readonly shake: number;
   readonly banner: { readonly title: string; readonly sub: string; readonly alpha: number } | null;
@@ -152,16 +155,18 @@ export class BoardRenderer {
 
   /**
    * 静止箭头层：只在「确实有箭头在滑出」时启用——静止的箭头每帧都不会变，没道理跟着重画。
-   * 用内容签名判断要不要重画：棋盘、每支箭头的 id / 长度 / 朝向 / 是否变灰 / 颜色，任一变了就重建。
+   * 用内容签名判断要不要重画：棋盘、每支箭头的 id / 长度 / 朝向 / 颜色，任一变了就重建。
    */
   private stillPieces(state: RenderState): HTMLCanvasElement | null {
     if (state.slides.length === 0) return null;
+    // 闪红期间颜色每帧都在变，缓存必然失效，索性不用（一次闪红只有 0.2 秒）
+    if (state.flashId !== null && state.flash > 0.002) return null;
     const { board, layout } = state;
     // 画布像素尺寸 / scale 也要进 key：resize（含 DPR 变化）会换掉 this.canvas 的尺寸，
     // 若只按 layout 判断，缓存层还是旧尺寸，drawImage 会把旧层拉伸到新尺寸上
     let key = `${this.canvas.width}x${this.canvas.height}@${this.scale}|${layout.cell},${layout.x},${layout.y},${board.cols},${board.pieces.length}`;
     for (const piece of board.pieces) {
-      key += `|${piece.id},${piece.cells.length},${piece.dir},${state.wrongId === piece.id ? 1 : 0},${piece.color}`;
+      key += `|${piece.id},${piece.cells.length},${piece.dir},${piece.color}`;
     }
     if (this.still && this.stillKey === key) return this.still;
 
@@ -274,8 +279,10 @@ export class BoardRenderer {
   ): void {
     const c2d = ctx;
     const cell = state.layout.cell;
-    const wrong = state.wrongId === piece.id;
-    const color = wrong ? WRONG_COLOR : PALETTE[piece.color % PALETTE.length];
+    // 点错的那支在闪红：本色按强度往鲜红混，强度归零就回到本色，盘面不留任何灰/红标记
+    const base = PALETTE[piece.color % PALETTE.length];
+    const flash = state.flashId === piece.id ? Math.min(1, Math.max(0, state.flash)) : 0;
+    const color = flash > 0.002 ? mixColor(base, FLASH_COLOR, flash) : base;
     const shaft = cell * SHAFT_RATIO;
     const head = points[points.length - 1];
 
@@ -283,9 +290,8 @@ export class BoardRenderer {
     c2d.lineJoin = 'round';
     c2d.lineCap = 'round';
 
-    // 点错的箭头只换成灰色，不再套暗红色光晕：灰本身已经够说明「这支走不动」，
-    // 外圈红光在叠着好几支的时候会糊成一片，反而看不清箭头本身的形状
-    // 深色描边：叠在一起的两支箭头之间留一道沟，边界才看得清
+    // 深色描边：叠在一起的两支箭头之间留一道沟，边界才看得清（闪红时不描红边，免得整支糊成一团）
+
     c2d.strokeStyle = OUTLINE;
     c2d.lineWidth = shaft + cell * 0.05;
     strokePath(c2d, points);
@@ -490,8 +496,23 @@ function traceTrack(track: TrackPoint[], distances: number[]): { x: number; y: n
   return out;
 }
 
+/**
+ * 把箭头本色往鲜红方向混：`t` = 1 是全红，0 就是本色。
+ * 不直接换颜色，是因为「红 → 本色」硬切会跳一下；逐帧混色读起来才是
+ * 「红一下、再褪回去」，而且形状一个像素都不动，只有颜色在变。
+ */
+function mixColor(from: string, to: string, t: number): string {
+  const channel = (hex: string, at: number): number => parseInt(hex.slice(at, at + 2), 16);
+  const mix = (a: number, b: number): number => Math.round(a + (b - a) * t);
+  return `rgb(${mix(channel(from, 1), channel(to, 1))}, ${mix(channel(from, 3), channel(to, 3))}, ${mix(
+    channel(from, 5),
+    channel(to, 5),
+  )})`;
+}
+
 function strokePath(c2d: CanvasRenderingContext2D, points: { x: number; y: number }[]): void {
   c2d.beginPath();
+
   c2d.moveTo(points[0].x, points[0].y);
   for (let index = 1; index < points.length; index++) c2d.lineTo(points[index].x, points[index].y);
   c2d.stroke();

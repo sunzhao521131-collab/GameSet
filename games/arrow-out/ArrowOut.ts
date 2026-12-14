@@ -33,6 +33,12 @@ const SLIDE_CELL_TIME = 0.045;
 const CLEAR_TIME = 0.95;
 /** 点错抖动衰减时长（秒） */
 const SHAKE_TIME = 0.26;
+/**
+ * 点错时整支闪红的时长（秒）。原版就是「红一下马上回去」，松手就要看清是点了谁：
+ * 太短（<0.12）会像显示器坏了的一帧，太长就变成「标记」，反而比灰箭头更吵。
+ * 前 40% 保持全红，之后褪回本色（`flash` 乘 1.7 再 clamp，见 `paint`）。
+ */
+const FLASH_TIME = 0.22;
 /** 连击上限，也是每支箭头的最高倍率 */
 const MAX_COMBO = 10;
 /** 最后这几秒开始每秒滴答一下，提醒时间要没了 */
@@ -80,12 +86,14 @@ export class ArrowOut implements GameModule {
   private layout: Layout = computeLayout(1, 1, 7, 9);
   private slides: Slide[] = [];
   /**
-   * 最近一次点错的那支箭头（只留一支灰箭头）：任何一次点到**别的**箭头——
-   * 无论它能不能走——都会让上一支恢复本色；点中能走的那支则连灰箭头都不留。
-   * 同一支连着点（还是走不动）保持灰、也不重复扣心；过关/重开时清空。
-   * 只在这里按 id 记，不去改棋盘上的箭头。
+   * 最近一次点错的那支箭头 id，**只用来管扣心**（同一支连着点只扣一颗），
+   * 盘面上不再有任何持久标记：点了走不动的箭头只闪一下鲜红就恢复本色（见 `flashId`）。
+   * 点到能走的箭头时清空，之后点回原来那支走不动的箭头会重新扣心。
    */
   private wrongId: number | null = null;
+  /** 正在闪红的那支箭头 id 与强度；`flash` 由 1 衰减到 0，归零就清 id */
+  private flashId: number | null = null;
+  private flash = 0;
   private phase: 'play' | 'clearing' | 'ending' = 'play';
 
   private level = 1;
@@ -181,6 +189,10 @@ export class ArrowOut implements GameModule {
 
     this.updateSlides(dt);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt / SHAKE_TIME);
+    if (this.flash > 0) {
+      this.flash = Math.max(0, this.flash - dt / FLASH_TIME);
+      if (this.flash === 0) this.flashId = null;
+    }
     if (this.bumpCooldown > 0) this.bumpCooldown = Math.max(0, this.bumpCooldown - dt);
     this.syncHud();
     if (this.needsRedraw()) this.paint();
@@ -206,6 +218,8 @@ export class ArrowOut implements GameModule {
     if (resetHearts) this.hearts = MAX_HEARTS;
     this.slides = [];
     this.wrongId = null;
+    this.flashId = null;
+    this.flash = 0;
     this.hoverId = null;
     this.banner = null;
     this.shake = 0;
@@ -271,9 +285,11 @@ export class ArrowOut implements GameModule {
     this.bumpCooldown = Math.max(this.bumpCooldown, 0.3);
 
     if (!isRemovable(this.board, piece)) {
-      // 同一支连着点两次不重复扣心；换一支点错就把标记挪过去，上一支恢复本色
+      // 走不动：整支闪一下鲜红再褪回本色（不留标记）；同一支连着点只扣一颗心
       const alreadyWrong = this.wrongId === piece.id;
       this.wrongId = piece.id;
+      this.flashId = piece.id;
+      this.flash = 1;
       if (!alreadyWrong) {
         this.hearts = Math.max(0, this.hearts - 1);
         this.combo = 0;
@@ -291,8 +307,12 @@ export class ArrowOut implements GameModule {
       return;
     }
 
-    // 点到一支能走的箭头 → 上一支灰箭头也恢复本色（连滑出的这支都不会带灰）
+    // 点到一支能走的箭头：重置「同一支不重复扣心」的标记（万一它自己正在闪红，也顺手掐掉）
     this.wrongId = null;
+    if (this.flashId === piece.id) {
+      this.flashId = null;
+      this.flash = 0;
+    }
     const steps = exitSteps(this.board, piece);
     // 时长按时长算，不按固定 250 ms：所有箭头同一个速度，长短只影响走多久
     this.slides.push({ piece, progress: 0, steps, duration: (steps + EXIT_OVER) * SLIDE_CELL_TIME });
@@ -390,6 +410,7 @@ export class ArrowOut implements GameModule {
       this.dirty ||
       this.slides.length > 0 ||
       this.shake > 0 ||
+      this.flash > 0 ||
       this.phase === 'clearing'
     );
   }
@@ -408,7 +429,9 @@ export class ArrowOut implements GameModule {
       width: size.width,
       height: size.height,
       slides,
-      wrongId: this.wrongId,
+      // 闪红前 40% 保持全红（1.7 倍速衰减 + clamp），之后才褪回本色：一按就红、松眼就淡
+      flashId: this.flashId,
+      flash: Math.min(1, this.flash * 1.7),
       shake: this.shake,
       banner: this.banner,
       time: 0,
