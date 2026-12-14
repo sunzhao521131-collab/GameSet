@@ -27,8 +27,6 @@ const SLIDE_TIME = 0.25;
 const CLEAR_TIME = 0.95;
 /** 点错抖动衰减时长（秒） */
 const SHAKE_TIME = 0.26;
-/** 悬停到走不动的箭头时抖一下的时长（秒） */
-const HOVER_SHAKE_TIME = 0.34;
 /** 连击上限，也是每支箭头的最高倍率 */
 const MAX_COMBO = 10;
 /** 最后这几秒开始每秒滴答一下，提醒时间要没了 */
@@ -86,9 +84,8 @@ export class ArrowOut implements GameModule {
   private clearTimer = 0;
   private shake = 0;
   private banner: { title: string; sub: string; alpha: number } | null = null;
+  /** 指针当前压着的箭头 id：只用来判断「刚移到一支走不动的箭头上」，盘面上不做任何高亮、不抖 */
   private hoverId: number | null = null;
-  /** 悬停到走不动的箭头时抖一下，1 → 0 衰减 */
-  private hoverShake = 0;
   /** 悬停提示音的冷却：鼠标扫过一串被挡箭头时别连成一串闷响 */
   private bumpCooldown = 0;
   private dirty = true;
@@ -137,7 +134,6 @@ export class ArrowOut implements GameModule {
     this.slides = [];
     this.banner = null;
     this.hoverId = null;
-    this.hoverShake = 0;
     this.bumpCooldown = 0;
     this.phase = 'play';
     // 「再来一局」从当前这一关重来：首次进入是第 1 关，失败后停在失败的那一关。
@@ -164,7 +160,6 @@ export class ArrowOut implements GameModule {
 
     this.updateSlides(dt);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt / SHAKE_TIME);
-    if (this.hoverShake > 0) this.hoverShake = Math.max(0, this.hoverShake - dt / HOVER_SHAKE_TIME);
     if (this.bumpCooldown > 0) this.bumpCooldown = Math.max(0, this.bumpCooldown - dt);
     this.syncHud();
     if (this.needsRedraw()) this.paint();
@@ -197,7 +192,6 @@ export class ArrowOut implements GameModule {
     this.lastShownTime = -1;
     this.lastShownHearts = -1;
     this.lastTickSecond = -1;
-    this.hoverShake = 0;
     this.bumpCooldown = 0;
     this.syncHud();
     this.dirty = true;
@@ -282,7 +276,6 @@ export class ArrowOut implements GameModule {
     // 连击越高，滑出声越尖、越亮；样本本身三个 take 轮换，不会听着像复读
     this.sfx.play('slide', 0.5 + Math.min(MAX_COMBO, this.combo) * 0.012, 1 + Math.min(MAX_COMBO, this.combo) * 0.02);
     if (this.combo === 5 || this.combo === MAX_COMBO) this.sfx.play('combo', 0.5);
-    this.hoverId = null;
     this.dirty = true;
     if (this.board.pieces.length === 0) this.startClearing();
   }
@@ -299,23 +292,21 @@ export class ArrowOut implements GameModule {
     this.sfx.play('tick', 0.4 + (TICK_FROM - second) * 0.03);
   }
 
+  /**
+   * 悬停只做一件事：移到一支走不动的箭头上时给一记闷响（有冷却）。
+   * 盘面不改一个像素——不加白色描边、不抖，箭头就老老实实待在自己那几格里。
+   */
   private updateHover(px: number, py: number): void {
     const { layout } = this;
     const gx = (px - layout.x) / layout.cell;
     const gy = (py - layout.y) / layout.cell;
     const piece = pieceAt(this.board, gx, gy, 0.45);
     const nextId = piece ? piece.id : null;
-    if (nextId !== this.hoverId) {
-      this.hoverId = nextId;
-      // 悬停到走不动的箭头：抖一下 + 一记闷响当作提示，盘面上不再画红圈
-      if (piece && !isRemovable(this.board, piece)) {
-        this.hoverShake = 1;
-        if (this.bumpCooldown <= 0) {
-          this.bumpCooldown = 0.18;
-          this.sfx.play('bump', 0.34);
-        }
-      }
-      this.dirty = true;
+    if (nextId === this.hoverId) return;
+    this.hoverId = nextId;
+    if (piece && !isRemovable(this.board, piece) && this.bumpCooldown <= 0) {
+      this.bumpCooldown = 0.18;
+      this.sfx.play('bump', 0.34);
     }
   }
 
@@ -361,7 +352,6 @@ export class ArrowOut implements GameModule {
       this.dirty ||
       this.slides.length > 0 ||
       this.shake > 0 ||
-      this.hoverShake > 0 ||
       this.phase === 'clearing'
     );
   }
@@ -379,8 +369,6 @@ export class ArrowOut implements GameModule {
       layout: this.layout,
       width: size.width,
       height: size.height,
-      hoverId: this.hoverId,
-      hoverShake: this.hoverShake,
       slides,
       wrongId: this.wrongId,
       shake: this.shake,

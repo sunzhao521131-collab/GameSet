@@ -1,6 +1,6 @@
 /**
  * 盘面绘制：全部画在一张 2D canvas 上，再交给 three.js 当纹理贴到全屏平面上。
- * 只在盘面变化（点掉一支、悬停、动画、横幅）时重绘，静止时零开销。
+ * 只在盘面变化（点掉一支、动画、横幅）时重绘，静止时零开销。鼠标悬停不改任何像素。
  */
 import { DIR_VECTORS, type Board, type Piece } from './board';
 
@@ -19,8 +19,6 @@ const SHAFT_RATIO = 0.15;
 const HEAD_TIP = 0.52;
 const HEAD_BACK = 0.06;
 const HEAD_HALF = 0.3;
-/** 悬停高亮时三角形外扩的量（格） */
-const HEAD_GROW = 0.045;
 /**
  * 蛇身沿轨道每隔多少格取一个绘制点。轨道就是格心折线本身、拐角不倒圆，
  * 所以取样只决定弧线有多细：0.2 格时一个拐角两侧最多差 0.1 格，
@@ -63,9 +61,6 @@ export interface RenderState {
   readonly layout: Layout;
   readonly width: number;
   readonly height: number;
-  readonly hoverId: number | null;
-  /** 0 → 1，悬停到「走不动」的箭头上时的抖动强度（代替原来的红圈） */
-  readonly hoverShake: number;
   readonly slides: readonly SlideView[];
   /** 本关点错过的箭头 id：这些箭头画成灰色，一直留到过关/重开 */
   /** 最近一次点错的那支箭头的 id；只留一支，别的都是本色 */
@@ -150,11 +145,7 @@ export class BoardRenderer {
     if (still) {
       c2d.drawImage(still, 0, 0, width, height);
     } else {
-      for (const piece of state.board.pieces) {
-        const hovered = piece.id === state.hoverId;
-        const wobble = hovered ? this.hoverWobble(state, piece) : { x: 0, y: 0 };
-        this.drawPiece(state, piece, wobble.x, wobble.y, 1, hovered);
-      }
+      for (const piece of state.board.pieces) this.drawPiece(state, piece);
     }
     for (const slide of state.slides) this.drawSlide(state, slide);
     if (shaking) c2d.restore();
@@ -163,12 +154,11 @@ export class BoardRenderer {
   }
 
   /**
-   * 静止箭头层：只在「确实有箭头在滑出」时启用，而且悬停高亮（会抖动、会外扩）期间不用缓存。
+   * 静止箭头层：只在「确实有箭头在滑出」时启用——静止的箭头每帧都不会变，没道理跟着重画。
    * 用内容签名判断要不要重画：棋盘、每支箭头的 id / 长度 / 朝向 / 是否变灰 / 颜色，任一变了就重建。
    */
   private stillPieces(state: RenderState): HTMLCanvasElement | null {
     if (state.slides.length === 0) return null;
-    if (state.hoverId !== null || state.hoverShake > 0.001) return null;
     const { board, layout } = state;
     let key = `${layout.cell},${layout.x},${layout.y},${board.cols},${board.pieces.length}`;
     for (const piece of board.pieces) {
@@ -183,7 +173,7 @@ export class BoardRenderer {
     if (!layerCtx) return null;
     layerCtx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     layerCtx.clearRect(0, 0, state.width, state.height);
-    for (const piece of board.pieces) this.drawPiece(state, piece, 0, 0, 1, false, layerCtx);
+    for (const piece of board.pieces) this.drawPiece(state, piece, layerCtx);
     this.still = layer;
     this.stillKey = key;
     return layer;
@@ -260,17 +250,6 @@ export class BoardRenderer {
     c2d.restore();
   }
 
-  /**
-   * 悬停到「走不动」的箭头时的抖动：抖一下就停（`hoverShake` 由 1 衰减到 0），
-   * 垂直于箭头方向地摇，读起来是「这支卡住了、顶不动」，不用再在盘面上画红圈。
-   */
-  private hoverWobble(state: RenderState, piece: Piece): { x: number; y: number } {
-    if (state.hoverShake <= 0.001) return { x: 0, y: 0 };
-    const [dx, dy] = DIR_VECTORS[piece.dir];
-    const amount = Math.sin((1 - state.hoverShake) * Math.PI * 4) * state.layout.cell * 0.16 * state.hoverShake;
-    return { x: -dy * amount, y: dx * amount };
-  }
-
   /** 每节身体所在的格子中心（CSS 像素），顺序和 `piece.cells` 一致，头部在最后 */
   private piecePoints(state: RenderState, piece: Piece): { x: number; y: number }[] {
     const { layout, board } = state;
@@ -280,33 +259,18 @@ export class BoardRenderer {
     }));
   }
 
-  private drawPiece(
-    state: RenderState,
-    piece: Piece,
-    offsetX: number,
-    offsetY: number,
-    alpha: number,
-    hovered: boolean,
-    ctx: CanvasRenderingContext2D = this.c2d,
-  ): void {
-    const points = this.piecePoints(state, piece);
-    for (const point of points) {
-      point.x += offsetX;
-      point.y += offsetY;
-    }
-    this.paintPiece(state, piece, points, alpha, hovered, ctx);
+  private drawPiece(state: RenderState, piece: Piece, ctx: CanvasRenderingContext2D = this.c2d): void {
+    this.paintPiece(state, piece, this.piecePoints(state, piece), ctx);
   }
 
   /**
    * 按已经算好位置的点把一支箭头画出来；点是逐节给的，所以每节可以各走各的。
-   * 箭头就是「深色描边 + 纯色本体」两层，没有外发光——原版那种干净的实心箭头。
+   * 箭头就是「深色描边 + 纯色本体」两层，没有外发光、没有悬停高亮——原版那种干净的实心箭头。
    */
   private paintPiece(
     state: RenderState,
     piece: Piece,
     points: { x: number; y: number }[],
-    alpha: number,
-    hovered: boolean,
     ctx: CanvasRenderingContext2D = this.c2d,
   ): void {
     const c2d = ctx;
@@ -317,17 +281,9 @@ export class BoardRenderer {
     const head = points[points.length - 1];
 
     c2d.save();
-    c2d.globalAlpha = alpha;
     c2d.lineJoin = 'round';
     c2d.lineCap = 'round';
 
-    if (hovered) {
-      c2d.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-      c2d.lineWidth = shaft * 2.3;
-      strokePath(c2d, points);
-      c2d.lineWidth = Math.max(1.5, cell * 0.05);
-      this.drawHead(c2d, head, piece.dir, cell, HEAD_GROW, null, true);
-    }
     // 点错的箭头只换成灰色，不再套暗红色光晕：灰本身已经够说明「这支走不动」，
     // 外圈红光在叠着好几支的时候会糊成一片，反而看不清箭头本身的形状
     // 深色描边：叠在一起的两支箭头之间留一道沟，边界才看得清
@@ -335,20 +291,20 @@ export class BoardRenderer {
     c2d.lineWidth = shaft + cell * 0.05;
     strokePath(c2d, points);
     c2d.fillStyle = OUTLINE;
-    this.drawHead(c2d, head, piece.dir, cell, cell * 0.028, OUTLINE, false);
+    this.drawHead(c2d, head, piece.dir, cell, cell * 0.028, OUTLINE);
 
     // 本体：细杆 + 大三角箭头，这才是「箭头」该有的样子
     c2d.strokeStyle = color;
     c2d.lineWidth = shaft;
     strokePath(c2d, points);
     c2d.fillStyle = color;
-    this.drawHead(c2d, head, piece.dir, cell, 0, color, false);
+    this.drawHead(c2d, head, piece.dir, cell, 0, color);
 
     c2d.restore();
   }
 
   /**
-   * 画三角箭头。`grow` 是把三角形整体向外撑开的距离（画描边或高亮时用），
+   * 画三角箭头。`grow` 是把三角形整体向外撑开的距离（画描边时用），
    * 正数撑大，0 就是本体；`fill` 传 null 表示不改填充色。
    */
   private drawHead(
@@ -358,7 +314,6 @@ export class BoardRenderer {
     cell: number,
     grow: number,
     fill: string | null,
-    glowTip: boolean,
   ): void {
     const [dx, dy] = DIR_VECTORS[dir];
     const px = -dy;
@@ -372,9 +327,7 @@ export class BoardRenderer {
     c2d.lineTo(point.x + dx * back - px * half, point.y + dy * back - py * half);
     c2d.closePath();
     if (fill) c2d.fillStyle = fill;
-    if (!glowTip) c2d.fill();
-    // 高亮时只勾边，不要整块白三角
-    if (glowTip) c2d.stroke();
+    c2d.fill();
   }
 
   /**
@@ -403,7 +356,7 @@ export class BoardRenderer {
     );
     c2d.clip();
 
-    this.paintPiece(state, slide.piece, this.slidePoints(state, slide, track, t), 1, false, c2d);
+    this.paintPiece(state, slide.piece, this.slidePoints(state, slide, track, t), c2d);
     c2d.restore();
   }
 
