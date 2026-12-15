@@ -128,7 +128,7 @@
   箭头必须画在 `cells[length - 1]`（头部）并且朝 `dir` 方向——`growBody` 生成时是头在前、
   返回前 `reverse()`，别再按 `cells[0]` 当头部。
 - 镜头：正交，棋盘居中，四周留白；不倾斜（保证点按位置精确）。
-- 模型清单：无（纯 2D canvas 绘制，经 CanvasTexture 上到 three.js 的平面上）。
+- 模型清单：无（纯 2D canvas 绘制，直接叠在游戏画布之上的一层 `.ao-stage` 上；不走 WebGL 纹理上传，不接指针事件，由浏览器原生合成）。
 - 音效清单（`tools/earshot` 按文字描述生成，成品在 `audio/`，spec 见 `audio/sounds.json`）：
   | 名字 | 触发 | Earshot 设计 | 音量 |
   | --- | --- | --- | --- |
@@ -164,13 +164,13 @@
   ```
 - `GameModule` 生命周期：
   - `onStart()`：重置分数 / 心 / 关卡（或失败关）/ 生成棋盘 / 重绘。
-  - `update(dt)`：推进动画、倒计时、过关横幅计时；仅在需要时重绘并上传纹理。
-  - `dispose()`：释放纹理、几何体、材质、WebAudio、DOM 节点。
-- 资源加载：无外部资源；纹理由 `CanvasTexture` 生成，尺寸按画布 CSS 尺寸 × `min(dpr, 2)`，上限约 2.2 MP。
+  - `update(dt)`：推进动画、倒计时、过关横幅计时；仅在需要时重绘到盘面层（直接是屏幕上那层 2D canvas）。
+  - `dispose()`：移除盘面层和 HUD 节点、释放 WebAudio。
+- 资源加载：无外部资源；盘面层是叠在 WebGL 画布上的一层 2D canvas，设备像素尺寸按 CSS 尺寸 × `min(dpr, 2)`、上限约 2.4 MP。
 - 对象池：无；箭头数量 ≤ 60，绘制是单次 canvas 路径。
-- 性能预算（桌面 / 手机）：桌面 60 fps；手机 30 fps 以上。棋盘只在变化时重绘 + 上传纹理，静止时零开销。
+- 性能预算（桌面 / 手机）：桌面 60 fps；手机 30 fps 以上。棋盘只在变化时重绘，直接画到原生 2D canvas，静止时零开销；不走每帧 WebGL 纹理上传（v1.28 实测那会让滑动掉到 30 fps 左右）。
 - 暂停 / 恢复：外壳负责；暂停时 `update` 不跑，画面停在上一帧（正确）。
-- `dispose()`：`texture.dispose()`、`material.dispose()`、`geometry.dispose()`、`sfx.dispose()`、移除 HUD 节点。
+- `dispose()`：移除盘面层、`sfx.dispose()`、移除 HUD 节点。
 
 ## 9. 资产计划
 
@@ -206,7 +206,7 @@
 
 ## 12. 风险与未决问题
 
-- 技术风险：CanvasTexture 每帧上传在低端机上可能掉帧 → 只在变化时上传；动画期间限制重绘次数。
+- 技术风险：~~CanvasTexture 每帧上传在低端机上可能掉帧~~ → v1.28 已改为直接画原生 2D canvas 叠层（实测每帧上传会让滑动期间出现 35–54 ms 的长帧，改后全程稳定）。
 - 玩法风险：生成器可能产出「一眼全通」的简单盘（前几关可接受），或过于密集导致长时间找不到可点的 → 用「可点数量」下限做质量检查，生成后统计可动数量，太少就重掷。
 - 资产风险：无外部资产。
 - 需要用户拍板的问题：~~中文名是否用「箭阵开路」；失败后是否从失败关继续~~ → 2026-12-10 已确认：中文名用「箭阵开路」，失败后「再来一局」从失败的那一关重开。
@@ -238,6 +238,8 @@
 | 2026-12-11 | v1.6 | 去掉悬停的绿色方向虚线（只剩被挡时阻挡格的红色圆圈），避免一眼看穿哪支能走；`typecheck` / `SITE_REPO=GameSet npm run build` / `smoke -- arrow-out --build` / `check:game --gate G5 --local` / `check:dist` | 全部通过 |
 | 2026-12-14 | v1.20 | 箭头**彻底去掉外发光**（用户：不要给箭头加任何柔光光圈，参考原版那样）。把 v1.19 的 `glow` 开关连同那段 `alpha 0.16 / 2.1×杆宽` 的同色粗线一起删了，`paintPiece` 只剩「深色描边 + 纯色本体」两层，静止与滑出完全一致。像素核对（cell=49、shaft=7.35）：竖杆横剖面非背景宽 11 px（= 描边 9.8），外侧 `(16,18,48)` 描边、1 px 过渡即接背景 `(21,29,57)`，原来的 4 px 淡紫带 `(52,45,87)` 消失；静止帧与滑出帧同一根杆的剖面逐像素相同 | 通过 |
 | 2026-12-14 | v1.20 | `npm run typecheck` / `SITE_REPO=GameSet npm run build` / `smoke -- arrow-out --build`（三视口）/ `check:game --gate G5 --local` / `check:dist` | 全部通过 |
+| 2026-12-14 | v1.28 | 治滑出掉帧（用户：继续优化，箭头滑动没有原版流畅）。此前几何/速度已对齐（每格 45 ms、每帧 18 px），但逐帧采样 rAF 间隔发现在每次滑动期间固定出现 35–54 ms 的长帧（约 30 fps）：`CanvasTexture` 每帧 `needsUpdate` 把 2D canvas 上传成 WebGL 纹理时卡住合成器；临时屏蔽 `texSubImage2D` 后帧间隔立刻变平。改法：不再把盘面经纹理贴到 three.js 平面，`BoardRenderer.canvas` 直接作为 `.ao-stage` 绝对铺满叠在 WebGL 画布之上（`pointer-events: none`，层级在顶栏 / HUD / 面板之下，点击与悬停仍落到下面的 `gs-canvas`），`ArrowOut` 删掉 PlaneGeometry / MeshBasicMaterial / CanvasTexture 与 resize 时的重建，只保留空的 Scene / Camera 给外壳；`render.ts` 绘制逻辑一个像素没动。实测（1280×720 d3d11）：改前点击后帧序列 18×15 → 35.5、35.4、35.5、36.1、35.9、54.1、35.5…；改后连续 51 帧全部 17.4–18.3 ms（无头基线约 55.6 Hz，0 帧超 20 ms）；手机竖屏 390×844 DPR 2（缓冲 780×1688）同样 0 帧超 20 ms；滑动叠加闪红并连点也只 18.4 ms 峰值，爱心照常 5→4。`elementFromPoint(788,166)` 命中 `CANVAS.gs-canvas`（不是叠层）；`#app` 子节点顺序 `gs-canvas, ao-stage, gs-topbar, gs-hud, gs-modal, gs-toast`；改后 `texSubImage2D` 调用计数 0 | 通过 |
+| 2026-12-14 | v1.28 | `npm run typecheck` / `SITE_REPO=GameSet npm run build` / `smoke -- arrow-out --build`（三视口）/ `check:game -- arrow-out --gate G5 --local` / `SITE_REPO=GameSet npm run check:dist` / `npm run check:docs` / `npm run check:repo` | 全部通过 |
 | 2026-12-14 | v1.27 | 点错反馈改成「闪一下鲜红再变回去」（用户：原版点不动的箭头会闪一下鲜红色然后变回去，改成这个机制）。灰箭头整套下线：`WRONG_COLOR` / `wrongId` 渲染分支删掉，`RenderState.wrongId` 换成 `flashId + flash`，`paintPiece` 用新增的 `mixColor()` 把本色往 `#ff3b30` 混，前 40% 保持全红（`flash * 1.7` clamp）再线性褪回本色，形状/位置/描边一个像素不动；`ArrowOut` 新增 `FLASH_TIME = 0.22` 与 `flash` 衰减（归零即清 `flashId`），`needsRedraw` 带上 `flash > 0`；`stillPieces` 在闪红期间直接返回 null（颜色每帧都变，缓存必然失效，且只有 0.22 秒）。`wrongId` 保留但只做扣心守卫（同一支连点只扣一颗）。实测（1280×720，`FLASH_TIME` 临时放大到 1.6 秒连拍）：点前杆身 `#7c8cff` → 点后 180 ms 整支纯红 → 0.7 秒粉红过渡 → 恢复后与点前盘面**逐字节相同**（不同字节 0）；还原成 0.22 秒后点完**立刻**截图：红像素 1058、均值 (253,57,46)，下一张已无红；恢复后杆身均值 (125,139,248) ≈ 本色 `#7c8cff` | 通过 |
 | 2026-12-14 | v1.26 | 剩余时间升级成盘面上方的大号倒计时牌（用户：加入倒计时机制 → 选择「剩余时间做成大号醒目显示」）。原来只是 HUD 右侧 28 px 的小字「时间 2:30」，进入第 10 关后基本靠余光扫不到。现在 `ArrowOut` 自己建一块 `.ao-timer`（`role=timer`）绝对居中在 HUD 正中：44 px、`tabular-nums`、半透明胶囊底 + 模糊，≤560 宽 33 px、≤460 高 23 px；15 秒 `is-low` 转红、10 秒 `is-critical` 换成更亮的红 + 深红底，并由 `pulseTimer()` 每秒 `scale 1.28 → 1`（280 ms，只改 transform）与滴答声同步。`createStat("时间")` 整套删掉，HUD 顺序改为关卡 / 计时牌 / 爱心。`computeLayout` 的矮屏 topInset 76 → 84，给横屏下这块牌子留出与棋盘的缝。实测：竖屏 390×844、小屏 360×640、横屏 844×390、桌面 1280×720 四视口排版无重叠、计时牌不压第一行箭头；把时限临时改 8 秒验证——0:08 起 `is-critical` + 1 个 transform 动画在跑，逐秒 0:07→0:00 后在 0:00 触发「游戏结束」面板，测完已还原 `timeLimitFor` | 通过 |
 | 2026-12-14 | v1.25 | 灰箭头恢复规则放宽（用户：只要点击了其他箭头，无论成败，上一支灰的都要恢复正常）。原来只有「再点错另一支」才会把灰挪走，点中能走的箭头时旧灰还留着。现在 `handleTap` 成功分支开头直接 `this.wrongId = null`：点中能走的箭头 → 旧灰恢复本色、滑出的这支也是本色（含「旧灰后来变得能走了、再点它滑出」的情况，不会带着灰色滑出去）；点中另一支走不动的 → `wrongId` 换成新 id，旧灰恢复；点同一支灰箭头（仍走不动）→ 保持灰、不重复扣心。实测 1280×720 无头序列：点 A → 灰 1725 px（质心 670,360）；点 B（成功）→ 灰剩 15 px（基线 23，A 恢复）；点 A → 1719 px；点 C → 1715 px 且质心移到 615,221（A 恢复、C 灰）；再点 C → 仍 1714 px、爱心停在 2 颗（不重复扣） | 通过 |

@@ -66,10 +66,6 @@ export class ArrowOut implements GameModule {
 
   private readonly ctx: GameContext;
   private readonly renderer2d = new BoardRenderer();
-  private readonly geometry = new THREE.PlaneGeometry(1, 1);
-  private readonly material = new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false });
-  private readonly mesh: THREE.Mesh;
-  private texture: THREE.CanvasTexture;
   private readonly sfx = new Sfx();
 
   private readonly levelStat = createStat('关卡');
@@ -117,16 +113,15 @@ export class ArrowOut implements GameModule {
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
-    this.material.map = null;
-
-    this.mesh = new THREE.Mesh(this.geometry, this.material);
-    this.scene.add(this.mesh);
-    this.texture = new THREE.CanvasTexture(this.renderer2d.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.material.map = this.texture;
-    this.material.needsUpdate = true;
-
     ctx.renderer.setClearColor(0x0b1020, 1);
+
+    // 盘面直接画在叠于 WebGL 画布之上的一层 2D canvas 上：每帧贴图上传（CanvasTexture）
+    // 会卡住合成器（实测滑动期间掉到 30 fps 左右），浏览器原生 2D canvas 则直接增量合成。
+    // 这层不接指针（pointer-events: none），点击和悬停仍落在下面的游戏画布上。
+    const stage = this.renderer2d.canvas;
+    stage.className = 'ao-stage';
+    stage.setAttribute('aria-hidden', 'true');
+    ctx.canvas.parentElement?.insertBefore(stage, ctx.canvas.nextSibling);
 
     this.heartsRoot.className = 'ao-hearts';
     for (let index = 0; index < MAX_HEARTS; index++) {
@@ -200,9 +195,7 @@ export class ArrowOut implements GameModule {
 
   dispose(): void {
     this.ctx.canvas.removeEventListener('pointerdown', this.onPointerDown);
-    this.texture.dispose();
-    this.material.dispose();
-    this.geometry.dispose();
+    this.renderer2d.canvas.remove();
     this.sfx.dispose();
     this.levelStat.root.remove();
     this.timerRoot.remove();
@@ -386,20 +379,6 @@ export class ArrowOut implements GameModule {
     const width = Math.max(1, size.width);
     const height = Math.max(1, size.height);
     this.renderer2d.resize(width, height, window.devicePixelRatio || 1);
-
-    this.texture.dispose();
-    this.texture = new THREE.CanvasTexture(this.renderer2d.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.material.map = this.texture;
-    this.material.needsUpdate = true;
-
-    this.camera.left = -width / 2;
-    this.camera.right = width / 2;
-    this.camera.top = height / 2;
-    this.camera.bottom = -height / 2;
-    this.camera.updateProjectionMatrix();
-    this.mesh.scale.set(width, height, 1);
-
     this.layout = computeLayout(width, height, this.board.cols, this.board.rows);
     this.dirty = true;
     this.paint();
@@ -436,7 +415,6 @@ export class ArrowOut implements GameModule {
       banner: this.banner,
       time: 0,
     });
-    this.texture.needsUpdate = true;
     this.dirty = false;
   }
 
