@@ -54,22 +54,22 @@ export interface LevelSpec {
 }
 
 /**
- * 关卡参数曲线：列 / 行 / 箭头数 / 单支长度随关卡增长，倒计时按箭头数给足。
+ * 关卡参数曲线：第 1 关是「新手关」，第 2 关起难度直接跳档。
  *
- * 盘面比早先大得多（第 1 关 14×19、第 16 关起封顶 17×24），这样一关能放下
- * 30–44 支箭头，和原版（30×30 / 42×42、每关 35–50 支）是同一量级；
- * 原来 7×11 起、最多 10×16 只能放 13–22 支，肉眼看着就比原版空一半。
- * 格子会相应变小（桌面 23–29 px、手机竖屏 20–24 px），
- * 滑出是恒定像素速度，不受格子大小影响。
+ * 第 1 关：13×17、约 36 支短箭头（最长 4 格），开局约 2/3 的箭头都能直接走，
+ * 依赖链只有两三层——不用细想、随手点也不容易卡住，先把「头朝哪、前面通不通」教会。
+ * 第 2 关起：一步上到 17×24 的满盘，约 42 支、单支最长 7 格，开局只有约 1/3 能动、
+ * 依赖链 4–5 层，需要顺着「谁挡谁」往回推；后面各关沿用 17×24 满盘，
+ * 靠选盘尽量挑当前规格下最难的盘（开局可动约 1/4–2/5、支数 38–46）。
  * 生成器放不下这么多时会更早停手，pieceCount 只是上限。
  */
 export function levelSpec(level: number): LevelSpec {
-  const cols = Math.min(17, 14 + Math.floor((level - 1) / 4));
-  const rows = Math.min(24, 19 + Math.floor((level - 1) / 3));
-  const pieceCount = Math.min(64, 40 + Math.floor((level - 1) * 1.1));
-  const maxLength = Math.min(8, 5 + Math.floor(level / 6));
-  const timeLimit = 0;
-  return { cols, rows, pieceCount, maxLength, timeLimit };
+  if (level <= 1) {
+    return { cols: 13, rows: 17, pieceCount: 36, maxLength: 4, timeLimit: 0 };
+  }
+  // 固定 17×24 满盘、单支最长 7 格、箭头数上限 92（放不下时生成器提前停手，
+  // 实际每关 38–46 支）；保持不长到 8 格，否则盘面会变稀、箭头数掉到 30 出头。
+  return { cols: 17, rows: 24, pieceCount: 92, maxLength: 7, timeLimit: 0 };
 }
 
 /** 同一关号永远同一盘：用关卡号算出种子 */
@@ -96,37 +96,98 @@ export function timeLimitFor(board: Board): number {
   return Math.max(150, board.pieces.length * 8);
 }
 
+/**
+ * 依赖链深度：沿着「挡住我的那支」一直往上追，最多追几层。
+ * 开局就能走的箭头深度为 0；深度越大，玩家越需要顺着「谁挡谁」往回推。
+ * 可解盘的依赖关系不可能成环，guard 只是防御异常输入。
+ */
+export function dependencyDepth(board: Board): number {
+  const count = board.pieces.length;
+  const memo = new Int16Array(count).fill(-1);
+  const depthOf = (index: number, guard: number): number => {
+    if (memo[index] >= 0) return memo[index];
+    if (guard > count) return 0;
+    const cell = blockingCell(board, board.pieces[index]);
+    const next = cell < 0 ? -1 : board.occupied[cell];
+    const depth = next < 0 || next === index ? 0 : 1 + depthOf(next, guard + 1);
+    memo[index] = depth;
+    return depth;
+  };
+  let max = 0;
+  for (let index = 0; index < count; index++) max = Math.max(max, depthOf(index, 0));
+  return max;
+}
+
 export function generateBoard(level: number): Board {
   const spec = levelSpec(level);
   const seed = levelSeed(level);
-  // 前几关要「随时有好几支能动」，否则新手一上来就卡住
-  const wantEasy = level <= 4;
+  return level <= 1 ? generateEasyBoard(spec, seed) : generateHardBoard(level, spec, seed);
+}
+
+/**
+ * 第 1 关：从候选盘里挑「开局可动占比最高、依赖链浅、且过程中不会只剩一条路」的盘。
+ * 目标约 60% 以上开局可动、依赖深度 ≤ 3、最少同时可动 ≥ 2。
+ */
+function generateEasyBoard(spec: LevelSpec, seed: number): Board {
   let best: Board | null = null;
   let bestScore = -Infinity;
-  // 只看头部 lane 之后，可动数天然偏多（原版也一样）：所以按**占比**挑盘，
-  // 不按绝对支数。原版前几关开局可动约 15%–40%；前几关给宽一点（约 26%–46%），
-  // 后面收到 18%–38%，并且尽量要求中途最少同时可动 ≥ 2（否则容易一步踩死自己）。
-  const target = wantEasy ? 0.34 : 0.26;
-  const low = wantEasy ? 0.26 : 0.18;
-  const high = wantEasy ? 0.46 : 0.38;
-  for (let attempt = 0; attempt < 16; attempt++) {
+  for (let attempt = 0; attempt < 24; attempt++) {
     const board = buildBoard(spec, seed + attempt * 7919);
     const profile = peelProfile(board);
     if (!profile.solvable) continue;
     const opening = countRemovable(board);
     const ratio = opening / Math.max(1, board.pieces.length);
-    if (ratio >= low && ratio <= high && profile.minRemovable >= 2) return board;
-    // 兜底：占比越接近目标越好；同样接近时优先「中途不容易卡死」、支数够多
+    const depth = dependencyDepth(board);
+    if (board.pieces.length >= spec.pieceCount - 2 && ratio >= 0.6 && depth <= 3 && profile.minRemovable >= 2) {
+      return board;
+    }
+    // 兜底：可动占比越高越好；其次支数够、依赖浅、中途不卡死
     const score =
-      -Math.abs(ratio - target) * 100 +
-      Math.min(profile.minRemovable, 4) * 1.5 +
-      Math.min(board.pieces.length, 48) * 0.04;
+      ratio * 100 +
+      Math.min(board.pieces.length, spec.pieceCount) * 0.3 -
+      depth * 1.2 +
+      Math.min(profile.minRemovable, 4) * 1.5;
     if (score > bestScore) {
       bestScore = score;
       best = board;
     }
   }
   return best ?? buildBoard(spec, seed);
+}
+
+/**
+ * 第 2 关起：从候选盘里挑「开局可动占比低、依赖链深、支数足、中途不会只剩一条路」的盘。
+ * 候选 32 个；硬指标里可动占比权重最高，其次才是依赖深度与支数，
+ * 所以每一关都会尽量拿到这一关规格下最难的盘面。
+ */
+function generateHardBoard(level: number, spec: LevelSpec, seed: number): Board {
+  const depthWant = level === 2 ? 4 : Math.min(6, 4 + Math.floor((level - 2) / 8));
+  let bestFair: Board | null = null;
+  let bestFairScore = -Infinity;
+  let bestAny: Board | null = null;
+  let bestAnyScore = -Infinity;
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const board = buildBoard(spec, seed + attempt * 7919);
+    const profile = peelProfile(board);
+    if (!profile.solvable) continue;
+    const opening = countRemovable(board);
+    const ratio = opening / Math.max(1, board.pieces.length);
+    const depth = dependencyDepth(board);
+    // 中途能同时动 ≥2 支、且支数够多，才算是「公平的难」而不是碰运气
+    const fair = profile.minRemovable >= 2 && board.pieces.length >= 38;
+    if (fair && board.pieces.length >= 40 && ratio <= 0.38 && depth >= depthWant) return board;
+    // 打分：可动占比越低越好（权重远大于其他项），其次依赖深、支数多
+    const score = -ratio * 200 + Math.min(depth, 8) * 1.0 + Math.min(board.pieces.length, 46) * 0.25;
+    if (fair && score > bestFairScore) {
+      bestFairScore = score;
+      bestFair = board;
+    }
+    if (score > bestAnyScore) {
+      bestAnyScore = score;
+      bestAny = board;
+    }
+  }
+  return bestFair ?? bestAny ?? buildBoard(spec, seed);
 }
 
 function buildBoard(spec: LevelSpec, seed: number): Board {
