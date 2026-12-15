@@ -1,0 +1,1113 @@
+/**
+ * Canvas 2D 绘制：青绿山水背景 + 玉环棋盘。
+ * 不依赖 DOM 之外的东西，所有函数只接收 CanvasRenderingContext2D。
+ */
+import type { Prepared } from './engine';
+
+type Ctx = CanvasRenderingContext2D;
+type Rng = () => number;
+
+export interface JadePalette {
+  readonly main: string;
+  readonly light: string;
+  readonly dark: string;
+  readonly glow: string;
+  readonly particle: string;
+}
+
+export const JADE: JadePalette[] = [
+  { main: '#a66ff0', light: '#eadcff', dark: '#6c3fc0', glow: '#c29cff', particle: '#b98af5' }, // 紫玉 0
+  { main: '#49c7b6', light: '#d2f8f0', dark: '#218f86', glow: '#86e3d5', particle: '#6fd8ca' }, // 青玉 1
+  { main: '#43bd68', light: '#d0f5d2', dark: '#1c874c', glow: '#83dba0', particle: '#6fd08c' }, // 翠玉 2
+  { main: '#a9da50', light: '#f1fbc9', dark: '#6a9828', glow: '#cdeb7d', particle: '#c5e86e' }, // 黄玉 3
+  { main: '#f26ba9', light: '#ffd5e9', dark: '#c03373', glow: '#ffa3cb', particle: '#ff8fbf' }, // 粉玉 4
+  { main: '#48b9ef', light: '#d0f1ff', dark: '#1c7bb8', glow: '#8bd8f8', particle: '#7fd3f7' }, // 蓝玉 5
+  { main: '#f26166', light: '#ffd3cf', dark: '#b32d3e', glow: '#ff9d96', particle: '#ff8b84' }, // 主环 6
+];
+
+export const PIN_COLORS: ReadonlyArray<{ main: string; light: string; dark: string }> = [
+  { main: '#a071ea', light: '#dcc6ff', dark: '#6d45b6' },
+  { main: '#3fb77a', light: '#bdf2d3', dark: '#1f7c54' },
+  { main: '#eab24b', light: '#ffedbd', dark: '#a56f1e' },
+  { main: '#ef73a8', light: '#ffd3e4', dark: '#b13e75' },
+];
+
+const DIR_VEC = [
+  [-1, 0],
+  [0, 1],
+  [1, 0],
+  [0, -1],
+];
+
+export function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function easeOutCubic(t: number): number {
+  const p = 1 - clamp(t, 0, 1);
+  return 1 - p * p * p;
+}
+
+export function makeRng(seed: number): Rng {
+  let a = seed >>> 0;
+  return function rng(): number {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function rr(ctx: Ctx, x: number, y: number, w: number, h: number, r: number): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+/* ------------------------------------------------------------------ */
+/* 山水背景                                                             */
+/* ------------------------------------------------------------------ */
+
+function drawWillow(ctx: Ctx, W: number, H: number, rng: Rng, side: number): void {
+  // side: -1 左上，1 右上
+  const originX = side < 0 ? W * 0.02 : W * 0.98;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let b = 0; b < 3; b += 1) {
+    const reach = W * (0.2 + rng() * 0.12);
+    const drop = H * (0.2 + rng() * 0.14);
+    const endX = originX - side * reach;
+    const endY = H * 0.02 + drop;
+    ctx.strokeStyle = 'rgba(62, 102, 78, 0.42)';
+    ctx.lineWidth = 2.4 - b * 0.4;
+    ctx.beginPath();
+    ctx.moveTo(originX, -10 + b * 12);
+    ctx.quadraticCurveTo(originX - side * reach * 0.45, H * 0.02 + b * 10 + drop * 0.25, endX, endY);
+    ctx.stroke();
+    // 垂柳丝
+    for (let s = 0; s < 4; s += 1) {
+      const t = 0.28 + s * 0.2;
+      const sx = lerp(originX, endX, t) + side * -6;
+      const sy = lerp(H * 0.02 + b * 10, endY, t * 0.8);
+      const len = H * (0.07 + rng() * 0.1);
+      const sway = (rng() - 0.5) * 18;
+      ctx.strokeStyle = 'rgba(72, 118, 86, 0.3)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(sx + sway * 0.4, sy + len * 0.5, sx + sway, sy + len);
+      ctx.stroke();
+      // 柳叶
+      for (let l = 0; l < 5; l += 1) {
+        const lt = 0.15 + l * 0.18;
+        const lx = sx + sway * lt * lt;
+        const ly = sy + len * lt;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate((l % 2 === 0 ? 1 : -1) * 0.5 + side * 0.1);
+        ctx.fillStyle = `rgba(86, 138, 92, ${0.22 + rng() * 0.16})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 5.2, 1.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawBlossoms(ctx: Ctx, W: number, H: number, rng: Rng): void {
+  const bx = W * 0.88;
+  const by = H * 0.035;
+  // 枝干
+  ctx.save();
+  ctx.strokeStyle = 'rgba(100, 74, 62, 0.5)';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(W + 10, by + H * 0.02);
+  ctx.quadraticCurveTo(bx + W * 0.07, by + 20, bx - W * 0.08, by + H * 0.075);
+  ctx.stroke();
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(bx + W * 0.03, by + H * 0.025);
+  ctx.quadraticCurveTo(bx - W * 0.02, by + 8, bx - W * 0.05, by + H * 0.03);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(bx + W * 0.02, by + H * 0.035);
+  ctx.quadraticCurveTo(bx + W * 0.04, by + H * 0.085, bx + W * 0.01, by + H * 0.12);
+  ctx.stroke();
+  // 花团
+  const clusters: ReadonlyArray<readonly [number, number, number]> = [
+    [bx - W * 0.07, by + H * 0.065, 13],
+    [bx - W * 0.015, by + H * 0.035, 11],
+    [bx + W * 0.03, by + H * 0.085, 12],
+    [bx + W * 0.005, by + H * 0.115, 8],
+    [bx + W * 0.085, by + H * 0.055, 9],
+  ];
+  clusters.forEach((c) => {
+    for (let i = 0; i < c[2]; i += 1) {
+      const a = rng() * Math.PI * 2;
+      const d = Math.sqrt(rng()) * 17;
+      const x = c[0] + Math.cos(a) * d;
+      const y = c[1] + Math.sin(a) * d * 0.8;
+      const r = 3 + rng() * 3.4;
+      ctx.fillStyle = `rgba(${235 + Math.floor(rng() * 15)}, ${150 + Math.floor(rng() * 45)}, ${175 + Math.floor(rng() * 30)}, ${0.32 + rng() * 0.3})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 240, 226, 0.55)';
+      ctx.beginPath();
+      ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+  ctx.restore();
+}
+
+function drawLotus(ctx: Ctx, x: number, y: number, size: number, rng: Rng, alpha: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate((rng() - 0.5) * 0.9);
+  const grad = ctx.createRadialGradient(-size * 0.25, -size * 0.3, size * 0.1, 0, 0, size);
+  grad.addColorStop(0, `rgba(126, 179, 143, ${alpha})`);
+  grad.addColorStop(1, `rgba(74, 134, 106, ${alpha})`);
+  ctx.fillStyle = grad;
+  // 带缺口的荷叶
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, size, 0.3, Math.PI * 2 - 0.18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = `rgba(228, 245, 226, ${alpha * 0.8})`;
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 9; i += 1) {
+    const a = 0.45 + (i / 8) * (Math.PI * 1.8);
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * size * 0.12, Math.sin(a) * size * 0.12);
+    ctx.quadraticCurveTo(Math.cos(a) * size * 0.55, Math.sin(a) * size * 0.45, Math.cos(a) * size * 0.9, Math.sin(a) * size * 0.9);
+    ctx.stroke();
+  }
+  ctx.fillStyle = `rgba(86, 148, 110, ${alpha * 0.9})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawLotusFlower(ctx: Ctx, x: number, y: number, size: number, alpha: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  for (let layer = 0; layer < 2; layer += 1) {
+    const n = layer === 0 ? 7 : 5;
+    const len = size * (layer === 0 ? 1 : 0.72);
+    for (let i = 0; i < n; i += 1) {
+      const a = -Math.PI / 2 + (i - (n - 1) / 2) * 0.4 + (layer ? 0.1 : 0);
+      ctx.save();
+      ctx.rotate(a + Math.PI / 2);
+      const grad = ctx.createLinearGradient(0, 0, 0, -len);
+      grad.addColorStop(0, `rgba(255, 248, 242, ${alpha})`);
+      grad.addColorStop(0.55, `rgba(250, 202, 216, ${alpha})`);
+      grad.addColorStop(1, `rgba(238, 138, 172, ${alpha})`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-size * 0.24, -len * 0.35, -size * 0.2, -len * 0.8, 0, -len);
+      ctx.bezierCurveTo(size * 0.2, -len * 0.8, size * 0.24, -len * 0.35, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.fillStyle = `rgba(246, 205, 108, ${alpha})`;
+  ctx.beginPath();
+  ctx.arc(0, -size * 0.16, size * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPavilion(ctx: Ctx, x: number, y: number, s: number, alpha: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha *= alpha;
+  // 水墨远亭
+  ctx.fillStyle = '#496d66';
+  // 屋顶
+  ctx.beginPath();
+  ctx.moveTo(-s * 1.05, -s * 0.05);
+  ctx.quadraticCurveTo(-s * 0.55, -s * 0.2, 0, -s * 0.95);
+  ctx.quadraticCurveTo(s * 0.55, -s * 0.2, s * 1.05, -s * 0.05);
+  ctx.quadraticCurveTo(s * 0.62, -s * 0.08, s * 0.46, -s * 0.02);
+  ctx.lineTo(-s * 0.46, -s * 0.02);
+  ctx.quadraticCurveTo(-s * 0.62, -s * 0.08, -s * 1.05, -s * 0.05);
+  ctx.closePath();
+  ctx.fill();
+  // 顶
+  ctx.beginPath();
+  ctx.arc(0, -s * 0.98, s * 0.08, 0, Math.PI * 2);
+  ctx.fill();
+  // 柱子
+  ctx.fillRect(-s * 0.42, 0, s * 0.08, s * 0.72);
+  ctx.fillRect(s * 0.34, 0, s * 0.08, s * 0.72);
+  ctx.fillRect(-s * 0.04, 0, s * 0.07, s * 0.72);
+  // 栏杆
+  ctx.fillRect(-s * 0.5, s * 0.42, s * 1.0, s * 0.05);
+  ctx.fillRect(-s * 0.56, s * 0.7, s * 1.12, s * 0.08);
+  ctx.restore();
+}
+
+export function drawScenery(ctx: Ctx, W: number, H: number): void {
+  const rng = makeRng(20261215);
+  // 天空底色：淡青绿宣纸
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#e2eee3');
+  sky.addColorStop(0.32, '#edf3e8');
+  sky.addColorStop(0.62, '#e6f0e7');
+  sky.addColorStop(1, '#d6e8df');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+
+  // 暖色宣纸光晕
+  const warm = ctx.createRadialGradient(W * 0.78, H * 0.12, 10, W * 0.78, H * 0.12, W * 0.85);
+  warm.addColorStop(0, 'rgba(255, 247, 225, 0.72)');
+  warm.addColorStop(0.45, 'rgba(255, 247, 230, 0.22)');
+  warm.addColorStop(1, 'rgba(255, 247, 230, 0)');
+  ctx.fillStyle = warm;
+  ctx.fillRect(0, 0, W, H);
+
+  // 淡日
+  const sun = ctx.createRadialGradient(W * 0.7, H * 0.14, 2, W * 0.7, H * 0.14, W * 0.16);
+  sun.addColorStop(0, 'rgba(255, 238, 198, 0.8)');
+  sun.addColorStop(0.55, 'rgba(255, 236, 196, 0.28)');
+  sun.addColorStop(1, 'rgba(255, 236, 196, 0)');
+  ctx.fillStyle = sun;
+  ctx.beginPath();
+  ctx.arc(W * 0.7, H * 0.14, W * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 远山（三层水墨）
+  const drawMountain = (points: ReadonlyArray<readonly [number, number]>, topColor: string, bottomColor: string, alpha: number): void => {
+    ctx.save();
+    const g = ctx.createLinearGradient(0, H * 0.12, 0, H * 0.62);
+    g.addColorStop(0, topColor);
+    g.addColorStop(1, bottomColor);
+    ctx.fillStyle = g;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    ctx.lineTo(0, points[0][1] * H);
+    for (let i = 1; i < points.length - 1; i += 1) {
+      const p = points[i];
+      const n = points[i + 1];
+      const mx = ((p[0] + n[0]) / 2) * W;
+      const my = ((p[1] + n[1]) / 2) * H;
+      ctx.quadraticCurveTo(p[0] * W, p[1] * H, mx, my);
+    }
+    const last = points[points.length - 1];
+    ctx.lineTo(last[0] * W, last[1] * H);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+  drawMountain(
+    [[-0.05, 0.42], [0.06, 0.3], [0.17, 0.38], [0.3, 0.2], [0.42, 0.36], [0.54, 0.28], [0.68, 0.4], [0.82, 0.24], [0.94, 0.34], [1.05, 0.28]],
+    '#9fbfb4',
+    'rgba(214, 232, 222, 0.1)',
+    0.34,
+  );
+  drawMountain(
+    [[-0.05, 0.5], [0.1, 0.37], [0.22, 0.45], [0.34, 0.34], [0.46, 0.46], [0.6, 0.4], [0.76, 0.5], [0.9, 0.4], [1.05, 0.46]],
+    '#6f9b93',
+    'rgba(206, 227, 217, 0.08)',
+    0.26,
+  );
+  // 山间云雾
+  const mist = (y: number, h: number, a: number): void => {
+    const g = ctx.createLinearGradient(0, y - h / 2, 0, y + h / 2);
+    g.addColorStop(0, 'rgba(248, 251, 245, 0)');
+    g.addColorStop(0.5, `rgba(248, 251, 245, ${a})`);
+    g.addColorStop(1, 'rgba(248, 251, 245, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y - h / 2, W, h);
+  };
+  mist(H * 0.36, H * 0.14, 0.72);
+  mist(H * 0.47, H * 0.12, 0.58);
+
+  // 水面
+  const water = ctx.createLinearGradient(0, H * 0.46, 0, H);
+  water.addColorStop(0, 'rgba(194, 223, 211, 0)');
+  water.addColorStop(0.22, 'rgba(178, 214, 203, 0.55)');
+  water.addColorStop(1, 'rgba(142, 192, 181, 0.72)');
+  ctx.fillStyle = water;
+  ctx.fillRect(0, H * 0.46, W, H * 0.54);
+
+  // 水纹
+  ctx.save();
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 15; i += 1) {
+    const y = H * (0.54 + i * 0.032) + (rng() - 0.5) * 8;
+    const x = rng() * W * 0.72;
+    const len = W * (0.1 + rng() * 0.24);
+    ctx.strokeStyle = `rgba(247, 252, 248, ${0.16 + rng() * 0.22})`;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + len * 0.3, y - 2.5, x + len * 0.55, y);
+    ctx.quadraticCurveTo(x + len * 0.8, y + 2.5, x + len, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 左岸小桥与亭台
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  drawPavilion(ctx, W * 0.14, H * 0.34, W * 0.075, 0.42);
+  ctx.strokeStyle = 'rgba(74, 110, 102, 0.34)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.02, H * 0.43);
+  ctx.quadraticCurveTo(W * 0.14, H * 0.4, W * 0.3, H * 0.435);
+  ctx.stroke();
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 5; i += 1) {
+    const x = W * (0.05 + i * 0.05);
+    const y = H * (0.428 - Math.sin((i / 4) * Math.PI) * 0.012);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - H * 0.016);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(W * 0.045, H * 0.412);
+  ctx.quadraticCurveTo(W * 0.14, H * 0.388, W * 0.275, H * 0.416);
+  ctx.stroke();
+  ctx.restore();
+
+  // 右侧远树
+  ctx.save();
+  ctx.globalAlpha = 0.26;
+  for (let i = 0; i < 5; i += 1) {
+    const tx = W * (0.78 + i * 0.05);
+    const th = H * (0.1 + rng() * 0.07);
+    ctx.strokeStyle = '#47685d';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(tx, H * 0.47);
+    ctx.quadraticCurveTo(tx - 4, H * 0.47 - th * 0.4, tx + 6, H * 0.47 - th);
+    ctx.stroke();
+    ctx.fillStyle = '#5f8d7f';
+    ctx.beginPath();
+    ctx.ellipse(tx + 6, H * 0.47 - th, W * 0.045, H * 0.024, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 垂柳与桃花
+  drawWillow(ctx, W, H, rng, -1);
+  drawBlossoms(ctx, W, H, rng);
+
+  // 荷花与荷叶（画面下半部，避开中央棋盘）
+  ctx.save();
+  ctx.globalAlpha = 0.8;
+  drawLotus(ctx, W * 0.065, H * 0.68, W * 0.12, rng, 0.5);
+  drawLotus(ctx, W * 0.025, H * 0.82, W * 0.095, rng, 0.46);
+  drawLotus(ctx, W * 0.955, H * 0.74, W * 0.105, rng, 0.5);
+  drawLotus(ctx, W * 0.9, H * 0.9, W * 0.115, rng, 0.44);
+  drawLotusFlower(ctx, W * 0.085, H * 0.6, W * 0.06, 0.72);
+  drawLotusFlower(ctx, W * 0.925, H * 0.64, W * 0.052, 0.62);
+  ctx.restore();
+
+  // 底部雾气
+  const fogg = ctx.createLinearGradient(0, H * 0.78, 0, H);
+  fogg.addColorStop(0, 'rgba(239, 246, 240, 0)');
+  fogg.addColorStop(1, 'rgba(236, 245, 238, 0.72)');
+  ctx.fillStyle = fogg;
+  ctx.fillRect(0, H * 0.78, W, H * 0.22);
+
+  // 宣纸纤维颗粒
+  ctx.save();
+  for (let i = 0; i < 180; i += 1) {
+    ctx.fillStyle = `rgba(80, 112, 94, ${0.02 + rng() * 0.035})`;
+    ctx.beginPath();
+    ctx.arc(rng() * W, rng() * H, 0.5 + rng() * 1.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* ------------------------------------------------------------------ */
+/* 棋盘渲染器                                                           */
+/* ------------------------------------------------------------------ */
+
+export interface BoardLayout {
+  board: { x: number; y: number; w: number; h: number; r: number };
+  cellW: number;
+  cellH: number;
+  R: number;
+  centers: Array<{ x: number; y: number }>;
+  pinsLong: boolean[];
+  scale: number;
+}
+
+export interface RotateView {
+  i: number;
+  from: number;
+  to: number;
+  t: number;
+}
+
+export interface DeathView {
+  i: number;
+  t: number;
+}
+
+export interface HintView {
+  i: number;
+  progress: number;
+}
+
+export interface TargetsView {
+  active: boolean;
+  progress: number;
+}
+
+export interface ParticleView {
+  x: number;
+  y: number;
+  r: number;
+  color: string;
+  shape: string;
+  rot?: number;
+  alpha?: number;
+  t: number;
+}
+
+export interface DrawFrame {
+  gaps: number[];
+  alive: boolean[];
+  rotate?: RotateView | null;
+  deaths?: DeathView[];
+  hint?: HintView | null;
+  targets?: TargetsView | null;
+  particles?: ParticleView[];
+}
+
+export class BoardRenderer {
+  private readonly ctx: Ctx;
+  private readonly W: number;
+  private readonly H: number;
+  private readonly prepared: Prepared;
+  readonly layout: BoardLayout;
+
+  constructor(ctx: Ctx, width: number, height: number, prepared: Prepared) {
+    this.ctx = ctx;
+    this.W = width;
+    this.H = height;
+    this.prepared = prepared;
+    this.layout = this.computeLayout();
+  }
+
+  computeLayout(): BoardLayout {
+    const { W, H, prepared } = this;
+    const rows = prepared.rows;
+    const cols = prepared.cols;
+    const padX = Math.max(20, W * 0.065);
+    const padY = Math.max(18, H * 0.05);
+    const board = { x: 5, y: 5, w: W - 10, h: H - 10, r: 26 };
+    const cellW = (W - padX * 2) / cols;
+    const cellH = (H - padY * 2) / rows;
+    const R = clamp(Math.min(cellW, cellH) * 0.345, 14, 36);
+    const centers = prepared.rings.map((ring) => ({
+      x: padX + (ring.c + 0.5) * cellW,
+      y: padY + (ring.r + 0.5) * cellH,
+    }));
+    const occ: Record<string, boolean> = {};
+    prepared.rings.forEach((ring) => {
+      occ[`${ring.r},${ring.c}`] = true;
+    });
+    const pinsLong = prepared.rings.map((ring) => {
+      if (ring.pin < 0) return false;
+      const d = DIR_VEC[ring.pin];
+      const nr = ring.r + d[0];
+      const nc = ring.c + d[1];
+      if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) return true;
+      return !occ[`${nr},${nc}`];
+    });
+    return { board, cellW, cellH, R, centers, pinsLong, scale: clamp(R / 28, 0.72, 1.08) };
+  }
+
+  hitTest(x: number, y: number): number {
+    const { centers, R } = this.layout;
+    let best = -1;
+    let bestDist = Infinity;
+    const reach = Math.max(R * 1.22, 16);
+    const limit = reach * reach;
+    for (let i = 0; i < centers.length; i += 1) {
+      const dx = x - centers[i].x;
+      const dy = y - centers[i].y;
+      const d = dx * dx + dy * dy;
+      if (d <= limit && d < bestDist) {
+        best = i;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  /* ------------------------- 棋盘底 ------------------------- */
+  drawBoardBackground(): void {
+    const { ctx, W } = this;
+    const b = this.layout.board;
+    ctx.save();
+    // 外发光
+    ctx.shadowColor = 'rgba(48, 92, 78, 0.28)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 5;
+    rr(ctx, b.x, b.y, b.w, b.h, b.r);
+    const bg = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
+    bg.addColorStop(0, '#eaf5ea');
+    bg.addColorStop(0.5, '#dbeee3');
+    bg.addColorStop(1, '#cfe6db');
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    rr(ctx, b.x, b.y, b.w, b.h, b.r);
+    ctx.clip();
+    // 顶部玉质高光
+    const topLight = ctx.createRadialGradient(W * 0.5, b.y + 10, 10, W * 0.5, b.y + 10, W * 0.8);
+    topLight.addColorStop(0, 'rgba(255, 255, 250, 0.62)');
+    topLight.addColorStop(0.55, 'rgba(255, 255, 250, 0.12)');
+    topLight.addColorStop(1, 'rgba(255, 255, 250, 0)');
+    ctx.fillStyle = topLight;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+
+    // 角落浅纹：祥云 / 玉璧
+    ctx.strokeStyle = 'rgba(120, 164, 145, 0.16)';
+    ctx.lineWidth = 1.2;
+    const corners: ReadonlyArray<readonly [number, number, number]> = [
+      [b.x + b.w - 44, b.y + b.h - 48, 1],
+      [b.x + 46, b.y + b.h - 46, -1],
+    ];
+    corners.forEach(([cx, cy, flip]) => {
+      for (let k = 0; k < 3; k += 1) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 16 + k * 13, Math.PI * 1.05, Math.PI * 1.75);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx + flip * 13, cy + 8, 9 + k * 10, Math.PI * 1.05, Math.PI * 1.75);
+        ctx.stroke();
+      }
+    });
+    // 底部内阴影
+    const inner = ctx.createLinearGradient(0, b.y + b.h - 44, 0, b.y + b.h);
+    inner.addColorStop(0, 'rgba(44, 98, 80, 0)');
+    inner.addColorStop(1, 'rgba(44, 98, 80, 0.14)');
+    ctx.fillStyle = inner;
+    ctx.fillRect(b.x, b.y + b.h - 44, b.w, 44);
+    // 顶部内阴影
+    const innerTop = ctx.createLinearGradient(0, b.y, 0, b.y + 26);
+    innerTop.addColorStop(0, 'rgba(44, 98, 80, 0.12)');
+    innerTop.addColorStop(1, 'rgba(44, 98, 80, 0)');
+    ctx.fillStyle = innerTop;
+    ctx.fillRect(b.x, b.y, b.w, 26);
+    ctx.restore();
+
+    // 金边
+    ctx.save();
+    rr(ctx, b.x, b.y, b.w, b.h, b.r);
+    const edge = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
+    edge.addColorStop(0, '#e7cd99');
+    edge.addColorStop(0.3, '#c49b58');
+    edge.addColorStop(0.65, '#f0dcae');
+    edge.addColorStop(1, '#ad8648');
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    rr(ctx, b.x + 3.5, b.y + 3.5, b.w - 7, b.h - 7, b.r - 3);
+    ctx.strokeStyle = 'rgba(255, 252, 238, 0.42)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /* ------------------------- 基础图形 ------------------------- */
+  drawUnglazedGlow(cx: number, cy: number, R: number, color: string, alpha: number): void {
+    const { ctx } = this;
+    const g = ctx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R * 1.65);
+    g.addColorStop(0, hexToRgba(color, 0.36 * alpha));
+    g.addColorStop(0.55, hexToRgba(color, 0.16 * alpha));
+    g.addColorStop(1, hexToRgba(color, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 1.65, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawHalo(cx: number, cy: number, R: number, progress: number, color: string, strong: boolean): void {
+    const { ctx } = this;
+    const pulse = 0.5 + 0.5 * Math.sin(progress * Math.PI * 2);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalAlpha = strong ? 0.9 : 0.38;
+    const radius = R * (1.42 + 0.07 * pulse);
+    const g = ctx.createRadialGradient(0, 0, R * 0.9, 0, 0, radius + 6);
+    g.addColorStop(0, hexToRgba(color, 0));
+    g.addColorStop(0.72, hexToRgba(color, 0.12 + pulse * 0.12));
+    g.addColorStop(1, hexToRgba(color, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 6, 0, Math.PI * 2);
+    ctx.fill();
+    if (strong) {
+      ctx.strokeStyle = hexToRgba(color, 0.82);
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([5, 5]);
+      ctx.lineDashOffset = -progress * 26;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // 顺时针箭头
+      ctx.save();
+      ctx.rotate(progress * Math.PI * 2 * 0.5 - Math.PI * 0.25);
+      ctx.translate(radius, 0);
+      ctx.fillStyle = hexToRgba(color, 0.95);
+      ctx.beginPath();
+      const a = R * 0.24;
+      ctx.moveTo(a * 0.9, 0);
+      ctx.lineTo(-a * 0.45, -a * 0.72);
+      ctx.lineTo(-a * 0.12, 0);
+      ctx.lineTo(-a * 0.45, a * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  drawJadeRing(cx: number, cy: number, R: number, gapAngle: number, colorIndex: number, alpha: number, scale: number, isMain: boolean): void {
+    const { ctx } = this;
+    const pal = JADE[colorIndex] || JADE[1];
+    const w = R * (isMain ? 0.375 : 0.35);
+    const halfGap = (isMain ? 0 : 39) * (Math.PI / 180);
+    const start = gapAngle + halfGap;
+    const end = gapAngle + Math.PI * 2 - halfGap;
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (scale !== 1) ctx.scale(scale, scale);
+    ctx.globalAlpha *= alpha;
+    ctx.lineCap = 'round';
+
+    // 1. 深色底 + 投影
+    ctx.save();
+    ctx.shadowColor = 'rgba(20, 64, 54, 0.36)';
+    ctx.shadowBlur = R * 0.2;
+    ctx.shadowOffsetY = R * 0.085;
+    ctx.strokeStyle = pal.dark;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.arc(0, 0, R, start, end);
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. 玉质渐变主体
+    const grad = ctx.createLinearGradient(-R, -R, R, R);
+    grad.addColorStop(0, pal.light);
+    grad.addColorStop(0.36, pal.main);
+    grad.addColorStop(1, pal.dark);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = w - 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, R, start, end);
+    ctx.stroke();
+
+    // 3. 内圈高光（玉的润泽感）
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.lineWidth = w * 0.24;
+    ctx.beginPath();
+    ctx.arc(0, 0, R - w * 0.2, start + 0.16, end - 0.42);
+    ctx.stroke();
+
+    // 4. 外圈微暗边
+    ctx.strokeStyle = 'rgba(10, 40, 34, 0.14)';
+    ctx.lineWidth = Math.max(1, w * 0.09);
+    ctx.beginPath();
+    ctx.arc(0, 0, R + w * 0.42, start + 0.04, end - 0.04);
+    ctx.stroke();
+
+    // 5. 左上方镜面光斑
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.beginPath();
+    ctx.arc(Math.cos(-2.42) * R, Math.sin(-2.42) * R, w * 0.17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(Math.cos(-2.12) * R, Math.sin(-2.12) * R, w * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 6. 缺口两端的圆头（额外打一点亮）
+    if (!isMain) {
+      [start, end].forEach((ang) => {
+        const px = Math.cos(ang) * R;
+        const py = Math.sin(ang) * R;
+        const capGrad = ctx.createRadialGradient(px - w * 0.12, py - w * 0.12, 0.5, px, py, w * 0.55);
+        capGrad.addColorStop(0, 'rgba(255, 255, 255, 0.68)');
+        capGrad.addColorStop(0.55, hexToRgba(pal.light, 0.32));
+        capGrad.addColorStop(1, hexToRgba(pal.light, 0));
+        ctx.fillStyle = capGrad;
+        ctx.beginPath();
+        ctx.arc(px, py, w * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else {
+      // 主环：四枚小金钉点缀
+      for (let k = 0; k < 4; k += 1) {
+        const ang = Math.PI / 4 + (k * Math.PI) / 2;
+        const px = Math.cos(ang) * R;
+        const py = Math.sin(ang) * R;
+        ctx.fillStyle = 'rgba(255, 231, 176, 0.88)';
+        ctx.beginPath();
+        ctx.arc(px, py, w * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  drawBuckle(x: number, y: number, horizontalEdge: boolean, alpha: number): void {
+    const { ctx } = this;
+    const s = this.layout.scale;
+    const hw = 5.0 * s;
+    const hl = 13.2 * s;
+    ctx.save();
+    ctx.translate(x, y);
+    if (horizontalEdge) ctx.rotate(Math.PI / 2); // 锁身横跨两环之间的缝隙
+    ctx.globalAlpha *= alpha;
+
+    // 投影
+    ctx.save();
+    ctx.shadowColor = 'rgba(20, 58, 52, 0.32)';
+    ctx.shadowBlur = 4.5 * s;
+    ctx.shadowOffsetY = 1.8 * s;
+    rr(ctx, -hl, -hw, hl * 2, hw * 2, 3.2 * s);
+    ctx.fillStyle = '#c3ccd6';
+    ctx.fill();
+    ctx.restore();
+
+    // 金属底
+    const body = ctx.createLinearGradient(0, -hw, 0, hw);
+    body.addColorStop(0, '#ffffff');
+    body.addColorStop(0.35, '#e8edf3');
+    body.addColorStop(0.7, '#b9c4d2');
+    body.addColorStop(1, '#8e9bad');
+    rr(ctx, -hl, -hw, hl * 2, hw * 2, 3.2 * s);
+    ctx.fillStyle = body;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(76, 92, 114, 0.62)';
+    ctx.lineWidth = 1 * s;
+    ctx.stroke();
+
+    // 上下端盖
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    rr(ctx, -hl + 1.4 * s, -hw + 1.3 * s, hl * 2 - 2.8 * s, hw * 0.55, 1.2 * s);
+    ctx.fill();
+    // 中缝
+    ctx.strokeStyle = 'rgba(72, 88, 108, 0.4)';
+    ctx.lineWidth = 0.9 * s;
+    ctx.beginPath();
+    ctx.moveTo(-1.6 * s, -hw + 1.6 * s);
+    ctx.lineTo(-1.6 * s, hw - 1.6 * s);
+    ctx.moveTo(1.6 * s, -hw + 1.6 * s);
+    ctx.lineTo(1.6 * s, hw - 1.6 * s);
+    ctx.stroke();
+    // 两端铆钉
+    [-hl + 3.1 * s, hl - 3.1 * s].forEach((rx) => {
+      ctx.fillStyle = '#7c8a9e';
+      ctx.beginPath();
+      ctx.arc(rx, 0, 1.15 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.beginPath();
+      ctx.arc(rx - 0.4 * s, -0.4 * s, 0.45 * s, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // 中央花形锁芯
+    const coreR = 5.1 * s;
+    const core = ctx.createRadialGradient(-coreR * 0.3, -coreR * 0.35, coreR * 0.1, 0, 0, coreR);
+    core.addColorStop(0, '#ffffff');
+    core.addColorStop(0.55, '#d9e0e9');
+    core.addColorStop(1, '#8d99ab');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(68, 82, 102, 0.7)';
+    ctx.lineWidth = 0.95 * s;
+    ctx.stroke();
+    // 四瓣小花
+    ctx.fillStyle = '#5f6d81';
+    for (let k = 0; k < 4; k += 1) {
+      const a = (k * Math.PI) / 2 + Math.PI / 4;
+      ctx.beginPath();
+      ctx.ellipse(Math.cos(a) * 1.9 * s, Math.sin(a) * 1.9 * s, 1.35 * s, 0.85 * s, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#f4f7fa';
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.05 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawPin(ringIndex: number, cx: number, cy: number, R: number, alpha: number): void {
+    const { ctx, prepared } = this;
+    const ring = prepared.rings[ringIndex];
+    if (ring.pin < 0) return;
+    const dir = ring.pin;
+    const isLong = this.layout.pinsLong[ringIndex];
+    const pc = PIN_COLORS[(ringIndex + dir) % PIN_COLORS.length];
+    const s = this.layout.scale;
+    const ang = -Math.PI / 2 + (dir * Math.PI) / 2; // 0 -> 北, 1 -> 东...
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang); // 本地 +x 指向玉簪方向
+    ctx.globalAlpha *= alpha;
+
+    const thick = Math.max(5.4, R * 0.26);
+    const x0 = R * 0.72;
+    const bend = isLong ? Math.max(18, R * 0.72) : 0;
+    const len = isLong ? Math.max(R + 16, R * 1.48) : R + 9 * s;
+
+    const drawRod = (width: number, color: string | CanvasGradient): void => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x0, 0);
+      ctx.lineTo(len, 0);
+      if (isLong) {
+        ctx.lineTo(len, bend);
+      }
+      ctx.stroke();
+    };
+    ctx.save();
+    ctx.shadowColor = 'rgba(22, 58, 54, 0.3)';
+    ctx.shadowBlur = 4.5;
+    ctx.shadowOffsetY = 1.8;
+    drawRod(thick, pc.dark);
+    ctx.restore();
+    const rodGrad = ctx.createLinearGradient(x0, -thick, len, thick);
+    rodGrad.addColorStop(0, pc.light);
+    rodGrad.addColorStop(0.4, pc.main);
+    rodGrad.addColorStop(1, pc.dark);
+    drawRod(thick - 1, rodGrad);
+    // 高光细线
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.lineWidth = Math.max(1, thick * 0.22);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0 + 2, -thick * 0.22);
+    ctx.lineTo(len - 2, -thick * 0.22);
+    if (isLong) ctx.lineTo(len - 2, bend - 3);
+    ctx.stroke();
+
+    // 银箍
+    const fw = 6.6 * s + 1.8;
+    const fh = thick + 4.4;
+    const fx = R * 1.04;
+    ctx.save();
+    ctx.shadowColor = 'rgba(20, 58, 52, 0.3)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 1;
+    rr(ctx, fx - fw / 2, -fh / 2, fw, fh, 2.4);
+    const fgrad = ctx.createLinearGradient(fx - fw / 2, 0, fx + fw / 2, 0);
+    fgrad.addColorStop(0, '#f8fafc');
+    fgrad.addColorStop(0.45, '#cfd7e1');
+    fgrad.addColorStop(1, '#8f9cae');
+    ctx.fillStyle = fgrad;
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(74, 88, 108, 0.6)';
+    ctx.lineWidth = 0.9;
+    rr(ctx, fx - fw / 2, -fh / 2, fw, fh, 2.4);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillRect(fx - fw / 2 + 1.2, -fh / 2 + 1.4, fw * 0.25, fh - 2.8);
+
+    // 短簪：末端小玉珠
+    if (!isLong) {
+      ctx.fillStyle = pc.main;
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(len + 1, 0, thick * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawParticle(p: ParticleView): void {
+    const { ctx } = this;
+    const t = clamp(p.t, 0, 1);
+    const alpha = 1 - t;
+    ctx.save();
+    ctx.globalAlpha = alpha * (p.alpha || 1);
+    ctx.fillStyle = p.color;
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot || 0);
+    if (p.shape === 'diamond') {
+      const s = p.r * (1 - t * 0.3);
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.lineTo(s * 0.7, 0);
+      ctx.lineTo(0, s);
+      ctx.lineTo(-s * 0.7, 0);
+      ctx.closePath();
+      ctx.fill();
+    } else if (p.shape === 'spark') {
+      const s = p.r * (1 - t * 0.5);
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = Math.max(1, s * 0.5);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-s, 0);
+      ctx.lineTo(s, 0);
+      ctx.moveTo(0, -s);
+      ctx.lineTo(0, s);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r * (1 - t * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  draw(frame: DrawFrame): void {
+    const { ctx, prepared, W, H } = this;
+    const { centers, R } = this.layout;
+    ctx.clearRect(0, 0, W, H);
+
+    this.drawBoardBackground();
+
+    const dying: Record<number, DeathView> = {};
+    (frame.deaths || []).forEach((d) => {
+      dying[d.i] = d;
+    });
+    const isVis = (i: number): boolean => !!frame.alive[i] || dying[i] !== undefined;
+
+    // 1. 光环类
+    if (frame.targets && frame.targets.active) {
+      const targets = frame.targets;
+      const pulse = 0.5 + 0.5 * Math.sin(targets.progress * Math.PI * 2);
+      prepared.jadeIds.forEach((i) => {
+        if (!frame.alive[i]) return;
+        const c = centers[i];
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.strokeStyle = `rgba(233, 143, 92, ${0.32 + pulse * 0.26})`;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 5]);
+        ctx.lineDashOffset = -targets.progress * 18;
+        ctx.beginPath();
+        ctx.arc(0, 0, R * 1.44, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+    if (frame.hint && frame.hint.i >= 0 && frame.alive[frame.hint.i]) {
+      const c = centers[frame.hint.i];
+      this.drawHalo(c.x, c.y, R, frame.hint.progress, '#f0ae3c', true);
+    }
+    // 主环柔光
+    prepared.mainIds.forEach((i) => {
+      if (!frame.alive[i]) return;
+      const c = centers[i];
+      this.drawUnglazedGlow(c.x, c.y, R * 0.95, '#ffb08a', 0.75);
+    });
+    // 脱落光环
+    (frame.deaths || []).forEach((d) => {
+      const c = centers[d.i];
+      const pal = JADE[prepared.rings[d.i].color] || JADE[1];
+      this.drawUnglazedGlow(c.x, c.y, R * (0.9 + 0.35 * d.t), pal.glow, (1 - d.t) * 0.9);
+    });
+
+    // 2. 存活玉环
+    prepared.rings.forEach((ring, i) => {
+      if (!frame.alive[i]) return;
+      const c = centers[i];
+      let gapValue = frame.gaps[i];
+      if (frame.rotate && frame.rotate.i === i) {
+        gapValue = lerp(frame.rotate.from, frame.rotate.to, easeOutCubic(frame.rotate.t));
+      }
+      const gapAngle = -Math.PI / 2 + (gapValue * Math.PI) / 2;
+      this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, 1, 1, ring.type === 1);
+    });
+
+    // 3. 正在脱落的玉环
+    (frame.deaths || []).forEach((d) => {
+      const ring = prepared.rings[d.i];
+      const c = centers[d.i];
+      const ease = easeOutCubic(d.t);
+      const alpha = Math.pow(1 - clamp(d.t, 0, 1), 1.25);
+      const sc = 1 + 0.26 * ease;
+      const gapAngle = -Math.PI / 2 + (frame.gaps[d.i] * Math.PI) / 2;
+      this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1);
+    });
+
+    // 4. 双锁扣
+    prepared.adj.forEach((list, i) => {
+      list.forEach((edge) => {
+        const j = edge.j;
+        if (j <= i) return;
+        if (!isVis(i) || !isVis(j)) return;
+        let alpha = 1;
+        [i, j].forEach((idx) => {
+          if (dying[idx]) alpha = Math.min(alpha, Math.max(0, 1 - dying[idx].t * 1.45));
+        });
+        const a = centers[i];
+        const b = centers[j];
+        this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, prepared.rings[i].r === prepared.rings[j].r, alpha);
+      });
+    });
+
+    // 5. 玉簪
+    prepared.rings.forEach((ring, i) => {
+      if (ring.pin < 0 || !isVis(i)) return;
+      let alpha = 1;
+      if (dying[i]) alpha = Math.max(0, 1 - dying[i].t * 1.45);
+      const c = centers[i];
+      this.drawPin(i, c.x, c.y, R, alpha);
+    });
+
+    // 6. 粒子
+    (frame.particles || []).forEach((p) => this.drawParticle(p));
+  }
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  if (!hex || hex[0] !== '#') return `rgba(255,255,255,${alpha})`;
+  let h = hex.slice(1);
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  const num = parseInt(h, 16);
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}

@@ -1,0 +1,1257 @@
+import * as THREE from 'three';
+import type { GameContext, GameModule } from '@/mountGame';
+import rawLevels from './levels.json';
+import {
+  RING_MAIN,
+  aliveCount,
+  cloneState,
+  computeStars,
+  createState,
+  getHint,
+  hammer,
+  isSolved,
+  prepare,
+  rotate,
+  type GameState,
+  type Hint,
+  type LevelDef,
+  type LevelPack,
+  type Prepared,
+  type RotateResult,
+  type Wave,
+} from './engine';
+import {
+  BoardRenderer,
+  JADE,
+  clamp,
+  drawScenery,
+  type DeathView,
+  type DrawFrame,
+  type ParticleView,
+  type RotateView,
+  type TargetsView,
+} from './render';
+import { Sfx, type SoundName } from './Sfx';
+
+const PACK = rawLevels as LevelPack;
+
+/** 存档键：本机进度（关卡、玉星、灵石、音效） */
+const PROGRESS_KEY = 'gameset:jade-rings:progress:v1';
+
+const HINT_COST = 15;
+const ELIMINATE_COST = 50;
+const REWARDS = [0, 30, 40, 50];
+const STAR_SLOTS = [1, 2, 3];
+const ROTATE_MS = 155;
+const WAVE_GAP_MS = 92;
+const WIN_DELAY_MS = 430;
+
+interface TipSeg {
+  text: string;
+  accent?: boolean;
+}
+
+const TIPS: Record<string, TipSeg[]> = {
+  buckle: [{ text: '轻点玉环，让缺口对准' }, { text: '双锁扣', accent: true }, { text: '，即可解开！' }],
+  buckle2: [{ text: '两端玉环缺口对准' }, { text: '双锁扣', accent: true }, { text: '，即可解开！' }],
+  main: [{ text: '红色' }, { text: '主环', accent: true }, { text: '无法转动，清空其余玉环即可自动解开！' }],
+  focus: [{ text: '先找' }, { text: '只有一处牵挂', accent: true }, { text: '的玉环，转动缺口，再解下一环！' }],
+  pin: [{ text: '玉簪', accent: true }, { text: '锁住玉环，转动玉环让缺口对准簪头，才能取下！' }],
+  combo: [{ text: '看清' }, { text: '双锁扣与玉簪', accent: true }, { text: '的牵制，再决定先解哪一环！' }],
+};
+
+interface Progress {
+  version: number;
+  currentLevel: number;
+  maxUnlocked: number;
+  coins: number;
+  stars: Record<string, number>;
+  bestMoves: Record<string, number>;
+  sound: boolean;
+  totalClears: number;
+}
+
+interface HistoryEntry {
+  state: GameState;
+  cost: number;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  g: number;
+  r: number;
+  color: string;
+  shape: string;
+  rot: number;
+  spin: number;
+  born: number;
+  life: number;
+  alpha: number;
+}
+
+interface DeathAnim {
+  i: number;
+  start: number;
+  dur: number;
+}
+
+interface RotateAnim {
+  i: number;
+  from: number;
+  to: number;
+  start: number;
+  dur: number;
+}
+
+interface HintMark {
+  i: number;
+  start: number;
+}
+
+interface WinView {
+  levelId: number;
+  chapterName: string;
+  stars: number;
+  starList: Array<{ id: number; on: boolean }>;
+  moves: number;
+  par: number;
+  best: number;
+  isNewBest: boolean;
+  reward: number;
+  firstClear: boolean;
+  usedBooster: boolean;
+  starCap: boolean;
+  hasNext: boolean;
+  nextId: number;
+  isFinal: boolean;
+  title: string;
+}
+
+type ModalName = '' | 'win' | 'levels' | 'help';
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function defaultProgress(): Progress {
+  return {
+    version: 1,
+    currentLevel: 1,
+    maxUnlocked: 1,
+    coins: 150,
+    stars: {},
+    bestMoves: {},
+    sound: true,
+    totalClears: 0,
+  };
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function makeButton(className: string, html: string): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = className;
+  btn.innerHTML = html;
+  return btn;
+}
+
+/**
+ * 玲珑解环：国风玉环解扣。
+ *
+ * 规则与求解在 engine.ts（纯逻辑），绘制在 render.ts（Canvas 2D 山水 + 玉盘），
+ * 这里负责把游戏接到 GameSet 外壳上：HUD、关卡、动画、存档与音效。
+ */
+export class JadeRings implements GameModule {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -10, 10);
+
+  private readonly ctx: GameContext;
+  private readonly sfx = new Sfx();
+
+  private readonly bgCanvas: HTMLCanvasElement;
+  private readonly stageCanvas: HTMLCanvasElement;
+  private readonly bgCtx: CanvasRenderingContext2D;
+  private readonly stageCtx: CanvasRenderingContext2D;
+  private dpr = 1;
+
+  private readonly hudRoot: HTMLDivElement;
+  private readonly topbar: HTMLDivElement;
+  private readonly plaqueText: HTMLSpanElement;
+  private readonly plaqueSub: HTMLSpanElement;
+  private readonly tipInline: HTMLSpanElement;
+  private readonly coinNum: HTMLSpanElement;
+  private readonly bubble: HTMLDivElement;
+  private readonly bubbleLine: HTMLDivElement;
+  private readonly bottombar: HTMLDivElement;
+  private readonly elimBtn: HTMLButtonElement;
+  private readonly elimName: HTMLSpanElement;
+  private readonly undoBtn: HTMLButtonElement;
+  private readonly undoSub: HTMLSpanElement;
+  private readonly hintBtn: HTMLButtonElement;
+  private readonly progressText: HTMLSpanElement;
+  private readonly winOverlay: HTMLDivElement;
+  private readonly panelOverlay: HTMLDivElement;
+  private readonly toastEl: HTMLDivElement;
+
+  private progress: Progress = defaultProgress();
+  private level: LevelDef | null = null;
+  private prepared: Prepared | null = null;
+  private state: GameState | null = null;
+  private renderer: BoardRenderer | null = null;
+  private boardRect: Rect = { x: 0, y: 0, w: 300, h: 400 };
+
+  private history: HistoryEntry[] = [];
+  private viewAlive: boolean[] = [];
+  private viewGaps: number[] = [];
+  private rotateAnim: RotateAnim | null = null;
+  private pendingWaves: Wave[] | null = null;
+  private cascadeWaves: Wave[] | null = null;
+  private cascadeIdx = 0;
+  private cascadeStart = 0;
+  private deathAnims: DeathAnim[] = [];
+  private particles: Particle[] = [];
+  private hint: HintMark | null = null;
+  private eliminating = false;
+
+  private busy = false;
+  private clockMs = 0;
+  private dirty = true;
+  private winAt = -1;
+  private win: WinView | null = null;
+  private modal: ModalName = '';
+  private lastBubbleKey = '';
+  private lastHudKey = '';
+  private toastTimer = 0;
+  private winHtml = '';
+
+  constructor(ctx: GameContext) {
+    this.ctx = ctx;
+    ctx.renderer.setClearColor(0xdcebe2, 1);
+
+    this.progress = this.loadProgress();
+    this.sfx.setEnabled(this.progress.sound);
+
+    // 两层 2D canvas 叠在 WebGL 画布之上：背景只画一次，棋盘层只画变化的一帧
+    this.bgCanvas = document.createElement('canvas');
+    this.bgCanvas.className = 'jr-bg';
+    this.bgCanvas.setAttribute('aria-hidden', 'true');
+    this.stageCanvas = document.createElement('canvas');
+    this.stageCanvas.className = 'jr-stage';
+    this.stageCanvas.setAttribute('aria-hidden', 'true');
+    const host = ctx.canvas.parentElement;
+    if (host) {
+      host.insertBefore(this.bgCanvas, ctx.canvas.nextSibling);
+      host.insertBefore(this.stageCanvas, this.bgCanvas.nextSibling);
+    }
+    this.bgCtx = this.bgCanvas.getContext('2d') as CanvasRenderingContext2D;
+    this.stageCtx = this.stageCanvas.getContext('2d') as CanvasRenderingContext2D;
+
+    // ---------------- HUD ----------------
+    this.hudRoot = el('div', 'jr-hud');
+
+    this.topbar = el('div', 'jr-topbar');
+    const scrollBtn = makeButton('jr-scroll-btn', '<span class="jr-scroll-icon" aria-hidden="true"></span><span>卷轴</span>');
+    scrollBtn.setAttribute('aria-label', '打开关卡卷轴');
+    scrollBtn.addEventListener('click', () => this.openLevels());
+    const plaque = el('div', 'jr-plaque');
+    this.plaqueText = el('span', 'jr-plaque-text', '第 1 关');
+    this.plaqueSub = el('span', 'jr-plaque-sub', '');
+    plaque.append(this.plaqueText, this.plaqueSub);
+    this.tipInline = el('span', 'jr-tip-inline', '');
+    const coin = el('div', 'jr-coin');
+    const coinIcon = el('span', 'jr-coin-icon');
+    this.coinNum = el('span', 'jr-coin-num', '150');
+    coin.append(coinIcon, this.coinNum);
+    coin.title = '灵石：通关获得，用于提示与消除';
+    this.topbar.append(scrollBtn, plaque, this.tipInline, coin);
+
+    this.bubble = el('div', 'jr-bubble');
+    this.bubble.append(el('span', 'jr-pin jr-pin-l'), el('span', 'jr-pin jr-pin-r'));
+    this.bubbleLine = el('div', 'jr-bubble-line');
+    this.bubble.append(this.bubbleLine);
+
+    this.bottombar = el('div', 'jr-bottombar');
+    this.elimBtn = makeButton(
+      'jr-tool jr-tool-elim',
+      '<span class="jr-tool-icon"><i class="jr-tool-ring"></i><b class="jr-tool-glyph">✦</b></span><span class="jr-tool-name">消除</span><span class="jr-tool-cost">50 灵石</span>',
+    );
+    this.elimName = this.elimBtn.querySelector('.jr-tool-name') as HTMLSpanElement;
+    this.elimBtn.addEventListener('click', () => this.toggleEliminate());
+    this.undoBtn = makeButton(
+      'jr-tool jr-tool-undo',
+      '<span class="jr-tool-icon"><b class="jr-tool-glyph jr-glyph-text">↺</b></span><span class="jr-tool-name">撤回</span><span class="jr-tool-cost">上一步</span>',
+    );
+    this.undoSub = this.undoBtn.querySelector('.jr-tool-cost') as HTMLSpanElement;
+    this.undoBtn.addEventListener('click', () => this.handleUndo());
+    this.hintBtn = makeButton(
+      'jr-tool jr-tool-hint',
+      '<span class="jr-tool-icon"><i class="jr-tool-ring"></i><b class="jr-tool-glyph">?</b></span><span class="jr-tool-name">提示</span><span class="jr-tool-cost">15 灵石</span>',
+    );
+    this.hintBtn.addEventListener('click', () => this.handleHint());
+    this.progressText = el('span', 'jr-progress', '已解 0 / 0 环');
+    this.bottombar.append(this.elimBtn, this.undoBtn, this.hintBtn, this.progressText);
+
+    this.winOverlay = el('div', 'jr-mask jr-win-mask');
+    this.winOverlay.hidden = true;
+    this.winOverlay.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target === this.winOverlay) return;
+      const btn = target?.closest<HTMLElement>('[data-act]');
+      if (!btn) return;
+      const act = btn.dataset.act;
+      if (act === 'next') this.handleNext();
+      else if (act === 'replay') this.handleReplay();
+      else if (act === 'levels') this.openLevels();
+    });
+
+    this.panelOverlay = el('div', 'jr-mask');
+    this.panelOverlay.hidden = true;
+    this.panelOverlay.addEventListener('click', (event) => this.onPanelClick(event));
+
+    this.toastEl = el('div', 'jr-toast');
+    this.toastEl.setAttribute('role', 'status');
+
+    this.hudRoot.append(this.topbar, this.bubble, this.bottombar, this.winOverlay, this.panelOverlay, this.toastEl);
+    ctx.hud.append(this.hudRoot);
+
+    ctx.canvas.addEventListener('pointerdown', this.onPointerDown);
+    ctx.on('resize', () => this.resize());
+
+    this.resize();
+    if (this.progress.currentLevel >= 1) this.loadLevel(this.progress.currentLevel);
+  }
+
+  /* ============================ 外壳生命周期 ============================ */
+
+  onStart(): void {
+    // 「开始游戏 / 再来一局」一定是用户手势：在这里解锁音频
+    this.progress = this.loadProgress();
+    this.sfx.setEnabled(this.progress.sound);
+    this.sfx.unlock(['tap']);
+    this.sfx.play('tap');
+    this.loadLevel(this.progress.currentLevel);
+  }
+
+  update(dt: number, _time: number): void {
+    if (!this.state || !this.level) return;
+    this.clockMs += dt * 1000;
+    const now = this.clockMs;
+    const dtMs = dt * 1000;
+    let animating = false;
+
+    // 粒子
+    if (this.particles.length) {
+      for (const p of this.particles) {
+        p.x += p.vx * dtMs;
+        p.y += p.vy * dtMs;
+        p.vy += p.g * dtMs;
+        p.rot += p.spin * dtMs;
+      }
+      this.particles = this.particles.filter((p) => now - p.born < p.life);
+      animating = true;
+    }
+
+    // 旋转动画：转满 90° 后开始脱落波次
+    if (this.rotateAnim) {
+      animating = true;
+      if (now - this.rotateAnim.start >= this.rotateAnim.dur) {
+        const ra = this.rotateAnim;
+        this.rotateAnim = null;
+        this.viewGaps[ra.i] = ((ra.to % 4) + 4) % 4;
+        const waves = this.pendingWaves || [];
+        this.pendingWaves = null;
+        this.beginCascade(now, waves);
+      }
+    }
+
+    // 脱落波次
+    if (this.cascadeWaves) {
+      animating = true;
+      while (this.cascadeIdx < this.cascadeWaves.length && now >= this.cascadeStart + this.cascadeIdx * WAVE_GAP_MS) {
+        this.spawnWave(this.cascadeWaves[this.cascadeIdx], now);
+        this.cascadeIdx += 1;
+      }
+      if (this.cascadeIdx < this.cascadeWaves.length) animating = true;
+      if (this.deathAnims.length) {
+        this.deathAnims = this.deathAnims.filter((d) => now - d.start < d.dur);
+        if (this.deathAnims.length) animating = true;
+      }
+      if (this.cascadeIdx >= this.cascadeWaves.length && this.deathAnims.length === 0) {
+        this.cascadeWaves = null;
+        this.afterCascade();
+      } else {
+        animating = true;
+      }
+    }
+
+    // 提示光圈 / 消除选择光圈
+    if (this.hint) {
+      if (now - this.hint.start > 12000) {
+        this.hint = null;
+        animating = true;
+      } else {
+        animating = true;
+      }
+    }
+    if (this.eliminating) animating = true;
+
+    // 过关后稍等一拍再弹结算卡，让最后一波玉环落完
+    if (this.winAt >= 0 && now >= this.winAt) {
+      this.winAt = -1;
+      this.showWinCard();
+      animating = true;
+    }
+
+    if (animating) this.dirty = true;
+    if (this.dirty) {
+      this.paint();
+      this.dirty = false;
+    }
+  }
+
+  dispose(): void {
+    window.clearTimeout(this.toastTimer);
+    this.ctx.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.bgCanvas.remove();
+    this.stageCanvas.remove();
+    this.hudRoot.remove();
+    this.sfx.dispose();
+  }
+
+  /* ============================ 存档 ============================ */
+
+  private loadProgress(): Progress {
+    const base = defaultProgress();
+    try {
+      const raw = localStorage.getItem(PROGRESS_KEY);
+      if (raw) {
+        const data = JSON.parse(raw) as Partial<Progress>;
+        const p: Progress = { ...base, ...data };
+        p.coins = Number.isFinite(Number(p.coins)) ? Math.max(0, Math.floor(Number(p.coins))) : 150;
+        p.stars = p.stars && typeof p.stars === 'object' ? p.stars : {};
+        p.bestMoves = p.bestMoves && typeof p.bestMoves === 'object' ? p.bestMoves : {};
+        p.maxUnlocked = clamp(parseInt(String(p.maxUnlocked), 10) || 1, 1, PACK.levels.length);
+        p.currentLevel = clamp(parseInt(String(p.currentLevel), 10) || 1, 1, p.maxUnlocked);
+        p.sound = p.sound !== false;
+        p.totalClears = Object.keys(p.stars).filter((k) => Number(p.stars[k]) > 0).length;
+        return p;
+      }
+    } catch {
+      // 隐私模式或损坏数据：回到默认进度
+    }
+    return base;
+  }
+
+  private saveProgress(): void {
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(this.progress));
+    } catch {
+      // 写不进去时只在本次会话有效
+    }
+  }
+
+  /* ============================ 布局与画布 ============================ */
+
+  private resize(): void {
+    const W = Math.max(1, this.ctx.size.width);
+    const H = Math.max(1, this.ctx.size.height);
+    if (W < 50 || H < 50) return;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    for (const [canvas, c2d] of [
+      [this.bgCanvas, this.bgCtx],
+      [this.stageCanvas, this.stageCtx],
+    ] as Array<[HTMLCanvasElement, CanvasRenderingContext2D]>) {
+      canvas.width = Math.round(W * this.dpr);
+      canvas.height = Math.round(H * this.dpr);
+      canvas.style.width = `${W}px`;
+      canvas.style.height = `${H}px`;
+      c2d.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    }
+    drawScenery(this.bgCtx, W, H);
+    this.computeBoardRect();
+    this.particles = [];
+    this.deathAnims = [];
+    this.rebuildRenderer();
+    this.dirty = true;
+    this.paint();
+  }
+
+  private computeBoardRect(): void {
+    const W = this.ctx.size.width;
+    const H = this.ctx.size.height;
+    const compact = H < 560;
+    this.hudRoot.classList.toggle('jr-compact', compact);
+
+    const topRect = this.topbar.getBoundingClientRect();
+    const bottomRect = this.bottombar.getBoundingClientRect();
+    const bubbleRect = this.bubble.getBoundingClientRect();
+    const pad = 6;
+
+    let left = 8;
+    let right = W - 8;
+    let top = topRect.bottom + pad;
+    let bottom = H - pad - 6;
+    if (compact) {
+      // 横屏矮屏：工具栏竖排在右侧，棋盘用左侧剩余空间；提示改在顶栏单行显示
+      right = Math.min(right, bottomRect.left - pad);
+    } else {
+      bottom = Math.min(bottom, (bubbleRect.height > 0 ? bubbleRect.top : bottomRect.top) - pad);
+    }
+    const availW = Math.max(80, right - left);
+    const availH = Math.max(80, bottom - top);
+
+    // 棋盘按关卡的“列 × 行”取比例：格子尽量接近正方形，避免矮关卡拉成细长条。
+    // 与 BoardRenderer.computeLayout 的留白公式对齐：padX = max(20, 0.065W)、padY = max(18, 0.05H)。
+    const rows = this.prepared ? this.prepared.rows : 4;
+    const cols = this.prepared ? this.prepared.cols : 4;
+    const boxW = (cell: number): number => Math.max(cols * cell + 40, (cols * cell) / 0.87);
+    const boxH = (cell: number): number => Math.max(rows * cell + 36, (rows * cell) / 0.9);
+    const MAX_CELL = 104;
+    let cell = 16;
+    for (let cand = MAX_CELL; cand >= 16; cand -= 1) {
+      if (boxW(cand) <= availW && boxH(cand) <= availH) {
+        cell = cand;
+        break;
+      }
+    }
+    const bw = Math.round(Math.min(availW, boxW(cell)));
+    const bh = Math.round(Math.min(availH, boxH(cell)));
+    this.boardRect = {
+      x: Math.round(left + (availW - bw) / 2),
+      y: Math.round(top + (availH - bh) / 2),
+      w: bw,
+      h: bh,
+    };
+  }
+
+  private rebuildRenderer(): void {
+    if (!this.prepared || this.boardRect.w < 40 || this.boardRect.h < 40) {
+      this.renderer = null;
+      return;
+    }
+    this.renderer = new BoardRenderer(this.stageCtx, this.boardRect.w, this.boardRect.h, this.prepared);
+  }
+
+  /* ============================ 绘制 ============================ */
+
+  private paint(): void {
+    const ctx = this.stageCtx;
+    const W = this.ctx.size.width;
+    const H = this.ctx.size.height;
+    if (W < 50 || H < 50) return;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (!this.renderer || !this.state) return;
+
+    const now = this.clockMs;
+    const deaths: DeathView[] = this.deathAnims.map((d) => ({ i: d.i, t: clamp((now - d.start) / d.dur, 0, 1) }));
+    let rotate: RotateView | null = null;
+    if (this.rotateAnim) {
+      rotate = {
+        i: this.rotateAnim.i,
+        from: this.rotateAnim.from,
+        to: this.rotateAnim.to,
+        t: clamp((now - this.rotateAnim.start) / this.rotateAnim.dur, 0, 1),
+      };
+    }
+    let hint: { i: number; progress: number } | null = null;
+    if (this.hint) hint = { i: this.hint.i, progress: ((now - this.hint.start) % 1600) / 1600 };
+    let targets: TargetsView | null = null;
+    if (this.eliminating) targets = { active: true, progress: (now % 1500) / 1500 };
+    const particles: ParticleView[] = this.particles.map((p) => ({
+      x: p.x,
+      y: p.y,
+      r: p.r,
+      color: p.color,
+      shape: p.shape,
+      rot: p.rot,
+      alpha: p.alpha,
+      t: clamp((now - p.born) / p.life, 0, 1),
+    }));
+
+    const frame: DrawFrame = {
+      gaps: this.viewGaps,
+      alive: this.viewAlive,
+      rotate,
+      deaths,
+      hint,
+      targets,
+      particles,
+    };
+    ctx.save();
+    ctx.translate(this.boardRect.x, this.boardRect.y);
+    this.renderer.draw(frame);
+    ctx.restore();
+  }
+
+  /* ============================ 音效与提示 ============================ */
+
+  private playSound(name: SoundName): void {
+    if (!this.progress.sound) return;
+    this.sfx.setEnabled(true);
+    this.sfx.play(name);
+  }
+
+  private toast(text: string): void {
+    this.toastEl.textContent = text;
+    this.toastEl.classList.add('show');
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      this.toastEl.classList.remove('show');
+    }, 1900);
+  }
+
+  /* ============================ 文案 ============================ */
+
+  private tipBubbleFor(key: string): TipSeg[] {
+    const src = TIPS[key] || TIPS.buckle;
+    return src.map((seg) => ({ text: seg.text, accent: !!seg.accent }));
+  }
+
+  private remainingBubble(n: number): TipSeg[] {
+    return [{ text: '再解开' }, { text: `${n} 环`, accent: true }, { text: '就可以过关啦！' }];
+  }
+
+  private hintBubble(): TipSeg[] {
+    return [{ text: '看，' }, { text: '金色光圈', accent: true }, { text: '里的玉环就是下一步，轻点它试试！' }];
+  }
+
+  private solvedBubble(): TipSeg[] {
+    return [{ text: '太棒了，' }, { text: '全部玉环', accent: true }, { text: '都解开啦！' }];
+  }
+
+  private updateBubble(segments: TipSeg[]): void {
+    const key = segments.map((s) => `${s.accent ? '*' : ''}${s.text}`).join('|');
+    if (key === this.lastBubbleKey) return;
+    this.lastBubbleKey = key;
+    this.bubbleLine.textContent = '';
+    for (const seg of segments) {
+      const span = el('span', seg.accent ? 'jr-bubble-seg accent' : 'jr-bubble-seg', seg.text);
+      this.bubbleLine.append(span);
+    }
+    this.tipInline.textContent = segments.map((s) => s.text).join('');
+  }
+
+  /* ============================ 关卡装载 ============================ */
+
+  private loadLevel(levelId: number): void {
+    const id = clamp(Math.round(levelId), 1, PACK.levels.length);
+    const def = PACK.levels[id - 1];
+    if (!def) return;
+    const prepared = prepare(def);
+
+    this.gen += 1;
+    this.level = def;
+    this.prepared = prepared;
+    this.state = createState(prepared);
+    this.history = [];
+    this.particles = [];
+    this.deathAnims = [];
+    this.rotateAnim = null;
+    this.pendingWaves = null;
+    this.cascadeWaves = null;
+    this.cascadeIdx = 0;
+    this.hint = null;
+    this.eliminating = false;
+    this.busy = false;
+    this.winAt = -1;
+    this.win = null;
+    this.winHtml = '';
+    this.modal = '';
+    this.viewAlive = this.state.alive.slice();
+    this.viewGaps = this.state.gaps.slice();
+
+    this.progress.currentLevel = id;
+    this.saveProgress();
+
+    this.updateBubble(this.tipBubbleFor(def.tipKey));
+    this.lastHudKey = '';
+    this.syncHud();
+    this.syncPanels();
+    this.computeBoardRect();
+    this.rebuildRenderer();
+    this.dirty = true;
+    this.paint();
+  }
+
+  /** 换关或重开时递增，用来让旧的延迟回调失效 */
+  private gen = 0;
+
+  private remaining(): number {
+    if (!this.prepared || !this.state) return 0;
+    return aliveCount(this.prepared, this.state);
+  }
+
+  /* ============================ 动画与消除链 ============================ */
+
+  private beginCascade(now: number, waves: Wave[]): void {
+    if (!waves || !waves.length) {
+      this.afterCascade();
+      return;
+    }
+    this.cascadeWaves = waves;
+    this.cascadeIdx = 0;
+    this.cascadeStart = now;
+    this.dirty = true;
+  }
+
+  private spawnBurst(index: number, colorIndex: number, count: number, kind: string): void {
+    const center = this.renderer ? this.renderer.layout.centers[index] : null;
+    if (!center) return;
+    const pal = JADE[colorIndex] || JADE[1];
+    const shapes = ['circle', 'diamond', 'circle', 'diamond', 'spark'];
+    const total = count + 4;
+    for (let k = 0; k < total; k += 1) {
+      const angle = (Math.PI * 2 * k) / total + Math.random() * 0.5;
+      const speed = 0.055 + Math.random() * 0.24 + (kind === 'main' ? 0.04 : 0);
+      const isGold = kind === 'main' && k % 2 === 0;
+      const shape = isGold ? (k % 4 === 0 ? 'spark' : 'diamond') : shapes[k % shapes.length];
+      this.particles.push({
+        x: center.x + (Math.random() - 0.5) * 6,
+        y: center.y + (Math.random() - 0.5) * 6,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 0.1,
+        g: 0.00052,
+        r: (kind === 'hammer' ? 3.4 : 2.6) + Math.random() * 3.2,
+        color: isGold ? '#ffd77a' : pal.particle,
+        shape,
+        rot: Math.random() * Math.PI,
+        spin: (Math.random() - 0.5) * 0.012,
+        born: this.clockMs,
+        life: 460 + Math.random() * 420,
+        alpha: 0.95,
+      });
+    }
+  }
+
+  private spawnWave(wave: Wave, now: number): void {
+    const ids = wave.rings.filter((i) => this.viewAlive[i]);
+    if (!ids.length) return;
+    for (const i of ids) {
+      this.viewAlive[i] = false;
+      const ring = this.prepared!.rings[i];
+      const isMain = ring.type === RING_MAIN;
+      this.deathAnims.push({ i, start: now, dur: isMain ? 560 : 430 });
+      this.spawnBurst(i, isMain ? 6 : ring.color, isMain ? 20 : wave.reason === 'hammer' ? 16 : 9, wave.reason);
+    }
+    if (wave.reason === 'free') this.playSound('unlock');
+    else if (wave.reason === 'hammer') this.playSound('hammer');
+    else if (wave.reason === 'main') this.playSound('chime');
+  }
+
+  private afterCascade(): void {
+    if (!this.prepared || !this.state || !this.level) return;
+    const remaining = aliveCount(this.prepared, this.state);
+    this.viewAlive = this.state.alive.slice();
+    this.viewGaps = this.state.gaps.slice();
+    this.deathAnims = [];
+    this.rotateAnim = null;
+    this.busy = false;
+    this.dirty = true;
+    if (isSolved(this.prepared, this.state)) {
+      this.handleWin();
+      return;
+    }
+    this.updateBubble(this.remainingBubble(remaining));
+    this.syncHud();
+  }
+
+  /* ============================ 输入 ============================ */
+
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    if (this.modal !== '' || this.busy) return;
+    if (!this.renderer || !this.state || !this.prepared) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const rect = this.ctx.canvas.getBoundingClientRect();
+    const x = event.clientX - rect.left - this.boardRect.x;
+    const y = event.clientY - rect.top - this.boardRect.y;
+    const idx = this.renderer.hitTest(x, y);
+    if (idx < 0) return;
+    event.preventDefault();
+    this.handleRingTap(idx);
+  };
+
+  private handleRingTap(index: number): void {
+    if (this.busy || !this.state || !this.prepared) return;
+    const ring = this.prepared.rings[index];
+    if (!ring) return;
+    if (ring.type === RING_MAIN) {
+      this.toast(this.eliminating ? '主环不可消除' : '主环无法转动，清空其余玉环即可');
+      this.playSound('error');
+      return;
+    }
+    if (!this.state.alive[index]) return;
+
+    if (this.eliminating) {
+      this.applyEliminate(index);
+      return;
+    }
+
+    this.history.push({ state: cloneState(this.state), cost: 0 });
+    if (this.history.length > 80) this.history.shift();
+    const res: RotateResult = rotate(this.prepared, this.state, index);
+    if (!res.ok) {
+      this.history.pop();
+      return;
+    }
+    this.hint = null;
+    this.busy = true;
+    // to 取“解卷绕”的 from + 1，保证从西(3)转到北(0)时也是顺时针走满 90°
+    this.rotateAnim = { i: index, from: res.from, to: res.from + 1, start: this.clockMs, dur: ROTATE_MS };
+    this.pendingWaves = res.waves;
+    this.syncHud();
+    this.playSound('rotate');
+    this.dirty = true;
+  }
+
+  private applyEliminate(index: number): void {
+    if (!this.prepared || !this.state) return;
+    if (this.progress.coins < ELIMINATE_COST) {
+      this.setEliminating(false);
+      this.updateBubble(this.remainingBubble(this.remaining()));
+      this.toast('灵石不足，通关可获得灵石');
+      this.playSound('error');
+      return;
+    }
+    const before = cloneState(this.state);
+    const res = hammer(this.prepared, this.state, index);
+    if (!res.ok) return;
+    this.history.push({ state: before, cost: ELIMINATE_COST });
+    if (this.history.length > 80) this.history.shift();
+    this.progress.coins -= ELIMINATE_COST;
+    this.saveProgress();
+    this.hint = null;
+    this.setEliminating(false);
+    this.busy = true;
+    this.beginCascade(this.clockMs, res.waves);
+    this.syncHud();
+    this.dirty = true;
+  }
+
+  private setEliminating(on: boolean): void {
+    this.eliminating = on;
+    this.syncHud();
+    this.dirty = true;
+  }
+
+  private toggleEliminate(): void {
+    if (this.busy || this.modal !== '' || !this.state) return;
+    if (this.eliminating) {
+      this.setEliminating(false);
+      this.updateBubble(this.remainingBubble(this.remaining()));
+      this.playSound('tap');
+      return;
+    }
+    if (this.progress.coins < ELIMINATE_COST) {
+      this.toast('灵石不足，通关可获得灵石');
+      this.playSound('error');
+      return;
+    }
+    this.hint = null;
+    this.setEliminating(true);
+    this.updateBubble([
+      { text: '点选一枚玉环，消耗 ' },
+      { text: `${ELIMINATE_COST} 灵石`, accent: true },
+      { text: '直接消除（主环除外）' },
+    ]);
+    this.playSound('tap');
+  }
+
+  private handleHint(): void {
+    if (this.busy || this.modal !== '' || !this.state || !this.prepared || !this.level) return;
+    if (isSolved(this.prepared, this.state)) return;
+    const hint: Hint | null = getHint(this.prepared, this.state);
+    if (!hint) {
+      this.toast('暂时找不到下一步，试试撤回或重玩');
+      return;
+    }
+    // 同一处提示仍在闪烁时，只刷新光圈，不重复扣费
+    if (this.hint && this.hint.i === hint.index && this.clockMs - this.hint.start < 12000) {
+      this.hint.start = this.clockMs;
+      this.dirty = true;
+      return;
+    }
+    if (this.progress.coins < HINT_COST) {
+      this.toast('灵石不足，通关可获得灵石');
+      this.playSound('error');
+      return;
+    }
+    this.progress.coins -= HINT_COST;
+    this.saveProgress();
+    this.setEliminating(false);
+    this.hint = { i: hint.index, start: this.clockMs };
+    this.updateBubble(this.hintBubble());
+    this.syncHud();
+    this.playSound('tap');
+    this.dirty = true;
+  }
+
+  private handleUndo(): void {
+    if (this.busy || this.modal !== '' || !this.state || !this.prepared || !this.level) return;
+    const prev = this.history.pop();
+    if (!prev) {
+      this.toast('还没有可撤回的步骤');
+      return;
+    }
+    this.state = prev.state;
+    // 消除消耗的灵石随撤回返还；提示消耗不返还
+    if (prev.cost) {
+      this.progress.coins += prev.cost;
+      this.saveProgress();
+    }
+    this.viewAlive = this.state.alive.slice();
+    this.viewGaps = this.state.gaps.slice();
+    this.rotateAnim = null;
+    this.pendingWaves = null;
+    this.cascadeWaves = null;
+    this.deathAnims = [];
+    this.particles = [];
+    this.hint = null;
+    this.eliminating = false;
+    this.busy = false;
+    this.updateBubble(this.state.moves > 0 ? this.remainingBubble(this.remaining()) : this.tipBubbleFor(this.level.tipKey));
+    this.syncHud();
+    this.playSound('tap');
+    this.dirty = true;
+  }
+
+  /* ============================ 结算 ============================ */
+
+  private handleWin(): void {
+    if (!this.level || !this.prepared || !this.state) return;
+    const level = this.level;
+    const prepared = this.prepared;
+    const state = this.state;
+    const stars = computeStars(prepared, state, prepared.par);
+    const key = String(level.id);
+    const prevStars = Number(this.progress.stars[key]) || 0;
+    const firstClear = prevStars === 0;
+    const reward = firstClear ? REWARDS[stars] : 0;
+    const prevBest = this.progress.bestMoves[key];
+    const isNewBest = prevBest === undefined || state.moves < prevBest;
+    const nextId = level.id < PACK.levels.length ? level.id + 1 : 0;
+
+    this.progress.stars[key] = Math.max(prevStars, stars);
+    this.progress.bestMoves[key] = prevBest === undefined ? state.moves : Math.min(prevBest, state.moves);
+    if (level.id >= this.progress.maxUnlocked) {
+      this.progress.maxUnlocked = Math.min(PACK.levels.length, nextId || level.id);
+    }
+    this.progress.currentLevel = nextId || level.id;
+    this.progress.coins += reward;
+    this.progress.totalClears = Object.keys(this.progress.stars).filter((k) => Number(this.progress.stars[k]) > 0).length;
+    this.saveProgress();
+
+    this.win = {
+      levelId: level.id,
+      chapterName: PACK.chapters[level.chapter] ? PACK.chapters[level.chapter].name : '',
+      stars,
+      starList: STAR_SLOTS.map((n) => ({ id: n, on: n <= stars })),
+      moves: state.moves,
+      par: prepared.par,
+      best: this.progress.bestMoves[key],
+      isNewBest,
+      reward,
+      firstClear,
+      usedBooster: state.boosterUsed > 0,
+      starCap: state.boosterUsed > 0 && state.moves <= prepared.par,
+      hasNext: !!nextId,
+      nextId,
+      isFinal: !nextId,
+      title: stars === 3 ? '天工巧手' : stars === 2 ? '环环相扣' : '初解连环',
+    };
+
+    this.busy = true;
+    this.hint = null;
+    this.eliminating = false;
+    this.updateBubble(this.solvedBubble());
+    this.syncHud();
+    this.playSound('win');
+    this.winAt = this.clockMs + WIN_DELAY_MS;
+    this.dirty = true;
+  }
+
+  private winCardHtml(win: WinView): string {
+    const starsHtml = win.starList
+      .map((s, i) => `<span class="jr-win-star${s.on ? ' on' : ''}" style="animation-delay:${i * 130}ms">★</span>`)
+      .join('');
+    let note = '';
+    if (win.reward > 0) {
+      note = `<div class="jr-win-note"><b>灵石 +${win.reward}</b><span>首次通关奖励</span></div>`;
+    } else if (win.isNewBest) {
+      note = `<div class="jr-win-note"><b>刷新最佳步数</b><span>再试一次，步数还能更少</span></div>`;
+    } else {
+      note = `<div class="jr-win-note"><b>本关已通过</b><span>三星需不超过 ${win.par} 步且不用消除</span></div>`;
+    }
+    const tip = win.starCap ? '<div class="jr-win-tip">本关使用了「消除」，最高可得二星</div>' : '';
+    return `
+      <div class="jr-win-card" role="dialog" aria-modal="true" aria-label="过关结算">
+        <div class="jr-ribbon">${win.isFinal ? '完美收官' : '过关大吉'}</div>
+        <div class="jr-win-chapter">${win.chapterName} · 第 ${win.levelId} 关</div>
+        <div class="jr-win-stars">${starsHtml}</div>
+        <div class="jr-win-title">${win.title}</div>
+        <div class="jr-win-stats">
+          <div><b>${win.moves}</b><span>我的步数</span></div>
+          <i></i>
+          <div><b>${win.par}</b><span>最优步数</span></div>
+          <i></i>
+          <div><b>${win.best}</b><span>最佳纪录</span></div>
+        </div>
+        ${note}
+        ${tip}
+        <button type="button" class="jr-primary jr-win-primary" data-act="next">${win.hasNext ? '下一关' : '回顾关卡'}</button>
+        <div class="jr-win-secondary">
+          <button type="button" class="jr-ghost" data-act="replay">再玩一次</button>
+          <button type="button" class="jr-ghost" data-act="levels">关卡卷轴</button>
+        </div>
+      </div>`;
+  }
+
+  private showWinCard(): void {
+    if (!this.win) return;
+    this.modal = 'win';
+    this.winHtml = this.winCardHtml(this.win);
+    this.winOverlay.innerHTML = this.winHtml;
+    this.syncPanels();
+  }
+
+  private handleNext(): void {
+    const win = this.win;
+    if (!win) return;
+    this.playSound('tap');
+    if (win.hasNext) {
+      this.loadLevel(win.nextId);
+    } else {
+      this.openLevels();
+    }
+  }
+
+  private handleReplay(): void {
+    const win = this.win;
+    if (!win) return;
+    this.playSound('tap');
+    this.loadLevel(win.levelId);
+  }
+
+  /* ============================ 弹窗与面板 ============================ */
+
+  private syncPanels(): void {
+    const showWin = this.modal === 'win' && !!this.win;
+    this.winOverlay.hidden = !showWin;
+    if (showWin && this.winOverlay.innerHTML !== this.winHtml) this.winOverlay.innerHTML = this.winHtml;
+    if (this.modal === 'win' && this.win && this.winOverlay.firstElementChild) {
+      const first = this.winOverlay.querySelector<HTMLElement>('.jr-win-primary');
+      if (first) first.focus({ preventScroll: true });
+    }
+    const showPanel = this.modal === 'levels' || this.modal === 'help';
+    this.panelOverlay.hidden = !showPanel;
+    if (this.modal === 'levels') {
+      this.panelOverlay.innerHTML = this.levelsPanelHtml();
+      this.panelOverlay.scrollTop = 0;
+    } else if (this.modal === 'help') {
+      this.panelOverlay.innerHTML = this.helpPanelHtml();
+    } else if (!showPanel) {
+      this.panelOverlay.innerHTML = '';
+    }
+  }
+
+  private chapterSummary(): { cleared: number; stars: number; totalStars: number } {
+    let cleared = 0;
+    let stars = 0;
+    for (const lv of PACK.levels) {
+      const s = Number(this.progress.stars[String(lv.id)]) || 0;
+      if (s > 0) cleared += 1;
+      stars += s;
+    }
+    return { cleared, stars, totalStars: PACK.levels.length * 3 };
+  }
+
+  private levelsPanelHtml(): string {
+    const sum = this.chapterSummary();
+    const chaptersHtml = PACK.chapters
+      .map((ch) => {
+        const tiles: string[] = [];
+        let starSum = 0;
+        for (let id = ch.from; id <= ch.to; id += 1) {
+          const s = Number(this.progress.stars[String(id)]) || 0;
+          starSum += s;
+          const unlocked = id <= this.progress.maxUnlocked;
+          const current = id === this.progress.currentLevel;
+          const cls = ['jr-tile'];
+          if (!unlocked) cls.push('locked');
+          if (s > 0) cls.push('cleared');
+          if (current) cls.push('current');
+          const dots = STAR_SLOTS.map((n) => `<i class="jr-dot${n <= s ? ' on' : ''}"></i>`).join('');
+          tiles.push(
+            `<button type="button" class="${cls.join(' ')}" data-act="level" data-id="${id}" data-unlocked="${unlocked ? '1' : '0'}" aria-label="第 ${id} 关${unlocked ? '' : '（未解锁）'}"><span class="jr-tile-num">${id}</span><span class="jr-tile-dots">${dots}</span></button>`,
+          );
+        }
+        return `
+          <section class="jr-chapter">
+            <div class="jr-chapter-head">
+              <div class="jr-chapter-name"><span class="jr-seal">${ch.index + 1}</span><b>${ch.name}</b></div>
+              <span class="jr-chapter-stars">${starSum} / ${(ch.to - ch.from + 1) * 3} 星</span>
+            </div>
+            <p class="jr-chapter-desc">${ch.desc}</p>
+            <div class="jr-level-grid">${tiles.join('')}</div>
+          </section>`;
+      })
+      .join('');
+    const soundLabel = this.progress.sound ? '音效 · 开' : '音效 · 关';
+    return `
+      <div class="jr-sheet" role="dialog" aria-modal="true" aria-label="关卡卷轴">
+        <div class="jr-sheet-head">
+          <div>
+            <div class="jr-kicker">JIE HUAN · 60 关</div>
+            <div class="jr-sheet-title">关卡卷轴</div>
+          </div>
+          <button type="button" class="jr-close" data-act="close" aria-label="关闭">×</button>
+        </div>
+        <div class="jr-summary">
+          <div class="jr-sum-cell"><b>${sum.cleared}<i>/${PACK.levels.length}</i></b><span>已通关</span></div>
+          <div class="jr-sum-line"></div>
+          <div class="jr-sum-cell"><b>${sum.stars}<i>/${sum.totalStars}</i></b><span>玉星</span></div>
+          <div class="jr-sum-line"></div>
+          <div class="jr-sum-cell"><b>${this.progress.coins}</b><span>灵石</span></div>
+        </div>
+        <div class="jr-sheet-actions">
+          <button type="button" class="jr-chip" data-act="help">玩法说明</button>
+          <button type="button" class="jr-chip" data-act="restart">重玩本关</button>
+          <button type="button" class="jr-chip${this.progress.sound ? ' on' : ''}" data-act="sound" aria-pressed="${this.progress.sound ? 'true' : 'false'}">${soundLabel}</button>
+        </div>
+        <div class="jr-chapters">${chaptersHtml}</div>
+        <div class="jr-sheet-foot">进度与玉星会自动保存在本机</div>
+      </div>`;
+  }
+
+  private helpPanelHtml(): string {
+    const rules: Array<[string, string, string]> = [
+      ['壹', '缺口对着锁扣转', '轻点带缺口的玉环，每次顺时针转 90°。银色双锁扣压在环身上时就是一处“牵挂”；缺口对准它，才不再被它锁住。'],
+      ['贰', '先解只有一处牵挂的环', '一枚玉环同时被两处锁扣压住时没法直接取下。先解开外围的环，锁扣随之消失，里面的环才有机会脱落。'],
+      ['叁', '红色主环与玉簪', '红色主环不能转动，清空其余玉环后会自动解开。玉簪固定在某一个方向，缺口必须对准簪头，否则玉环会一直被它牵挂。'],
+      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出下一步该点的玉环；消除花费 50 灵石，点选一枚普通玉环直接拿走，不计步数，但本关最高只能得二星。'],
+      ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
+      ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],
+    ];
+    const rulesHtml = rules
+      .map(
+        ([no, title, text]) =>
+          `<div class="jr-rule"><span class="jr-rule-no">${no}</span><div><b>${title}</b><p>${text}</p></div></div>`,
+      )
+      .join('');
+    return `
+      <div class="jr-sheet jr-help" role="dialog" aria-modal="true" aria-label="解环心法">
+        <div class="jr-sheet-head">
+          <div>
+            <div class="jr-kicker">HOW TO PLAY</div>
+            <div class="jr-sheet-title">解环心法</div>
+          </div>
+          <button type="button" class="jr-close" data-act="close-help" aria-label="关闭">×</button>
+        </div>
+        <div class="jr-rules">${rulesHtml}</div>
+        <button type="button" class="jr-primary" data-act="close-help">知道了</button>
+      </div>`;
+  }
+
+  private onPanelClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    if (target === this.panelOverlay) {
+      this.closePanel();
+      return;
+    }
+    const btn = target.closest<HTMLElement>('[data-act]');
+    if (!btn) return;
+    const act = btn.dataset.act;
+    if (act === 'close') {
+      this.closePanel();
+    } else if (act === 'close-help') {
+      this.modal = 'levels';
+      this.syncPanels();
+    } else if (act === 'help') {
+      this.modal = 'help';
+      this.syncPanels();
+    } else if (act === 'sound') {
+      this.progress.sound = !this.progress.sound;
+      this.saveProgress();
+      this.sfx.setEnabled(this.progress.sound);
+      if (this.progress.sound) this.sfx.play('tap');
+      this.syncPanels();
+    } else if (act === 'restart') {
+      const id = this.level ? this.level.id : this.progress.currentLevel;
+      this.playSound('tap');
+      this.loadLevel(id);
+      this.toast('已重新开始本关');
+    } else if (act === 'level') {
+      const id = parseInt(btn.dataset.id || '', 10);
+      if (!id) return;
+      if (btn.dataset.unlocked !== '1') {
+        this.toast('通过前一关后解锁');
+        this.playSound('error');
+        return;
+      }
+      this.playSound('tap');
+      this.loadLevel(id);
+    }
+  }
+
+  private openLevels(): void {
+    if (this.busy && this.winAt >= 0) return;
+    this.playSound('tap');
+    this.modal = 'levels';
+    this.syncPanels();
+    const close = this.panelOverlay.querySelector<HTMLElement>('.jr-close');
+    if (close) close.focus({ preventScroll: true });
+  }
+
+  private closePanel(): void {
+    this.playSound('tap');
+    // 通关结算打开卷轴后关掉卷轴：回到结算卡，而不是停在一盘已解完的棋上
+    this.modal = this.win && this.state && this.prepared && isSolved(this.prepared, this.state) ? 'win' : '';
+    this.syncPanels();
+    this.dirty = true;
+  }
+
+  /* ============================ HUD 同步 ============================ */
+
+  private syncHud(): void {
+    if (!this.level || !this.prepared || !this.state) return;
+    const total = this.prepared.rings.length;
+    const remaining = aliveCount(this.prepared, this.state);
+    const key = [
+      this.level.id,
+      total - remaining,
+      total,
+      this.state.moves,
+      this.progress.coins,
+      this.history.length > 0 ? 1 : 0,
+      this.eliminating ? 1 : 0,
+      this.busy ? 1 : 0,
+    ].join(',');
+    if (key === this.lastHudKey) return;
+    this.lastHudKey = key;
+
+    this.plaqueText.textContent = `第 ${this.level.id} 关`;
+    const chapter = PACK.chapters[this.level.chapter];
+    this.plaqueSub.textContent = chapter ? chapter.name : '';
+    this.coinNum.textContent = String(this.progress.coins);
+    this.progressText.textContent = `已解 ${total - remaining} / ${total} 环`;
+    this.undoBtn.disabled = this.history.length === 0;
+    this.undoSub.textContent = this.history.length > 0 ? '上一步' : '暂无可撤';
+    this.elimBtn.classList.toggle('active', this.eliminating);
+    this.elimBtn.classList.toggle('disabled', !this.eliminating && this.progress.coins < ELIMINATE_COST);
+    this.elimName.textContent = this.eliminating ? '取消' : '消除';
+    this.hintBtn.classList.toggle('disabled', this.progress.coins < HINT_COST);
+  }
+}
