@@ -1,0 +1,498 @@
+import { nextRng, normalizeSeed, shuffled } from './rng';
+import type {
+  ActiveCar,
+  CarDef,
+  CellPoint,
+  ColorId,
+  FailReason,
+  GameEvent,
+  LevelDef,
+  RunSnapshot,
+  RunState,
+  SlotDef,
+} from './types';
+
+/**
+ * 纯函数规则内核（GDD 3.3–3.10 / R-01..R-11）。
+ * 不依赖 three.js / DOM，浏览器与 authoring 离线工具共用同一份实现。
+ */
+
+const DIRS4: readonly [number, number][] = [
+  [0, 1],
+  [1, 0],
+  [-1, 0],
+  [0, -1],
+];
+
+export function frontSize(level: LevelDef): number {
+  return level.options?.frontSize ?? 4;
+}
+
+export function slotUnlocked(slot: SlotDef, bonusUnlocked: boolean): boolean {
+  return slot.kind === 'normal' || bonusUnlocked;
+}
+
+/** 有效入口列：per_slot 用各自 gate；shared 校准模式下所有车位共用底行全部列 */
+export function effectiveGateCols(level: LevelDef, slot: SlotDef): number[] {
+  if (level.options?.gateMode === 'shared') {
+    return Array.from({ length: level.grid.w }, (_, i) => i);
+  }
+  return slot.gate;
+}
+
+export function carColor(car: CarDef): ColorId {
+  return car.kind === 'double' && car.segments ? car.segments[0].color : (car.color ?? 'ink');
+}
+
+export function carSegment(car: CarDef, index: number): { color: ColorId; cap: number } {
+  if (car.kind === 'double' && car.segments) {
+    return car.segments[index === 0 ? 0 : 1];
+  }
+  return { color: car.color ?? 'ink', cap: car.cap ?? 0 };
+}
+
+export function isBonusLevel(level: LevelDef): boolean {
+  return level.slots.some((slot) => slot.kind === 'bonus');
+}
+
+/** 初始局面 */
+export function createRun(level: LevelDef, bonusUnlocked: boolean): RunState {
+  const { w, h, cells } = level.grid;
+  const board: (ColorId | null)[][] = [];
+  for (let y = 0; y < h; y += 1) {
+    const row: (ColorId | null)[] = [];
+    const line = cells[y] ?? '';
+    for (let x = 0; x < w; x += 1) {
+      const ch = line[x] ?? '.';
+      row.push(ch === '.' || ch === '#' ? null : (level.palette[ch] ?? null));
+    }
+    board.push(row);
+  }
+  return {
+    levelId: level.id,
+    board,
+    active: [],
+    queue: level.queue.map((car) => ({ ...car })),
+    bonusUnlocked: bonusUnlocked && isBonusLevel(level),
+    rngState: normalizeSeed(level.seed),
+    undoCount: 0,
+    resetUsed: false,
+    undoUsed: false,
+    clearUsed: 0,
+    refreshUsed: 0,
+    moves: 0,
+    phase: 'idle',
+    failReason: null,
+  };
+}
+
+export function snapshotOf(run: RunState): RunSnapshot {
+  return {
+    board: run.board.map((row) => row.slice()),
+    active: run.active.map((car) => ({ ...car, segments: car.segments.map((s) => ({ ...s })) })),
+    queue: run.queue.map((car) => ({ ...car })),
+    bonusUnlocked: run.bonusUnlocked,
+    rngState: run.rngState,
+    moves: run.moves,
+  };
+}
+
+export function applySnapshot(run: RunState, snap: RunSnapshot): RunState {
+  return {
+    ...run,
+    board: snap.board.map((row) => row.slice()),
+    active: snap.active.map((car) => ({ ...car, segments: car.segments.map((s) => ({ ...s })) })),
+    queue: snap.queue.map((car) => ({ ...car })),
+    bonusUnlocked: snap.bonusUnlocked,
+    rngState: snap.rngState,
+    moves: snap.moves,
+    phase: 'idle',
+    failReason: null,
+  };
+}
+
+export function countPersons(board: readonly (readonly (ColorId | null)[])[]): number {
+  let n = 0;
+  for (const row of board) {
+    for (const cell of row) {
+      if (cell !== null) n += 1;
+    }
+  }
+  return n;
+}
+
+export function colorCounts(board: readonly (readonly (ColorId | null)[])[]): Partial<Record<ColorId, number>> {
+  const counts: Partial<Record<ColorId, number>> = {};
+  for (const row of board) {
+    for (const cell of row) {
+      if (cell !== null) counts[cell] = (counts[cell] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+export interface Reachable {
+  x: number;
+  y: number;
+  d: number;
+  path: CellPoint[];
+}
+
+/**
+ * R-01..R-03：为颜色 color 找经由入口 cols 可上车的最佳小人。
+ * 返回 null 表示当前无人可经该入口上车。
+ */
+export function pickCell(
+  board: readonly (readonly (ColorId | null)[])[],
+  gateCols: readonly number[],
+  color: ColorId,
+): Reachable | null {
+  const h = board.length;
+  if (h === 0) return null;
+  const w = board[0].length;
+  const gate = new Set(gateCols.filter((c) => c >= 0 && c < w));
+  if (gate.size === 0) return null;
+
+  // 多源 BFS：从「空着的入口格」出发，只穿过空格
+  const dist = new Int32Array(w * h).fill(-1);
+  const queue: number[] = [];
+  const bottom = h - 1;
+  for (const g of gate) {
+    if (board[bottom][g] === null) {
+      const idx = bottom * w + g;
+      dist[idx] = 0;
+      queue.push(idx);
+    }
+  }
+  for (let head = 0; head < queue.length; head += 1) {
+    const idx = queue[head];
+    const cx = idx % w;
+    const cy = (idx - cx) / w;
+    const cd = dist[idx];
+    for (const [dx, dy] of DIRS4) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const nidx = ny * w + nx;
+      if (dist[nidx] !== -1 || board[ny][nx] !== null) continue;
+      dist[nidx] = cd + 1;
+      queue.push(nidx);
+    }
+  }
+
+  let best: Reachable | null = null;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (board[y][x] !== color) continue;
+      let d = -1;
+      if (y === bottom && gate.has(x)) {
+        d = 0;
+      } else {
+        for (const [dx, dy] of DIRS4) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nd = dist[ny * w + nx];
+          if (nd >= 0 && (d === -1 || 1 + nd < d)) d = 1 + nd;
+        }
+      }
+      if (d < 0) continue;
+      // 优先：d 最小 → y 更大 → x 更小（R-03）
+      if (best && !(d < best.d || (d === best.d && (y > best.y || (y === best.y && x < best.x))))) continue;
+      best = { x, y, d, path: buildPath(board, dist, gate, x, y, d) };
+    }
+  }
+  return best;
+}
+
+function buildPath(
+  board: readonly (readonly (ColorId | null)[])[],
+  dist: Int32Array,
+  gate: Set<number>,
+  sx: number,
+  sy: number,
+  d: number,
+): CellPoint[] {
+  const h = board.length;
+  const w = board[0].length;
+  const bottom = h - 1;
+  const path: CellPoint[] = [{ x: sx, y: sy }];
+  if (d === 0) return path;
+  let x = sx;
+  let y = sy;
+  let remain = d;
+  // 走出自己的格子后，每一步都走向 dist 更小的空格；方向偏好：下、右、左、上
+  let started = false;
+  while (remain > 0) {
+    let chosen: { nx: number; ny: number } | null = null;
+    let chosenDist = Infinity;
+    for (const [dx, dy] of DIRS4) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      if (!started && board[ny][nx] !== null) continue;
+      if (started && board[ny][nx] !== null) continue;
+      const nd = dist[ny * w + nx];
+      if (nd < 0) continue;
+      if (nd < chosenDist) {
+        chosenDist = nd;
+        chosen = { nx, ny };
+      }
+    }
+    if (!chosen) break;
+    started = true;
+    x = chosen.nx;
+    y = chosen.ny;
+    path.push({ x, y });
+    remain = chosenDist;
+    if (x >= 0 && y === bottom && gate.has(x) && chosenDist === 0) break;
+  }
+  return path;
+}
+
+/** 在给定棋盘上，某颜色最多能被接走几人（上限 cap）——用于“预计可上 N 人” */
+export function countPickups(
+  board: readonly (readonly (ColorId | null)[])[],
+  gateCols: readonly number[],
+  color: ColorId,
+  cap: number,
+): number {
+  if (cap <= 0) return 0;
+  const clone = board.map((row) => row.slice());
+  let n = 0;
+  while (n < cap) {
+    const pick = pickCell(clone, gateCols, color);
+    if (!pick) break;
+    clone[pick.y][pick.x] = null;
+    n += 1;
+  }
+  return n;
+}
+
+export function emptySlots(run: RunState, level: LevelDef): SlotDef[] {
+  return level.slots.filter(
+    (slot) => slotUnlocked(slot, run.bonusUnlocked) && !run.active.some((car) => car.slotId === slot.id),
+  );
+}
+
+/** 选中第 frontIndex 辆前排车时，放入某空位的“预计可上 N 人” */
+export function previewPickups(run: RunState, level: LevelDef, frontIndex: number, slotId: string): number {
+  const front = frontSize(level);
+  if (frontIndex < 0 || frontIndex >= Math.min(front, run.queue.length)) return 0;
+  const slot = level.slots.find((s) => s.id === slotId);
+  if (!slot || !slotUnlocked(slot, run.bonusUnlocked)) return 0;
+  if (run.active.some((car) => car.slotId === slot.id)) return 0;
+  const car = run.queue[frontIndex];
+  const seg = carSegment(car, 0);
+  return countPickups(run.board, effectiveGateCols(level, slot), seg.color, seg.cap);
+}
+
+function stabilize(run: RunState, level: LevelDef, events: GameEvent[]): void {
+  const board = run.board;
+  const active = run.active;
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    let i = 0;
+    while (i < active.length) {
+      const car = active[i];
+      const slot = level.slots.find((s) => s.id === car.slotId);
+      if (!slot) {
+        active.splice(i, 1);
+        continue;
+      }
+      const cols = effectiveGateCols(level, slot);
+      let full = false;
+      while (car.remaining > 0) {
+        const seg = car.segments[car.segIndex];
+        const pick = pickCell(board, cols, seg.color);
+        if (!pick) break;
+        board[pick.y][pick.x] = null;
+        car.remaining -= 1;
+        progressed = true;
+        events.push({
+          type: 'pick',
+          carId: car.carId,
+          slotId: car.slotId,
+          color: seg.color,
+          x: pick.x,
+          y: pick.y,
+          segIndex: car.segIndex,
+          remaining: car.remaining,
+          path: pick.path,
+        });
+        if (car.remaining === 0) {
+          if (car.kind === 'double' && car.segIndex === 0) {
+            car.segIndex = 1;
+            car.remaining = car.segments[1].cap;
+            events.push({ type: 'segment', carId: car.carId, slotId: car.slotId, segIndex: 1 });
+            continue;
+          }
+          full = true;
+          break;
+        }
+      }
+      if (full || car.remaining <= 0) {
+        events.push({ type: 'full', carId: car.carId, slotId: car.slotId, kind: car.kind });
+        active.splice(i, 1);
+        // 不增加 i：后面的车保持相对顺序
+      } else {
+        i += 1;
+      }
+    }
+  }
+}
+
+function evaluate(run: RunState, level: LevelDef): void {
+  if (countPersons(run.board) === 0) {
+    run.phase = 'win';
+    run.failReason = null;
+    return;
+  }
+  const anyEmptySlot = emptySlots(run, level).length > 0;
+  const queueEmpty = run.queue.length === 0;
+  if (!anyEmptySlot || queueEmpty) {
+    run.phase = 'fail';
+    run.failReason = !anyEmptySlot && queueEmpty ? 'slots_full_and_queue_empty' : !anyEmptySlot ? 'slots_full' : 'queue_empty';
+    return;
+  }
+  run.phase = 'idle';
+  run.failReason = null;
+}
+
+export type PlaceResult =
+  | { ok: true; run: RunState; events: GameEvent[] }
+  | { ok: false; reason: 'phase' | 'front' | 'slot' };
+
+export function placeCar(run: RunState, level: LevelDef, frontIndex: number, slotId: string): PlaceResult {
+  if (run.phase !== 'idle') return { ok: false, reason: 'phase' };
+  const front = Math.min(frontSize(level), run.queue.length);
+  if (frontIndex < 0 || frontIndex >= front) return { ok: false, reason: 'front' };
+  const slot = level.slots.find((s) => s.id === slotId);
+  if (!slot || !slotUnlocked(slot, run.bonusUnlocked)) return { ok: false, reason: 'slot' };
+  if (run.active.some((car) => car.slotId === slot.id)) return { ok: false, reason: 'slot' };
+
+  const next: RunState = {
+    ...run,
+    board: run.board.map((row) => row.slice()),
+    active: run.active.map((car) => ({ ...car, segments: car.segments.map((s) => ({ ...s })) })),
+    queue: run.queue.slice(),
+    moves: run.moves + 1,
+    phase: 'resolving',
+  };
+  const car = next.queue[frontIndex];
+  next.queue.splice(frontIndex, 1);
+  const segments = car.kind === 'double' && car.segments ? car.segments.map((s) => ({ ...s })) : [{ ...carSegment(car, 0) }];
+  const activeCar: ActiveCar = {
+    carId: car.id,
+    slotId: slot.id,
+    kind: car.kind,
+    segments,
+    segIndex: 0,
+    remaining: segments[0].cap,
+  };
+  next.active.push(activeCar);
+  const events: GameEvent[] = [{ type: 'place', car, slotId: slot.id }];
+  stabilize(next, level, events);
+  evaluate(next, level);
+  return { ok: true, run: next, events };
+}
+
+/** 消除：按 y 从大到小、同 y 按 x 从小到大清除该色前 K 名，然后全局稳定 */
+export function clearColor(
+  run: RunState,
+  level: LevelDef,
+  color: ColorId,
+  maxK: number,
+): { run: RunState; events: GameEvent[]; cleared: number } {
+  const cells: { x: number; y: number; color: ColorId }[] = [];
+  for (let y = run.board.length - 1; y >= 0 && cells.length < maxK; y -= 1) {
+    for (let x = 0; x < run.board[y].length && cells.length < maxK; x += 1) {
+      if (run.board[y][x] === color) cells.push({ x, y, color });
+    }
+  }
+  const next: RunState = {
+    ...run,
+    board: run.board.map((row) => row.slice()),
+    active: run.active.map((car) => ({ ...car, segments: car.segments.map((s) => ({ ...s })) })),
+    queue: run.queue.slice(),
+    clearUsed: run.clearUsed + 1,
+    phase: 'resolving',
+  };
+  const events: GameEvent[] = [];
+  if (cells.length) {
+    events.push({ type: 'clear', cells });
+    for (const cell of cells) next.board[cell.y][cell.x] = null;
+  }
+  stabilize(next, level, events);
+  evaluate(next, level);
+  return { run: next, events, cleared: cells.length };
+}
+
+function carCanAcceptNow(run: RunState, level: LevelDef, car: CarDef): boolean {
+  const seg = carSegment(car, 0);
+  for (const slot of emptySlots(run, level)) {
+    if (countPickups(run.board, effectiveGateCols(level, slot), seg.color, seg.cap) > 0) return true;
+  }
+  return false;
+}
+
+export type RefreshLevel = 1 | 2 | 3;
+
+/**
+ * 刷新：只重排剩余车队。lv1 随机；lv2 单保底；lv3 双保底。
+ * 使用关卡 seed 派生的确定性随机序列。
+ */
+export function refreshQueue(
+  run: RunState,
+  level: LevelDef,
+  lv: RefreshLevel,
+): { run: RunState; events: GameEvent[] } {
+  const step = nextRng(run.rngState);
+  const { items: shuffledQueue, state } = shuffled(run.queue, step.state);
+  let queue = shuffledQueue;
+  if (lv >= 2) {
+    const usable = queue.filter((car) => carCanAcceptNow(run, level, car));
+    const need = lv >= 3 ? Math.min(2, usable.length) : usable.length > 0 ? 1 : 0;
+    if (need > 0) {
+      const picked = usable.slice(0, need);
+      const rest = queue.filter((car) => !picked.includes(car));
+      queue = [...picked, ...rest];
+    }
+  }
+  const next: RunState = {
+    ...run,
+    queue,
+    rngState: state,
+    refreshUsed: run.refreshUsed + 1,
+  };
+  return { run: next, events: [{ type: 'refresh', queue: queue.map((c) => ({ ...c })) }] };
+}
+
+/** 只读判定：当前局面的结果（不修改传入的 run） */
+export function evaluateResult(run: RunState, level: LevelDef): { phase: 'idle' | 'win' | 'fail'; failReason: FailReason | null } {
+  const probe: RunState = { ...run, phase: 'idle', failReason: null };
+  evaluate(probe, level);
+  return { phase: probe.phase === 'resolving' ? 'idle' : probe.phase, failReason: probe.failReason };
+}
+
+/** 在克隆局面上执行消除并稳定后的结果（用于“清除后可能堵死”警示） */
+export function previewClearOutcome(
+  run: RunState,
+  level: LevelDef,
+  color: ColorId,
+  maxK: number,
+): { cleared: number; phase: 'idle' | 'win' | 'fail'; failReason: FailReason | null } {
+  const clone: RunState = {
+    ...run,
+    board: run.board.map((row) => row.slice()),
+    active: run.active.map((car) => ({ ...car, segments: car.segments.map((s) => ({ ...s })) })),
+    queue: run.queue.slice(),
+  };
+  const out = clearColor(clone, level, color, maxK);
+  return { cleared: out.cleared, phase: out.run.phase === 'resolving' ? 'idle' : out.run.phase, failReason: out.run.failReason };
+}
+
+export function totalQueueCars(level: LevelDef): number {
+  return level.queue.length;
+}

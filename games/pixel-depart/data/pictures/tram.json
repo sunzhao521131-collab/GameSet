@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "tram",
+  "name": "叮当电车",
+  "tier": "M",
+  "intro": "圆头单节电车，顶着受电弓",
+  "w": 24,
+  "h": 26,
+  "palette": {
+    "K": "ink",
+    "C": "cyan",
+    "Y": "yellow",
+    "W": "white"
+  },
+  "cells": [
+    ".........KKKKKK.........",
+    "........KKKKKKKK........",
+    ".......KKKKKKKKKK.......",
+    "........KKKKKKKK........",
+    ".........KKKKKK.........",
+    "........KKKKKKKK........",
+    "....KKKKKKKKKKKKKKKK....",
+    "...KKKKKKKKKKKKKKKKKK...",
+    "..KKCCCCCCCCCCCCCCCCKK..",
+    "..KKCCCCCCCCCCCCCCCCKK..",
+    ".KKYYYCCCCCCCCCCCCYYYKK.",
+    "KKYYYYYYYYYYYYYYYYYYYYKK",
+    ".KKYYYYYYYYYYYYYYYYYYKK.",
+    ".KKYYYCWCCCYYCWCCCYYYKK.",
+    ".KKYYYCWCCCYYCWCCCYYYKK.",
+    ".KKYYYCCCCCYYCCCCCYYYKK.",
+    ".KKYYYCCCCCYYCCCCCYYYKK.",
+    ".KKYYYYYYYYYYYYYYYYYYKK.",
+    ".KKYYYYYYYWWWWYYYYYYYKK.",
+    ".KKYYYYYYYWWWWYYYYYYYKK.",
+    "..KKWWYYWWWWWWWWYYWWKK..",
+    "..KKWKYYKWWWWWWKYYKWKK..",
+    "...KKKYYKKKWWKKKYYKKK...",
+    "....KKYYKKKWWKKKYYKK....",
+    ".....KYYKK.WW.KKYYK.....",
+    "......YYK..WW..KYY......"
+  ]
+}

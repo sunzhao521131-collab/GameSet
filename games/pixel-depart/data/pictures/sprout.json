@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "sprout",
+  "name": "小芽苗",
+  "tier": "E",
+  "intro": "两片不对称的小叶，一截嫩茎",
+  "w": 18,
+  "h": 20,
+  "palette": {
+    "K": "ink",
+    "G": "green"
+  },
+  "cells": [
+    "..................",
+    "..................",
+    "..........KKKKK...",
+    "...KKKKK.KKKKKKK..",
+    "..KKKKKKKKGGGGGKK.",
+    ".KKGGGGGKGGGGGGGKK",
+    "KKGGGGGGGGGGGGGGGK",
+    "KGGGGGGGGKGGGGGGKK",
+    "KKGGGGGGGGKKKKKKK.",
+    ".KKKKKKKGGKKKKKK..",
+    "..KKKKKKGGKK......",
+    "......KKGGKK......",
+    ".....KKKGGKKK.....",
+    "....KKGGGGGGKK....",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "....KGGGGGGGGK....",
+    ".....GGKGGKGG.....",
+    ".....GGKGGKGG....."
+  ]
+}

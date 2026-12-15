@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "id": "rice_ball",
+  "name": "三角饭团",
+  "tier": "E",
+  "intro": "海苔抱着热米饭，香喷喷",
+  "w": 16,
+  "h": 18,
+  "palette": {
+    "K": "ink",
+    "W": "white"
+  },
+  "cells": [
+    "......KKK.......",
+    ".....KKWKK......",
+    ".....KKWKK......",
+    "....KKWWWKK.....",
+    "....KKWWWKK.....",
+    "...KKWWWWWKK....",
+    "...KKWWWWWKK....",
+    "..KKWWWWWWWKK...",
+    "..KKWWWWWWWWKK..",
+    ".KKWWWWWWWWWKK..",
+    ".KKWWWWWWWWWWKK.",
+    "KKWWWKKWWKKWWWKK",
+    "KKWWWKKWWKKWWWKK",
+    "KWWWWKKWWKKWWWKK",
+    "KKKWWKKWWKKWWKK.",
+    ".KKWWKWWWKKWWK..",
+    "...WWKKWWKKWW...",
+    "...WW.KWW..WW..."
+  ]
+}

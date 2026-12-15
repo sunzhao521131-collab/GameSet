@@ -1,0 +1,380 @@
+{
+ "theme": null,
+ "format": "ogg",
+ "formats": [
+  "ogg",
+  "mp3"
+ ],
+ "sounds": [
+  {
+   "name": "ui_tap",
+   "file": "ui_tap.ogg",
+   "files": [
+    "ui_tap.ogg",
+    "ui_tap.mp3"
+   ],
+   "sound": "click/soft",
+   "dur_s": 0.09,
+   "lufs_max": -19.2,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "ui_back",
+   "file": "ui_back.ogg",
+   "files": [
+    "ui_back.ogg",
+    "ui_back.mp3"
+   ],
+   "sound": "knock/plastic",
+   "dur_s": 0.154,
+   "lufs_max": -17.9,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "tutorial_pop",
+   "file": "tutorial_pop.ogg",
+   "files": [
+    "tutorial_pop.ogg",
+    "tutorial_pop.mp3"
+   ],
+   "sound": "ui_pop/boop",
+   "dur_s": 0.213,
+   "lufs_max": -19.8,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "car_select",
+   "file": "car_select.ogg",
+   "files": [
+    "car_select.ogg",
+    "car_select.mp3"
+   ],
+   "sound": "blip/soft",
+   "dur_s": 0.153,
+   "lufs_max": -19.7,
+   "loop": false,
+   "ok": true,
+   "pitch": "B5"
+  },
+  {
+   "name": "car_invalid",
+   "file": "car_invalid.ogg",
+   "files": [
+    "car_invalid.ogg",
+    "car_invalid.mp3"
+   ],
+   "sound": "knock/double",
+   "dur_s": 0.157,
+   "lufs_max": -17.6,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "car_enter",
+   "file": "car_enter.ogg",
+   "files": [
+    "car_enter.ogg",
+    "car_enter.mp3"
+   ],
+   "sound": "whoosh/soft",
+   "dur_s": 0.307,
+   "lufs_max": -18.5,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 3,
+    "recording": "recording 1 of 3"
+   }
+  },
+  {
+   "name": "tile_wake",
+   "file": "tile_wake.ogg",
+   "files": [
+    "tile_wake.ogg",
+    "tile_wake.mp3"
+   ],
+   "sound": "pro_pop/bloop",
+   "dur_s": 0.117,
+   "lufs_max": -20.7,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "step_soft",
+   "file": "step_soft.ogg",
+   "files": [
+    "step_soft.ogg",
+    "step_soft.mp3"
+   ],
+   "sound": "tap/soft",
+   "dur_s": 0.08,
+   "lufs_max": -24.0,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "board_tick",
+   "file": "board_tick.ogg",
+   "files": [
+    "board_tick.ogg",
+    "board_tick.mp3"
+   ],
+   "sound": "note/wood_block",
+   "dur_s": 0.227,
+   "lufs_max": -20.5,
+   "loop": false,
+   "ok": true,
+   "pitch": "C6"
+  },
+  {
+   "name": "segment_switch",
+   "file": "segment_switch.ogg",
+   "files": [
+    "segment_switch.ogg",
+    "segment_switch.mp3"
+   ],
+   "sound": "pickup/blip",
+   "dur_s": 0.2,
+   "lufs_max": -17.5,
+   "loop": false,
+   "ok": true,
+   "pitch": "C6"
+  },
+  {
+   "name": "car_full",
+   "file": "car_full.ogg",
+   "files": [
+    "car_full.ogg",
+    "car_full.mp3"
+   ],
+   "sound": "success/rise",
+   "dur_s": 0.4,
+   "lufs_max": -15.9,
+   "loop": false,
+   "ok": true,
+   "pitch": "G4"
+  },
+  {
+   "name": "car_exit",
+   "file": "car_exit.ogg",
+   "files": [
+    "car_exit.ogg",
+    "car_exit.mp3"
+   ],
+   "sound": "whoosh/fast",
+   "dur_s": 0.383,
+   "lufs_max": -21.0,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 3,
+    "recording": "recording 1 of 3"
+   }
+  },
+  {
+   "name": "slot_restore",
+   "file": "slot_restore.ogg",
+   "files": [
+    "slot_restore.ogg",
+    "slot_restore.mp3"
+   ],
+   "sound": "ui_pop/soft",
+   "dur_s": 0.179,
+   "lufs_max": -20.0,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "undo",
+   "file": "undo.ogg",
+   "files": [
+    "undo.ogg",
+    "undo.mp3"
+   ],
+   "sound": "jump/soft",
+   "dur_s": 0.373,
+   "lufs_max": -16.3,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "clear_sweep",
+   "file": "clear_sweep.ogg",
+   "files": [
+    "clear_sweep.ogg",
+    "clear_sweep.mp3"
+   ],
+   "sound": "whoosh/sweep",
+   "dur_s": 0.422,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 1,
+    "of": 1,
+    "recording": "recording 1 of 1"
+   }
+  },
+  {
+   "name": "refresh_shuffle",
+   "file": "refresh_shuffle.ogg",
+   "files": [
+    "refresh_shuffle.ogg",
+    "refresh_shuffle.mp3"
+   ],
+   "sound": "cards/shuffle",
+   "dur_s": 1.238,
+   "lufs_max": -14.4,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "bonus_unlock",
+   "file": "bonus_unlock.ogg",
+   "files": [
+    "bonus_unlock.ogg",
+    "bonus_unlock.mp3"
+   ],
+   "sound": "sparkle/burst",
+   "dur_s": 0.785,
+   "lufs_max": -14.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "C7"
+  },
+  {
+   "name": "speed_toggle",
+   "file": "speed_toggle.ogg",
+   "files": [
+    "speed_toggle.ogg",
+    "speed_toggle.mp3"
+   ],
+   "sound": "switch/small",
+   "dur_s": 0.272,
+   "lufs_max": -19.0,
+   "loop": false,
+   "ok": true,
+   "member": {
+    "n": 2,
+    "of": 2,
+    "recording": "recording 2 of 2"
+   }
+  },
+  {
+   "name": "coin",
+   "file": "coin.ogg",
+   "files": [
+    "coin.ogg",
+    "coin.mp3"
+   ],
+   "sound": "coin/soft",
+   "dur_s": 0.2,
+   "lufs_max": -17.4,
+   "loop": false,
+   "ok": true,
+   "pitch": "E6"
+  },
+  {
+   "name": "gallery_unlock",
+   "file": "gallery_unlock.ogg",
+   "files": [
+    "gallery_unlock.ogg",
+    "gallery_unlock.mp3"
+   ],
+   "sound": "paper/page",
+   "dur_s": 0.511,
+   "lufs_max": -14.1,
+   "loop": false,
+   "ok": true
+  },
+  {
+   "name": "upgrade",
+   "file": "upgrade.ogg",
+   "files": [
+    "upgrade.ogg",
+    "upgrade.mp3"
+   ],
+   "sound": "success/triad",
+   "dur_s": 0.6,
+   "lufs_max": -15.7,
+   "loop": false,
+   "ok": true,
+   "pitch": "C5"
+  },
+  {
+   "name": "star",
+   "file": "star.ogg",
+   "files": [
+    "star.ogg",
+    "star.mp3"
+   ],
+   "sound": "like/twinkle",
+   "dur_s": 0.3,
+   "lufs_max": -16.1,
+   "loop": false,
+   "ok": true,
+   "pitch": "C6"
+  },
+  {
+   "name": "win_jingle",
+   "file": "win_jingle.ogg",
+   "files": [
+    "win_jingle.ogg",
+    "win_jingle.mp3"
+   ],
+   "sound": "level_up/fanfare",
+   "dur_s": 1.4,
+   "lufs_max": -14.6,
+   "loop": false,
+   "ok": true,
+   "pitch": "G5"
+  },
+  {
+   "name": "fail_soft",
+   "file": "fail_soft.ogg",
+   "files": [
+    "fail_soft.ogg",
+    "fail_soft.mp3"
+   ],
+   "sound": "error/fall",
+   "dur_s": 0.4,
+   "lufs_max": -15.0,
+   "loop": false,
+   "ok": true,
+   "pitch": "A3"
+  },
+  {
+   "name": "bgm_meta",
+   "file": "bgm_meta.ogg",
+   "files": [
+    "bgm_meta.ogg",
+    "bgm_meta.flac"
+   ],
+   "sound": "bed/warm",
+   "dur_s": 35.754,
+   "lufs_max": -16.0,
+   "loop": true,
+   "ok": true,
+   "pitch": "F3"
+  },
+  {
+   "name": "bgm_play",
+   "file": "bgm_play.ogg",
+   "files": [
+    "bgm_play.ogg",
+    "bgm_play.flac"
+   ],
+   "sound": "bed/playful",
+   "dur_s": 32.0,
+   "lufs_max": -16.0,
+   "loop": true,
+   "ok": true,
+   "pitch": "C3"
+  }
+ ]
+}

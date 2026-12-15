@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "id": "rocket",
+  "name": "小火箭",
+  "tier": "E",
+  "intro": "青色圆窗，橙色尾焰三簇",
+  "w": 20,
+  "h": 22,
+  "palette": {
+    "K": "ink",
+    "R": "red",
+    "W": "white",
+    "C": "cyan",
+    "O": "orange"
+  },
+  "cells": [
+    "........KKKK........",
+    ".......KKRRKK.......",
+    ".......KKRRKK.......",
+    "......KKRRRRKK......",
+    ".....KKRRRRRRKK.....",
+    "....KKRRRRRRRRKK....",
+    "...KKWWWWWWWWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWWWWWWWWKK...",
+    "...KKRWWWWWWWWRKK...",
+    "..KKRRWWWWWWWWRRKK..",
+    ".KKRRRWWWWWWWWRRKK..",
+    ".KKRRROOOOOOOORRRKK.",
+    "KKRRRKKOOOOOOKKRRRKK",
+    "KRKRRKKKOOOOKKKRRKRK",
+    "KKKRR.KKOOOOKK.RRKKK",
+    ".K.RR..KKOOKK..RR.K.",
+    "...RR..KKOOKK..RR...",
+    "...RR...KOOK...RR..."
+  ]
+}

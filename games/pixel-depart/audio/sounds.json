@@ -1,0 +1,31 @@
+{
+  "format": "ogg,mp3",
+  "sounds": [
+    { "name": "ui_tap", "sound": "click/soft", "dur": 0.09, "want": "a short bright soft tap, friendly, tiny", "n": 1 },
+    { "name": "ui_back", "sound": "knock/plastic", "want": "a soft low wooden knock, short", "n": 1 },
+    { "name": "tutorial_pop", "sound": "ui_pop/boop", "want": "a small soft bubble pop, light", "n": 1 },
+    { "name": "car_select", "sound": "blip/soft", "dur": 0.12, "want": "a tiny toy car beep, short and cute", "n": 1 },
+    { "name": "car_invalid", "sound": "knock/double", "want": "two soft muted wooden knocks, gentle", "n": 1 },
+    { "name": "car_enter", "sound": "whoosh/soft", "dur": 0.35, "want": "a soft short cartoon whoosh into place", "n": 1 },
+    { "name": "tile_wake", "sound": "pro_pop/bloop", "want": "a soft jelly pop, short", "n": 1 },
+    { "name": "step_soft", "sound": "tap/soft", "dur": 0.08, "lufs": -24, "want": "a very quiet soft tap", "n": 1 },
+    { "name": "board_tick", "sound": "note/wood_block", "want": "a short soft wooden xylophone note", "n": 1 },
+    { "name": "segment_switch", "sound": "pickup/blip", "dur": 0.2, "want": "two quick rising bright chimes", "n": 1 },
+    { "name": "car_full", "sound": "success/rise", "dur": 0.4, "want": "a bright happy three-note chime, rewarding", "n": 1 },
+    { "name": "car_exit", "sound": "whoosh/fast", "dur": 0.4, "want": "a toy car accelerating whoosh, playful", "n": 1 },
+    { "name": "slot_restore", "sound": "ui_pop/soft", "want": "a small bubbly pop, light", "n": 1 },
+    { "name": "undo", "sound": "jump/soft", "want": "a light quick upward whoosh with a soft bounce", "n": 1 },
+    { "name": "clear_sweep", "sound": "whoosh/sweep", "dur": 0.45, "want": "a short brush sweep swoosh", "n": 1 },
+    { "name": "refresh_shuffle", "sound": "cards/shuffle", "dur": 0.5, "want": "a short card shuffle riffle", "n": 1 },
+    { "name": "bonus_unlock", "sound": "sparkle/burst", "want": "a rising bright bell sparkle, rewarding", "n": 1 },
+    { "name": "speed_toggle", "sound": "switch/small", "want": "a quick tiny switch flip, energetic", "n": 1 },
+    { "name": "coin", "sound": "coin/soft", "dur": 0.2, "want": "a bright coin clink, short and clean", "n": 1 },
+    { "name": "gallery_unlock", "sound": "paper/page", "want": "a page flip whoosh, warm", "n": 1 },
+    { "name": "upgrade", "sound": "success/triad", "dur": 0.6, "want": "rising bright notes, happy and crisp", "n": 1 },
+    { "name": "star", "sound": "like/twinkle", "dur": 0.3, "want": "a bright single star chime, short", "n": 1 },
+    { "name": "win_jingle", "sound": "level_up/fanfare", "dur": 1.4, "want": "a short cheerful rising fanfare jingle", "n": 1 },
+    { "name": "fail_soft", "sound": "error/fall", "dur": 0.4, "want": "a gentle two-note descending soft tone, kind", "n": 1 },
+    { "name": "bgm_meta", "sound": "bed/warm", "dur": 36, "loop": true, "lufs": -16, "want": "a warm relaxed background music loop, kalimba and soft marimba", "n": 1 },
+    { "name": "bgm_play", "sound": "bed/playful", "dur": 32, "loop": true, "lufs": -16, "want": "a playful calm puzzle game background music loop", "n": 1 }
+  ]
+}

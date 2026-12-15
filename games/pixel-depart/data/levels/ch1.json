@@ -1,0 +1,2894 @@
+[
+ {
+  "version": 1,
+  "id": 1,
+  "chapter": 1,
+  "name": "第一辆车",
+  "pictureId": "rice_ball",
+  "seed": 20269134,
+  "grid": {
+   "w": 16,
+   "h": 18,
+   "cells": [
+    "......KKK.......",
+    ".....KKWKK......",
+    ".....KKWKK......",
+    "....KKWWWKK.....",
+    "....KKWWWKK.....",
+    "...KKWWWWWKK....",
+    "...KKWWWWWKK....",
+    "..KKWWWWWWWKK...",
+    "..KKWWWWWWWWKK..",
+    ".KKWWWWWWWWWKK..",
+    ".KKWWWWWWWWWWKK.",
+    "KKWWWKKWWKKWWWKK",
+    "KKWWWKKWWKKWWWKK",
+    "KWWWWKKWWKKWWWKK",
+    "KKKWWKKWWKKWWKK.",
+    ".KKWWKWWWKKWWK..",
+    "...WWKKWWKKWW...",
+    "...WW.KWW..WW..."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "W": "white"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     2,
+     3
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     6,
+     7
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     8,
+     9
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "white",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "white",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 30
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "white",
+    "cap": 30
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 20
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 2,
+  "chapter": 1,
+  "name": "第一张图鉴",
+  "pictureId": "rice_ball",
+  "seed": 20277053,
+  "grid": {
+   "w": 16,
+   "h": 18,
+   "cells": [
+    "......KKK.......",
+    ".....KKWKK......",
+    ".....KKWKK......",
+    "....KKWWWKK.....",
+    "....KKWWWKK.....",
+    "...KKWWWWWKK....",
+    "...KKWWWWWKK....",
+    "..KKWWWWWWWKK...",
+    "..KKWWWWWWWWKK..",
+    ".KKWWWWWWWWWKK..",
+    ".KKWWWWWWWWWWKK.",
+    "KKWWWKKWWKKWWWKK",
+    "KKWWWKKWWKKWWWKK",
+    "KWWWWKKWWKKWWWKK",
+    "KKKWWKKWWKKWWKK.",
+    ".KKWWKWWWKKWWK..",
+    "...WWKKWWKKWW...",
+    "...WW.KWW..WW..."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "W": "white"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     2,
+     3
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     4,
+     5
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     6,
+     7
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     8,
+     9
+    ]
+   },
+   {
+    "id": "s4",
+    "kind": "bonus",
+    "gate": [
+     12,
+     13
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "white",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 28
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "white",
+    "cap": 27
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 26
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 25
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "white",
+    "cap": 22
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "white",
+    "cap": 17
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 7
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 3,
+  "chapter": 1,
+  "name": "选对入口",
+  "pictureId": "sprout",
+  "seed": 20284972,
+  "grid": {
+   "w": 18,
+   "h": 20,
+   "cells": [
+    "..................",
+    "..................",
+    "..........KKKKK...",
+    "...KKKKK.KKKKKKK..",
+    "..KKKKKKKKGGGGGKK.",
+    ".KKGGGGGKGGGGGGGKK",
+    "KKGGGGGGGGGGGGGGGK",
+    "KGGGGGGGGKGGGGGGKK",
+    "KKGGGGGGGGKKKKKKK.",
+    ".KKKKKKKGGKKKKKK..",
+    "..KKKKKKGGKK......",
+    "......KKGGKK......",
+    ".....KKKGGKKK.....",
+    "....KKGGGGGGKK....",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "....KGGGGGGGGK....",
+    ".....GGKGGKGG.....",
+    ".....GGKGGKGG....."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "G": "green"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     4,
+     5
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     6,
+     7
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     9,
+     10
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     12,
+     13
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "green",
+    "cap": 29
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 29
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "green",
+    "cap": 27
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "green",
+    "cap": 26
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "green",
+    "cap": 20
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "green",
+    "cap": 10
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 4,
+  "chapter": 1,
+  "name": "等一等再发车",
+  "pictureId": "sprout",
+  "seed": 20292891,
+  "grid": {
+   "w": 18,
+   "h": 20,
+   "cells": [
+    "..................",
+    "..................",
+    "..........KKKKK...",
+    "...KKKKK.KKKKKKK..",
+    "..KKKKKKKKGGGGGKK.",
+    ".KKGGGGGKGGGGGGGKK",
+    "KKGGGGGGGGGGGGGGGK",
+    "KGGGGGGGGKGGGGGGKK",
+    "KKGGGGGGGGKKKKKKK.",
+    ".KKKKKKKGGKKKKKK..",
+    "..KKKKKKGGKK......",
+    "......KKGGKK......",
+    ".....KKKGGKKK.....",
+    "....KKGGGGGGKK....",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "....KGGGGGGGGK....",
+    ".....GGKGGKGG.....",
+    ".....GGKGGKGG....."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "G": "green"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     4,
+     5
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     6,
+     7
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     9,
+     10
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     11,
+     12
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "green",
+    "cap": 27
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 29
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "green",
+    "cap": 26
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "green",
+    "cap": 21
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "green",
+    "cap": 16
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "green",
+    "cap": 12
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "green",
+    "cap": 10
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 5,
+  "chapter": 1,
+  "name": "消除笔",
+  "pictureId": "rocket",
+  "seed": 20300810,
+  "grid": {
+   "w": 20,
+   "h": 22,
+   "cells": [
+    "........KKKK........",
+    ".......KKRRKK.......",
+    ".......KKRRKK.......",
+    "......KKRRRRKK......",
+    ".....KKRRRRRRKK.....",
+    "....KKRRRRRRRRKK....",
+    "...KKWWWWWWWWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWWWWWWWWKK...",
+    "...KKRWWWWWWWWRKK...",
+    "..KKRRWWWWWWWWRRKK..",
+    ".KKRRRWWWWWWWWRRKK..",
+    ".KKRRROOOOOOOORRRKK.",
+    "KKRRRKKOOOOOOKKRRRKK",
+    "KRKRRKKKOOOOKKKRRKRK",
+    "KKKRR.KKOOOOKK.RRKKK",
+    ".K.RR..KKOOKK..RR.K.",
+    "...RR..KKOOKK..RR...",
+    "...RR...KOOK...RR..."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "R": "red",
+   "W": "white",
+   "C": "cyan",
+   "O": "orange"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     3,
+     4
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     8,
+     9
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     10,
+     11
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     14,
+     15
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 28
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "red",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "white",
+    "cap": 36
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "white",
+    "cap": 32
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 32
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "red",
+    "cap": 31
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 12
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 4
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 6,
+  "chapter": 1,
+  "name": "换一换顺序",
+  "pictureId": "rocket",
+  "seed": 20308729,
+  "grid": {
+   "w": 20,
+   "h": 22,
+   "cells": [
+    "........KKKK........",
+    ".......KKRRKK.......",
+    ".......KKRRKK.......",
+    "......KKRRRRKK......",
+    ".....KKRRRRRRKK.....",
+    "....KKRRRRRRRRKK....",
+    "...KKWWWWWWWWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWWWWWWWWKK...",
+    "...KKRWWWWWWWWRKK...",
+    "..KKRRWWWWWWWWRRKK..",
+    ".KKRRRWWWWWWWWRRKK..",
+    ".KKRRROOOOOOOORRRKK.",
+    "KKRRRKKOOOOOOKKRRRKK",
+    "KRKRRKKKOOOOKKKRRKRK",
+    "KKKRR.KKOOOOKK.RRKKK",
+    ".K.RR..KKOOKK..RR.K.",
+    "...RR..KKOOKK..RR...",
+    "...RR...KOOK...RR..."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "R": "red",
+   "W": "white",
+   "C": "cyan",
+   "O": "orange"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     2,
+     3
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     10,
+     11
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     14,
+     15
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     16,
+     17
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "red",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "red",
+    "cap": 31
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 32
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 28
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "white",
+    "cap": 27
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "white",
+    "cap": 21
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "white",
+    "cap": 20
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 9
+   },
+   {
+    "id": "q10",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 7
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 7,
+  "chapter": 1,
+  "name": "第一个陷阱",
+  "pictureId": "rice_ball",
+  "seed": 20316648,
+  "grid": {
+   "w": 16,
+   "h": 18,
+   "cells": [
+    "......KKK.......",
+    ".....KKWKK......",
+    ".....KKWKK......",
+    "....KKWWWKK.....",
+    "....KKWWWKK.....",
+    "...KKWWWWWKK....",
+    "...KKWWWWWKK....",
+    "..KKWWWWWWWKK...",
+    "..KKWWWWWWWWKK..",
+    ".KKWWWWWWWWWKK..",
+    ".KKWWWWWWWWWWKK.",
+    "KKWWWKKWWKKWWWKK",
+    "KKWWWKKWWKKWWWKK",
+    "KWWWWKKWWKKWWWKK",
+    "KKKWWKKWWKKWWKK.",
+    ".KKWWKWWWKKWWK..",
+    "...WWKKWWKKWW...",
+    "...WW.KWW..WW..."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "W": "white"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     2,
+     3
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     7,
+     8
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     10,
+     11
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     12,
+     13
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "white",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 26
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "white",
+    "cap": 26
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "white",
+    "cap": 25
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "white",
+    "cap": 15
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 13
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 11
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 8,
+  "chapter": 1,
+  "name": "先开哪把锁",
+  "pictureId": "cat_face",
+  "seed": 20324567,
+  "grid": {
+   "w": 22,
+   "h": 24,
+   "cells": [
+    "......................",
+    "......................",
+    "......................",
+    ".....K..........K.....",
+    "....KKK........KKK....",
+    "...KKOKK......KKOKK...",
+    "..KKOOOKK.KK.KKOOOKK..",
+    "..KKOOOOKKKKKKOOOOKK..",
+    "..KKOOOOOKOOKOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    ".KKOOOOOOOOOOOOOOOOKK.",
+    ".KKOOOKKKOOOOKKKOOOKK.",
+    ".KKOOOKKKOKKOKKKOOOKK.",
+    ".KKOOOKKKWKKWKKKOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    "..KKOOWWWWWWWWWWOOKK..",
+    "..KKOOOWWWWWWWWOOOKK..",
+    "...KKOOOWWWWWWOOOKK...",
+    "....KKOOOOOOOOOOKK....",
+    ".....KOOKKOOKKOOK.....",
+    "......OOKKOOKKOO......"
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "O": "orange",
+   "W": "white"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     5,
+     6
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     9,
+     10
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     13,
+     14
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     15,
+     16
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 35
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 35
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "white",
+    "cap": 34
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 34
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 33
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 25
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 20
+   },
+   {
+    "id": "q10",
+    "kind": "normal",
+    "color": "white",
+    "cap": 8
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 9,
+  "chapter": 1,
+  "name": "留一个空位",
+  "pictureId": "sprout",
+  "seed": 20332486,
+  "grid": {
+   "w": 18,
+   "h": 20,
+   "cells": [
+    "..................",
+    "..................",
+    "..........KKKKK...",
+    "...KKKKK.KKKKKKK..",
+    "..KKKKKKKKGGGGGKK.",
+    ".KKGGGGGKGGGGGGGKK",
+    "KKGGGGGGGGGGGGGGGK",
+    "KGGGGGGGGKGGGGGGKK",
+    "KKGGGGGGGGKKKKKKK.",
+    ".KKKKKKKGGKKKKKK..",
+    "..KKKKKKGGKK......",
+    "......KKGGKK......",
+    ".....KKKGGKKK.....",
+    "....KKGGGGGGKK....",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "....KGGGGGGGGK....",
+    ".....GGKGGKGG.....",
+    ".....GGKGGKGG....."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "G": "green"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     5,
+     6
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     8,
+     9
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     10,
+     11
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     12,
+     13
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "green",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "green",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 25
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "green",
+    "cap": 24
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "green",
+    "cap": 11
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "green",
+    "cap": 5
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 4
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 10,
+  "chapter": 1,
+  "name": "第一章小考",
+  "pictureId": "cat_face",
+  "seed": 20340405,
+  "grid": {
+   "w": 22,
+   "h": 24,
+   "cells": [
+    "......................",
+    "......................",
+    "......................",
+    ".....K..........K.....",
+    "....KKK........KKK....",
+    "...KKOKK......KKOKK...",
+    "..KKOOOKK.KK.KKOOOKK..",
+    "..KKOOOOKKKKKKOOOOKK..",
+    "..KKOOOOOKOOKOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    ".KKOOOOOOOOOOOOOOOOKK.",
+    ".KKOOOKKKOOOOKKKOOOKK.",
+    ".KKOOOKKKOKKOKKKOOOKK.",
+    ".KKOOOKKKWKKWKKKOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    "..KKOOWWWWWWWWWWOOKK..",
+    "..KKOOOWWWWWWWWOOOKK..",
+    "...KKOOOWWWWWWOOOKK...",
+    "....KKOOOOOOOOOOKK....",
+    ".....KOOKKOOKKOOK.....",
+    "......OOKKOOKKOO......"
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "O": "orange",
+   "W": "white"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     5,
+     6
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     9,
+     10
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     11,
+     12
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     13,
+     14
+    ]
+   },
+   {
+    "id": "s4",
+    "kind": "bonus",
+    "gate": [
+     15,
+     16
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 34
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 34
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 32
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 26
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 24
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "white",
+    "cap": 21
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "white",
+    "cap": 21
+   },
+   {
+    "id": "q10",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 19
+   },
+   {
+    "id": "q11",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 13
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 11,
+  "chapter": 1,
+  "name": "弯弯的小路",
+  "pictureId": "rocket",
+  "seed": 20348324,
+  "grid": {
+   "w": 20,
+   "h": 22,
+   "cells": [
+    "........KKKK........",
+    ".......KKRRKK.......",
+    ".......KKRRKK.......",
+    "......KKRRRRKK......",
+    ".....KKRRRRRRKK.....",
+    "....KKRRRRRRRRKK....",
+    "...KKWWWWWWWWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWWWWWWWWKK...",
+    "...KKRWWWWWWWWRKK...",
+    "..KKRRWWWWWWWWRRKK..",
+    ".KKRRRWWWWWWWWRRKK..",
+    ".KKRRROOOOOOOORRRKK.",
+    "KKRRRKKOOOOOOKKRRRKK",
+    "KRKRRKKKOOOOKKKRRKRK",
+    "KKKRR.KKOOOOKK.RRKKK",
+    ".K.RR..KKOOKK..RR.K.",
+    "...RR..KKOOKK..RR...",
+    "...RR...KOOK...RR..."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "R": "red",
+   "W": "white",
+   "C": "cyan",
+   "O": "orange"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     2,
+     3
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     8,
+     9
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     10,
+     11
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     14,
+     15
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "white",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "red",
+    "cap": 36
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "white",
+    "cap": 32
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "red",
+    "cap": 31
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 32
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 15
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 13
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 8
+   },
+   {
+    "id": "q10",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 4
+   },
+   {
+    "id": "q11",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 4
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 12,
+  "chapter": 1,
+  "name": "排队上车",
+  "pictureId": "rice_ball",
+  "seed": 20356243,
+  "grid": {
+   "w": 16,
+   "h": 18,
+   "cells": [
+    "......KKK.......",
+    ".....KKWKK......",
+    ".....KKWKK......",
+    "....KKWWWKK.....",
+    "....KKWWWKK.....",
+    "...KKWWWWWKK....",
+    "...KKWWWWWKK....",
+    "..KKWWWWWWWKK...",
+    "..KKWWWWWWWWKK..",
+    ".KKWWWWWWWWWKK..",
+    ".KKWWWWWWWWWWKK.",
+    "KKWWWKKWWKKWWWKK",
+    "KKWWWKKWWKKWWWKK",
+    "KWWWWKKWWKKWWWKK",
+    "KKKWWKKWWKKWWKK.",
+    ".KKWWKWWWKKWWK..",
+    "...WWKKWWKKWW...",
+    "...WW.KWW..WW..."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "W": "white"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     2,
+     3
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     4,
+     5
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     10,
+     11
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     12,
+     13
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "white",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 31
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "white",
+    "cap": 24
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "white",
+    "cap": 24
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 23
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "white",
+    "cap": 18
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 17
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 11
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 4
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 13,
+  "chapter": 1,
+  "name": "两个入口",
+  "pictureId": "sprout",
+  "seed": 20364162,
+  "grid": {
+   "w": 18,
+   "h": 20,
+   "cells": [
+    "..................",
+    "..................",
+    "..........KKKKK...",
+    "...KKKKK.KKKKKKK..",
+    "..KKKKKKKKGGGGGKK.",
+    ".KKGGGGGKGGGGGGGKK",
+    "KKGGGGGGGGGGGGGGGK",
+    "KGGGGGGGGKGGGGGGKK",
+    "KKGGGGGGGGKKKKKKK.",
+    ".KKKKKKKGGKKKKKK..",
+    "..KKKKKKGGKK......",
+    "......KKGGKK......",
+    ".....KKKGGKKK.....",
+    "....KKGGGGGGKK....",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "....KGGGGGGGGK....",
+    ".....GGKGGKGG.....",
+    ".....GGKGGKGG....."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "G": "green"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     4,
+     5
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     8,
+     9
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     10,
+     11
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     12,
+     13
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "green",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "green",
+    "cap": 29
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 25
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 18
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 18
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "green",
+    "cap": 17
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "green",
+    "cap": 16
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "green",
+    "cap": 14
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 4
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 14,
+  "chapter": 1,
+  "name": "花猫出场",
+  "pictureId": "cat_face",
+  "seed": 20372081,
+  "grid": {
+   "w": 22,
+   "h": 24,
+   "cells": [
+    "......................",
+    "......................",
+    "......................",
+    ".....K..........K.....",
+    "....KKK........KKK....",
+    "...KKOKK......KKOKK...",
+    "..KKOOOKK.KK.KKOOOKK..",
+    "..KKOOOOKKKKKKOOOOKK..",
+    "..KKOOOOOKOOKOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    ".KKOOOOOOOOOOOOOOOOKK.",
+    ".KKOOOKKKOOOOKKKOOOKK.",
+    ".KKOOOKKKOKKOKKKOOOKK.",
+    ".KKOOOKKKWKKWKKKOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    "..KKOOWWWWWWWWWWOOKK..",
+    "..KKOOOWWWWWWWWOOOKK..",
+    "...KKOOOWWWWWWOOOKK...",
+    "....KKOOOOOOOOOOKK....",
+    ".....KOOKKOOKKOOK.....",
+    "......OOKKOOKKOO......"
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "O": "orange",
+   "W": "white"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     5,
+     6
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     7,
+     8
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     11,
+     12
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     14,
+     15
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 36
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 33
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 23
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 23
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "white",
+    "cap": 22
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "white",
+    "cap": 20
+   },
+   {
+    "id": "q10",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 19
+   },
+   {
+    "id": "q11",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 12
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 15,
+  "chapter": 1,
+  "name": "像素小站",
+  "pictureId": "rocket",
+  "seed": 20380000,
+  "grid": {
+   "w": 20,
+   "h": 22,
+   "cells": [
+    "........KKKK........",
+    ".......KKRRKK.......",
+    ".......KKRRKK.......",
+    "......KKRRRRKK......",
+    ".....KKRRRRRRKK.....",
+    "....KKRRRRRRRRKK....",
+    "...KKWWWWWWWWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWWWWWWWWKK...",
+    "...KKRWWWWWWWWRKK...",
+    "..KKRRWWWWWWWWRRKK..",
+    ".KKRRRWWWWWWWWRRKK..",
+    ".KKRRROOOOOOOORRRKK.",
+    "KKRRRKKOOOOOOKKRRRKK",
+    "KRKRRKKKOOOOKKKRRKRK",
+    "KKKRR.KKOOOOKK.RRKKK",
+    ".K.RR..KKOOKK..RR.K.",
+    "...RR..KKOOKK..RR...",
+    "...RR...KOOK...RR..."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "R": "red",
+   "W": "white",
+   "C": "cyan",
+   "O": "orange"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     2,
+     3
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     4,
+     5
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     9,
+     10
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     14,
+     15
+    ]
+   },
+   {
+    "id": "s4",
+    "kind": "bonus",
+    "gate": [
+     16,
+     17
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "red",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "white",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "red",
+    "cap": 31
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "white",
+    "cap": 32
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 19
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 14
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 14
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 12
+   },
+   {
+    "id": "q10",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 9
+   },
+   {
+    "id": "q11",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 4
+   },
+   {
+    "id": "q12",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 4
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 16,
+  "chapter": 1,
+  "name": "稳稳发车",
+  "pictureId": "rice_ball",
+  "seed": 20387919,
+  "grid": {
+   "w": 16,
+   "h": 18,
+   "cells": [
+    "......KKK.......",
+    ".....KKWKK......",
+    ".....KKWKK......",
+    "....KKWWWKK.....",
+    "....KKWWWKK.....",
+    "...KKWWWWWKK....",
+    "...KKWWWWWKK....",
+    "..KKWWWWWWWKK...",
+    "..KKWWWWWWWWKK..",
+    ".KKWWWWWWWWWKK..",
+    ".KKWWWWWWWWWWKK.",
+    "KKWWWKKWWKKWWWKK",
+    "KKWWWKKWWKKWWWKK",
+    "KWWWWKKWWKKWWWKK",
+    "KKKWWKKWWKKWWKK.",
+    ".KKWWKWWWKKWWK..",
+    "...WWKKWWKKWW...",
+    "...WW.KWW..WW..."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "W": "white"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     2,
+     3
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     4,
+     5
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     7,
+     8
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     12,
+     13
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "white",
+    "cap": 31
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "white",
+    "cap": 26
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "white",
+    "cap": 23
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 22
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "white",
+    "cap": 22
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 16
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 16
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 14
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 14
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 4
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 17,
+  "chapter": 1,
+  "name": "墨色海洋",
+  "pictureId": "cat_face",
+  "seed": 20395838,
+  "grid": {
+   "w": 22,
+   "h": 24,
+   "cells": [
+    "......................",
+    "......................",
+    "......................",
+    ".....K..........K.....",
+    "....KKK........KKK....",
+    "...KKOKK......KKOKK...",
+    "..KKOOOKK.KK.KKOOOKK..",
+    "..KKOOOOKKKKKKOOOOKK..",
+    "..KKOOOOOKOOKOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    ".KKOOOOOOOOOOOOOOOOKK.",
+    ".KKOOOKKKOOOOKKKOOOKK.",
+    ".KKOOOKKKOKKOKKKOOOKK.",
+    ".KKOOOKKKWKKWKKKOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    "..KKOOWWWWWWWWWWOOKK..",
+    "..KKOOOWWWWWWWWOOOKK..",
+    "...KKOOOWWWWWWOOOKK...",
+    "....KKOOOOOOOOOOKK....",
+    ".....KOOKKOOKKOOK.....",
+    "......OOKKOOKKOO......"
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "O": "orange",
+   "W": "white"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     5,
+     6
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     7,
+     8
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     10,
+     11
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     14,
+     15
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 36
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 27
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 27
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 27
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 23
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "white",
+    "cap": 14
+   },
+   {
+    "id": "q10",
+    "kind": "normal",
+    "color": "white",
+    "cap": 14
+   },
+   {
+    "id": "q11",
+    "kind": "normal",
+    "color": "white",
+    "cap": 14
+   },
+   {
+    "id": "q12",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 6
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 18,
+  "chapter": 1,
+  "name": "火苗跳动",
+  "pictureId": "sprout",
+  "seed": 20403757,
+  "grid": {
+   "w": 18,
+   "h": 20,
+   "cells": [
+    "..................",
+    "..................",
+    "..........KKKKK...",
+    "...KKKKK.KKKKKKK..",
+    "..KKKKKKKKGGGGGKK.",
+    ".KKGGGGGKGGGGGGGKK",
+    "KKGGGGGGGGGGGGGGGK",
+    "KGGGGGGGGKGGGGGGKK",
+    "KKGGGGGGGGKKKKKKK.",
+    ".KKKKKKKGGKKKKKK..",
+    "..KKKKKKGGKK......",
+    "......KKGGKK......",
+    ".....KKKGGKKK.....",
+    "....KKGGGGGGKK....",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "...KKGGGGGGGGKK...",
+    "....KGGGGGGGGK....",
+    ".....GGKGGKGG.....",
+    ".....GGKGGKGG....."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "G": "green"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     4,
+     5
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     6,
+     7
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     9,
+     10
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     12,
+     13
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 32
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "green",
+    "cap": 31
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "green",
+    "cap": 26
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "green",
+    "cap": 24
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "green",
+    "cap": 19
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 17
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "green",
+    "cap": 12
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 9
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 7
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 19,
+  "chapter": 1,
+  "name": "留后路",
+  "pictureId": "rocket",
+  "seed": 20411676,
+  "grid": {
+   "w": 20,
+   "h": 22,
+   "cells": [
+    "........KKKK........",
+    ".......KKRRKK.......",
+    ".......KKRRKK.......",
+    "......KKRRRRKK......",
+    ".....KKRRRRRRKK.....",
+    "....KKRRRRRRRRKK....",
+    "...KKWWWWWWWWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWCCCCWWWKK...",
+    "...KKWWWWWWWWWWKK...",
+    "...KKRWWWWWWWWRKK...",
+    "..KKRRWWWWWWWWRRKK..",
+    ".KKRRRWWWWWWWWRRKK..",
+    ".KKRRROOOOOOOORRRKK.",
+    "KKRRRKKOOOOOOKKRRRKK",
+    "KRKRRKKKOOOOKKKRRKRK",
+    "KKKRR.KKOOOOKK.RRKKK",
+    ".K.RR..KKOOKK..RR.K.",
+    "...RR..KKOOKK..RR...",
+    "...RR...KOOK...RR..."
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "R": "red",
+   "W": "white",
+   "C": "cyan",
+   "O": "orange"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     2,
+     3
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     4,
+     5
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     8,
+     9
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     16,
+     17
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "red",
+    "cap": 36
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "white",
+    "cap": 36
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "white",
+    "cap": 32
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "red",
+    "cap": 31
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 32
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 17
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 11
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 4
+   },
+   {
+    "id": "q10",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 4
+   },
+   {
+    "id": "q11",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 4
+   },
+   {
+    "id": "q12",
+    "kind": "normal",
+    "color": "cyan",
+    "cap": 4
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ },
+ {
+  "version": 1,
+  "id": 20,
+  "chapter": 1,
+  "name": "暖车出发",
+  "pictureId": "cat_face",
+  "seed": 20419595,
+  "grid": {
+   "w": 22,
+   "h": 24,
+   "cells": [
+    "......................",
+    "......................",
+    "......................",
+    ".....K..........K.....",
+    "....KKK........KKK....",
+    "...KKOKK......KKOKK...",
+    "..KKOOOKK.KK.KKOOOKK..",
+    "..KKOOOOKKKKKKOOOOKK..",
+    "..KKOOOOOKOOKOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    ".KKOOOOOOOOOOOOOOOOKK.",
+    ".KKOOOKKKOOOOKKKOOOKK.",
+    ".KKOOOKKKOKKOKKKOOOKK.",
+    ".KKOOOKKKWKKWKKKOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    "..KKOOWWWWWWWWWWOOKK..",
+    "..KKOOOWWWWWWWWOOOKK..",
+    "...KKOOOWWWWWWOOOKK...",
+    "....KKOOOOOOOOOOKK....",
+    ".....KOOKKOOKKOOK.....",
+    "......OOKKOOKKOO......"
+   ]
+  },
+  "palette": {
+   "K": "ink",
+   "O": "orange",
+   "W": "white"
+  },
+  "slots": [
+   {
+    "id": "s0",
+    "kind": "normal",
+    "gate": [
+     5,
+     6
+    ]
+   },
+   {
+    "id": "s1",
+    "kind": "normal",
+    "gate": [
+     7,
+     8
+    ]
+   },
+   {
+    "id": "s2",
+    "kind": "normal",
+    "gate": [
+     9,
+     10
+    ]
+   },
+   {
+    "id": "s3",
+    "kind": "normal",
+    "gate": [
+     11,
+     12
+    ]
+   },
+   {
+    "id": "s4",
+    "kind": "bonus",
+    "gate": [
+     15,
+     16
+    ]
+   }
+  ],
+  "queue": [
+   {
+    "id": "q00",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 36
+   },
+   {
+    "id": "q01",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 36
+   },
+   {
+    "id": "q02",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 34
+   },
+   {
+    "id": "q03",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 26
+   },
+   {
+    "id": "q04",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 25
+   },
+   {
+    "id": "q05",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 25
+   },
+   {
+    "id": "q06",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 24
+   },
+   {
+    "id": "q07",
+    "kind": "normal",
+    "color": "white",
+    "cap": 22
+   },
+   {
+    "id": "q08",
+    "kind": "normal",
+    "color": "white",
+    "cap": 20
+   },
+   {
+    "id": "q09",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 19
+   },
+   {
+    "id": "q10",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 18
+   },
+   {
+    "id": "q11",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 17
+   },
+   {
+    "id": "q12",
+    "kind": "normal",
+    "color": "ink",
+    "cap": 15
+   },
+   {
+    "id": "q13",
+    "kind": "normal",
+    "color": "orange",
+    "cap": 15
+   }
+  ],
+  "options": {
+   "gateMode": "per_slot",
+   "frontSize": 4,
+   "refreshMode": "auto"
+  }
+ }
+]

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "id": "lighthouse",
+  "name": "灯塔",
+  "tier": "M",
+  "intro": "红白塔身，青色海浪托着灯室",
+  "w": 22,
+  "h": 24,
+  "palette": {
+    "K": "ink",
+    "R": "red",
+    "C": "cyan",
+    "W": "white"
+  },
+  "cells": [
+    ".........KKKK.........",
+    "........KKRRKK........",
+    ".......KKRRRRKK.......",
+    "......KKRRRRRRKK......",
+    ".....KKRRRRRRRRKK.....",
+    "......KKCCCCCCKK......",
+    ".....KKKKKKKKKKKK.....",
+    ".....KKKKKKKKKKKK.....",
+    "......KKWWWWWWKK......",
+    "......KKWWWWWWKK......",
+    "......KKRRRRRRKK......",
+    "......KKRRRRRRKK......",
+    "......KKWWWWWWKK......",
+    "......KKWWWWWWKK......",
+    ".....KKWWWWWWWWKK.....",
+    ".....KKRRRRRRRRKK.....",
+    ".....KKRRRRRRRRKK.....",
+    ".KKKKKKWWWWWWWWKKKKKK.",
+    "KKKKKKKWWWWWWWWKKKKKKK",
+    "KCCCCCCCCCCCCCCCCCCCCK",
+    "KCCCCCCCCCCCCCCCCCCCCK",
+    "KCCCCCCCCCCCCCCCCCCCCK",
+    "KKKCCKKKKKCCKKKKKCCKKK",
+    ".KKCCKKKKKCCKKKKKCCKK."
+  ]
+}

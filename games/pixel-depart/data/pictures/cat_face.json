@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "id": "cat_face",
+  "name": "橘猫脸",
+  "tier": "E",
+  "intro": "圆脸尖耳，白色口鼻区",
+  "w": 22,
+  "h": 24,
+  "palette": {
+    "K": "ink",
+    "O": "orange",
+    "W": "white"
+  },
+  "cells": [
+    "......................",
+    "......................",
+    "......................",
+    ".....K..........K.....",
+    "....KKK........KKK....",
+    "...KKOKK......KKOKK...",
+    "..KKOOOKK.KK.KKOOOKK..",
+    "..KKOOOOKKKKKKOOOOKK..",
+    "..KKOOOOOKOOKOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    "..KKOOOOOOOOOOOOOOKK..",
+    ".KKOOOOOOOOOOOOOOOOKK.",
+    ".KKOOOKKKOOOOKKKOOOKK.",
+    ".KKOOOKKKOKKOKKKOOOKK.",
+    ".KKOOOKKKWKKWKKKOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    ".KKOOOOWWWWWWWWOOOOKK.",
+    "..KKOOWWWWWWWWWWOOKK..",
+    "..KKOOOWWWWWWWWOOOKK..",
+    "...KKOOOWWWWWWOOOKK...",
+    "....KKOOOOOOOOOOKK....",
+    ".....KOOKKOOKKOOK.....",
+    "......OOKKOOKKOO......"
+  ]
+}

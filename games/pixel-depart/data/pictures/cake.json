@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "cake",
+  "name": "草莓蛋糕",
+  "tier": "M",
+  "intro": "粉色夹层奶油蛋糕，顶着红草莓",
+  "w": 24,
+  "h": 26,
+  "palette": {
+    "K": "ink",
+    "R": "red",
+    "W": "white",
+    "P": "pink"
+  },
+  "cells": [
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    "...............K........",
+    "..............KKK.......",
+    ".............KKRKK......",
+    ".....KKK....KKRRRKK.....",
+    "....KKKKK..KKRRRRRKK....",
+    "...KKRRRKK.KKRRWRRKK....",
+    "..KKRRRRRKKKKRRRRRKK....",
+    "..KKRRWRRKKKKRRRRWKK....",
+    "...KKRRRKKWWWWRRRKKK....",
+    "...KKWRWWWWWWWWWWWWKK...",
+    "...KKWWWWWWWWWWWWWWKK...",
+    "..KKWWWWWWWWWWWWWWWWKK..",
+    "..KKWWWWWWWWWWWWWWWWKK..",
+    "..KKPWWWWWWWWWWWWWWPKK..",
+    ".KKPPPPPPPPPPPPPPPPPPKK.",
+    ".KKPPPPPPPPPPPPPPPPPPKK.",
+    ".KKPPPPPPPPPPPPPPPPPPKK.",
+    ".KKPPPPPPPPPPPPPPPPPPKK.",
+    "..KKPPPPPPPPPPPPPPPPKK..",
+    "...KKPPPPPPPPPPPPPPKK...",
+    "....KKPPKKKPPKKKPPKK....",
+    ".....KPPKKKPPKKKPPK....."
+  ]
+}
