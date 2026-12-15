@@ -1,12 +1,16 @@
 /**
  * 玉环解扣核心规则（纯逻辑，不依赖 DOM，可在浏览器与 Node 中复用）。
  *
- * 规则：
+ * 规则（每个锁扣都是“按端”锁在玉环身上的）：
  * 1. 普通玉环有一个 90° 缺口，每点一次顺时针转 90°（缺口方向 0 北 1 东 2 南 3 西）。
- * 2. 银色双锁扣位于相邻两环之间：只要锁扣还压在玉环身上（缺口没对准它），它就算一个“牵挂”。
- * 3. 玉簪是单环固定机关：缺口没有对准簪头时，也算一个“牵挂”。
- * 4. 一个普通玉环没有任何牵挂时立即脱落；玉环脱落后，只连着它的锁扣随之消失。
- * 5. 红色主环不能转动、不会中途脱落；所有普通玉环清空后，主环自动解开。
+ * 2. 银色双锁扣夹在相邻两枚玉环的环身上，两端各由一枚玉环的缺口来松：
+ *    - 缺口转到锁扣所在方向，这枚玉环在锁扣这一端就永久松开了；
+ *    - 双锁扣两端都松开后，锁扣才掉落；只有一端松开时，锁扣仍夹在另一枚玉环身上。
+ * 3. 玉簪按在某一枚玉环的某个方向：缺口转到簪头方向，玉簪即松开。
+ * 4. 一枚普通玉环身上的每个锁扣端和玉簪【全部松开】后，它才会脱落。
+ *    邻环脱落不会替你松开还没转到的锁扣——挂在身上的锁扣仍然算数。
+ * 5. 红色主环没有缺口、不能转动，也没有“松开”一说（连向主环的锁扣只看玉环这一端）；
+ *    所有普通玉环清空后，主环自动解开。
  */
 
 export const N = 0;
@@ -86,14 +90,12 @@ export interface Prepared {
 export interface GameState {
   gaps: number[];
   alive: boolean[];
+  /** released[i][k]：第 i 枚玉环在 adj[i][k] 这个锁扣那一端是否已经松开（缺口曾转到这个方向） */
+  released: boolean[][];
+  /** pinReleased[i]：第 i 枚玉环上的玉簪是否已松开（没有玉簪时恒为 true） */
+  pinReleased: boolean[];
   moves: number;
   boosterUsed: number;
-}
-
-export interface Holder {
-  type: 'buckle' | 'pin';
-  with?: number;
-  dir: number;
 }
 
 export interface Wave {
@@ -123,6 +125,17 @@ export interface Hint {
   taps: number;
   remainingCost: number;
   order: number[];
+}
+
+/** 一枚玉环当前还差多少步才能把身上所有锁扣/玉簪都松开 */
+export interface RingNeed {
+  index: number;
+  /** 从当前缺口位置顺时针转到“最后一个待松开方向”需要点几次 */
+  taps: number;
+  /** 还没松开的方向（去重） */
+  dirs: number[];
+  /** 转满 taps 次时缺口到达的方向（也就是最后一个松开的位置） */
+  lastDir: number;
 }
 
 export function dirBetween(levelRings: ReadonlyArray<{ r: number; c: number }>, a: number, b: number): number {
@@ -170,19 +183,41 @@ export function prepare(level: LevelDef): Prepared {
   };
 }
 
+/** 缺口当前对准的方向上，把该松开的锁扣端 / 玉簪永久松开 */
+function releaseAtGap(prepared: Prepared, state: GameState, i: number): void {
+  const ring = prepared.rings[i];
+  if (ring.type !== RING_JADE) return;
+  const gap = state.gaps[i];
+  const list = prepared.adj[i];
+  const rel = state.released[i];
+  for (let k = 0; k < list.length; k += 1) {
+    if (!rel[k] && list[k].dir === gap) rel[k] = true;
+  }
+  if (ring.pin >= 0 && !state.pinReleased[i] && ring.pin === gap) state.pinReleased[i] = true;
+}
+
 export function createState(prepared: Prepared): GameState {
-  return {
+  const state: GameState = {
     gaps: prepared.rings.map((ring) => (ring.type === RING_JADE ? ring.gap : -1)),
     alive: prepared.rings.map(() => true),
+    released: prepared.adj.map((list) => list.map(() => false)),
+    pinReleased: prepared.rings.map((ring) => ring.pin < 0),
     moves: 0,
     boosterUsed: 0,
   };
+  // 开局时缺口已经对着某些锁扣 / 玉簪的，视作这些端一开始就是松开的
+  for (let k = 0; k < prepared.jadeIds.length; k += 1) {
+    releaseAtGap(prepared, state, prepared.jadeIds[k]);
+  }
+  return state;
 }
 
 export function cloneState(state: GameState): GameState {
   return {
     gaps: state.gaps.slice(),
     alive: state.alive.slice(),
+    released: state.released.map((row) => row.slice()),
+    pinReleased: state.pinReleased.slice(),
     moves: state.moves,
     boosterUsed: state.boosterUsed,
   };
@@ -196,39 +231,46 @@ export function aliveCount(prepared: Prepared, state: GameState): number {
   return count;
 }
 
-/** 返回当前还“牵挂”着第 i 枚玉环的机关列表 */
-export function getHolders(prepared: Prepared, state: GameState, i: number): Holder[] {
-  const holders: Holder[] = [];
+/** 第 i 枚玉环是否已经松开了身上所有的锁扣端和玉簪（可以脱落） */
+export function isRingClear(prepared: Prepared, state: GameState, i: number): boolean {
   const ring = prepared.rings[i];
-  if (!state.alive[i] || ring.type !== RING_JADE) return holders;
-  const gap = state.gaps[i];
-  const list = prepared.adj[i];
-  for (let k = 0; k < list.length; k += 1) {
-    const edge = list[k];
-    if (!state.alive[edge.j]) continue;
-    if (edge.dir !== gap) {
-      holders.push({ type: 'buckle', with: edge.j, dir: edge.dir });
-    }
+  if (ring.type !== RING_JADE || !state.alive[i]) return false;
+  const rel = state.released[i];
+  for (let k = 0; k < rel.length; k += 1) {
+    if (!rel[k]) return false;
   }
-  if (ring.pin >= 0 && ring.pin !== gap) {
-    holders.push({ type: 'pin', dir: ring.pin });
-  }
-  return holders;
+  if (ring.pin >= 0 && !state.pinReleased[i]) return false;
+  return true;
 }
 
-export function holderCount(prepared: Prepared, state: GameState, i: number): number {
-  return getHolders(prepared, state, i).length;
+/** 某个锁扣是否还夹在第 i 枚玉环身上（另一端是否松开、邻环是否还在，都不影响） */
+export function holdsRing(prepared: Prepared, state: GameState, i: number, k: number): boolean {
+  if (prepared.rings[i].type !== RING_JADE) return false;
+  return !state.released[i][k];
 }
 
 /**
- * 结算自动脱落链：先同时清掉所有无牵挂的普通玉环；普通玉环清空后主环自动解开。
- * 返回新增的波次。
+ * 结算自动脱落：凡是身上锁扣端与玉簪全部松开的普通玉环立即脱落；
+ * 普通玉环清空后主环自动解开。邻环脱落不会替别的玉环松开锁扣端，
+ * 所以普通轮次里一次旋转只会让被点的这一枚玉环（以及消除时被带走锁扣的邻环）脱落。
  */
 export function resolve(prepared: Prepared, state: GameState): Wave[] {
   const waves: Wave[] = [];
   let guard = 0;
   while (guard < 64) {
     guard += 1;
+    const free: number[] = [];
+    for (let k = 0; k < prepared.jadeIds.length; k += 1) {
+      const i = prepared.jadeIds[k];
+      if (isRingClear(prepared, state, i)) free.push(i);
+    }
+    if (free.length) {
+      free.forEach((i) => {
+        state.alive[i] = false;
+      });
+      waves.push({ rings: free, reason: 'free' });
+      continue;
+    }
     let anyJade = false;
     for (let k = 0; k < prepared.jadeIds.length; k += 1) {
       if (state.alive[prepared.jadeIds[k]]) {
@@ -244,18 +286,8 @@ export function resolve(prepared: Prepared, state: GameState): Wave[] {
         });
         waves.push({ rings: mains, reason: 'main' });
       }
-      break;
     }
-    const free: number[] = [];
-    for (let k = 0; k < prepared.jadeIds.length; k += 1) {
-      const i = prepared.jadeIds[k];
-      if (state.alive[i] && holderCount(prepared, state, i) === 0) free.push(i);
-    }
-    if (!free.length) break;
-    free.forEach((i) => {
-      state.alive[i] = false;
-    });
-    waves.push({ rings: free, reason: 'free' });
+    break;
   }
   return waves;
 }
@@ -270,11 +302,15 @@ export function rotate(prepared: Prepared, state: GameState, i: number): RotateR
   const to = (from + 1) % 4;
   state.gaps[i] = to;
   state.moves += 1;
+  releaseAtGap(prepared, state, i);
   const waves = resolve(prepared, state);
   return { ok: true, index: i, from, to, waves };
 }
 
-/** “消除”道具：直接拿走一枚普通玉环（不增加步数，但会记入已用道具） */
+/**
+ * “消除”道具：直接拿走一枚普通玉环（不增加步数，但会记入已用道具）。
+ * 挂在它身上的锁扣一并拆掉，锁扣另一端的玉环也随之松开这一处（可能连锁脱落）。
+ */
 export function hammer(prepared: Prepared, state: GameState, i: number): HammerResult {
   const ring = prepared.rings[i];
   if (!ring) return { ok: false, reason: 'invalid' };
@@ -282,191 +318,108 @@ export function hammer(prepared: Prepared, state: GameState, i: number): HammerR
   if (!state.alive[i]) return { ok: false, reason: 'gone' };
   state.alive[i] = false;
   state.boosterUsed += 1;
+  const list = prepared.adj[i];
+  for (let k = 0; k < list.length; k += 1) {
+    state.released[i][k] = true;
+    const j = list[k].j;
+    const back = prepared.adj[j];
+    for (let t = 0; t < back.length; t += 1) {
+      if (back[t].j === i) state.released[j][t] = true;
+    }
+  }
+  state.pinReleased[i] = true;
   const waves: Wave[] = [{ rings: [i], reason: 'hammer' }];
   waves.push(...resolve(prepared, state));
   return { ok: true, index: i, waves };
 }
 
-/**
- * 精确求解（当前存活局面）。
- * 玉环之间的锁扣图必须是一片森林（题目生成时保证）；主环相当于永久父节点。
- * 对每棵树枚举根，根是最后被解开的环；每个非根环的缺口最终要对准父节点方向。
- * 返回 { ok, cost, order, targets }，order 为从叶到根的解环顺序。
- */
-export function solve(prepared: Prepared, gaps: number[], alive: boolean[]): SolvePlan {
-  const nodes = prepared.jadeIds.filter((i) => alive[i]);
-  if (!nodes.length) return { ok: true, cost: 0, order: [], targets: [] };
-  const isAliveJade = (i: number): boolean => prepared.rings[i].type === RING_JADE && !!alive[i];
-  const targets = new Array<number>(prepared.rings.length).fill(-1);
-  const order: number[] = [];
-  const visited = new Array<boolean>(prepared.rings.length).fill(false);
-  let totalCost = 0;
-
-  for (let s = 0; s < nodes.length; s += 1) {
-    const start = nodes[s];
-    if (visited[start]) continue;
-
-    // 收集当前连通分量
-    const comp: number[] = [];
-    const queue = [start];
-    visited[start] = true;
-    for (let qi = 0; qi < queue.length; qi += 1) {
-      const u = queue[qi];
-      comp.push(u);
-      const list = prepared.adj[u];
-      for (let k = 0; k < list.length; k += 1) {
-        const v = list[k].j;
-        if (isAliveJade(v) && !visited[v]) {
-          visited[v] = true;
-          queue.push(v);
-        }
-      }
-    }
-    comp.sort((a, b) => a - b);
-
-    // 校验是树：分量内部边数 = 点数 - 1
-    let edgeTwice = 0;
-    const mainLink: Record<number, number[]> = {};
-    for (let ci = 0; ci < comp.length; ci += 1) {
-      const u = comp[ci];
-      const list = prepared.adj[u];
-      for (let k = 0; k < list.length; k += 1) {
-        const v = list[k].j;
-        if (isAliveJade(v)) edgeTwice += 1;
-        else if (alive[v] && prepared.rings[v].type === RING_MAIN) {
-          if (!mainLink[u]) mainLink[u] = [];
-          mainLink[u].push(list[k].dir);
-        }
-      }
-    }
-    const edgeCount = edgeTwice / 2;
-    if (edgeCount !== comp.length - 1) {
-      return { ok: false, cost: Infinity, order: [], targets: [], error: 'cycle' };
-    }
-
-    // 与主环相连的点：每个分量至多一个，否则总会有两处永久牵挂
-    const anchorNodes = comp.filter((u) => mainLink[u] && mainLink[u].length);
-    let forcedRoot = -1;
-    let forcedRootDir = -1;
-    if (anchorNodes.length > 1) {
-      return { ok: false, cost: Infinity, order: [], targets: [], error: 'multi-main' };
-    }
-    if (anchorNodes.length === 1) {
-      const u = anchorNodes[0];
-      if (mainLink[u].length > 1) {
-        return { ok: false, cost: Infinity, order: [], targets: [], error: 'multi-main' };
-      }
-      forcedRoot = u;
-      forcedRootDir = mainLink[u][0];
-    }
-
-    const roots = forcedRoot >= 0 ? [forcedRoot] : comp;
-    let best: { cost: number; root: number; order: number[]; targets: Record<number, number> } | null = null;
-
-    for (let ri = 0; ri < roots.length; ri += 1) {
-      const root = roots[ri];
-      const parentDir: Record<number, number> = {};
-      const bfs = [root];
-      const seen: Record<number, boolean> = {};
-      seen[root] = true;
-      for (let qi = 0; qi < bfs.length; qi += 1) {
-        const u = bfs[qi];
-        const list = prepared.adj[u];
-        for (let k = 0; k < list.length; k += 1) {
-          const v = list[k].j;
-          if (!isAliveJade(v) || seen[v]) continue;
-          seen[v] = true;
-          parentDir[v] = (list[k].dir + 2) % 4; // 子环指向父环的方向
-          bfs.push(v);
-        }
-      }
-      if (bfs.length !== comp.length) continue;
-
-      let valid = true;
-      let cost = 0;
-      const localTargets: Record<number, number> = {};
-      for (let ci = 0; ci < comp.length; ci += 1) {
-        const u = comp[ci];
-        const pin = prepared.rings[u].pin;
-        let target = -1;
-        if (u === root) {
-          if (forcedRoot >= 0) {
-            target = forcedRootDir;
-            if (pin >= 0 && pin !== target) {
-              valid = false;
-              break;
-            }
-          } else if (pin >= 0) {
-            target = pin;
-          } else {
-            target = -1; // 树根没有玉簪，最后会因无牵挂自动脱落
-          }
-        } else {
-          target = parentDir[u];
-          if (pin >= 0 && pin !== target) {
-            valid = false;
-            break;
-          }
-        }
-        localTargets[u] = target;
-        if (target >= 0) {
-          cost += (target - gaps[u] + 4) % 4;
-        }
-      }
-      if (!valid) continue;
-      const candidate = {
-        cost,
-        root,
-        order: bfs.slice().reverse(),
-        targets: localTargets,
-      };
-      if (
-        !best ||
-        candidate.cost < best.cost ||
-        (candidate.cost === best.cost && candidate.root < best.root)
-      ) {
-        best = candidate;
-      }
-    }
-
-    if (!best) {
-      return { ok: false, cost: Infinity, order: [], targets: [], error: 'blocked' };
-    }
-    const chosen = best;
-    totalCost += chosen.cost;
-    for (let ci = 0; ci < comp.length; ci += 1) {
-      const u = comp[ci];
-      targets[u] = chosen.targets[u];
-    }
-    for (let oi = 0; oi < chosen.order.length; oi += 1) {
-      order.push(chosen.order[oi]);
+/** 第 i 枚玉环还要转多少步才能把身上所有锁扣/玉簪都松开；已脱落或已全部松开时返回 null */
+export function ringNeed(prepared: Prepared, state: GameState, i: number): RingNeed | null {
+  const ring = prepared.rings[i];
+  if (ring.type !== RING_JADE || !state.alive[i]) return null;
+  const raw: number[] = [];
+  const list = prepared.adj[i];
+  for (let k = 0; k < list.length; k += 1) {
+    if (!state.released[i][k]) raw.push(list[k].dir);
+  }
+  if (ring.pin >= 0 && !state.pinReleased[i]) raw.push(ring.pin);
+  const g = state.gaps[i];
+  const seen: Record<number, boolean> = {};
+  const dirs: number[] = [];
+  let taps = 0;
+  let lastDir = g;
+  for (let k = 0; k < raw.length; k += 1) {
+    const d = raw[k];
+    const dist = (d - g + 4) % 4;
+    if (dist === 0) continue; // 当前缺口正对着它（理论上一开始就已松开）
+    if (seen[d]) continue;
+    seen[d] = true;
+    dirs.push(d);
+    if (dist > taps) {
+      taps = dist;
+      lastDir = d;
     }
   }
-
-  return { ok: true, cost: totalCost, order, targets };
+  if (!taps) return null;
+  return { index: i, taps, dirs, lastDir };
 }
 
-/** 下一步提示：返回应当点击的普通玉环 */
-export function getHint(prepared: Prepared, state: GameState): Hint | null {
-  const plan = solve(prepared, state.gaps, state.alive);
-  if (!plan.ok || plan.cost <= 0) return null;
-  for (let k = 0; k < plan.order.length; k += 1) {
-    const i = plan.order[k];
-    if (!state.alive[i]) continue;
-    const target = plan.targets[i];
-    if (target < 0) continue;
-    const taps = (target - state.gaps[i] + 4) % 4;
-    if (taps > 0) {
-      return {
-        index: i,
-        targetGap: target,
-        taps,
-        remainingCost: plan.cost,
-        order: plan.order,
-      };
-    }
+/** 当前局面离通关最少还差多少步（每枚玉环各算各的，互不影响） */
+export function remainingCost(prepared: Prepared, state: GameState): number {
+  let total = 0;
+  for (let k = 0; k < prepared.jadeIds.length; k += 1) {
+    const need = ringNeed(prepared, state, prepared.jadeIds[k]);
+    if (need) total += need.taps;
   }
-  return null;
+  return total;
+}
+
+/**
+ * 求解当前局面：每枚玉环只需顺时针把缺口依次转过它尚未松开的锁扣方向，
+ * 最少步数就是各环“到最后一个待松开方向的顺时针距离”之和。
+ */
+export function solve(prepared: Prepared, state: GameState): SolvePlan {
+  const order: number[] = [];
+  const targets: number[] = new Array<number>(prepared.rings.length).fill(-1);
+  const needs: RingNeed[] = [];
+  let cost = 0;
+  for (let k = 0; k < prepared.jadeIds.length; k += 1) {
+    const need = ringNeed(prepared, state, prepared.jadeIds[k]);
+    if (!need) continue;
+    needs.push(need);
+    cost += need.taps;
+  }
+  needs.sort((a, b) => a.taps - b.taps || a.index - b.index);
+  for (let k = 0; k < needs.length; k += 1) {
+    order.push(needs[k].index);
+    targets[needs[k].index] = needs[k].lastDir;
+  }
+  return { ok: true, cost, order, targets };
+}
+
+/** 下一步提示：挑还差步数最少的那枚玉环，让玩家马上能解掉一环 */
+export function getHint(prepared: Prepared, state: GameState): Hint | null {
+  let best: RingNeed | null = null;
+  let total = 0;
+  for (let k = 0; k < prepared.jadeIds.length; k += 1) {
+    const need = ringNeed(prepared, state, prepared.jadeIds[k]);
+    if (!need) continue;
+    total += need.taps;
+    if (!best || need.taps < best.taps || (need.taps === best.taps && need.index < best.index)) best = need;
+  }
+  if (!best) return null;
+  return {
+    index: best.index,
+    targetGap: best.lastDir,
+    taps: best.taps,
+    remainingCost: total,
+    order: solve(prepared, state).order,
+  };
+}
+
+/** 本关开局的最优步数（每枚玉环各算各的，互不影响） */
+export function parMoves(prepared: Prepared): number {
+  return remainingCost(prepared, createState(prepared));
 }
 
 export function isSolved(prepared: Prepared, state: GameState): boolean {

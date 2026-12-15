@@ -502,6 +502,10 @@ export interface DrawFrame {
   hint?: HintView | null;
   targets?: TargetsView | null;
   particles?: ParticleView[];
+  /** released[i][k]：第 i 枚玉环在 adj[i][k] 这个锁扣那一端是否已经松开 */
+  released?: boolean[][];
+  /** pinReleased[i]：第 i 枚玉环的玉簪是否已经松开 */
+  pinReleased?: boolean[];
 }
 
 export class BoardRenderer {
@@ -509,6 +513,8 @@ export class BoardRenderer {
   private readonly W: number;
   private readonly H: number;
   private readonly prepared: Prepared;
+  /** adjRev[i][k]：第 i 枚玉环的第 k 个邻接在邻环 adj 里的下标 */
+  private readonly adjRev: number[][];
   readonly layout: BoardLayout;
 
   constructor(ctx: Ctx, width: number, height: number, prepared: Prepared) {
@@ -516,6 +522,9 @@ export class BoardRenderer {
     this.W = width;
     this.H = height;
     this.prepared = prepared;
+    this.adjRev = prepared.adj.map((list, i) =>
+      list.map((edge) => prepared.adj[edge.j].findIndex((back) => back.j === i)),
+    );
     this.layout = this.computeLayout();
   }
 
@@ -528,7 +537,8 @@ export class BoardRenderer {
     const board = { x: 5, y: 5, w: W - 10, h: H - 10, r: 26 };
     const cellW = (W - padX * 2) / cols;
     const cellH = (H - padY * 2) / rows;
-    const R = clamp(Math.min(cellW, cellH) * 0.345, 14, 36);
+    // 玉环画得接近原版比例：相邻玉环的环身几乎相碰，锁扣才有“夹在两枚环身上”的样子
+    const R = clamp(Math.min(cellW, cellH) * 0.37, 12, 64);
     const centers = prepared.rings.map((ring) => ({
       x: padX + (ring.c + 0.5) * cellW,
       y: padY + (ring.r + 0.5) * cellH,
@@ -787,89 +797,112 @@ export class BoardRenderer {
     ctx.restore();
   }
 
-  drawBuckle(x: number, y: number, horizontalEdge: boolean, alpha: number): void {
+  /** 锁扣上的一只银箍：local 坐标里绕 (x, y) 画一个带金属渐变的圆角箍 */
+  private drawCollar(x: number, y: number, cw: number, chh: number, alpha: number): void {
     const { ctx } = this;
-    const s = this.layout.scale;
-    const hw = 5.0 * s;
-    const hl = 13.2 * s;
     ctx.save();
-    ctx.translate(x, y);
-    if (horizontalEdge) ctx.rotate(Math.PI / 2); // 锁身横跨两环之间的缝隙
     ctx.globalAlpha *= alpha;
-
     // 投影
     ctx.save();
-    ctx.shadowColor = 'rgba(20, 58, 52, 0.32)';
-    ctx.shadowBlur = 4.5 * s;
-    ctx.shadowOffsetY = 1.8 * s;
-    rr(ctx, -hl, -hw, hl * 2, hw * 2, 3.2 * s);
-    ctx.fillStyle = '#c3ccd6';
+    ctx.shadowColor = 'rgba(20, 58, 52, 0.34)';
+    ctx.shadowBlur = cw * 0.24;
+    ctx.shadowOffsetY = cw * 0.1;
+    rr(ctx, x - cw, y - chh, cw * 2, chh * 2, chh * 0.42);
+    ctx.fillStyle = '#b9c4d2';
     ctx.fill();
     ctx.restore();
-
     // 金属底
-    const body = ctx.createLinearGradient(0, -hw, 0, hw);
+    const body = ctx.createLinearGradient(0, y - chh, 0, y + chh);
     body.addColorStop(0, '#ffffff');
-    body.addColorStop(0.35, '#e8edf3');
-    body.addColorStop(0.7, '#b9c4d2');
-    body.addColorStop(1, '#8e9bad');
-    rr(ctx, -hl, -hw, hl * 2, hw * 2, 3.2 * s);
+    body.addColorStop(0.32, '#eef2f7');
+    body.addColorStop(0.68, '#bfcad8');
+    body.addColorStop(1, '#8d9aad');
+    rr(ctx, x - cw, y - chh, cw * 2, chh * 2, chh * 0.42);
     ctx.fillStyle = body;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(76, 92, 114, 0.62)';
-    ctx.lineWidth = 1 * s;
+    ctx.strokeStyle = 'rgba(74, 90, 112, 0.66)';
+    ctx.lineWidth = Math.max(1, cw * 0.09);
     ctx.stroke();
-
-    // 上下端盖
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
-    rr(ctx, -hl + 1.4 * s, -hw + 1.3 * s, hl * 2 - 2.8 * s, hw * 0.55, 1.2 * s);
+    // 上沿高光 + 下沿暗边
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    rr(ctx, x - cw + cw * 0.14, y - chh + chh * 0.16, cw * 2 - cw * 0.28, chh * 0.42, chh * 0.2);
     ctx.fill();
-    // 中缝
-    ctx.strokeStyle = 'rgba(72, 88, 108, 0.4)';
-    ctx.lineWidth = 0.9 * s;
-    ctx.beginPath();
-    ctx.moveTo(-1.6 * s, -hw + 1.6 * s);
-    ctx.lineTo(-1.6 * s, hw - 1.6 * s);
-    ctx.moveTo(1.6 * s, -hw + 1.6 * s);
-    ctx.lineTo(1.6 * s, hw - 1.6 * s);
-    ctx.stroke();
-    // 两端铆钉
-    [-hl + 3.1 * s, hl - 3.1 * s].forEach((rx) => {
-      ctx.fillStyle = '#7c8a9e';
-      ctx.beginPath();
-      ctx.arc(rx, 0, 1.15 * s, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.7)';
-      ctx.beginPath();
-      ctx.arc(rx - 0.4 * s, -0.4 * s, 0.45 * s, 0, Math.PI * 2);
-      ctx.fill();
-    });
+    ctx.fillStyle = 'rgba(60, 76, 98, 0.2)';
+    rr(ctx, x - cw + cw * 0.14, y + chh * 0.62, cw * 2 - cw * 0.28, chh * 0.3, chh * 0.12);
+    ctx.fill();
+    ctx.restore();
+  }
 
-    // 中央花形锁芯
-    const coreR = 5.1 * s;
-    const core = ctx.createRadialGradient(-coreR * 0.3, -coreR * 0.35, coreR * 0.1, 0, 0, coreR);
+  /** 锁扣中央的小花锁芯 */
+  private drawRosette(x: number, y: number, r: number, alpha: number): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.save();
+    ctx.shadowColor = 'rgba(20, 58, 52, 0.3)';
+    ctx.shadowBlur = r * 0.4;
+    ctx.shadowOffsetY = r * 0.14;
+    ctx.fillStyle = '#aab6c5';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    const core = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
     core.addColorStop(0, '#ffffff');
-    core.addColorStop(0.55, '#d9e0e9');
+    core.addColorStop(0.55, '#dbe2eb');
     core.addColorStop(1, '#8d99ab');
     ctx.fillStyle = core;
     ctx.beginPath();
-    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(68, 82, 102, 0.7)';
-    ctx.lineWidth = 0.95 * s;
+    ctx.strokeStyle = 'rgba(68, 82, 102, 0.72)';
+    ctx.lineWidth = Math.max(1, r * 0.16);
     ctx.stroke();
     // 四瓣小花
     ctx.fillStyle = '#5f6d81';
     for (let k = 0; k < 4; k += 1) {
       const a = (k * Math.PI) / 2 + Math.PI / 4;
       ctx.beginPath();
-      ctx.ellipse(Math.cos(a) * 1.9 * s, Math.sin(a) * 1.9 * s, 1.35 * s, 0.85 * s, a, 0, Math.PI * 2);
+      ctx.ellipse(x + Math.cos(a) * r * 0.36, y + Math.sin(a) * r * 0.36, r * 0.28, r * 0.17, a, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.fillStyle = '#f4f7fa';
     ctx.beginPath();
-    ctx.arc(0, 0, 1.05 * s, 0, Math.PI * 2);
+    ctx.arc(x, y, r * 0.2, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * 双锁扣：两只银箍各夹在一枚玉环的环身上，中间由花形锁芯连起来。
+   * - mode = 'both'：(x, y) 为两环中点，angle 为“从环 i 指向环 j”的方向，两侧银箍都在；
+   * - mode = 'only'：(x, y) 为仍被夹住的那枚玉环的环身位置，angle 指向锁扣另一端的方向，
+   *   只画夹在环身上的那只银箍和垂在外面的锁芯（另一端已经松开）。
+   */
+  drawBuckle(x: number, y: number, angle: number, dist: number, mode: 'both' | 'only', alpha: number): void {
+    const { ctx } = this;
+    const R = this.layout.R;
+    const cw = 0.33 * R;
+    const chh = 0.37 * R;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    if (mode === 'both') {
+      // 两枚环身到中点的距离（减去半径就是环身中心到中点的距离）
+      const rim = Math.max(0.06 * R, dist / 2 - R);
+      this.drawCollar(-rim, 0, cw, chh, alpha);
+      this.drawCollar(rim, 0, cw, chh, alpha);
+      this.drawRosette(0, 0, 0.27 * R, alpha);
+    } else {
+      this.drawCollar(0, 0, cw, chh, alpha);
+      this.drawRosette(0.54 * R, 0, 0.23 * R, alpha);
+      // 空着的另一只银箍，斜垂在锁芯外侧，提示这一端已经松开
+      ctx.save();
+      ctx.translate(0.72 * R, 0);
+      ctx.rotate(0.5);
+      this.drawCollar(0.2 * R, 0.05 * R, cw * 0.82, chh * 0.8, alpha * 0.82);
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -1071,25 +1104,51 @@ export class BoardRenderer {
       this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1);
     });
 
-    // 4. 双锁扣
+    // 4. 双锁扣：按端判断——只有“夹着玉环”的银箍才画出来
+    const released = frame.released || [];
     prepared.adj.forEach((list, i) => {
-      list.forEach((edge) => {
+      list.forEach((edge, k) => {
         const j = edge.j;
         if (j <= i) return;
-        if (!isVis(i) || !isVis(j)) return;
-        let alpha = 1;
-        [i, j].forEach((idx) => {
-          if (dying[idx]) alpha = Math.min(alpha, Math.max(0, 1 - dying[idx].t * 1.45));
-        });
+        const kj = this.adjRev[i][k];
+        if (kj < 0) return;
+        const jadeI = prepared.rings[i].type === 0;
+        const jadeJ = prepared.rings[j].type === 0;
+        const relI = jadeI && !!released[i] && !!released[i][k];
+        const relJ = jadeJ && !!released[j] && !!released[j][kj];
+        // 双锁扣的每一端都由对应玉环的缺口松开；主环没有缺口，那一端永远不算松开。
+        // 两端都松开（或连向主环的玉环这一端松开）后，锁扣掉落。
+        const gone = (!jadeI || relI) && (!jadeJ || relJ) && (jadeI || jadeJ);
+        if (gone) return;
+
         const a = centers[i];
         const b = centers[j];
-        this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, prepared.rings[i].r === prepared.rings[j].r, alpha);
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx); // 从环 i 指向环 j
+        let alpha = 1;
+        if (dying[i]) alpha = Math.min(alpha, Math.max(0, 1 - dying[i].t * 1.45));
+        if (dying[j]) alpha = Math.min(alpha, Math.max(0, 1 - dying[j].t * 1.45));
+
+        if (jadeJ && relJ && !relI) {
+          // 环 j 那一端已松开：锁扣只夹在环 i 的环身上，垂在朝 j 的方向
+          const off = R + 0.04 * R;
+          this.drawBuckle(a.x + (dx / dist) * off, a.y + (dy / dist) * off, angle, dist, 'only', alpha);
+        } else if (jadeI && relI && !relJ) {
+          // 环 i 那一端已松开：锁扣只夹在环 j 的环身上，垂在朝 i 的方向
+          const off = R + 0.04 * R;
+          this.drawBuckle(b.x - (dx / dist) * off, b.y - (dy / dist) * off, angle + Math.PI, dist, 'only', alpha);
+        } else {
+          this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, angle, dist, 'both', alpha);
+        }
       });
     });
 
-    // 5. 玉簪
+    // 5. 玉簪：缺口转到簪头方向后才松开、消失
     prepared.rings.forEach((ring, i) => {
       if (ring.pin < 0 || !isVis(i)) return;
+      if (frame.pinReleased && frame.pinReleased[i]) return;
       let alpha = 1;
       if (dying[i]) alpha = Math.max(0, 1 - dying[i].t * 1.45);
       const c = centers[i];

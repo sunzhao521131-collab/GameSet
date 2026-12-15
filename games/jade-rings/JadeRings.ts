@@ -10,7 +10,9 @@ import {
   getHint,
   hammer,
   isSolved,
+  parMoves,
   prepare,
+  resolve,
   rotate,
   type GameState,
   type Hint,
@@ -52,12 +54,12 @@ interface TipSeg {
 }
 
 const TIPS: Record<string, TipSeg[]> = {
-  buckle: [{ text: '轻点玉环，让缺口对准' }, { text: '双锁扣', accent: true }, { text: '，即可解开！' }],
-  buckle2: [{ text: '两端玉环缺口对准' }, { text: '双锁扣', accent: true }, { text: '，即可解开！' }],
+  buckle: [{ text: '轻点玉环，把缺口转到' }, { text: '双锁扣', accent: true }, { text: '上，这一端就松开了！' }],
+  buckle2: [{ text: '两端玉环缺口都对准' }, { text: '双锁扣', accent: true }, { text: '，锁扣才会掉落！' }],
   main: [{ text: '红色' }, { text: '主环', accent: true }, { text: '无法转动，清空其余玉环即可自动解开！' }],
-  focus: [{ text: '先找' }, { text: '只有一处牵挂', accent: true }, { text: '的玉环，转动缺口，再解下一环！' }],
-  pin: [{ text: '玉簪', accent: true }, { text: '锁住玉环，转动玉环让缺口对准簪头，才能取下！' }],
-  combo: [{ text: '看清' }, { text: '双锁扣与玉簪', accent: true }, { text: '的牵制，再决定先解哪一环！' }],
+  focus: [{ text: '把缺口转到' }, { text: '每一处锁扣', accent: true }, { text: '上，全部松开玉环才会脱落，别多转！' }],
+  pin: [{ text: '玉簪', accent: true }, { text: '夹住玉环，把缺口转到簪头方向，它才会松开！' }],
+  combo: [{ text: '邻环脱落时，' }, { text: '锁扣还挂在玉环上', accent: true }, { text: '，仍要自己把缺口转过去松开！' }],
 };
 
 interface Progress {
@@ -109,6 +111,7 @@ interface RotateAnim {
 interface HintMark {
   i: number;
   start: number;
+  taps: number;
 }
 
 interface WinView {
@@ -215,6 +218,9 @@ export class JadeRings implements GameModule {
   private history: HistoryEntry[] = [];
   private viewAlive: boolean[] = [];
   private viewGaps: number[] = [];
+  private viewReleased: boolean[][] = [];
+  private viewPinReleased: boolean[] = [];
+  private par = 0;
   private rotateAnim: RotateAnim | null = null;
   private pendingWaves: Wave[] | null = null;
   private cascadeWaves: Wave[] | null = null;
@@ -363,13 +369,14 @@ export class JadeRings implements GameModule {
       animating = true;
     }
 
-    // 旋转动画：转满 90° 后开始脱落波次
+    // 旋转动画：转满 90° 后把这一转松开的锁扣端 / 玉簪反映到画面上，再开始脱落波次
     if (this.rotateAnim) {
       animating = true;
       if (now - this.rotateAnim.start >= this.rotateAnim.dur) {
         const ra = this.rotateAnim;
         this.rotateAnim = null;
         this.viewGaps[ra.i] = ((ra.to % 4) + 4) % 4;
+        this.syncReleasedView();
         const waves = this.pendingWaves || [];
         this.pendingWaves = null;
         this.beginCascade(now, waves);
@@ -400,6 +407,9 @@ export class JadeRings implements GameModule {
     if (this.hint) {
       if (now - this.hint.start > 12000) {
         this.hint = null;
+        if (this.prepared && this.state && !this.busy && !isSolved(this.prepared, this.state)) {
+          this.updateBubble(this.remainingBubble(this.remaining()));
+        }
         animating = true;
       } else {
         animating = true;
@@ -589,6 +599,8 @@ export class JadeRings implements GameModule {
       hint,
       targets,
       particles,
+      released: this.viewReleased,
+      pinReleased: this.viewPinReleased,
     };
     ctx.save();
     ctx.translate(this.boardRect.x, this.boardRect.y);
@@ -624,8 +636,12 @@ export class JadeRings implements GameModule {
     return [{ text: '再解开' }, { text: `${n} 环`, accent: true }, { text: '就可以过关啦！' }];
   }
 
-  private hintBubble(): TipSeg[] {
-    return [{ text: '看，' }, { text: '金色光圈', accent: true }, { text: '里的玉环就是下一步，轻点它试试！' }];
+  private hintBubble(taps: number): TipSeg[] {
+    return [
+      { text: '看，' },
+      { text: '金色光圈', accent: true },
+      { text: `里的玉环再点 ${taps} 下，把缺口转到锁扣上就松开了！` },
+    ];
   }
 
   private solvedBubble(): TipSeg[] {
@@ -670,8 +686,10 @@ export class JadeRings implements GameModule {
     this.win = null;
     this.winHtml = '';
     this.modal = '';
+    this.par = parMoves(prepared);
     this.viewAlive = this.state.alive.slice();
     this.viewGaps = this.state.gaps.slice();
+    this.syncReleasedView();
 
     this.progress.currentLevel = id;
     this.saveProgress();
@@ -682,6 +700,12 @@ export class JadeRings implements GameModule {
     this.syncPanels();
     this.computeBoardRect();
     this.rebuildRenderer();
+    // 开局就已经把所有锁扣/玉簪都松开的玉环（正常关卡不会有）立即脱落
+    const opening = resolve(prepared, this.state);
+    if (opening.length) {
+      this.busy = true;
+      this.beginCascade(this.clockMs, opening);
+    }
     this.dirty = true;
     this.paint();
   }
@@ -692,6 +716,20 @@ export class JadeRings implements GameModule {
   private remaining(): number {
     if (!this.prepared || !this.state) return 0;
     return aliveCount(this.prepared, this.state);
+  }
+
+  /** 把逻辑状态里的“锁扣端 / 玉簪是否已松开”同步到画面用的视图 */
+  private syncReleasedView(): void {
+    if (!this.state) return;
+    this.viewReleased = this.state.released.map((row) => row.slice());
+    this.viewPinReleased = this.state.pinReleased.slice();
+  }
+
+  private syncViewFromState(): void {
+    if (!this.state) return;
+    this.viewAlive = this.state.alive.slice();
+    this.viewGaps = this.state.gaps.slice();
+    this.syncReleasedView();
   }
 
   /* ============================ 动画与消除链 ============================ */
@@ -754,8 +792,7 @@ export class JadeRings implements GameModule {
   private afterCascade(): void {
     if (!this.prepared || !this.state || !this.level) return;
     const remaining = aliveCount(this.prepared, this.state);
-    this.viewAlive = this.state.alive.slice();
-    this.viewGaps = this.state.gaps.slice();
+    this.syncViewFromState();
     this.deathAnims = [];
     this.rotateAnim = null;
     this.busy = false;
@@ -764,7 +801,20 @@ export class JadeRings implements GameModule {
       this.handleWin();
       return;
     }
-    this.updateBubble(this.remainingBubble(remaining));
+    // 提示光圈：标出的玉环已经脱落就收掉；还在就沿用，并把剩余点数刷新成最新的
+    let hintTaps = 0;
+    if (this.hint) {
+      const stillHint = this.state.alive[this.hint.i];
+      const next = stillHint ? getHint(this.prepared, this.state) : null;
+      if (next && next.index === this.hint.i) {
+        this.hint.taps = next.taps;
+        hintTaps = next.taps;
+      } else {
+        this.hint = null;
+      }
+    }
+    if (this.hint) this.updateBubble(this.hintBubble(hintTaps));
+    else this.updateBubble(this.remainingBubble(remaining));
     this.syncHud();
   }
 
@@ -806,7 +856,8 @@ export class JadeRings implements GameModule {
       this.history.pop();
       return;
     }
-    this.hint = null;
+    // 点的就是提示的那枚玉环时保留光圈（它往往还要再转几下），点了别的环才收掉提示
+    if (this.hint && this.hint.i !== index) this.hint = null;
     this.busy = true;
     // to 取“解卷绕”的 from + 1，保证从西(3)转到北(0)时也是顺时针走满 90°
     this.rotateAnim = { i: index, from: res.from, to: res.from + 1, start: this.clockMs, dur: ROTATE_MS };
@@ -835,6 +886,8 @@ export class JadeRings implements GameModule {
     this.hint = null;
     this.setEliminating(false);
     this.busy = true;
+    // 消除时被拆掉的锁扣立即从画面上消失（被消除的玉环及被带落的邻环仍由波次逐枚淡出）
+    this.syncReleasedView();
     this.beginCascade(this.clockMs, res.waves);
     this.syncHud();
     this.dirty = true;
@@ -862,9 +915,9 @@ export class JadeRings implements GameModule {
     this.hint = null;
     this.setEliminating(true);
     this.updateBubble([
-      { text: '点选一枚玉环，消耗 ' },
+      { text: '点选一枚普通玉环，消耗 ' },
       { text: `${ELIMINATE_COST} 灵石`, accent: true },
-      { text: '直接消除（主环除外）' },
+      { text: '直接拿走，身上的锁扣一并拆除' },
     ]);
     this.playSound('tap');
   }
@@ -877,9 +930,11 @@ export class JadeRings implements GameModule {
       this.toast('暂时找不到下一步，试试撤回或重玩');
       return;
     }
-    // 同一处提示仍在闪烁时，只刷新光圈，不重复扣费
+    // 同一处提示仍在闪烁时，只刷新光圈与剩余点数，不重复扣费
     if (this.hint && this.hint.i === hint.index && this.clockMs - this.hint.start < 12000) {
       this.hint.start = this.clockMs;
+      this.hint.taps = hint.taps;
+      this.updateBubble(this.hintBubble(hint.taps));
       this.dirty = true;
       return;
     }
@@ -891,8 +946,8 @@ export class JadeRings implements GameModule {
     this.progress.coins -= HINT_COST;
     this.saveProgress();
     this.setEliminating(false);
-    this.hint = { i: hint.index, start: this.clockMs };
-    this.updateBubble(this.hintBubble());
+    this.hint = { i: hint.index, start: this.clockMs, taps: hint.taps };
+    this.updateBubble(this.hintBubble(hint.taps));
     this.syncHud();
     this.playSound('tap');
     this.dirty = true;
@@ -911,8 +966,7 @@ export class JadeRings implements GameModule {
       this.progress.coins += prev.cost;
       this.saveProgress();
     }
-    this.viewAlive = this.state.alive.slice();
-    this.viewGaps = this.state.gaps.slice();
+    this.syncViewFromState();
     this.rotateAnim = null;
     this.pendingWaves = null;
     this.cascadeWaves = null;
@@ -934,7 +988,7 @@ export class JadeRings implements GameModule {
     const level = this.level;
     const prepared = this.prepared;
     const state = this.state;
-    const stars = computeStars(prepared, state, prepared.par);
+    const stars = computeStars(prepared, state, this.par);
     const key = String(level.id);
     const prevStars = Number(this.progress.stars[key]) || 0;
     const firstClear = prevStars === 0;
@@ -959,13 +1013,13 @@ export class JadeRings implements GameModule {
       stars,
       starList: STAR_SLOTS.map((n) => ({ id: n, on: n <= stars })),
       moves: state.moves,
-      par: prepared.par,
+      par: this.par,
       best: this.progress.bestMoves[key],
       isNewBest,
       reward,
       firstClear,
       usedBooster: state.boosterUsed > 0,
-      starCap: state.boosterUsed > 0 && state.moves <= prepared.par,
+      starCap: state.boosterUsed > 0 && state.moves <= this.par,
       hasNext: !!nextId,
       nextId,
       isFinal: !nextId,
@@ -1137,10 +1191,10 @@ export class JadeRings implements GameModule {
 
   private helpPanelHtml(): string {
     const rules: Array<[string, string, string]> = [
-      ['壹', '缺口对着锁扣转', '轻点带缺口的玉环，每次顺时针转 90°。银色双锁扣压在环身上时就是一处“牵挂”；缺口对准它，才不再被它锁住。'],
-      ['贰', '先解只有一处牵挂的环', '一枚玉环同时被两处锁扣压住时没法直接取下。先解开外围的环，锁扣随之消失，里面的环才有机会脱落。'],
-      ['叁', '红色主环与玉簪', '红色主环不能转动，清空其余玉环后会自动解开。玉簪固定在某一个方向，缺口必须对准簪头，否则玉环会一直被它牵挂。'],
-      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出下一步该点的玉环；消除花费 50 灵石，点选一枚普通玉环直接拿走，不计步数，但本关最高只能得二星。'],
+      ['壹', '缺口转到锁扣上', '轻点带缺口的玉环，每次顺时针转 90°。银色双锁扣夹在环身上、玉簪压在环身上都算“牵挂”；把缺口转到它所在的方向，这一处牵挂才会松开。'],
+      ['贰', '每一处都松开才脱落', '一枚玉环要把身上每个锁扣、每支玉簪都用缺口转过一遍，才会脱落。邻环先掉落时，它留下的锁扣仍夹在你的玉环上，还得自己把缺口转过去松开。'],
+      ['叁', '双锁扣与主环', '双锁扣两端各由一枚玉环的缺口松开，两端都松开后锁扣才掉落。红色主环不能转动、没有缺口，清空其余玉环后自动解开。'],
+      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出还差步数最少的玉环，并告诉你还要点几下。消除花费 50 灵石，直接拿走一枚普通玉环，把挂在它身上的锁扣一并拆掉（邻环可能随之松开），不计步数，但本关最高只能得二星。'],
       ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
       ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],
     ];
