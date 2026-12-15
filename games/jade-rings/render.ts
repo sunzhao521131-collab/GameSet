@@ -502,7 +502,7 @@ export interface DrawFrame {
   hint?: HintView | null;
   targets?: TargetsView | null;
   particles?: ParticleView[];
-  /** released[i][k]：第 i 枚玉环是否已经把自己的缺口转到 adj[i][k] 这个锁扣方向上 */
+  /** released[i][k]：第 i 枚玉环 adj[i][k] 这处锁扣是否已解开（解开时两端一起置 true） */
   released?: boolean[][];
   /** pinReleased[i]：第 i 枚玉环的玉簪是否已经松开 */
   pinReleased?: boolean[];
@@ -876,7 +876,7 @@ export class BoardRenderer {
   /**
    * 双锁扣：两只银箍跨夹在相邻两枚玉环的环身上，中间由花形锁芯连起来。
    * (x, y) 为两环中点，angle 为“从环 i 指向环 j”的方向，dist 为两环中心距。
-   * 只有两端玉环的缺口都已对准它、整条锁扣消失时才会收起不画。
+   * 任一端玉环把缺口转到锁扣方向、整条锁扣解开消失后才会收起不画。
    */
   drawBuckle(x: number, y: number, angle: number, dist: number, alpha: number): void {
     const { ctx } = this;
@@ -1092,7 +1092,7 @@ export class BoardRenderer {
       this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1);
     });
 
-    // 4. 双锁扣：夹在两环之间；只有两端玉环的缺口都对准过（或连向主环的玉环这一端松开）才消失
+    // 4. 双锁扣：夹在两环之间；任一端玉环把缺口转到锁扣方向，整条锁扣立刻解开、消失
     const released = frame.released || [];
     prepared.adj.forEach((list, i) => {
       list.forEach((edge, k) => {
@@ -1100,13 +1100,8 @@ export class BoardRenderer {
         if (j <= i) return;
         const kj = this.adjRev[i][k];
         if (kj < 0) return;
-        const jadeI = prepared.rings[i].type === 0;
-        const jadeJ = prepared.rings[j].type === 0;
-        const relI = jadeI && !!released[i] && !!released[i][k];
-        const relJ = jadeJ && !!released[j] && !!released[j][kj];
-        // 双锁扣的每一端都由对应玉环的缺口松开；主环没有缺口，那一端不计。
-        // 两端都松开（或连向主环的玉环这一端松开）后，锁扣消失。
-        const gone = (!jadeI || relI) && (!jadeJ || relJ) && (jadeI || jadeJ);
+        // 解开时两端一起置 true；任何一端为 true 即整条锁扣已解开（含连向主环的锁扣）
+        const gone = (!!released[i] && !!released[i][k]) || (!!released[j] && !!released[j][kj]);
         if (gone) return;
 
         const a = centers[i];
