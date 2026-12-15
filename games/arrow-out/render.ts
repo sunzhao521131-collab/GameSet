@@ -90,10 +90,9 @@ export function computeLayout(
   // 盘面四周还有 0.42 格的内边距，算格子大小时一起扣掉，否则窄屏会被裁掉
   const padding = 0.84;
   /**
-   * 格子最大 50 px：滑出速度是每格固定 45 ms，格子越大单帧位移越大
-   * （60 fps 下 = 格子 × 0.37 px）。不封顶的话 1920×1080 下格子 80 px、单帧 30 px，
-   * 3440 宽屏下格子近 100 px、单帧 36 px，在大屏上就会一格一格地跳、出现频闪残影；
-   * 封在 50 px 后任何视口都是单帧 ≤ 18.5 px，和 1280×720 的手感一致（原版盘面也是固定尺寸，不随屏幕无限放大）。
+   * 格子最大 50 px：大屏上棋盘不再随视口无限放大（原版盘面也是固定尺寸），
+   * 保持和 1280×720 接近的视觉体量。滑出速度是恒定像素速度（720 px/s），
+   * 单帧位移与格子大小无关，封顶只是防止盘面在大屏上显得过于空旷。
    */
   const MAX_CELL = 50;
   const cell = Math.max(12, Math.min(MAX_CELL, Math.floor(Math.min(usableWidth / (cols + padding), usableHeight / (rows + padding)))));
