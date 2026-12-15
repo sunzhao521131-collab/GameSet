@@ -502,7 +502,7 @@ export interface DrawFrame {
   hint?: HintView | null;
   targets?: TargetsView | null;
   particles?: ParticleView[];
-  /** released[i][k]：第 i 枚玉环在 adj[i][k] 这个锁扣那一端是否已经松开 */
+  /** released[i][k]：第 i 枚玉环是否已经把自己的缺口转到 adj[i][k] 这个锁扣方向上 */
   released?: boolean[][];
   /** pinReleased[i]：第 i 枚玉环的玉簪是否已经松开 */
   pinReleased?: boolean[];
@@ -874,12 +874,11 @@ export class BoardRenderer {
   }
 
   /**
-   * 双锁扣：两只银箍各夹在一枚玉环的环身上，中间由花形锁芯连起来。
-   * - mode = 'both'：(x, y) 为两环中点，angle 为“从环 i 指向环 j”的方向，两侧银箍都在；
-   * - mode = 'only'：(x, y) 为仍被夹住的那枚玉环的环身位置，angle 指向锁扣另一端的方向，
-   *   只画夹在环身上的那只银箍和垂在外面的锁芯（另一端已经松开）。
+   * 双锁扣：两只银箍跨夹在相邻两枚玉环的环身上，中间由花形锁芯连起来。
+   * (x, y) 为两环中点，angle 为“从环 i 指向环 j”的方向，dist 为两环中心距。
+   * 只有两端玉环的缺口都已对准它、整条锁扣消失时才会收起不画。
    */
-  drawBuckle(x: number, y: number, angle: number, dist: number, mode: 'both' | 'only', alpha: number): void {
+  drawBuckle(x: number, y: number, angle: number, dist: number, alpha: number): void {
     const { ctx } = this;
     const R = this.layout.R;
     const cw = 0.33 * R;
@@ -887,22 +886,11 @@ export class BoardRenderer {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);
-    if (mode === 'both') {
-      // 两枚环身到中点的距离（减去半径就是环身中心到中点的距离）
-      const rim = Math.max(0.06 * R, dist / 2 - R);
-      this.drawCollar(-rim, 0, cw, chh, alpha);
-      this.drawCollar(rim, 0, cw, chh, alpha);
-      this.drawRosette(0, 0, 0.27 * R, alpha);
-    } else {
-      this.drawCollar(0, 0, cw, chh, alpha);
-      this.drawRosette(0.54 * R, 0, 0.23 * R, alpha);
-      // 空着的另一只银箍，斜垂在锁芯外侧，提示这一端已经松开
-      ctx.save();
-      ctx.translate(0.72 * R, 0);
-      ctx.rotate(0.5);
-      this.drawCollar(0.2 * R, 0.05 * R, cw * 0.82, chh * 0.8, alpha * 0.82);
-      ctx.restore();
-    }
+    // 两枚环身到中点的距离（减去半径就是环身中心到中点的距离）
+    const rim = Math.max(0.06 * R, dist / 2 - R);
+    this.drawCollar(-rim, 0, cw, chh, alpha);
+    this.drawCollar(rim, 0, cw, chh, alpha);
+    this.drawRosette(0, 0, 0.27 * R, alpha);
     ctx.restore();
   }
 
@@ -1104,7 +1092,7 @@ export class BoardRenderer {
       this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1);
     });
 
-    // 4. 双锁扣：按端判断——只有“夹着玉环”的银箍才画出来
+    // 4. 双锁扣：夹在两环之间；只有两端玉环的缺口都对准过（或连向主环的玉环这一端松开）才消失
     const released = frame.released || [];
     prepared.adj.forEach((list, i) => {
       list.forEach((edge, k) => {
@@ -1116,8 +1104,8 @@ export class BoardRenderer {
         const jadeJ = prepared.rings[j].type === 0;
         const relI = jadeI && !!released[i] && !!released[i][k];
         const relJ = jadeJ && !!released[j] && !!released[j][kj];
-        // 双锁扣的每一端都由对应玉环的缺口松开；主环没有缺口，那一端永远不算松开。
-        // 两端都松开（或连向主环的玉环这一端松开）后，锁扣掉落。
+        // 双锁扣的每一端都由对应玉环的缺口松开；主环没有缺口，那一端不计。
+        // 两端都松开（或连向主环的玉环这一端松开）后，锁扣消失。
         const gone = (!jadeI || relI) && (!jadeJ || relJ) && (jadeI || jadeJ);
         if (gone) return;
 
@@ -1130,18 +1118,7 @@ export class BoardRenderer {
         let alpha = 1;
         if (dying[i]) alpha = Math.min(alpha, Math.max(0, 1 - dying[i].t * 1.45));
         if (dying[j]) alpha = Math.min(alpha, Math.max(0, 1 - dying[j].t * 1.45));
-
-        if (jadeJ && relJ && !relI) {
-          // 环 j 那一端已松开：锁扣只夹在环 i 的环身上，垂在朝 j 的方向
-          const off = R + 0.04 * R;
-          this.drawBuckle(a.x + (dx / dist) * off, a.y + (dy / dist) * off, angle, dist, 'only', alpha);
-        } else if (jadeI && relI && !relJ) {
-          // 环 i 那一端已松开：锁扣只夹在环 j 的环身上，垂在朝 i 的方向
-          const off = R + 0.04 * R;
-          this.drawBuckle(b.x - (dx / dist) * off, b.y - (dy / dist) * off, angle + Math.PI, dist, 'only', alpha);
-        } else {
-          this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, angle, dist, 'both', alpha);
-        }
+        this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, angle, dist, alpha);
       });
     });
 
