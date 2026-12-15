@@ -17,18 +17,18 @@ import { Sfx } from './Sfx';
 /** 每关的爱心上限；点错一次扣一颗 */
 const MAX_HEARTS = 5;
 /**
- * 滑出速度：走完一格要多少秒。**每支箭头共用这个速度**，时长按自己的格数算
- * （`(steps + EXIT_OVER) × SLIDE_CELL_TIME`）——所以短箭头 131 ms 就走完、
- * 长箭头 356 ms，屏幕上的速度始终一致，不会「短的拖、长的窜」。
+ * 滑出速度：**屏幕上的像素速度恒定**，每支箭头按自己的格数 / 格子大小算时长：
+ * `duration = (steps + EXIT_OVER) × (格子像素 / SLIDE_PX_PER_SECOND)`。
  *
- * 决定「顺不顺」的不是总时长，是**单帧位移**：位移太大就是一格一格地跳。
- * 原版（Amaze Go）固定 8 ms 一个 tick、3 tick 走一格 = 每格 24 ms，格子约 27 px，
- * 60 fps 下单帧 18.7 px。我们格子大得多（桌面 49 px、手机 46 px），
- * 若照搬 24 ms/格，单帧要跨 34 px，看起来就是闪过去的；所以按「单帧像素」对齐原版：
- * 45 ms/格 → 22.2 格/秒 → 60 fps 下单帧 0.37 格（桌面 18.1 px、手机 17.0 px），
- * 和原版 18.7 px 基本一致，走起来是一段连续的位移，而不是几次跳跃。
+ * 决定「顺不顺」的不是总时长，是**单帧位移**（60 fps 下 = 像素速度 / 60）：
+ * 位移太大就会一格一格地跳，还会在余光里甩出一串频闪残影（stroboscopic ghosting）。
+ * 原版（Amaze Go）固定 8 ms 一个 tick、3 tick 走一格 = 每格 24 ms，但格子只有 14–25 px，
+ * 60 fps 下单帧约 10–17 px；我们格子最大 50 px，若按每格 45 ms 算单帧 18.5 px、
+ * 3440 宽屏未封顶时更是 36 px，所以看起来比原版卡、有幻影。
+ * 改成按像素速度走：720 px/s → 60 fps 单帧 12 px，和原版同量级、不再随视口变大而变跳；
+ * 格子 50 px 时每格 69 ms，24 px 时每格 33 ms。
  */
-const SLIDE_CELL_TIME = 0.045;
+const SLIDE_PX_PER_SECOND = 720;
 /** 过关横幅停留时长（秒） */
 const CLEAR_TIME = 0.95;
 /** 点错抖动衰减时长（秒） */
@@ -115,13 +115,21 @@ export class ArrowOut implements GameModule {
     this.ctx = ctx;
     ctx.renderer.setClearColor(0x0b1020, 1);
 
-    // 盘面直接画在叠于 WebGL 画布之上的一层 2D canvas 上：每帧贴图上传（CanvasTexture）
+    // 盘面直接画在叠于 WebGL 画布之上的 2D canvas 上：每帧贴图上传（CanvasTexture）
     // 会卡住合成器（实测滑动期间掉到 30 fps 左右），浏览器原生 2D canvas 则直接增量合成。
-    // 这层不接指针（pointer-events: none），点击和悬停仍落在下面的游戏画布上。
+    // 背景单独一层（只画一次），盘面层只覆盖棋盘那一块；两层都不接指针（pointer-events: none），
+    // 点击和悬停仍落在下面的游戏画布上。
+    const background = this.renderer2d.backgroundCanvas;
+    background.className = 'ao-bg';
+    background.setAttribute('aria-hidden', 'true');
     const stage = this.renderer2d.canvas;
     stage.className = 'ao-stage';
     stage.setAttribute('aria-hidden', 'true');
-    ctx.canvas.parentElement?.insertBefore(stage, ctx.canvas.nextSibling);
+    const parent = ctx.canvas.parentElement;
+    if (parent) {
+      parent.insertBefore(background, ctx.canvas.nextSibling);
+      parent.insertBefore(stage, background.nextSibling);
+    }
 
     this.heartsRoot.className = 'ao-hearts';
     for (let index = 0; index < MAX_HEARTS; index++) {
@@ -195,7 +203,7 @@ export class ArrowOut implements GameModule {
 
   dispose(): void {
     this.ctx.canvas.removeEventListener('pointerdown', this.onPointerDown);
-    this.renderer2d.canvas.remove();
+    this.renderer2d.removeDom();
     this.sfx.dispose();
     this.levelStat.root.remove();
     this.timerRoot.remove();
@@ -308,7 +316,8 @@ export class ArrowOut implements GameModule {
     }
     const steps = exitSteps(this.board, piece);
     // 时长按时长算，不按固定 250 ms：所有箭头同一个速度，长短只影响走多久
-    this.slides.push({ piece, progress: 0, steps, duration: (steps + EXIT_OVER) * SLIDE_CELL_TIME });
+    const cellTime = this.layout.cell / SLIDE_PX_PER_SECOND;
+    this.slides.push({ piece, progress: 0, steps, duration: (steps + EXIT_OVER) * cellTime });
     removePiece(this.board, piece);
     this.combo = Math.min(MAX_COMBO, this.combo + 1);
     this.score += 10 * this.combo;

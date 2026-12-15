@@ -17,8 +17,24 @@
   align-items: flex-start;
 }
 
-/* 盘面层：盖在 WebGL 画布上、界面顶栏 / HUD / 面板之下，不接指针事件 */
+/* 三层画布都盖在 WebGL 画布上、界面顶栏 / HUD / 面板之下，不接指针事件 */
+#app .ao-bg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* 盘面层只覆盖棋盘那一块，left / top / width / height 由 BoardRenderer.layoutStage 写 */
 #app .ao-stage {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+
+#app .ao-banner {
   position: absolute;
   inset: 0;
   display: block;

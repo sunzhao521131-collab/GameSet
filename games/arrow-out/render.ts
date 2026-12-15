@@ -87,32 +87,54 @@ export function computeLayout(
   const usableHeight = Math.max(80, height - topInset - bottomInset);
   // 盘面四周还有 0.42 格的内边距，算格子大小时一起扣掉，否则窄屏会被裁掉
   const padding = 0.84;
-  const cell = Math.max(12, Math.floor(Math.min(usableWidth / (cols + padding), usableHeight / (rows + padding))));
+  /**
+   * 格子最大 50 px：滑出速度是每格固定 45 ms，格子越大单帧位移越大
+   * （60 fps 下 = 格子 × 0.37 px）。不封顶的话 1920×1080 下格子 80 px、单帧 30 px，
+   * 3440 宽屏下格子近 100 px、单帧 36 px，在大屏上就会一格一格地跳、出现频闪残影；
+   * 封在 50 px 后任何视口都是单帧 ≤ 18.5 px，和 1280×720 的手感一致（原版盘面也是固定尺寸，不随屏幕无限放大）。
+   */
+  const MAX_CELL = 50;
+  const cell = Math.max(12, Math.min(MAX_CELL, Math.floor(Math.min(usableWidth / (cols + padding), usableHeight / (rows + padding)))));
   const boardWidth = cell * cols;
   const boardHeight = cell * rows;
   const x = Math.round((width - boardWidth) / 2);
-  // 竖屏时略微上移，下方留白给拇指
-  const y = Math.round(topInset + (usableHeight - boardHeight) * (landscape ? 0.5 : 0.42));
+  // 竖屏时略微上移，下方留白给拇指；大屏上剩下的高度不再把棋盘往下推，保持贴着 HUD 下方
+  const spare = Math.max(0, usableHeight - boardHeight);
+  const gap = Math.min(spare * (landscape ? 0.5 : 0.42), landscape ? 26 : 76);
+  const y = Math.round(topInset + gap);
   return { cell, x, y };
 }
 
 export class BoardRenderer {
+  /** 盘面层：只覆盖棋盘那一块（不再每帧重绘整个视口），浏览器原生合成 */
   readonly canvas: HTMLCanvasElement;
+  /** 页面背景层：渐变 + 柔光，只在尺寸变化时画一次，静止不动 */
+  readonly backgroundCanvas: HTMLCanvasElement;
   private readonly c2d: CanvasRenderingContext2D;
   /** 画布实际像素比，用于把 CSS 坐标换算成像素坐标 */
   private scale = 1;
-  /** 背景（渐变 + 柔光）与尺寸无关地缓存一份，每帧只 drawImage，不再重建渐变 */
+  /** 盘面层在视口里的位置与 CSS 尺寸（整数，避免每帧重采样） */
+  private boxX = 0;
+  private boxY = 0;
+  private boxW = 0;
+  private boxH = 0;
+  private backgroundKey = '';
+  /** 盘面底（圆角底 + 点阵）缓存：与盘面层同尺寸，每帧 1:1 贴上 */
   private backdrop: HTMLCanvasElement | null = null;
   private backdropKey = '';
   /** 静止箭头层：滑出动画期间复用，避免每帧把整盘箭头重画一遍 */
   private still: HTMLCanvasElement | null = null;
   private stillKey = '';
+  /** 过关 / 失败横幅单独一层：只有出现横幅时才显示，平时不占合成开销 */
+  private bannerCanvas: HTMLCanvasElement | null = null;
+  private bannerShown = false;
 
   constructor() {
     this.canvas = document.createElement('canvas');
     const context = this.canvas.getContext('2d');
     if (!context) throw new Error('浏览器不支持 2D canvas');
     this.c2d = context;
+    this.backgroundCanvas = document.createElement('canvas');
   }
 
   /**
@@ -122,36 +144,59 @@ export class BoardRenderer {
     const budget = 2_400_000;
     const scale = Math.min(devicePixelRatio || 1, 2, Math.sqrt(budget / Math.max(1, width * height)));
     this.scale = Math.max(1, scale);
-    this.canvas.width = Math.max(1, Math.round(width * this.scale));
-    this.canvas.height = Math.max(1, Math.round(height * this.scale));
+  }
+
+  /** 移除挂到页面上的三层画布（随游戏销毁调用） */
+  removeDom(): void {
+    this.canvas.remove();
+    this.backgroundCanvas.remove();
+    this.bannerCanvas?.remove();
+    this.bannerCanvas = null;
+    this.bannerShown = false;
   }
 
   draw(state: RenderState): void {
     const { c2d } = this;
-    const { width, height } = state;
-    c2d.setTransform(this.scale, 0, 0, this.scale, 0, 0);
-    c2d.clearRect(0, 0, width, height);
+    const { board } = state;
+    const scale = this.scale;
+    this.drawBackground(state);
+    this.layoutStage(state);
+    this.prepareBackdrop(state);
 
-    this.drawStage(state);
     const shaking = state.shake > 0.001;
+    let shakeX = 0;
+    let shakeY = 0;
+    if (shaking) {
+      const amount = state.shake * state.shake * 5 * scale;
+      shakeX = (Math.random() - 0.5) * amount;
+      shakeY = (Math.random() - 0.5) * amount;
+    }
+
+    // 盘面层只有棋盘那么大：清屏 + 贴底 + 贴静止层都在这块小画布上做（大屏上不再每帧重绘整个视口）
+    c2d.setTransform(1, 0, 0, 1, 0, 0);
+    c2d.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (this.backdrop) c2d.drawImage(this.backdrop, 0, 0);
+
     // 有箭头在滑出时，静止的那些箭头这一帧并不会动，却要陪着重画一遍（整盘二十多支 = 上百次路径绘制）：
     // 缓存成一层图，滑出期间每帧只贴一次图，再画蛇形的那一支
     const still = this.stillPieces(state);
-    if (shaking) {
-      const amount = state.shake * state.shake * 5;
+    if (still) {
       c2d.save();
-      c2d.translate((Math.random() - 0.5) * amount, (Math.random() - 0.5) * amount);
+      if (shaking) c2d.translate(shakeX, shakeY);
+      c2d.drawImage(still, 0, 0);
+      c2d.restore();
     }
 
-    if (still) {
-      c2d.drawImage(still, 0, 0, width, height);
-    } else {
-      for (const piece of state.board.pieces) this.drawPiece(state, piece);
+    c2d.save();
+    c2d.setTransform(scale, 0, 0, scale, -this.boxX * scale + shakeX, -this.boxY * scale + shakeY);
+    if (!still) {
+      for (const piece of board.pieces) this.drawPiece(state, piece);
     }
     for (const slide of state.slides) this.drawSlide(state, slide);
-    if (shaking) c2d.restore();
+    c2d.restore();
 
-    if (state.banner) this.drawBanner(state, state.banner);
+    if (state.banner) this.drawBannerOverlay(state, state.banner);
+    else this.hideBanner();
   }
 
   /**
@@ -176,36 +221,79 @@ export class BoardRenderer {
     layer.height = this.canvas.height;
     const layerCtx = layer.getContext('2d');
     if (!layerCtx) return null;
-    layerCtx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
-    layerCtx.clearRect(0, 0, state.width, state.height);
+    layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+    layerCtx.clearRect(0, 0, layer.width, layer.height);
+    layerCtx.setTransform(this.scale, 0, 0, this.scale, -this.boxX * this.scale, -this.boxY * this.scale);
     for (const piece of board.pieces) this.drawPiece(state, piece, layerCtx);
     this.still = layer;
     this.stillKey = key;
     return layer;
   }
 
-  /**
-   * 背景 + 盘面（渐变、柔光、圆角底、点阵）都是静态的：合并成一层离屏 canvas 缓存，
-   * 每帧只 drawImage 一次。点阵一屏一百多个小圆，滑出时每帧重画很不划算。
-   */
-  private drawStage(state: RenderState): void {
-    const { c2d } = this;
-    const { width, height, layout, board } = state;
-    const key = `${width}x${height}@${this.scale}|${layout.cell},${layout.x},${layout.y},${board.cols},${board.rows}`;
-    if (!this.backdrop || this.backdropKey !== key) {
-      const layer = this.backdrop ?? document.createElement('canvas');
-      layer.width = this.canvas.width;
-      layer.height = this.canvas.height;
-      const layerCtx = layer.getContext('2d');
-      if (!layerCtx) return;
-      layerCtx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
-      layerCtx.clearRect(0, 0, width, height);
-      this.paintBackground(layerCtx, width, height);
-      this.drawBoardSurface(state, layerCtx);
-      this.backdrop = layer;
-      this.backdropKey = key;
+  /** 页面背景（渐变 + 柔光）：单独一层画布，只在视口 / DPR 变化时重画 */
+  private drawBackground(state: RenderState): void {
+    const { width, height } = state;
+    const key = `${width}x${height}@${this.scale}`;
+    if (this.backgroundKey === key) return;
+    const canvas = this.backgroundCanvas;
+    const pw = Math.max(1, Math.round(width * this.scale));
+    const ph = Math.max(1, Math.round(height * this.scale));
+    canvas.width = pw;
+    canvas.height = ph;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    this.paintBackground(ctx, width, height);
+    this.backgroundKey = key;
+  }
+
+  /** 把盘面层摆到棋盘那一块（CSS 像素对齐到整数），并按设备像素比设好缓冲尺寸 */
+  private layoutStage(state: RenderState): void {
+    const { layout, board } = state;
+    const pad = layout.cell * 0.42;
+    const x = Math.floor(layout.x - pad);
+    const y = Math.floor(layout.y - pad);
+    const w = Math.ceil(layout.x + board.cols * layout.cell + pad) - x;
+    const h = Math.ceil(layout.y + board.rows * layout.cell + pad) - y;
+    if (this.boxX !== x || this.boxY !== y || this.boxW !== w || this.boxH !== h) {
+      this.boxX = x;
+      this.boxY = y;
+      this.boxW = w;
+      this.boxH = h;
+      const style = this.canvas.style;
+      style.left = `${x}px`;
+      style.top = `${y}px`;
+      style.width = `${w}px`;
+      style.height = `${h}px`;
     }
-    c2d.drawImage(this.backdrop, 0, 0, width, height);
+    const pw = Math.max(1, Math.round(w * this.scale));
+    const ph = Math.max(1, Math.round(h * this.scale));
+    if (this.canvas.width !== pw || this.canvas.height !== ph) {
+      this.canvas.width = pw;
+      this.canvas.height = ph;
+    }
+  }
+
+  /**
+   * 盘面底（圆角底 + 边线 + 点阵）和盘面层同尺寸，单独缓存：每帧 1:1 贴一次，
+   * 省掉上百个小圆和圆角路径的重画。
+   */
+  private prepareBackdrop(state: RenderState): void {
+    const { layout, board } = state;
+    const key = `${this.canvas.width}x${this.canvas.height}@${this.scale}|${layout.cell},${layout.x},${layout.y},${board.cols},${board.rows}`;
+    if (this.backdrop && this.backdropKey === key) return;
+    const layer = this.backdrop ?? document.createElement('canvas');
+    layer.width = this.canvas.width;
+    layer.height = this.canvas.height;
+    const layerCtx = layer.getContext('2d');
+    if (!layerCtx) return;
+    layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+    layerCtx.clearRect(0, 0, layer.width, layer.height);
+    layerCtx.setTransform(this.scale, 0, 0, this.scale, -this.boxX * this.scale, -this.boxY * this.scale);
+    this.drawBoardSurface(state, layerCtx);
+    this.backdrop = layer;
+    this.backdropKey = key;
   }
 
   private paintBackground(c2d: CanvasRenderingContext2D, width: number, height: number): void {
@@ -419,8 +507,43 @@ export class BoardRenderer {
     return traceTrack(track, distances);
   }
 
-  private drawBanner(state: RenderState, banner: { title: string; sub: string; alpha: number }): void {
-    const { c2d } = this;
+  /** 横幅单独画在一层全屏透明画布上：只有出现横幅时才显示这层 */
+  private drawBannerOverlay(state: RenderState, banner: { title: string; sub: string; alpha: number }): void {
+    let canvas = this.bannerCanvas;
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.className = 'ao-banner';
+      canvas.setAttribute('aria-hidden', 'true');
+      this.canvas.parentElement?.insertBefore(canvas, this.canvas.nextSibling);
+      this.bannerCanvas = canvas;
+    }
+    canvas.style.display = 'block';
+    const pw = Math.max(1, Math.round(state.width * this.scale));
+    const ph = Math.max(1, Math.round(state.height * this.scale));
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pw, ph);
+    ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    this.drawBanner(state, banner, ctx);
+    this.bannerShown = true;
+  }
+
+  private hideBanner(): void {
+    if (!this.bannerShown || !this.bannerCanvas) return;
+    this.bannerCanvas.style.display = 'none';
+    this.bannerShown = false;
+  }
+
+  private drawBanner(
+    state: RenderState,
+    banner: { title: string; sub: string; alpha: number },
+    c2d: CanvasRenderingContext2D,
+  ): void {
     const { width, height } = state;
     c2d.save();
     c2d.globalAlpha = banner.alpha;
