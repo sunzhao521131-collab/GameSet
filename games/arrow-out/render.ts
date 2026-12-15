@@ -81,7 +81,9 @@ export function computeLayout(
    * 底边落在 73 左右，棋盘从 97 起，中间留得住一条缝；再小就贴着盘面了。
    */
   const topInset = height < 520 ? 84 : 116;
-  const bottomInset = landscape ? 16 : 42;
+  // 桌面横屏底部有「按 P 或 Esc 暂停」提示（外壳画的，约 16 px 高、贴底 14 px）：
+  // 盘面变大后留 16 px 会被那行字压住底边框，这里给到 32 px 让开；手机横屏没有这行提示，保持 16。
+  const bottomInset = landscape ? (height >= 520 ? 32 : 16) : 42;
   const sideInset = 14;
   const usableWidth = Math.max(80, width - sideInset * 2);
   const usableHeight = Math.max(80, height - topInset - bottomInset);

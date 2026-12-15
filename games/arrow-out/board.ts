@@ -53,13 +53,21 @@ export interface LevelSpec {
   readonly timeLimit: number;
 }
 
-/** 关卡参数曲线：列 / 行 / 箭头数 / 单支长度随关卡增长，倒计时按箭头数给足 */
+/**
+ * 关卡参数曲线：列 / 行 / 箭头数 / 单支长度随关卡增长，倒计时按箭头数给足。
+ *
+ * 盘面比早先大得多（第 1 关 14×19、第 16 关起封顶 17×24），这样一关能放下
+ * 30–44 支箭头，和原版（30×30 / 42×42、每关 35–50 支）是同一量级；
+ * 原来 7×11 起、最多 10×16 只能放 13–22 支，肉眼看着就比原版空一半。
+ * 格子会相应变小（桌面 23–29 px、手机竖屏 20–24 px），
+ * 滑出是恒定像素速度，不受格子大小影响。
+ * 生成器放不下这么多时会更早停手，pieceCount 只是上限。
+ */
 export function levelSpec(level: number): LevelSpec {
-  const cols = Math.min(10, 7 + Math.floor(level / 4));
-  const rows = Math.min(16, 11 + Math.floor(level / 3));
-  // 生成器放不下这么多时会更早停手，这里只是上限
-  const pieceCount = Math.max(14, Math.min(14 + level * 2, Math.floor((cols * rows) / 2.4)));
-  const maxLength = Math.min(7, 5 + Math.floor(level / 7));
+  const cols = Math.min(17, 14 + Math.floor((level - 1) / 4));
+  const rows = Math.min(24, 19 + Math.floor((level - 1) / 3));
+  const pieceCount = Math.min(64, 40 + Math.floor((level - 1) * 1.1));
+  const maxLength = Math.min(8, 5 + Math.floor(level / 6));
   const timeLimit = 0;
   return { cols, rows, pieceCount, maxLength, timeLimit };
 }
@@ -94,20 +102,25 @@ export function generateBoard(level: number): Board {
   // 前几关要「随时有好几支能动」，否则新手一上来就卡住
   const wantEasy = level <= 4;
   let best: Board | null = null;
-  let bestScore = -1;
-  for (let attempt = 0; attempt < 8; attempt++) {
+  let bestScore = -Infinity;
+  // 只看头部 lane 之后，可动数天然偏多（原版也一样）：所以按**占比**挑盘，
+  // 不按绝对支数。原版前几关开局可动约 15%–40%；前几关给宽一点（约 26%–46%），
+  // 后面收到 18%–38%，并且尽量要求中途最少同时可动 ≥ 2（否则容易一步踩死自己）。
+  const target = wantEasy ? 0.34 : 0.26;
+  const low = wantEasy ? 0.26 : 0.18;
+  const high = wantEasy ? 0.46 : 0.38;
+  for (let attempt = 0; attempt < 16; attempt++) {
     const board = buildBoard(spec, seed + attempt * 7919);
     const profile = peelProfile(board);
     if (!profile.solvable) continue;
     const opening = countRemovable(board);
-    // 只看头部 lane 之后，可动数天然变多：20 支里开局能点 12 支就是送答案。
-    // 以「够活但不送」为目标挑盘：前几关给 5~8 条路，后面收到 3~6 条，
-    // 并且要求中途最少同时可动 ≥ 2（否则容易一步踩死自己）。
-    const low = wantEasy ? 6 : 4;
-    const high = wantEasy ? 9 : 8;
-    if (opening >= low && opening <= high && profile.minRemovable >= 2) return board;
-    // 兜底：可动数偏离目标越少越好，同样偏离时优先「中途不容易卡死」的盘
-    const score = -Math.abs(opening - (low + high) / 2) * 10 + Math.min(profile.minRemovable, 4);
+    const ratio = opening / Math.max(1, board.pieces.length);
+    if (ratio >= low && ratio <= high && profile.minRemovable >= 2) return board;
+    // 兜底：占比越接近目标越好；同样接近时优先「中途不容易卡死」、支数够多
+    const score =
+      -Math.abs(ratio - target) * 100 +
+      Math.min(profile.minRemovable, 4) * 1.5 +
+      Math.min(board.pieces.length, 48) * 0.04;
     if (score > bestScore) {
       bestScore = score;
       best = board;
@@ -126,9 +139,11 @@ function buildBoard(spec: LevelSpec, seed: number): Board {
   for (let placed = 0; placed < spec.pieceCount; placed++) {
     let best: number[] | null = null;
     let bestDir: Dir = 0;
+    // 放这一支的过程中棋盘不变，四个方向的候选头部算一次就够（之前每次尝试都重算，慢 10 倍）
+    const headsByDir: number[][] = [0, 1, 2, 3].map((dir) => collectHeads(occupied, cols, rows, dir as Dir));
     for (let attempt = 0; attempt < 160; attempt++) {
       const dir = Math.floor(random() * 4) as Dir;
-      const heads = collectHeads(occupied, cols, rows, dir);
+      const heads = headsByDir[dir];
       if (heads.length === 0) continue;
       // 偏向前半段：让靠外的格子先被用掉，盘面更均匀
       const head = heads[Math.floor(random() * heads.length)];
