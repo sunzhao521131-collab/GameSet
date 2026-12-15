@@ -1,7 +1,8 @@
 /*
- * 箭阵开路的 HUD 补丁。外壳的顶栏 / HUD 位置是通用的，这里只做两件事：
+ * 箭阵开路的 HUD 补丁。外壳的顶栏 / HUD 位置是通用的，这里只做几件事：
  * 1) 把安全区算进去，刘海屏上不压字；
- * 2) 窄屏把数字和心缩小，三项挤在一行也不破版。
+ * 2) HUD 收拢到正中：关卡 · 上一关 · 计时牌 · 下一关 · 爱心 排成一行，三列网格让计时牌始终对齐棋盘中线；
+ * 3) 窄屏把按钮文字、数字和心缩小，五项挤在一行也不破版。
  */
 
 #app .gs-topbar {
@@ -10,11 +11,97 @@
   padding-right: calc(16px + env(safe-area-inset-right, 0px));
 }
 
+/*
+ * HUD 居中：左右两列各占一半、内容向中间靠拢，中间一列放计时牌。
+ * 这样关卡和跳关按钮贴着计时牌左侧、跳关按钮和爱心贴着右侧，
+ * 计时牌永远落在视口（也是棋盘）的正中，不再被宽屏两端拉开。
+ */
 #app .gs-hud {
   top: calc(60px + env(safe-area-inset-top, 0px));
   left: calc(16px + env(safe-area-inset-left, 0px));
   right: calc(16px + env(safe-area-inset-right, 0px));
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+}
+
+.ao-hud-left,
+.ao-hud-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ao-hud-left {
+  justify-content: flex-end;
+}
+
+.ao-hud-right {
+  justify-content: flex-start;
+}
+
+/* 跳关按钮：和计时牌同一套半透明深色底，44×44 触控目标 */
+.ao-skip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  flex: none;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(9, 14, 30, 0.5);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  color: var(--gs-fg, #e8ecf7);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  backdrop-filter: blur(6px);
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+}
+
+.ao-skip-next {
+  flex-direction: row-reverse;
+}
+
+.ao-skip:hover:not(:disabled) {
+  border-color: rgba(124, 140, 255, 0.6);
+  background: rgba(18, 26, 52, 0.72);
+}
+
+.ao-skip:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.ao-skip:focus-visible {
+  outline: 2px solid rgba(124, 140, 255, 0.85);
+  outline-offset: 2px;
+}
+
+.ao-skip:disabled {
+  opacity: 0.34;
+  cursor: default;
+  box-shadow: none;
+}
+
+.ao-skip-icon {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.ao-skip-label {
+  white-space: nowrap;
 }
 
 /* 三层画布都盖在 WebGL 画布上、界面顶栏 / HUD / 面板之下，不接指针事件 */
@@ -65,15 +152,10 @@
 
 /*
  * 大号倒计时牌：HUD 正中、盘面上方，比两旁的关卡 / 爱心大一档。
- * 绝对定位是为了不挤两侧：窄屏上三项按 20px 排会互相顶，计时牌脱离流后
- * 关卡贴左、爱心贴右，它自己永远在正中。
+ * 放在网格中间一列，由网格保证它落在视口正中；不再脱离文档流。
  */
 .ao-timer {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 2px 18px 3px;
+  padding: 1px 18px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 999px;
   background: rgba(9, 14, 30, 0.5);
@@ -83,7 +165,9 @@
   font-variant-numeric: tabular-nums;
   font-weight: 800;
   letter-spacing: 0.005em;
-  line-height: 1.08;
+  /* 行高压到 1：计牌总高约 48px，底边约 108，和第 1 关盘面顶（约 117）之间留出近 10px 的缝 */
+  line-height: 1;
+  white-space: nowrap;
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(6px);
   transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
@@ -109,6 +193,17 @@
 }
 
 @media (max-width: 560px) {
+  #app .gs-hud {
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    column-gap: 6px;
+  }
+
+  .ao-hud-left,
+  .ao-hud-right {
+    gap: 5px;
+  }
+
   #app .gs-stat {
     font-size: 20px;
   }
@@ -117,14 +212,34 @@
     font-size: 11px;
   }
 
+  /* 窄屏按钮只留箭头图标，文字给读屏（aria-label）；仍保 44×44 触控尺寸 */
+  .ao-skip {
+    padding: 0;
+  }
+
+  .ao-skip-label {
+    display: none;
+  }
+
   .ao-timer {
-    padding: 1px 13px 2px;
-    font-size: 33px;
+    padding: 1px 9px 2px;
+    font-size: 30px;
   }
 
   .ao-hearts {
-    font-size: 19px;
-    gap: 2px;
+    font-size: 16px;
+    gap: 1px;
+  }
+}
+
+@media (max-width: 350px) {
+  .ao-timer {
+    padding: 1px 7px 2px;
+    font-size: 26px;
+  }
+
+  .ao-hearts {
+    font-size: 14px;
   }
 }
 
@@ -137,9 +252,7 @@
     font-size: 18px;
   }
 
-  /* 横屏矮屏只剩 37px 高：字号压到 23px、去掉圆角底，别压到盘面第一行 */
   .ao-timer {
-    top: -3px;
     padding: 0 10px 1px;
     border-radius: 12px;
     font-size: 23px;

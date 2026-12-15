@@ -77,6 +77,12 @@ export class ArrowOut implements GameModule {
   private readonly timerValue = document.createElement('span');
   private readonly heartsRoot = document.createElement('div');
   private readonly heartNodes: HTMLElement[] = [];
+  /** HUD 左/右两组：HUD 用三列网格居中，计时牌永远在视口正中，两侧内容各自贴着计时牌 */
+  private readonly hudLeft = document.createElement('div');
+  private readonly hudRight = document.createElement('div');
+  /** 跳关按钮：上一关 / 下一关（第 1 关时「上一关」禁用） */
+  private readonly prevBtn = createSkipButton('prev', '上一关');
+  private readonly nextBtn = createSkipButton('next', '下一关');
 
   private board: Board = generateBoard(1);
   private layout: Layout = computeLayout(1, 1, 7, 9);
@@ -148,7 +154,13 @@ export class ArrowOut implements GameModule {
     this.timerValue.textContent = '0:00';
     this.timerRoot.append(this.timerValue);
 
-    ctx.hud.append(this.levelStat.root, this.timerRoot, this.heartsRoot);
+    this.hudLeft.className = 'ao-hud-left';
+    this.hudRight.className = 'ao-hud-right';
+    this.hudLeft.append(this.levelStat.root, this.prevBtn);
+    this.hudRight.append(this.nextBtn, this.heartsRoot);
+    this.prevBtn.addEventListener('click', () => this.skipLevel(-1));
+    this.nextBtn.addEventListener('click', () => this.skipLevel(1));
+    ctx.hud.append(this.hudLeft, this.timerRoot, this.hudRight);
 
     this.applyLevel(1, true);
     ctx.canvas.addEventListener('pointerdown', this.onPointerDown);
@@ -205,15 +217,16 @@ export class ArrowOut implements GameModule {
     this.ctx.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.renderer2d.removeDom();
     this.sfx.dispose();
-    this.levelStat.root.remove();
+    this.hudLeft.remove();
     this.timerRoot.remove();
-    this.heartsRoot.remove();
+    this.hudRight.remove();
   }
 
   // ---------- 关卡 ----------
 
   private applyLevel(level: number, resetHearts: boolean): void {
     this.level = level;
+    this.prevBtn.disabled = level <= 1;
     this.board = generateBoard(level);
     this.timeLeft = timeLimitFor(this.board);
     if (resetHearts) this.hearts = MAX_HEARTS;
@@ -239,6 +252,18 @@ export class ArrowOut implements GameModule {
     this.phase = 'play';
     this.combo = 0;
     this.applyLevel(this.level + 1, true);
+  }
+
+  /** 手动跳关：重置换关时的计时、爱心和连击，分数继续累计；跳过不拿过关奖励 */
+  private skipLevel(delta: number): void {
+    if (this.phase === 'ending') return;
+    const target = this.level + delta;
+    if (target < 1) return;
+    this.phase = 'play';
+    this.combo = 0;
+    // 用同一记短促的菜单选择音，切关有反馈又不像过关
+    this.sfx.play('start', 0.4);
+    this.applyLevel(target, true);
   }
 
   private startClearing(): void {
@@ -451,4 +476,16 @@ export class ArrowOut implements GameModule {
     }
     this.ctx.setScore(this.score);
   }
+}
+
+/** 跳关按钮：44×44 触控目标，窄屏只留箭头图标，宽屏显示文字 */
+function createSkipButton(kind: 'prev' | 'next', label: string): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `ao-skip ao-skip-${kind}`;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  const chevron = kind === 'prev' ? 'M14.5 6.5 8.5 12l6 5.5' : 'M9.5 6.5 15.5 12l-6 5.5';
+  button.innerHTML = `<svg class="ao-skip-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${chevron}"/></svg><span class="ao-skip-label">${label}</span>`;
+  return button;
 }
