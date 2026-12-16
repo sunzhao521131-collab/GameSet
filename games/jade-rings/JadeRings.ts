@@ -54,11 +54,11 @@ interface TipSeg {
 
 const TIPS: Record<string, TipSeg[]> = {
   buckle: [{ text: '按住玉环拖动，缺口转到' }, { text: '双锁扣', accent: true }, { text: '上，这一端就松开了！' }],
-  buckle2: [{ text: '两端玉环都把缺口转过来，' }, { text: '锁扣', accent: true }, { text: '才会整条脱落！' }],
+  buckle2: [{ text: '两端缺口都转过来，' }, { text: '锁扣', accent: true }, { text: '仍留在盘上；玉环脱落时它才一起消失！' }],
   main: [{ text: '红色' }, { text: '主环', accent: true }, { text: '无法转动，清空其余玉环即可自动解开！' }],
-  focus: [{ text: '每处' }, { text: '锁扣端都松开', accent: true }, { text: '，玉环才会自己脱落！' }],
+  focus: [{ text: '每处' }, { text: '锁扣端都转开', accent: true }, { text: '，玉环才会自己脱落！' }],
   pin: [{ text: '玉簪', accent: true }, { text: '夹住玉环，把缺口转到簪头方向，它才会松开！' }],
-  combo: [{ text: '每处' }, { text: '锁扣端', accent: true }, { text: '都要本环缺口转到才松开，全松开才脱落！' }],
+  combo: [{ text: '玉环一脱落，连着的' }, { text: '锁扣一起消失', accent: true }, { text: '，还会带松邻环那一端！' }],
 };
 
 interface Progress {
@@ -389,7 +389,7 @@ export class JadeRings implements GameModule {
       animating = true;
     }
 
-    // 旋转动画：转满 90° 后把这一转解开的锁扣 / 玉簪反映到画面上，再开始脱落波次
+    // 旋转动画：转满 90° 后把这一转松开的锁扣端 / 玉簪反映到画面上，再开始脱落波次
     if (this.rotateAnim) {
       animating = true;
       if (now - this.rotateAnim.start >= this.rotateAnim.dur) {
@@ -757,7 +757,7 @@ export class JadeRings implements GameModule {
     return aliveCount(this.prepared, this.state);
   }
 
-  /** 把逻辑状态里的“锁扣是否已解开 / 玉簪是否已松开”同步到画面用的视图 */
+  /** 把逻辑状态里的“锁扣这一端是否已松开 / 玉簪是否已松开”同步到画面用的视图 */
   private syncReleasedView(): void {
     if (!this.state) return;
     this.viewReleased = this.state.released.map((row) => row.slice());
@@ -1076,7 +1076,7 @@ export class JadeRings implements GameModule {
     this.hint = null;
     this.setEliminating(false);
     this.busy = true;
-    // 消除时被拆掉的锁扣立即从画面上消失（被消除的玉环及被带落的邻环仍由波次逐枚淡出）
+    // 消除时被带走的锁扣随被消除的玉环波次淡出；邻环被带松的锁扣端已即时同步
     this.syncReleasedView();
     this.beginCascade(this.clockMs, res.waves);
     this.syncHud();
@@ -1107,7 +1107,7 @@ export class JadeRings implements GameModule {
     this.updateBubble([
       { text: '点选一枚普通玉环，消耗 ' },
       { text: `${ELIMINATE_COST} 灵石`, accent: true },
-      { text: '直接拿走，邻环仍要各自转开缺口' },
+      { text: '直接拿走，与它相连的锁扣一起消失并松开邻环那一端' },
     ]);
     this.playSound('tap');
   }
@@ -1381,10 +1381,10 @@ export class JadeRings implements GameModule {
 
   private helpPanelHtml(): string {
     const rules: Array<[string, string, string]> = [
-      ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。银色双锁扣夹在相邻两环之间，两端各由对应玉环的缺口来松：哪一端玉环把缺口转到锁扣方向，只松开这一端；玉簪则在缺口转到簪头方向时松开。开局缺口已经朝向锁扣或簪头的，一开始就算这一端松开。'],
-      ['贰', '每处锁扣端都松开才脱落', '一枚玉环要把自己身上每一处锁扣端都转开、玉簪也松开，才会自己脱落。邻环是否松开、是否已脱落都不会替你解锁——每枚玉环都要自己把缺口转到对应方向。'],
-      ['叁', '双锁扣与主环', '只松开一端的锁扣仍留在盘上（只剩夹在另一端玉环上的银箍），不会先消失；两端都松开（或相连玉环脱落）后，整条锁扣才消失。红色主环没有缺口、不能转动，连向主环的锁扣由玉环这一端转开；清空其余玉环后主环自动解开。'],
-      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出还差步数最少的玉环，并告诉你还要转几下。消除花费 50 灵石，轻点直接拿走一枚普通玉环（只松开它自己夹着的这一端，夹在邻环上的锁扣端仍要邻环自己转开），不计步数，但本关最高只能得二星。'],
+      ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。银色双锁扣夹在相邻两环之间，两端各由对应玉环的缺口来松：哪一端玉环把缺口转到锁扣方向，只松开这一端（银箍变淡）；玉簪则在缺口转到簪头方向时松开。开局缺口已经朝向锁扣或簪头的，一开始就算这一端松开。'],
+      ['贰', '每处锁扣端都转开才脱落', '一枚玉环要把自己身上每一处锁扣端都转开、玉簪也松开，才会自己脱落。邻环不会替你转缺口；但它脱落时带走的锁扣会替你松开那一端。'],
+      ['叁', '双锁扣与连锁脱落', '只松开一端、甚至两端都转开，锁扣仍留在盘上，不会先消失；直到与它相连的某枚玉环脱落（转开全部要求或使用消除），锁扣才整条消失，并松开邻环那一端——邻环若因此凑齐自己的全部锁扣端，也会连锁脱落。连向红色主环的锁扣只由玉环这一端转开；清空其余玉环后主环自动解开。'],
+      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出还差步数最少的玉环，并告诉你还要转几下。消除花费 50 灵石，轻点直接拿走一枚普通玉环，与它相连的锁扣一并消失并松开邻环那一端（可能连锁脱落），不计步数，但本关最高只能得二星。'],
       ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
       ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],
     ];

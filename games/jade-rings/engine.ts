@@ -1,19 +1,20 @@
 /**
  * 玉环解扣核心规则（纯逻辑，不依赖 DOM，可在浏览器与 Node 中复用）。
  *
- * 规则（双锁扣按端夹在相邻两枚玉环的环身上，两端各自松开才算解开）：
+ * 规则（按端松开、环落带扣、连环脱落）：
  * 1. 普通玉环有一个 90° 缺口，每次顺时针或逆时针转 90° 记 1 步（缺口方向 0 北 1 东 2 南 3 西）；
  *    界面上按住玉环拖动，松手吸附到最近的 90°，拖动方向决定转向。
  * 2. 银色双锁扣夹在相邻两枚玉环的环身上，两端各由对应玉环的缺口来松：
- *    - 某端玉环把缺口转到锁扣所在方向，只松开这一端（锁扣仍夹在另一端玉环身上）；
- *    - 两端都松开后，整条锁扣脱落、从盘上消失；只松开一端时锁扣仍留在盘上（只留另一端银箍）。
+ *    - 某端玉环把缺口转到锁扣所在方向，只松开这一端（`released[i][k] = true`，不改邻环那一端）；
+ *    - 只松开一端、甚至两端都松开，锁扣都不会先消失——锁扣一直留在盘上，直到与它相连的
+ *      某枚玉环脱落（被转开、或消除）时，才跟着一起消失。
  *    开局缺口就已经朝向某处锁扣 / 玉簪的，开局即算这一端松开（`createState` 先按初始缺口结算一遍）。
  * 3. 玉簪按在某一枚玉环的某个方向：缺口转到簪头方向，玉簪即松开、消失。
- * 4. 一枚普通玉环要把自己身上的每一处锁扣端都松开（玉簪也松开）才会脱落；
- *    邻环是否松开、是否已脱落都不替你解锁——每枚玉环都要自己转缺口。
- *    玉环脱落后它那一端自然松开，锁扣只留在还夹着的邻环上，直到邻环也松开或脱落。
- * 5. 红色主环没有缺口、不能转动（连向主环的锁扣由玉环这一端转开；主环那一端始终夹着，
- *    主环最后随所有普通玉环清空一起解开）；所有普通玉环清空后，主环自动解开。
+ * 4. 一枚普通玉环要把自己身上的每一处锁扣端都松开（玉簪也松开）才会脱落；邻环不替它转缺口。
+ *    一枚玉环脱落后，与它相连的锁扣整条消失，锁扣另一端也随之松开——邻环可能因此凑齐自己的
+ *    所有锁扣端，连锁脱落。
+ * 5. 红色主环没有缺口、不能转动（连向主环的锁扣只能由玉环这一端把缺口转过去松开；
+ *    主环那一端在存活期间始终夹着）；所有普通玉环清空后，主环自动解开。
  */
 
 export const N = 0;
@@ -93,7 +94,7 @@ export interface Prepared {
 export interface GameState {
   gaps: number[];
   alive: boolean[];
-  /** released[i][k]：第 i 枚玉环在 adj[i][k] 这处锁扣的这一端是否已松开（只由本环缺口转到该方向来置位） */
+  /** released[i][k]：第 i 枚玉环在 adj[i][k] 这处锁扣的这一端是否已松开（本环缺口转到该方向，或相连玉环脱落带松） */
   released: boolean[][];
   /** pinReleased[i]：第 i 枚玉环上的玉簪是否已松开（没有玉簪时恒为 true） */
   pinReleased: boolean[];
@@ -135,7 +136,7 @@ export interface Hint {
   order: number[];
 }
 
-/** 一枚玉环在最优方案里还要点几次（已脱落或不需要再转时为 null） */
+/** 一枚玉环在最优方案里还要转几次（已脱落或不需要再转时为 null） */
 export interface RingNeed {
   index: number;
   taps: number;
@@ -247,7 +248,7 @@ function backIndex(prepared: Prepared, j: number, i: number): number {
   return -1;
 }
 
-/** 转动第 i 枚玉环后：只松开本环这一端（缺口转到锁扣方向 / 簪头方向） */
+/** 转动第 i 枚玉环后：只松开本环这一端（缺口转到锁扣方向 / 簪头方向），锁扣仍留盘上 */
 function unlockAtGap(prepared: Prepared, state: GameState, i: number): void {
   const ring = prepared.rings[i];
   if (ring.type !== RING_JADE) return;
@@ -259,26 +260,30 @@ function unlockAtGap(prepared: Prepared, state: GameState, i: number): void {
   if (ring.pin >= 0 && ring.pin === gap) state.pinReleased[i] = true;
 }
 
-/** 第 r 枚玉环在第 k 处锁扣的这一端是否还夹着锁扣（主环没有缺口，存活时始终夹着） */
-function lockEndAttached(prepared: Prepared, state: GameState, r: number, k: number): boolean {
-  if (!state.alive[r]) return false;
-  if (prepared.rings[r].type !== RING_JADE) return true;
-  return !state.released[r][k];
-}
-
 /**
- * 第 i 枚玉环第 k 处锁扣是否已经整条消失：两端都不再夹着它（两端都已松开，或相邻玉环已脱落）。
- * 只松开一端时锁扣仍在盘上（只留另一端银箍），不会先消失。
+ * 第 i 枚玉环第 k 处锁扣是否已经消失：锁扣只有在与它相连的某枚玉环脱落（消除）后才消失，
+ * 仅靠缺口转开（哪怕两端都转开）都不会先消失。
  */
 export function lockGone(prepared: Prepared, state: GameState, i: number, k: number): boolean {
   const j = prepared.adj[i][k].j;
-  const back = backIndex(prepared, j, i);
-  const attachedHere = lockEndAttached(prepared, state, i, k);
-  const attachedThere = back >= 0 ? lockEndAttached(prepared, state, j, back) : true;
-  return !attachedHere && !attachedThere;
+  return !state.alive[i] || !state.alive[j];
 }
 
-/** 第 i 枚玉环自己这一侧的锁扣端是否全部松开、玉簪也已松开（可以脱落） */
+/**
+ * 一枚玉环脱落时：它身上所有锁扣整条消失，锁扣另一端随之松开（邻环可能因此凑齐而连锁脱落）。
+ */
+function detachRing(prepared: Prepared, state: GameState, i: number): void {
+  const list = prepared.adj[i];
+  for (let k = 0; k < list.length; k += 1) {
+    state.released[i][k] = true;
+    const j = list[k].j;
+    const back = backIndex(prepared, j, i);
+    if (back >= 0) state.released[j][back] = true;
+  }
+  state.pinReleased[i] = true;
+}
+
+/** 第 i 枚玉环是否已经把自己这一侧所有锁扣端都松开、玉簪也松开（可以脱落） */
 export function isRingClear(prepared: Prepared, state: GameState, i: number): boolean {
   const ring = prepared.rings[i];
   if (ring.type !== RING_JADE || !state.alive[i]) return false;
@@ -292,7 +297,8 @@ export function isRingClear(prepared: Prepared, state: GameState, i: number): bo
 
 /**
  * 结算自动脱落：凡是自己这一侧锁扣端全部松开、玉簪已松开的普通玉环立即脱落；
- * 普通玉环清空后主环自动解开。脱落只影响它自己夹着的锁扣端，不会替邻环松开另一端。
+ * 玉环脱落后与它相连的锁扣一并消失并松开邻环那一端，邻环可能因此连锁脱落；
+ * 普通玉环清空后主环自动解开。
  */
 export function resolve(prepared: Prepared, state: GameState): Wave[] {
   const waves: Wave[] = [];
@@ -307,6 +313,7 @@ export function resolve(prepared: Prepared, state: GameState): Wave[] {
     if (free.length) {
       free.forEach((i) => {
         state.alive[i] = false;
+        detachRing(prepared, state, i);
       });
       waves.push({ rings: free, reason: 'free' });
       continue;
@@ -334,8 +341,8 @@ export function resolve(prepared: Prepared, state: GameState): Wave[] {
 
 /**
  * 转动第 i 枚玉环若干格（steps 正数为顺时针、负数为逆时针，最多实际转 3 格）：
- * 每转 90° 结算一次缺口对准（锁扣整条解开 / 玉簪松开），玉环身上锁扣全部解开后不再多转，
- * 最后统一结算一次脱落波次。拖动一格就是 steps = ±1。
+ * 每转 90° 结算一次缺口对准（只松开本环这一端 / 松开玉簪），本环所有锁扣端与玉簪都松开后
+ * 不再多转，最后统一结算脱落波次（含连锁）。拖动一格就是 steps = ±1。
  */
 export function turn(prepared: Prepared, state: GameState, i: number, steps: number): TurnResult {
   const ring = prepared.rings[i];
@@ -369,7 +376,7 @@ export function rotate(prepared: Prepared, state: GameState, i: number, dir: 1 |
 
 /**
  * “消除”道具：直接拿走一枚普通玉环（不增加步数，但会记入已用道具）。
- * 只拿走这枚环自己（它夹着的锁扣端随之松开）；夹在邻环上的锁扣端仍要邻环自己转缺口松开。
+ * 与它相连的锁扣一并整条消失，锁扣另一端随之松开，邻环可能因此连锁脱落。
  */
 export function hammer(prepared: Prepared, state: GameState, i: number): HammerResult {
   const ring = prepared.rings[i];
@@ -378,26 +385,27 @@ export function hammer(prepared: Prepared, state: GameState, i: number): HammerR
   if (!state.alive[i]) return { ok: false, reason: 'gone' };
   state.alive[i] = false;
   state.boosterUsed += 1;
-  state.pinReleased[i] = true;
+  detachRing(prepared, state, i);
   const waves: Wave[] = [{ rings: [i], reason: 'hammer' }];
   waves.push(...resolve(prepared, state));
   return { ok: true, index: i, waves };
 }
 
-/* ============================ 最优步数求解（逐环独立访问方向集） ============================ */
+/* ==================== 最优步数求解（森林树形 DP：按边决定谁先脱落并转开缺口） ==================== */
 
 /**
- * 一枚玉环从当前缺口出发、最多转 3 个 90°（正为顺时针、负为逆时针）能到达的访问集。
- * 方向访问集用 4 位掩码表示；只保留不被别的选项支配的（访问更多方向且步数不多于它）。
+ * 一枚玉环从当前缺口出发、最多转 3 个 90°（正为顺时针、负为逆时针）能到达的方向访问集。
+ * 方向访问集用 4 位掩码表示；保留所有不被支配的选项（步数更少且访问集更大的选项支配它）。
  */
 function ringOptions(gap: number): PlanOption[] {
   const best = new Map<number, PlanOption>();
   const walk = (pos: number, mask: number, moves: number[]): void => {
+    const cost = moves.length;
     const prev = best.get(mask);
-    if (!prev || moves.length < prev.cost) {
-      best.set(mask, { mask, cost: moves.length, endGap: pos, moves: moves.slice() });
+    if (!prev || cost < prev.cost) {
+      best.set(mask, { mask, cost, endGap: pos, moves: moves.slice() });
     }
-    if (moves.length >= 3) return;
+    if (cost >= 3) return;
     for (const d of [1, -1]) {
       const next = (pos + d + 4) % 4;
       moves.push(d);
@@ -407,53 +415,155 @@ function ringOptions(gap: number): PlanOption[] {
   };
   walk(gap, 1 << gap, []);
   const all = Array.from(best.values());
-  return all.filter(
-    (o) => !all.some((p) => p !== o && p.cost <= o.cost && (p.mask & o.mask) === o.mask),
-  );
+  return all
+    .filter((o) => !all.some((p) => p !== o && p.cost <= o.cost && (p.mask & o.mask) === o.mask))
+    .sort((a, b) => a.cost - b.cost || a.mask - b.mask);
 }
 
 /**
- * 当前局面的最优方案：每枚存活普通玉环都要把自己的缺口依次转到它自己身上每一处还没松开的
- * 锁扣端与玉簪方向（邻环是否松开、是否脱落都不替你解锁）。各环互不影响，
- * 每枚环取访问集覆盖需求方向的最少步路线，总步数即各环之和。
+ * 当前局面的最优方案：
+ * - 一枚玉环脱落时，与它相连的锁扣整条消失，锁扣另一端随之松开；
+ * - 所以每处锁扣（边）只要先脱落的那一端用自己的缺口转开这一端即可，后脱落的一端会被带松；
+ * - 每枚玉环要为自己“先脱落”的每条边转开对应方向（玉簪始终要自己转开），
+ *   在环上走一圈（最多 3 格可访问全部方向）覆盖这些方向，代价即步数；
+ * - 关卡连线图是森林，用树形 DP 为每条边选先脱落的一端，精确求最少总步数。
  */
 function computePlan(prepared: Prepared, state: GameState): Plan {
   const rings = prepared.rings;
-  const taps = new Array<number>(rings.length).fill(0);
-  const targets = new Array<number>(rings.length).fill(-1);
+  const n = rings.length;
+  const taps = new Array<number>(n).fill(0);
+  const targets = new Array<number>(n).fill(-1);
   const routes: number[][] = rings.map(() => []);
-  const aliveJade: number[] = prepared.jadeIds.filter((i) => state.alive[i]);
-  let total = 0;
-  let ok = true;
+  const aliveJade = prepared.jadeIds.filter((i) => state.alive[i]);
+  const emptyPlan = (): Plan => ({ ok: true, cost: 0, taps, targets, order: [], routes });
+  if (!aliveJade.length) return emptyPlan();
+
+  // 每个存活节点（普通玉环 / 主环）的可选方案
+  const opts: PlanOption[][] = rings.map(() => []);
   for (const i of aliveJade) {
     const ring = rings[i];
-    let need = 0;
-    const list = prepared.adj[i];
-    for (let k = 0; k < list.length; k += 1) {
-      if (!state.released[i][k]) need |= 1 << list[k].dir;
+    let list = ringOptions(state.gaps[i]);
+    if (ring.pin >= 0 && !state.pinReleased[i]) {
+      list = list.filter((o) => (o.mask & (1 << ring.pin)) !== 0);
     }
-    if (ring.pin >= 0 && !state.pinReleased[i]) need |= 1 << ring.pin;
-    targets[i] = state.gaps[i];
-    if (!need) continue;
-    let bestOpt: PlanOption | null = null;
-    const opts = ringOptions(state.gaps[i]);
-    for (const opt of opts) {
-      if ((opt.mask & need) !== need) continue;
-      if (!bestOpt || opt.cost < bestOpt.cost) bestOpt = opt;
-    }
-    if (!bestOpt) {
-      ok = false;
-      continue;
-    }
-    taps[i] = bestOpt.cost;
-    targets[i] = bestOpt.endGap;
-    routes[i] = bestOpt.moves.slice();
-    total += bestOpt.cost;
+    if (!list.length) return { ok: false, cost: 0, taps, targets, order: [], routes };
+    opts[i] = list;
   }
-  if (!ok) return { ok: false, cost: 0, taps, targets, order: [], routes };
-  const order = aliveJade
-    .filter((i) => taps[i] > 0)
-    .sort((a, b) => taps[a] - taps[b] || a - b);
+  for (const i of prepared.mainIds) {
+    if (state.alive[i]) opts[i] = [{ mask: 0, cost: 0, endGap: -1, moves: [] }];
+  }
+
+  const visited = new Array<boolean>(n).fill(false);
+  const chosen: Array<PlanOption | null> = new Array<PlanOption | null>(n).fill(null);
+  let total = 0;
+
+  for (let s = 0; s < n; s += 1) {
+    if (!state.alive[s] || visited[s]) continue;
+    // 取一棵存活树（关卡连线图是森林，去掉脱落节点后仍是森林）
+    const order: number[] = [];
+    const parent = new Map<number, number>();
+    const stack: number[] = [s];
+    visited[s] = true;
+    parent.set(s, -1);
+    while (stack.length) {
+      const u = stack.pop() as number;
+      order.push(u);
+      const list = prepared.adj[u];
+      for (let k = 0; k < list.length; k += 1) {
+        const v = list[k].j;
+        if (!state.alive[v] || visited[v]) continue;
+        visited[v] = true;
+        parent.set(v, u);
+        stack.push(v);
+      }
+    }
+    const children = new Map<number, number[]>();
+    order.forEach((u) => children.set(u, []));
+    order.forEach((u) => {
+      const p = parent.get(u) as number;
+      if (p >= 0) (children.get(p) as number[]).push(u);
+    });
+    const dp = new Map<number, number[]>();
+    for (let idx = order.length - 1; idx >= 0; idx -= 1) {
+      const u = order[idx];
+      const listU = opts[u];
+      const costs = new Array<number>(listU.length).fill(0);
+      const uAdj = prepared.adj[u];
+      for (let oi = 0; oi < listU.length; oi += 1) {
+        let sum = listU[oi].cost;
+        const kids = children.get(u) as number[];
+        for (let c = 0; c < kids.length; c += 1) {
+          const v = kids[c];
+          const ku = uAdj.findIndex((e) => e.j === v);
+          const kv = prepared.adj[v].findIndex((e) => e.j === u);
+          const dirUV = uAdj[ku].dir;
+          const dirVU = prepared.adj[v][kv].dir;
+          const covU = !!state.released[u][ku] || ((listU[oi].mask >> dirUV) & 1) === 1;
+          const listV = opts[v];
+          const dpV = dp.get(v) as number[];
+          let best = Infinity;
+          for (let vi = 0; vi < listV.length; vi += 1) {
+            const covV = !!state.released[v][kv] || ((listV[vi].mask >> dirVU) & 1) === 1;
+            if ((covU || covV) && dpV[vi] < best) best = dpV[vi];
+          }
+          sum += best;
+        }
+        costs[oi] = sum;
+      }
+      dp.set(u, costs);
+    }
+    const dpRoot = dp.get(s) as number[];
+    let rootBest = 0;
+    for (let oi = 1; oi < dpRoot.length; oi += 1) {
+      if (dpRoot[oi] < dpRoot[rootBest]) rootBest = oi;
+    }
+    if (!Number.isFinite(dpRoot[rootBest])) {
+      return { ok: false, cost: 0, taps, targets, order: [], routes };
+    }
+    chosen[s] = opts[s][rootBest];
+    total += opts[s][rootBest].cost;
+    const queue: number[] = [s];
+    for (let qi = 0; qi < queue.length; qi += 1) {
+      const u = queue[qi];
+      const ou = chosen[u] as PlanOption;
+      const kids = children.get(u) as number[];
+      const uAdj = prepared.adj[u];
+      for (let c = 0; c < kids.length; c += 1) {
+        const v = kids[c];
+        const ku = uAdj.findIndex((e) => e.j === v);
+        const kv = prepared.adj[v].findIndex((e) => e.j === u);
+        const dirUV = uAdj[ku].dir;
+        const dirVU = prepared.adj[v][kv].dir;
+        const covU = !!state.released[u][ku] || ((ou.mask >> dirUV) & 1) === 1;
+        const listV = opts[v];
+        const dpV = dp.get(v) as number[];
+        let best = -1;
+        for (let vi = 0; vi < listV.length; vi += 1) {
+          const covV = !!state.released[v][kv] || ((listV[vi].mask >> dirVU) & 1) === 1;
+          if (!covU && !covV) continue;
+          if (best < 0 || dpV[vi] < dpV[best]) best = vi;
+        }
+        if (best < 0) return { ok: false, cost: 0, taps, targets, order: [], routes };
+        chosen[v] = listV[best];
+        total += listV[best].cost;
+        queue.push(v);
+      }
+    }
+  }
+
+  for (const i of aliveJade) {
+    const opt = chosen[i];
+    if (!opt) return { ok: false, cost: 0, taps, targets, order: [], routes };
+    taps[i] = opt.cost;
+    if (opt.cost > 0) {
+      targets[i] = opt.endGap;
+      routes[i] = opt.moves.slice();
+    } else {
+      targets[i] = state.gaps[i];
+      routes[i] = [];
+    }
+  }
+  const order = aliveJade.filter((i) => taps[i] > 0).sort((a, b) => taps[a] - taps[b] || a - b);
   return { ok: true, cost: total, taps, targets, order, routes };
 }
 
@@ -478,7 +588,7 @@ export function ringNeed(prepared: Prepared, state: GameState, i: number): RingN
   return { index: i, taps: t, dirs: [], lastDir: target >= 0 ? target : (state.gaps[i] + t) % 4 };
 }
 
-/** 下一步提示：在最优方案里挑还要点次数最少的玉环，告诉玩家再点几下 */
+/** 下一步提示：在最优方案里挑还要转次数最少的玉环，告诉玩家再转几下 */
 export function getHint(prepared: Prepared, state: GameState): Hint | null {
   const plan = computePlan(prepared, state);
   if (!plan.ok) return null;
@@ -501,7 +611,9 @@ export function getHint(prepared: Prepared, state: GameState): Hint | null {
 
 /** 本关开局的最优步数 */
 export function parMoves(prepared: Prepared): number {
-  return computePlan(prepared, createState(prepared)).cost;
+  const state = createState(prepared);
+  resolve(prepared, state);
+  return computePlan(prepared, state).cost;
 }
 
 export function isSolved(prepared: Prepared, state: GameState): boolean {
