@@ -45,6 +45,8 @@ export interface CarDef {
   color?: ColorId;
   cap?: number;
   segments?: [CarSegment, CarSegment];
+  /** 所在车道（列）序号：开局按行优先分配、刷新时重新分配，之后随车不变；关卡数据里不写 */
+  lane?: number;
 }
 
 export interface SlotDef {

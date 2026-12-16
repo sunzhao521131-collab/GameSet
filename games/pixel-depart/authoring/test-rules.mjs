@@ -270,7 +270,10 @@ function play(run, level, frontIndex, slotId) {
   const a = R.refreshQueue(run, lvl, 1);
   const b = R.refreshQueue(run, lvl, 1);
   eq('T9 同状态随机重排可复现', a.run.queue.map((c) => c.id), b.run.queue.map((c) => c.id));
-  check('T9 重排不改变车辆集合', JSON.stringify([...a.run.queue].sort((x, y) => x.id.localeCompare(y.id))) === JSON.stringify([...run.queue].sort((x, y) => x.id.localeCompare(y.id))));
+  // 刷新会重新分配车道（lane），车辆集合只比较车辆本身
+  const carKey = (list) => JSON.stringify(list.map(({ lane: _lane, ...car }) => car).sort((x, y) => x.id.localeCompare(y.id)));
+  check('T9 重排不改变车辆集合', carKey(a.run.queue) === carKey(run.queue));
+  eq('T9 重排后车道仍按行优先重新分配', a.run.queue.map((c) => c.lane), a.run.queue.map((_, i) => i % 4));
   // Lv2 单保底：ink 车是唯一能立刻接到人的；任意 seed 下第 1 位必须是 ink 车
   for (let seed = 1; seed <= 30; seed += 1) {
     const variant = { ...run, queue: [...run.queue].reverse(), rngState: seed };
@@ -424,7 +427,24 @@ function play(run, level, frontIndex, slotId) {
   check('T12 列首车辆可入位', ok.ok === true);
   if (ok.ok) {
     eq('T12 入位后其余队列相对顺序不变', ok.run.queue.map((c) => c.id), ['a0', 'a2', 'a3', 'a4', 'a5']);
-    eq('T12 入位后重新分列为 4 列', R.queueColumns(ok.run.queue).map((c) => c.length), [2, 1, 1, 1]);
+    eq('T12 入位后各车道车辆不变', R.queueColumns(ok.run.queue).map((c) => c.map((i) => ok.run.queue[i].id)), [['a0', 'a4'], ['a5'], ['a2'], ['a3']]);
+  }
+  // 固定车道：放走列首只影响本列；某列车全部驶离后保留空列，其余列不补位、不重新分列
+  const lvl8 = mkLevel(FIXTURE.grid.cells, FIXTURE.palette, FIXTURE.slots, q.slice(0, 8), undefined);
+  const r8 = R.createRun(lvl8, false);
+  eq('T12 开局按行优先分配车道', r8.queue.map((c) => c.lane), [0, 1, 2, 3, 0, 1, 2, 3]);
+  const p1 = R.placeCar(r8, lvl8, 0, 's0');
+  check('T12 放走第 1 列列首', p1.ok === true);
+  if (p1.ok) {
+    eq('T12 放走列首后其他列的车辆原地不动', R.queueColumns(p1.run.queue).map((c) => c.map((i) => p1.run.queue[i].id)), [['a4'], ['a1', 'a5'], ['a2', 'a6'], ['a3', 'a7']]);
+    const lane0Front = R.queueColumns(p1.run.queue)[0][0];
+    const p2 = R.placeCar(p1.run, lvl8, lane0Front, 's1');
+    check('T12 本列候车前移成为列首并可入位', p2.ok === true);
+    if (p2.ok) {
+      eq('T12 第 1 列清空后保留空列', R.queueColumns(p2.run.queue), [[], [0, 3], [1, 4], [2, 5]]);
+      eq('T12 空列不补位：可选车辆为其余三列列首', R.selectableIndices(p2.run.queue), [0, 1, 2]);
+      check('T12 别列清空不会让候车车辆变为可选', !R.isColumnFront(p2.run.queue, 3) && !R.isColumnFront(p2.run.queue, 4) && !R.isColumnFront(p2.run.queue, 5));
+    }
   }
   const lvlF3 = { ...lvl, options: { gateMode: 'per_slot', frontSize: 3 } };
   const runF3 = R.createRun(lvlF3, false);

@@ -985,7 +985,7 @@ export class Game {
     });
   }
 
-  /** 车队分列：列数 = min(frontSize, 队列长度)，行优先依次排入各列（同列可混色），每列最前一辆可选 */
+  /** 车队分列（固定车道）：每辆车按开局分配的车道归列，同列可混色；某列车全部驶离后保留空列占位，其余列不移位 */
   private renderQueue(): void {
     if (!this.level || !this.run) return;
     const frontEl = this.screenHost.querySelector<HTMLElement>('.pd-front');
@@ -997,10 +997,16 @@ export class Game {
     const canTap = this.run.phase === 'idle' && (!active || resolving);
     const avoid = canTap && active ? new Set<string>([...this.visualBusySlots(), ...this.recentSlots]) : undefined;
     const cols = queueColumns(queue, frontSize(this.level));
-    if (!cols.length) {
+    if (!cols.length || !queue.length) {
       frontEl.innerHTML = `<span class="pd-preview-empty">${T.queueDrawerEmpty}</span>`;
     } else {
       frontEl.innerHTML = cols.map((indices, colIdx) => {
+        if (!indices.length) {
+          return `<section class="pd-col pd-col--empty" data-col="${colIdx}" aria-hidden="true">
+          <header class="pd-col-head"><span class="pd-col-name">第${colIdx + 1}列</span></header>
+          <div class="pd-col-cars"></div>
+        </section>`;
+        }
         const cars = indices.map((index, row) => {
           const car = queue[index];
           const spec = this.carSpecFromDef(car);
@@ -2732,7 +2738,8 @@ export class Game {
     }
     if (this.screen === 'play' && !this.modal && !this.paused && !this.ended && key >= '1' && key <= '8') {
       const col = Number(key) - 1;
-      const idx = this.run && this.level ? selectableIndices(this.run.queue, frontSize(this.level))[col] : undefined;
+      // 键盘 1–8 对应第 1–8 条车道（空车道不响应）
+      const idx = this.run && this.level ? queueColumns(this.run.queue, frontSize(this.level))[col]?.[0] : undefined;
       if (idx !== undefined) {
         e.preventDefault();
         this.onCardTap(idx);

@@ -35,32 +35,43 @@ function clampFront(front: number, len: number): number {
 }
 
 /**
- * 车队分列（竖向车道）：列数 C = min(frontSize, 队列长度)，按行优先把队列依次摆进各列。
- * 第 c 列（0 起）= queue[c], queue[c+C], queue[c+2C]…；同列可以混有多种颜色。
- * 返回每列的队列下标数组（列内按队列顺序，最前一辆在前）。
+ * 某辆车的车道（列）序号。开局按行优先分配、刷新时重新分配，之后随车不变（固定车道）；
+ * 关卡数据 / 离线工具手工拼的队列没有记录车道时，退回“按行优先补分”的结果。
+ */
+function laneOfCar(car: CarDef | undefined, index: number, queue: readonly CarDef[], front: number): number {
+  if (car && car.lane !== undefined) return car.lane;
+  return queue.length ? index % clampFront(front, queue.length) : 0;
+}
+
+/** 车道（列）数：有车道记录时取最大序号 + 1（空列也占位），否则 min(frontSize, 队列长度) */
+function columnCount(queue: readonly CarDef[], front: number): number {
+  let cols = 0;
+  for (const car of queue) if (car.lane !== undefined) cols = Math.max(cols, car.lane + 1);
+  return cols > 0 ? cols : clampFront(front, queue.length);
+}
+
+/**
+ * 车队分列（竖向车道，固定车道）：每辆车按自己记录的 lane 归列，同列可以混有多种颜色。
+ * 返回每列的队列下标数组（列内按队列顺序，最前一辆在前）；某列车全部驶离后保留为空数组，
+ * 其余列的位置与宽度不变，不会被别列车补位或重新居中。
  */
 export function queueColumns(queue: readonly CarDef[], front = 4): number[][] {
-  const cols = clampFront(front, queue.length);
-  const out: number[][] = [];
-  for (let c = 0; c < cols; c += 1) {
-    const col: number[] = [];
-    for (let i = c; i < queue.length; i += cols) col.push(i);
-    out.push(col);
-  }
+  const out: number[][] = Array.from({ length: columnCount(queue, front) }, () => []);
+  queue.forEach((car, i) => {
+    const lane = laneOfCar(car, i, queue, front);
+    (out[lane] ?? out[out.length - 1]).push(i);
+  });
   return out;
 }
 
-/** 前排可选车辆：每列最前一辆，即队列前 min(frontSize, 长度) 辆（对应键盘 1..N） */
+/** 前排可选车辆：每个非空车道的最前一辆，按车道顺序（键盘 1..N 对应第 1..N 条车道） */
 export function selectableIndices(queue: readonly CarDef[], front = 4): number[] {
-  const cols = clampFront(front, queue.length);
-  const out: number[] = [];
-  for (let i = 0; i < cols; i += 1) out.push(i);
-  return out;
+  return queueColumns(queue, front).filter((col) => col.length > 0).map((col) => col[0]);
 }
 
-/** 该下标是否为所在列的第一辆（可选） */
+/** 该下标是否为所在车道的第一辆（可选） */
 export function isColumnFront(queue: readonly CarDef[], index: number, front = 4): boolean {
-  return index >= 0 && index < clampFront(front, queue.length);
+  return queueColumns(queue, front).some((col) => col[0] === index);
 }
 
 export function slotUnlocked(slot: SlotDef, bonusUnlocked: boolean): boolean {
@@ -107,7 +118,8 @@ export function createRun(level: LevelDef, bonusUnlocked: boolean): RunState {
     levelId: level.id,
     board,
     active: [],
-    queue: level.queue.map((car) => ({ ...car })),
+    // 开局按行优先把车队分进 C = min(frontSize, 队列长度) 条车道，之后车道随车固定
+    queue: level.queue.map((car, i) => ({ ...car, lane: i % clampFront(frontSize(level), level.queue.length) })),
     bonusUnlocked: bonusUnlocked && isBonusLevel(level),
     rngState: normalizeSeed(level.seed),
     undoCount: 0,
@@ -537,6 +549,9 @@ export function refreshQueue(
       queue = [...picked, ...rest];
     }
   }
+  // 刷新是唯一会重新分配车道的操作：洗牌后按行优先重新摆回原有数量的车道，保证前几辆（保底车）落在列首
+  const lanes = Math.max(1, columnCount(run.queue, frontSize(level)));
+  queue = queue.map((car, i) => ({ ...car, lane: i % lanes }));
   const next: RunState = {
     ...run,
     queue,
