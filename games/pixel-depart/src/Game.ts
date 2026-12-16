@@ -9,9 +9,8 @@ import {
   LEVELS, chapterPictureIds, firstLevelForPicture, getLevel, getPicture, pictureCells, validateLevel,
 } from './core/levels';
 import {
-  applySnapshot, carSegment, clearColor, countPersons, createRun, effectiveGateCols, emptySlots,
-  frontSize, pickCell, placeCar, previewClearOutcome, previewPickups, refreshQueue, slotUnlocked,
-  snapshotOf,
+  applySnapshot, bestSlotFor, carColor, carSegment, clearColor, countPersons, createRun, isColumnFront,
+  placeCar, previewClearOutcome, refreshQueue, selectableIndices, slotUnlocked, snapshotOf,
 } from './core/rules';
 import { COLOR_IDS, COLOR_SPECS } from './core/types';
 import type {
@@ -19,7 +18,7 @@ import type {
 } from './core/types';
 import { drawCar, drawPicture, drawSilhouette, paintCarCanvas, drawWalker } from './render/atlas';
 import type { CarDrawSpec } from './render/atlas';
-import { drawBoard, drawEntryDots } from './render/board';
+import { drawBoard } from './render/board';
 import type { Rect } from './render/board';
 import { Stage } from './render/stage';
 import { ParticleSystem, emit } from './render/vfx';
@@ -89,19 +88,6 @@ interface AnimState {
   stickers: StickerAnim[];
 }
 
-interface DragState {
-  pointerId: number;
-  frontIndex: number;
-  startX: number;
-  startY: number;
-  rect: Rect;
-  dragging: boolean;
-  ghost: HTMLCanvasElement | null;
-  x: number;
-  y: number;
-  slotIndex: number | null;
-}
-
 const FONT = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
 
 function clamp(v: number, a: number, b: number): number {
@@ -126,14 +112,6 @@ function rectCenter(r: Rect): { x: number; y: number } {
   return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
 }
 
-function expandRect(r: Rect, by: number): Rect {
-  return { x: r.x - by, y: r.y - by, w: r.w + by * 2, h: r.h + by * 2 };
-}
-
-function pointInRect(px: number, py: number, r: Rect): boolean {
-  return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
-}
-
 function deepCopyActive(list: ActiveCar[]): ActiveCar[] {
   return list.map((c) => ({ ...c, segments: c.segments.map((s) => ({ ...s })) }));
 }
@@ -147,7 +125,6 @@ export class Game {
   private readonly screenHost: HTMLElement;
   private readonly modalHost: HTMLElement;
   private readonly toastEl: HTMLElement;
-  private readonly dragLayer: HTMLElement;
   private readonly stage: Stage;
   private readonly sfx = new Sfx();
   private readonly particles = new ParticleSystem();
@@ -164,13 +141,11 @@ export class Game {
   private session: ActiveSession | null = null;
   private undoSnapshot: RunSnapshot | null = null;
   private anim: AnimState | null = null;
-  private selectedFront: number | null = null;
   private bonusAtStart = false;
   private elapsed = 0;
   private tutorialDismissed = false;
   private tutorialVisible = false;
   private ended = false;
-  private drag: DragState | null = null;
   private layout: Layout | null = null;
   private modalPreviewHighlight: Set<string> | null = null;
   private playDirty = true;
@@ -201,19 +176,16 @@ export class Game {
       <div class="pd-screen-host"></div>
       <div class="pd-modal-host"></div>
       <div class="pd-toast" role="status" aria-live="polite"></div>
-      <div class="pd-drag-layer"></div>
     `;
     app.append(this.bgCanvas, this.fxCanvas, this.ui);
     this.fx = this.fxCanvas.getContext('2d');
     const screenHost = this.ui.querySelector<HTMLElement>('.pd-screen-host');
     const modalHost = this.ui.querySelector<HTMLElement>('.pd-modal-host');
     const toastEl = this.ui.querySelector<HTMLElement>('.pd-toast');
-    const dragLayer = this.ui.querySelector<HTMLElement>('.pd-drag-layer');
-    if (!screenHost || !modalHost || !toastEl || !dragLayer) throw new Error('pd ui init failed');
+    if (!screenHost || !modalHost || !toastEl) throw new Error('pd ui init failed');
     this.screenHost = screenHost;
     this.modalHost = modalHost;
     this.toastEl = toastEl;
-    this.dragLayer = dragLayer;
 
     const loaded = this.store.load();
     this.save = loaded.save;
@@ -225,12 +197,8 @@ export class Game {
 
     // 全局事件
     this.ui.addEventListener('click', this.onUiClick);
-    this.ui.addEventListener('pointerdown', this.onUiPointerDown);
     window.addEventListener('pointerdown', this.onFirstGesture, { capture: true });
     window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('pointermove', this.onPointerMove);
-    window.addEventListener('pointerup', this.onPointerUp);
-    window.addEventListener('pointercancel', this.onPointerCancel);
     window.addEventListener('resize', this.onResize);
     document.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('pagehide', this.onPageHide);
@@ -312,12 +280,8 @@ export class Game {
     this.clearTimers();
     window.clearTimeout(this.toastTimer);
     this.ui.removeEventListener('click', this.onUiClick);
-    this.ui.removeEventListener('pointerdown', this.onUiPointerDown);
     window.removeEventListener('pointerdown', this.onFirstGesture, { capture: true });
     window.removeEventListener('keydown', this.onKeyDown);
-    window.removeEventListener('pointermove', this.onPointerMove);
-    window.removeEventListener('pointerup', this.onPointerUp);
-    window.removeEventListener('pointercancel', this.onPointerCancel);
     window.removeEventListener('resize', this.onResize);
     document.removeEventListener('visibilitychange', this.onVisibility);
     window.removeEventListener('pagehide', this.onPageHide);
@@ -417,8 +381,6 @@ export class Game {
     this.modal = null;
     this.paused = false;
     this.anim = null;
-    this.selectedFront = null;
-    this.drag = null;
     this.modalPreviewHighlight = null;
     this.applyTheme();
     if (screen === 'play') {
@@ -482,7 +444,7 @@ export class Game {
     const lv = nextPlayLevel(this.save);
     const cleared = Object.keys(this.save.firstClear).length;
     const stars = totalStars(this.save);
-    const pic = getPicture('rice_ball');
+    const pic = getPicture('rocket');
     return `
       <div class="pd-screen pd-title">
         <header class="pd-simple-top">
@@ -494,7 +456,7 @@ export class Game {
         </header>
         <main class="pd-title-main">
           <div class="pd-title-art" aria-hidden="true">
-            <canvas class="pd-title-canvas" data-title-pic="${pic ? pic.id : 'rice_ball'}"></canvas>
+            <canvas class="pd-title-canvas" data-title-pic="${pic ? pic.id : 'rocket'}"></canvas>
           </div>
           <h1 class="pd-logo">${GAME_TITLE}</h1>
           <p class="pd-tagline">${GAME_TAGLINE}</p>
@@ -724,8 +686,6 @@ export class Game {
     this.modal = null;
     this.paused = false;
     this.anim = null;
-    this.drag = null;
-    this.selectedFront = null;
     this.ended = false;
     this.tutorialDismissed = false;
     this.tutorialVisible = false;
@@ -821,7 +781,7 @@ export class Game {
             <button class="pd-icon-btn" data-action="pause" aria-label="${T.pause}">${icon('pause')}</button>
           </div>
         </header>
-        <div class="pd-board-wrap" data-action="board-blank"></div>
+        <div class="pd-board-wrap"></div>
         <div class="pd-slots" role="group" aria-label="车位"></div>
         <div class="pd-ctrl-row">
           <button class="pd-pill pd-speed" data-action="speed" aria-pressed="false">
@@ -830,8 +790,7 @@ export class Game {
           <button class="pd-pill pd-queue-pill" data-action="queue"></button>
         </div>
         <div class="pd-queue-panel">
-          <div class="pd-front" role="group" aria-label="前排车辆"></div>
-          <div class="pd-preview" data-action="queue" role="button" tabindex="0" aria-label="${T.queueDrawerTitle}"></div>
+          <div class="pd-front" role="group" aria-label="${T.queuePanelLabel}"></div>
         </div>
         <div class="pd-bottombar" role="group" aria-label="功能">
           <button class="pd-bar-btn" data-action="upgrade">${icon('upgrade')}<span>${T.btnUpgrade}</span><i class="pd-badge" data-badge="upgrade"></i></button>
@@ -872,31 +831,21 @@ export class Game {
     return this.anim ? this.anim.queue : (this.run?.queue ?? []);
   }
 
-  private selectedCar(): CarDef | null {
-    if (this.selectedFront === null || !this.run) return null;
-    const front = Math.min(frontSize(this.level as LevelDef), this.run.queue.length);
-    if (this.selectedFront < 0 || this.selectedFront >= front) return null;
-    return this.run.queue[this.selectedFront] ?? null;
-  }
-
   private renderSlots(): void {
     if (!this.level || !this.run) return;
     const slotsEl = this.screenHost.querySelector<HTMLElement>('.pd-slots');
     if (!slotsEl) return;
     const active = this.visualActive();
-    const canSelect = this.canInteract() && this.selectedFront !== null && !this.drag?.dragging;
     const bonusStars = chapterStats(this.save, this.level.chapter).stars;
-    const selCar = this.selectedCar();
-    const selSeg = selCar ? carSegment(selCar, 0) : null;
     let html = '';
     this.level.slots.forEach((slot, i) => {
       const unlocked = slotUnlocked(slot, this.run!.bonusUnlocked);
       if (!unlocked) {
-        html += `<button class="pd-slot pd-slot--locked" data-action="slot" data-slot-index="${i}" aria-label="${T.slotLocked(bonusStars)}">
+        html += `<div class="pd-slot pd-slot--locked" role="img" aria-label="${T.slotLocked(bonusStars)}">
           ${icon('lock')}
           <span class="pd-slot-lock-text">${T.slotLockedShort}</span>
           <span class="pd-slot-lock-sub">${T.slotLockedSub(bonusStars)}</span>
-        </button>`;
+        </div>`;
         return;
       }
       const ac = active.find((c) => c.slotId === slot.id);
@@ -904,20 +853,14 @@ export class Game {
       if (ac) {
         const spec = this.carSpecFromActive(ac);
         const label = T.slotOccupied(i + 1, COLOR_CN[spec.colors[0]] ?? '', ac.remaining);
-        html += `<button class="pd-slot pd-slot--occupied" data-action="slot" data-slot-index="${i}" aria-label="${label}" style="--car-color:${COLOR_SPECS[spec.colors[0]].main}">
+        html += `<div class="pd-slot pd-slot--occupied" role="img" aria-label="${label}" style="--car-color:${COLOR_SPECS[spec.colors[0]].main}">
           <canvas class="pd-slot-canvas" data-slot-canvas="${i}"></canvas>
           <span class="pd-slot-dots" aria-hidden="true">${gateDots}</span>
-        </button>`;
+        </div>`;
       } else {
-        const hover = this.drag?.dragging && this.drag.slotIndex === i;
-        const target = canSelect || (this.drag?.dragging && this.drag.slotIndex === null) || (this.drag?.dragging && this.drag.slotIndex === i);
-        const preview = selCar && selSeg ? previewPickups(this.run!, this.level!, this.selectedFront!, slot.id) : null;
-        const showBubble = preview !== null && !this.save.settings.expert;
-        const empty = `空车位 ${i + 1}，点击放车`;
-        html += `<button class="pd-slot pd-slot--empty${target ? ' is-target' : ''}${hover ? ' is-hover' : ''}" data-action="slot" data-slot-index="${i}" aria-label="${empty}"${canSelect ? '' : ''}>
-          ${showBubble ? `<span class="pd-bubble${preview === 0 ? ' is-zero' : ''}">${preview === 0 ? T.previewBlocked : T.previewPickups(preview)}</span>` : ''}
+        html += `<div class="pd-slot pd-slot--empty" role="img" aria-label="${T.slotEmpty(i + 1)}">
           <span class="pd-slot-dots" aria-hidden="true">${gateDots}</span>
-        </button>`;
+        </div>`;
       }
     });
     slotsEl.innerHTML = html;
@@ -932,42 +875,53 @@ export class Game {
     });
   }
 
+  /** 车队按颜色分列：列序 = 颜色在队列中首次出现的顺序（对应键盘 1..N），列内按队列顺序，首辆可选 */
   private renderQueue(): void {
     if (!this.level || !this.run) return;
     const frontEl = this.screenHost.querySelector<HTMLElement>('.pd-front');
-    const previewEl = this.screenHost.querySelector<HTMLElement>('.pd-preview');
-    if (!frontEl || !previewEl) return;
+    if (!frontEl) return;
     const queue = this.visualQueue();
-    const frontN = Math.min(frontSize(this.level), queue.length);
     const active = this.anim !== null;
-    let frontHtml = '';
-    for (let i = 0; i < frontN; i += 1) {
-      const car = queue[i];
-      const seg = carSegment(car, 0);
-      const sel = i === this.selectedFront;
-      const colorCn = COLOR_CN[seg.color] ?? '';
-      frontHtml += `<button class="pd-card${sel ? ' is-selected' : ''}" data-front-index="${i}" aria-pressed="${sel}" aria-label="第 ${i + 1} 辆车：${colorCn}色，剩余 ${seg.cap}"${active ? ' disabled' : ''}>
-        <canvas class="pd-card-canvas" data-front-canvas="${i}"></canvas>
-      </button>`;
-    }
-    frontEl.innerHTML = frontHtml;
-    let previewHtml = '';
-    const previewCars = queue.slice(frontN, frontN + 4);
-    previewCars.forEach((_car, i) => {
-      previewHtml += `<div class="pd-card pd-card--preview" data-preview-index="${i}"><canvas class="pd-card-canvas" data-preview-canvas="${i}"></canvas></div>`;
+    const canPreview = !active && this.run.phase === 'idle';
+    type Col = { color: ColorId; items: { car: CarDef; index: number }[] };
+    const cols: Col[] = [];
+    const byColor = new Map<ColorId, Col>();
+    queue.forEach((car, index) => {
+      const color = carColor(car);
+      let col = byColor.get(color);
+      if (!col) {
+        col = { color, items: [] };
+        byColor.set(color, col);
+        cols.push(col);
+      }
+      col.items.push({ car, index });
     });
-    if (previewCars.length === 0) previewHtml = `<span class="pd-preview-empty">${T.queuePill(queue.length)}</span>`;
-    previewEl.innerHTML = previewHtml;
+    if (!cols.length) {
+      frontEl.innerHTML = `<span class="pd-preview-empty">${T.queueDrawerEmpty}</span>`;
+    } else {
+      frontEl.innerHTML = cols.map((col) => {
+        const spec = COLOR_SPECS[col.color];
+        const cars = col.items.map((it, row) => {
+          const seg = carSegment(it.car, 0);
+          const colorCn = COLOR_CN[col.color] ?? '';
+          if (row === 0) {
+            const target = canPreview ? bestSlotFor(this.run!, this.level!, it.index) : null;
+            const badge = target && !this.save.settings.expert
+              ? `<span class="pd-pick-badge${target.pickups === 0 ? ' is-zero' : ''}">${target.pickups === 0 ? T.previewBlocked : T.previewPickups(target.pickups)}</span>`
+              : '';
+            return `<button class="pd-card pd-card--col pd-card--front" data-front-index="${it.index}" aria-label="${colorCn}色车，剩余 ${seg.cap}，点击自动入位"${active ? ' disabled' : ''}>${badge}<canvas class="pd-card-canvas" data-front-canvas="${it.index}"></canvas></button>`;
+          }
+          return `<div class="pd-card pd-card--col pd-card--wait" aria-hidden="true"><canvas class="pd-card-canvas" data-front-canvas="${it.index}"></canvas></div>`;
+        }).join('');
+        return `<section class="pd-col" data-color="${col.color}" style="--col-main:${spec.main};--col-light:${spec.light};--col-dark:${spec.dark}" aria-label="${COLOR_CN[col.color] ?? ''}色车 ${col.items.length} 辆">
+          <header class="pd-col-head"><i class="pd-col-dot" aria-hidden="true"></i><span class="pd-col-name">${COLOR_CN[col.color] ?? ''}色</span><em class="pd-col-count">×${col.items.length}</em></header>
+          <div class="pd-col-cars">${cars}</div>
+        </section>`;
+      }).join('');
+    }
     frontEl.querySelectorAll<HTMLCanvasElement>('canvas[data-front-canvas]').forEach((cv) => {
       const i = Number(cv.dataset.frontCanvas);
       const car = queue[i];
-      if (!car) return;
-      const r = cv.getBoundingClientRect();
-      paintCarCanvas(cv, r.width || 70, r.height || 70, this.carSpecFromDef(car), this.fxDpr);
-    });
-    previewEl.querySelectorAll<HTMLCanvasElement>('canvas[data-preview-canvas]').forEach((cv) => {
-      const i = Number(cv.dataset.previewCanvas);
-      const car = previewCars[i];
       if (!car) return;
       const r = cv.getBoundingClientRect();
       paintCarCanvas(cv, r.width || 70, r.height || 70, this.carSpecFromDef(car), this.fxDpr);
@@ -1117,201 +1071,26 @@ export class Game {
   }
 
   // --------------------------------------------------------------------------
-  // 选中 / 可达高亮
+  // 点车自动入位（每列车色首辆点击后自动选最合适的空车位）
   // --------------------------------------------------------------------------
-
-  private computeSelectHighlights(): Set<string> | null {
-    if (this.selectedFront === null || !this.run || !this.level || !this.canInteract()) return null;
-    const car = this.selectedCar();
-    if (!car) return null;
-    const seg = carSegment(car, 0);
-    const out = new Set<string>();
-    for (const slot of emptySlots(this.run, this.level)) {
-      const clone = this.run.board.map((row) => row.slice());
-      const cols = effectiveGateCols(this.level, slot);
-      for (let i = 0; i < seg.cap; i += 1) {
-        const pc = pickCell(clone, cols, seg.color);
-        if (!pc) break;
-        out.add(`${pc.x},${pc.y}`);
-        clone[pc.y][pc.x] = null;
-      }
-    }
-    return out;
-  }
 
   private onCardTap(frontIndex: number): void {
-    if (!this.canInteract()) return;
-    if (this.selectedFront === frontIndex) {
-      this.selectedFront = null;
-      this.sfx.play('ui_back');
-    } else {
-      this.selectedFront = frontIndex;
-      this.sfx.play('car_select');
-    }
-    this.renderSlots();
-    this.renderQueue();
-    this.playDirty = true;
-  }
-
-  private clearSelection(): void {
-    if (this.selectedFront === null) return;
-    this.selectedFront = null;
-    this.renderSlots();
-    this.renderQueue();
-    this.playDirty = true;
-  }
-
-  // --------------------------------------------------------------------------
-  // 指针拖拽
-  // --------------------------------------------------------------------------
-
-  private findCardFromEvent(e: Event): HTMLElement | null {
-    const target = e.target as HTMLElement | null;
-    return target?.closest<HTMLElement>('.pd-card[data-front-index]') ?? null;
-  }
-
-  private onUiPointerDown = (e: PointerEvent): void => {
-    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
-    const card = this.findCardFromEvent(e);
-    if (!card) return;
-    if (!this.canInteract()) return;
-    const idx = Number(card.dataset.frontIndex);
-    if (!Number.isInteger(idx)) return;
-    const r = card.getBoundingClientRect();
-    e.preventDefault();
-    this.drag = {
-      pointerId: e.pointerId,
-      frontIndex: idx,
-      startX: e.clientX,
-      startY: e.clientY,
-      rect: { x: r.left, y: r.top, w: r.width, h: r.height },
-      dragging: false,
-      ghost: null,
-      x: e.clientX,
-      y: e.clientY,
-      slotIndex: null,
-    };
-  };
-
-  private beginDrag(drag: DragState): void {
-    drag.dragging = true;
-    this.selectedFront = null;
-    const ghost = document.createElement('canvas');
-    const r = drag.rect;
-    const w = Math.round(r.w * 1.06);
-    const h = Math.round(r.h * 1.06);
-    ghost.className = 'pd-drag-ghost';
-    ghost.style.width = `${w}px`;
-    ghost.style.height = `${h}px`;
-    const run = this.run;
-    if (run) {
-      const car = run.queue[drag.frontIndex];
-      if (car) paintCarCanvas(ghost, w, h, this.carSpecFromDef(car), this.fxDpr);
-    }
-    this.dragLayer.append(ghost);
-    drag.ghost = ghost;
-    this.renderSlots();
-    this.renderQueue();
-    this.sfx.play('car_select');
-  }
-
-  private updateDragPosition(drag: DragState): void {
-    if (!drag.ghost) return;
-    const r = drag.rect;
-    const dx = clamp(drag.x - r.x - r.w / 2, -r.w, r.w);
-    const dy = clamp(drag.y - r.y - r.h / 2, -r.h, r.h);
-    drag.ghost.style.left = `${r.x + dx}px`;
-    drag.ghost.style.top = `${r.y + dy}px`;
-  }
-
-  private findDropSlot(x: number, y: number): number | null {
-    if (!this.layout || !this.level || !this.run) return null;
-    let best: { idx: number; dist: number } | null = null;
-    this.level.slots.forEach((slot, i) => {
-      const r = this.layout!.slots[i];
-      if (!r) return;
-      if (!slotUnlocked(slot, this.run!.bonusUnlocked)) return;
-      if (this.run!.active.some((c) => c.slotId === slot.id)) return;
-      const ex = expandRect(r, 12);
-      if (!pointInRect(x, y, ex)) return;
-      const c = rectCenter(r);
-      const dist = Math.hypot(x - c.x, y - c.y);
-      if (!best || dist < best.dist) best = { idx: i, dist };
-    });
-    return best ? (best as { idx: number; dist: number }).idx : null;
-  }
-
-  private onPointerMove = (e: PointerEvent): void => {
-    const drag = this.drag;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    drag.x = e.clientX;
-    drag.y = e.clientY;
-    if (!drag.dragging) {
-      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) {
-        this.beginDrag(drag);
-      } else {
-        return;
-      }
-    }
-    this.updateDragPosition(drag);
-    const slotIdx = this.findDropSlot(e.clientX, e.clientY);
-    if (slotIdx !== drag.slotIndex) {
-      drag.slotIndex = slotIdx;
-      this.renderSlots();
-      this.playDirty = true;
-    }
-  };
-
-  private onPointerUp = (e: PointerEvent): void => {
-    const drag = this.drag;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    this.drag = null;
-    if (!drag.dragging) {
-      this.onCardTap(drag.frontIndex);
+    if (!this.canInteract() || !this.level || !this.run) return;
+    if (!isColumnFront(this.run.queue, frontIndex)) {
+      this.sfx.play('car_invalid');
       return;
     }
-    const ghost = drag.ghost;
-    const slotIdx = drag.slotIndex;
-    if (slotIdx !== null && ghost) {
-      // 放置
-      const slot = this.level?.slots[slotIdx];
-      if (slot && this.canInteract()) {
-        this.removeGhost(ghost);
-        this.applyPlace(drag.frontIndex, slotIdx, drag.rect);
-        return;
-      }
+    const target = bestSlotFor(this.run, this.level, frontIndex);
+    if (!target) {
+      this.sfx.play('car_invalid');
+      return;
     }
-    // 无效落点：回弹 + 轻反馈
-    if (ghost) {
-      ghost.classList.add('is-bouncing');
-      ghost.style.left = `${drag.rect.x + (drag.rect.w - ghost.offsetWidth) / 2}px`;
-      ghost.style.top = `${drag.rect.y + (drag.rect.h - ghost.offsetHeight) / 2}px`;
-      const ghostRef = ghost;
-      this.setTimer(() => ghostRef.remove(), 180);
-    }
-    if (slotIdx !== null || this.hoveringAnySlot(drag.x, drag.y)) this.sfx.play('car_invalid');
-    this.renderSlots();
-    this.renderQueue();
-    this.playDirty = true;
-  };
-
-  private onPointerCancel = (e: PointerEvent): void => {
-    const drag = this.drag;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    this.drag = null;
-    if (drag.ghost) drag.ghost.remove();
-    this.renderSlots();
-    this.renderQueue();
-    this.playDirty = true;
-  };
-
-  private hoveringAnySlot(x: number, y: number): boolean {
-    if (!this.layout) return false;
-    return this.layout.slots.some((r) => pointInRect(x, y, expandRect(r, 12)));
-  }
-
-  private removeGhost(ghost: HTMLCanvasElement): void {
-    ghost.remove();
+    const slotIndex = this.level.slots.findIndex((s) => s.id === target.slotId);
+    if (slotIndex < 0) return;
+    const cardEl = this.screenHost.querySelector<HTMLElement>(`.pd-card[data-front-index="${frontIndex}"]`);
+    const r = cardEl?.getBoundingClientRect();
+    const sourceRect: Rect | null = r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
+    this.applyPlace(frontIndex, slotIndex, sourceRect);
   }
 
   // --------------------------------------------------------------------------
@@ -1338,7 +1117,6 @@ export class Game {
     next.refreshUsed = pre.refreshUsed;
     this.undoSnapshot = snap;
     this.run = next;
-    this.selectedFront = null;
     this.playEl()?.classList.add('is-busy');
     this.startResolveAnim(pre, res.events, slot.id, sourceRect, frontIndex);
     this.updatePlayDom();
@@ -1586,7 +1364,6 @@ export class Game {
     const play = this.playEl();
     play?.classList.remove('is-busy');
     this.screenHost.querySelector('.pd-queue-panel')?.classList.remove('is-shuffling');
-    this.selectedFront = null;
     if (this.screen !== 'play' || !this.run) return;
     this.measureLayout();
     this.updatePlayDom();
@@ -1685,7 +1462,6 @@ export class Game {
   private doRestartSoft(): void {
     if (!this.level) return;
     this.undoSnapshot = null;
-    this.selectedFront = null;
     this.elapsed = 0;
     this.ended = false;
     const run = this.createInitialRun(this.level);
@@ -1720,7 +1496,6 @@ export class Game {
     this.save.activeSession = { ...this.session! };
     this.persist();
     this.undoSnapshot = null;
-    this.selectedFront = null;
     this.elapsed = 0;
     this.ended = false;
     const run = this.createInitialRun(this.level);
@@ -1758,7 +1533,6 @@ export class Game {
     this.modal = null;
     this.paused = false;
     this.anim = null;
-    this.selectedFront = null;
     this.ended = false;
     this.renderModal();
     this.measureLayout();
@@ -1778,7 +1552,6 @@ export class Game {
     this.run = null;
     this.anim = null;
     this.undoSnapshot = null;
-    this.selectedFront = null;
     this.modal = null;
     this.paused = false;
     this.ended = false;
@@ -1802,7 +1575,6 @@ export class Game {
       this.showToast(T.clearPickerEmpty);
       return;
     }
-    this.selectedFront = null;
     this.modal = { kind: 'clear', color: null };
     this.modalPreviewHighlight = null;
     this.measureLayout();
@@ -1854,7 +1626,6 @@ export class Game {
     this.run = next;
     this.modal = null;
     this.modalPreviewHighlight = null;
-    this.selectedFront = null;
     this.playEl()?.classList.add('is-busy');
     this.renderModal();
     this.startClearAnim(pre, out.events, color);
@@ -1893,7 +1664,6 @@ export class Game {
     next.clearUsed = pre.clearUsed;
     this.undoSnapshot = snap;
     this.run = next;
-    this.selectedFront = null;
     this.modal = null;
     this.renderModal();
     this.playEl()?.classList.add('is-busy');
@@ -2291,12 +2061,12 @@ export class Game {
   private queueModalHtml(): string {
     if (!this.run || !this.level) return '';
     const q = this.run.queue;
-    const front = Math.min(frontSize(this.level), q.length);
+    const selectable = new Set(selectableIndices(q));
     const row = (car: CarDef, i: number): string => {
       const seg = carSegment(car, 0);
-      const tag = i < front ? `<em>${T.queueDrawerFront}</em>` : `<em>#${i + 1}</em>`;
+      const tag = selectable.has(i) ? `<em>${T.queueDrawerFront}</em>` : `<em>${T.queueDrawerRest}</em>`;
       const colorName = car.kind === 'double' && car.segments ? `${COLOR_CN[car.segments[0].color]}→${COLOR_CN[car.segments[1].color]}` : `${COLOR_CN[seg.color] ?? ''}色`;
-      return `<div class="pd-queue-row${i < front ? ' is-front' : ''}">
+      return `<div class="pd-queue-row${selectable.has(i) ? ' is-front' : ''}">
         <span class="pd-queue-idx">${i + 1}</span>
         <canvas class="pd-queue-row-canvas" data-queue-row="${i}"></canvas>
         <span class="pd-queue-desc">${tag} ${colorName}车 · ${car.kind === 'double' ? `${car.segments?.[0].cap}+${car.segments?.[1].cap} 座` : `${car.cap} 座`}${car.kind === 'big' ? ' · 大巴' : ''}</span>
@@ -2367,10 +2137,12 @@ export class Game {
   private onUiClick = (e: MouseEvent): void => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    // 键盘触发的卡片点击（Enter/Space）
+    // 点按/键盘激活颜色列首车：自动进空车位
     const card = target.closest<HTMLElement>('.pd-card[data-front-index]');
-    if (card && e.detail === 0) {
-      this.onCardTap(Number(card.dataset.frontIndex));
+    if (card) {
+      if (card instanceof HTMLButtonElement && card.disabled) return;
+      const idx = Number(card.dataset.frontIndex);
+      if (Number.isInteger(idx)) this.onCardTap(idx);
       return;
     }
     const actionEl = target.closest<HTMLElement>('[data-action]');
@@ -2436,11 +2208,6 @@ export class Game {
         this.sfx.play('speed_toggle');
         this.renderHudBits();
         break;
-      case 'slot': {
-        const idx = Number(ds.slotIndex);
-        this.onSlotActivate(idx);
-        break;
-      }
       case 'tut-ok':
         this.tutorialDismissed = true;
         this.tutorialVisible = false;
@@ -2464,7 +2231,6 @@ export class Game {
         this.run = null;
         this.anim = null;
         this.undoSnapshot = null;
-        this.selectedFront = null;
         this.modal = null;
         this.paused = false;
         this.ended = false;
@@ -2608,37 +2374,10 @@ export class Game {
         this.renderModal();
         break;
       }
-      case 'board-blank':
-        if (this.canInteract() && this.selectedFront !== null) this.clearSelection();
-        break;
       default:
         break;
     }
   };
-
-  private onSlotActivate(index: number): void {
-    if (!this.level || !this.run) return;
-    const slot = this.level.slots[index];
-    if (!slot) return;
-    if (!slotUnlocked(slot, this.run.bonusUnlocked)) {
-      const stars = chapterStats(this.save, this.level.chapter).stars;
-      this.showToast(T.slotLocked(stars));
-      this.sfx.play('ui_back');
-      return;
-    }
-    if (!this.canInteract()) return;
-    if (this.selectedFront === null) return;
-    const occupied = this.run.active.some((c) => c.slotId === slot.id);
-    if (occupied) {
-      this.sfx.play('car_invalid');
-      return;
-    }
-    const cardEl = this.screenHost.querySelector<HTMLElement>(`.pd-card[data-front-index="${this.selectedFront}"]`);
-    const r = cardEl?.getBoundingClientRect();
-    const sourceRect: Rect | null = r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
-    const frontIndex = this.selectedFront;
-    this.applyPlace(frontIndex, index, sourceRect);
-  }
 
   private openPause(): void {
     if (this.screen !== 'play') return;
@@ -2728,9 +2467,10 @@ export class Game {
       }
       return;
     }
-    if (this.screen === 'play' && this.canInteract() && key >= '1' && key <= '4') {
-      const idx = Number(key) - 1;
-      if (this.run && idx < Math.min(frontSize(this.level as LevelDef), this.run.queue.length)) {
+    if (this.screen === 'play' && this.canInteract() && key >= '1' && key <= '8') {
+      const col = Number(key) - 1;
+      const idx = this.run ? selectableIndices(this.run.queue)[col] : undefined;
+      if (idx !== undefined) {
         e.preventDefault();
         this.onCardTap(idx);
       }
@@ -2758,8 +2498,8 @@ export class Game {
       const running = this.anim && !this.paused && !(this.modal?.kind === 'pause');
       if (running) this.stepAnim(dt);
       this.particles.update(this.paused ? 0 : dt);
-      // 选中车辆/拖拽时的重绘
-      const activeDraw = Boolean(this.anim) || this.particles.activeCount() > 0 || Boolean(this.drag?.dragging) || this.playDirty;
+      // 动画/粒子/布局变化时重绘
+      const activeDraw = Boolean(this.anim) || this.particles.activeCount() > 0 || this.playDirty;
       if (activeDraw) {
         this.drawPlayfield();
         this.playDirty = false;
@@ -2780,12 +2520,11 @@ export class Game {
     const { board: boardRect, cell } = this.layout;
     const anim = this.anim;
     const board = anim ? anim.board : this.run.board;
-    let highlighted: Set<string> | null = null;
-    if (this.modal?.kind === 'clear') highlighted = this.modalPreviewHighlight;
-    else if (!anim) highlighted = this.computeSelectHighlights();
+    const highlighted = this.modal?.kind === 'clear' ? this.modalPreviewHighlight : null;
     const theme = this.currentTheme();
-    const plate = theme === 'candy' ? 'rgba(27,27,36,0.07)' : theme === 'neon' ? 'rgba(245,239,255,0.06)' : null;
-    const glow = theme === 'neon' ? 'rgba(245,239,255,0.4)' : null;
+    const plate =
+      theme === 'candy' ? 'rgba(255,253,247,0.36)' : theme === 'neon' ? 'rgba(12,10,36,0.42)' : 'rgba(255,253,247,0.24)';
+    const glow = theme === 'neon' ? 'rgba(56,242,228,0.45)' : null;
     drawBoard(ctx, {
       board,
       rect: boardRect,
@@ -2796,16 +2535,6 @@ export class Game {
       plate,
       glow,
     });
-    // 选中车辆的入口标记 + 计划清除的保留（仅 idle 且未在动画/弹窗时）
-    const selCar = !anim && this.selectedFront !== null && this.canInteract() ? this.selectedCar() : null;
-    if (selCar && this.run) {
-      const seg = carSegment(selCar, 0);
-      const spec = COLOR_SPECS[seg.color];
-      for (const slot of emptySlots(this.run, this.level)) {
-        drawEntryDots(ctx, boardRect, cell, effectiveGateCols(this.level, slot), seg.color, spec.main, 1);
-      }
-    }
-
     if (anim) {
       // 行走小人
       const t = anim.t;

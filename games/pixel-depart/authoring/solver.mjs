@@ -32,10 +32,9 @@ export function solveLevel(level, opts = {}) {
     : { ...level, slots: level.slots.filter((s) => s.kind === 'normal') };
 
   function legalMoves(run) {
-    const front = Math.min(R.frontSize(solveLevelDef), run.queue.length);
     const slots = R.emptySlots(run, solveLevelDef);
     const moves = [];
-    for (let i = 0; i < front; i += 1) {
+    for (const i of R.selectableIndices(run.queue)) {
       const car = run.queue[i];
       for (const slot of slots) {
         const res = R.placeCar(run, solveLevelDef, i, slot.id);

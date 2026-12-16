@@ -3,6 +3,7 @@ import type { ThemeId } from '../ui/strings';
 
 export interface ThemeConfig {
   top: string;
+  mid: string;
   bottom: string;
   particle: string;
   count: number;
@@ -15,9 +16,12 @@ export interface ThemeConfig {
 export const THEME_IDS: ThemeId[] = ['twilight', 'candy', 'neon'];
 
 export const THEMES: Record<ThemeId, ThemeConfig> = {
-  twilight: { top: '#A3A0B3', bottom: '#8F8CA3', particle: '#FFFFFF', count: 6, size: 7, opacity: 0.16, speed: 9, sway: 12 },
-  candy: { top: '#F7C9DE', bottom: '#E6AEC9', particle: '#FF5C8A', count: 8, size: 8, opacity: 0.2, speed: 10, sway: 18 },
-  neon: { top: '#615E8C', bottom: '#4C4975', particle: '#38F2E4', count: 8, size: 16, opacity: 0.17, speed: 7, sway: 14 },
+  // 暮光车站：紫罗兰夜空 → 暮色粉橙，暖金粒子
+  twilight: { top: '#5B54E8', mid: '#A45CF5', bottom: '#FF8FA3', particle: '#FFE27A', count: 10, size: 9, opacity: 0.3, speed: 9, sway: 14 },
+  // 糖果车站：奶油黄 → 草莓粉，莓果粒子
+  candy: { top: '#FFF1B8', mid: '#FFC4E1', bottom: '#FF9DD0', particle: '#FF4F96', count: 10, size: 10, opacity: 0.34, speed: 10, sway: 18 },
+  // 霓虹夜市：深蓝 → 紫红，青色霓虹粒子
+  neon: { top: '#161B52', mid: '#2C1F7A', bottom: '#4A1C6B', particle: '#38F2E4', count: 12, size: 16, opacity: 0.34, speed: 7, sway: 14 },
 };
 
 function makeGradientTexture(theme: ThemeConfig): THREE.CanvasTexture {
@@ -28,6 +32,7 @@ function makeGradientTexture(theme: ThemeConfig): THREE.CanvasTexture {
   if (ctx) {
     const g = ctx.createLinearGradient(0, 0, 0, 256);
     g.addColorStop(0, theme.top);
+    g.addColorStop(0.52, theme.mid);
     g.addColorStop(1, theme.bottom);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 4, 256);

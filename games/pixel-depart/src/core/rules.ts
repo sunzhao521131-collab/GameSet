@@ -24,8 +24,35 @@ const DIRS4: readonly [number, number][] = [
   [0, -1],
 ];
 
+/** 每列车色可选的数量上限（旧“前排 4 辆”参数，仅保留数据兼容与关卡校验；实际可选由 selectableIndices 决定） */
 export function frontSize(level: LevelDef): number {
   return level.options?.frontSize ?? 4;
+}
+
+/**
+ * 同色车排成一列：每列车色列最前面（队列序最靠前）的那辆可选。
+ * 返回可选车辆的队列下标，按颜色首次出现的顺序（对应界面里的颜色列顺序 1..N）。
+ */
+export function selectableIndices(queue: readonly CarDef[]): number[] {
+  const seen = new Set<ColorId>();
+  const out: number[] = [];
+  for (let i = 0; i < queue.length; i += 1) {
+    const color = carColor(queue[i]);
+    if (seen.has(color)) continue;
+    seen.add(color);
+    out.push(i);
+  }
+  return out;
+}
+
+/** 该下标是否为所在颜色列的第一辆（可选） */
+export function isColumnFront(queue: readonly CarDef[], index: number): boolean {
+  if (index < 0 || index >= queue.length) return false;
+  const color = carColor(queue[index]);
+  for (let i = 0; i < index; i += 1) {
+    if (carColor(queue[i]) === color) return false;
+  }
+  return true;
 }
 
 export function slotUnlocked(slot: SlotDef, bonusUnlocked: boolean): boolean {
@@ -275,16 +302,51 @@ export function emptySlots(run: RunState, level: LevelDef): SlotDef[] {
   );
 }
 
-/** 选中第 frontIndex 辆前排车时，放入某空位的“预计可上 N 人” */
+/** 选中某列首车时，放入指定空位能接走几人（仅颜色列首车有效） */
 export function previewPickups(run: RunState, level: LevelDef, frontIndex: number, slotId: string): number {
-  const front = frontSize(level);
-  if (frontIndex < 0 || frontIndex >= Math.min(front, run.queue.length)) return 0;
+  if (!isColumnFront(run.queue, frontIndex)) return 0;
   const slot = level.slots.find((s) => s.id === slotId);
   if (!slot || !slotUnlocked(slot, run.bonusUnlocked)) return 0;
   if (run.active.some((car) => car.slotId === slot.id)) return 0;
   const car = run.queue[frontIndex];
   const seg = carSegment(car, 0);
   return countPickups(run.board, effectiveGateCols(level, slot), seg.color, seg.cap);
+}
+
+export interface AutoTarget {
+  slotId: string;
+  pickups: number;
+  full: boolean;
+}
+
+/**
+ * 点击车辆后自动选位：在所有空车位里挑“接走人数最多”的；
+ * 平手时优先能让这辆车坐满离场的，再优先不立刻判负的，最后取车位序号靠前的。
+ */
+export function bestSlotFor(run: RunState, level: LevelDef, frontIndex: number): AutoTarget | null {
+  if (run.phase !== 'idle' || !isColumnFront(run.queue, frontIndex)) return null;
+  const car = run.queue[frontIndex];
+  const before = countPersons(run.board);
+  let best: (AutoTarget & { fail: boolean }) | null = null;
+  for (const slot of emptySlots(run, level)) {
+    const res = placeCar(run, level, frontIndex, slot.id);
+    if (!res.ok) continue;
+    const pickups = before - countPersons(res.run.board);
+    const full = !res.run.active.some((a) => a.carId === car.id);
+    const fail = res.run.phase === 'fail';
+    const better = !best
+      || pickups > best.pickups
+      || (pickups === best.pickups && full && !best.full)
+      || (pickups === best.pickups && full === best.full && best.fail && !fail);
+    if (better) best = { slotId: slot.id, pickups, full, fail };
+  }
+  return best ? { slotId: best.slotId, pickups: best.pickups, full: best.full } : null;
+}
+
+/** 某列首车自动入位后能接走的预估人数（无空位或不可选时为 null，供“可上 N 人”提示） */
+export function bestPickups(run: RunState, level: LevelDef, frontIndex: number): number | null {
+  const target = bestSlotFor(run, level, frontIndex);
+  return target ? target.pickups : null;
 }
 
 function stabilize(run: RunState, level: LevelDef, events: GameEvent[]): void {
@@ -366,8 +428,7 @@ export type PlaceResult =
 
 export function placeCar(run: RunState, level: LevelDef, frontIndex: number, slotId: string): PlaceResult {
   if (run.phase !== 'idle') return { ok: false, reason: 'phase' };
-  const front = Math.min(frontSize(level), run.queue.length);
-  if (frontIndex < 0 || frontIndex >= front) return { ok: false, reason: 'front' };
+  if (!isColumnFront(run.queue, frontIndex)) return { ok: false, reason: 'front' };
   const slot = level.slots.find((s) => s.id === slotId);
   if (!slot || !slotUnlocked(slot, run.bonusUnlocked)) return { ok: false, reason: 'slot' };
   if (run.active.some((car) => car.slotId === slot.id)) return { ok: false, reason: 'slot' };

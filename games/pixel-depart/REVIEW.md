@@ -138,3 +138,40 @@
 - **关卡数据特性**：60 关由“容量精确匹配 + 贪心构造解”生成，`verify-levels --fast` 的安全首步比例（SR）除第 52 关 0.81、第 54 关 0.88 外均为 1.00；第 7 关「第一个陷阱」在当前数据下用多种顺序（含最差启发式与随机 250 局）试玩均未堵死，“任意顺序可过”使该关的教学失败体验偏弱。V-08 的机械校验（存在安全首步）仍通过；本次**未改关卡数值**（避免影响已通过的 60 关 V-05/V-07 校验），建议后续内容迭代时手调第 7 关车位/车队，做出真实可复现的失败线。
 - `.pd-coin-pill` 是纯展示胶囊（约 71×34，无 `data-action`），不承担点按；≥44px 要求适用于可交互控件，自动审计已排除它。
 - 手机竖屏教程条位于顶栏下方、横屏教程条位于右栏右上，均为设计内浮层；横屏的地图/图鉴列表需纵向滚动（滚动容器内元素超出视口，不是裁切）。
+
+---
+
+## v2.2 改版复核（2026-12-16：鲜艳配色 + 颜色分列点击自动入位）
+
+> 本节记录上线后的玩家反馈改版；上方 G1–G5 章节保留为初版验收记录。
+
+### 改动范围
+
+1. **配色从灰紫单色改为高饱和主题**
+   - `src/render/stage.ts` `ThemeConfig` 增加 `mid`，三套主题改为三段渐变：twilight `#5B54E8 → #A45CF5 → #FF8FA3`（暖金粒子）、candy `#FFF1B8 → #FFC4E1 → #FF9DD0`（亮粉粒子 + 深莓文字）、neon `#161B52 → #2C1F7A → #4A1C6B`（青色粒子 + 青色描边）。
+   - `style.css` 新增主题色变量（`--chip-* / --slot-* / --queue-* / --on-bg*`），胶囊、队列面板、底栏按钮圆底、空车位虚线“P”标、锁定文案均跟随主题；弹窗保持奶油底。
+   - 标题页插画由黑白饭团 `rice_ball` 改为彩色火箭 `rocket`。
+2. **车队改为按颜色分列，点列首自动入位**
+   - 规则内核 `src/core/rules.ts` 新增 `selectableIndices` / `isColumnFront` / `bestSlotFor` / `bestPickups`；`placeCar` / `previewPickups` 合法性改为“列首车”。`options.frontSize` 仅保留兼容，不再参与规则。
+   - `bestSlotFor` 选位优先级：立即能上车人数最多 > 能满员离场 > 不立即判负 > 车位序号靠前。
+   - `Game.ts` 删除全部拖拽输入、选中态、幽灵卡、预览条与车位点击；`renderQueue()` 渲染颜色列（色点 + 颜色名 + ×N + 列首按钮 + 候车卡）；列首带“可上 N 人”预测气泡（高手模式隐藏）；点击列首车调用 `onCardTap` 自动选位入位；键盘 `1`–`8` 对应列序；列内可纵向滚动，空位为纯展示虚线“P”标。
+   - `authoring/solver.mjs` / `verify-levels.mjs` 适配颜色列首；`test-rules.mjs` 539 项通过（V-04 改为颜色列数 ≥ 2）。
+
+### 本轮验证
+
+| 检查 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过（strict，无未用变量） |
+| `node games/pixel-depart/authoring/test-rules.mjs` | 通过 539 项，失败 0 项 |
+| `node games/pixel-depart/authoring/verify-levels.mjs --fast` | 60/60 可解，V-01..V-12 全部通过 |
+| 本地 dev 无头 Chrome 实玩（新脚本 `.zcode/tmp/pd-check-new.mjs` / `pd-themes.mjs` / `pd-features2.mjs`） | 桌面 1280×720、竖屏 390×844、横屏 844×390：点候车卡不产生动作；点列首自动入位（步数 +1、队列 −1、棋盘同色人数按预测减少）；键盘 `1` 入位；高手模式隐藏气泡；第 1 关真实点击 6 步通关 3★；第 21/41 关（candy/neon、4/5 色）真实点击入位；刷新后列重组且列数/总数一致；消除调色盘选色确认后同色人数减少；列内触摸纵滑有效；全部审计 0 横向溢出、0 裁切、无 <44 可点控件（金币胶囊除外，其伪元素扩大热区至 48px） |
+| 截图核对（`.zcode/tmp/pd-shots2/`，本地不提交） | `d-01-title`、`d-03-l1`、`p-03-l1`、`l-03-l1`、`d-ch2-l21`、`p-ch2-l21`、`d-ch3-l41`、`p-ch3-l41`、`d-10-win`、`p-feat-*`；配色鲜艳、文字对比清晰、无重叠溢出 |
+| `thumbnail.png` | 重新生成 960×540（第 22 关 candy 主题、真实点按 3 步后的界面） |
+| `SITE_REPO=GameSet npm run build` / `npm run smoke -- pixel-depart --build` / `check:game --gate G5 --local` / `check:dist` / `check:repo` / `check:docs` | 全部通过：入口 chunk 277.80 KB（gzip 67.23 KB）；smoke 桌面/竖屏/横屏三视口通过（problems 空）；G5 0 失败 0 警告；dist/repo/docs 通过 |
+| 线上复验 | 部署后用无痕窗口打开 `https://sunzhao521131-collab.github.io/GameSet/games/pixel-depart/` 复核标题/第 1 关/点击列首自动入位/三视口（记录见 `docs/ROADMAP.md`） |
+
+### 未验证 / 限制
+
+- **未跑真机**：iOS Safari / Android 实机触控、安全区、音频策略与低端机帧率仍待真机验证（本轮仅无头 Chrome 视口与触摸事件模拟）。
+- **失败/回退真实路径未重新全程复测**：本轮改动只涉及队列渲染与入位输入，失败弹窗逻辑未改；`doUndo` 仍走 `updatePlayDom()` 重渲染队列与车位。规则内核的失败/撤销由 `test-rules.mjs` 覆盖。
+- 第 1 关新求解器参考解 6 步全为同色列首（`frontIndex=0`）；`pd-solutions.json` 已按新规则重生成（本地探针数据，不入库）。
