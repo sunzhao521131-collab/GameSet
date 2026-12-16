@@ -95,7 +95,7 @@ export function solveLevel(level, opts = {}) {
         continue;
       }
       if (move.res.run.phase === 'fail') continue;
-      const probe = solveFrom(move.res.run, Math.min(nodeLimit, 30000));
+      const probe = solveFrom(move.res.run, Math.min(nodeLimit, 8000));
       if (probe.solvable) safeFirstSteps.push(move.carId);
     }
   }

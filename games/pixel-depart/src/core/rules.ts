@@ -335,7 +335,10 @@ export function previewPickups(run: RunState, level: LevelDef, frontIndex: numbe
 
 export interface AutoTarget {
   slotId: string;
+  /** 本次入位后棋盘总共少掉的小人数（含顺带喂给在停车辆的），用于空位排序 */
   pickups: number;
+  /** 这辆车自己的当前段实际上车人数（不超过该段剩余座位），用于“可上 N 人”气泡 */
+  ownPickups: number;
   full: boolean;
 }
 
@@ -361,7 +364,9 @@ export function bestSlotFor(
     if (blockedSlotIds?.has(slot.id)) continue;
     const res = placeCar(run, level, frontIndex, slot.id);
     if (!res.ok) continue;
+    // 总接走人数含被顺带喂饱的在停车辆，用于排序；气泡只报这辆车自己当前段能上的实际人数
     const pickups = before - countPersons(res.run.board);
+    const ownPickups = res.events.filter((ev) => ev.type === 'pick' && ev.carId === car.id && ev.segIndex === 0).length;
     const full = !res.run.active.some((a) => a.carId === car.id);
     const fail = res.run.phase === 'fail';
     const avoid = avoidSlotIds?.has(slot.id) ?? false;
@@ -370,9 +375,9 @@ export function bestSlotFor(
       || (pickups === best.pickups && full && !best.full)
       || (pickups === best.pickups && full === best.full && best.fail && !fail)
       || (pickups === best.pickups && full === best.full && best.fail === fail && best.avoid && !avoid);
-    if (better) best = { slotId: slot.id, pickups, full, fail, avoid };
+    if (better) best = { slotId: slot.id, pickups, ownPickups, full, fail, avoid };
   }
-  return best ? { slotId: best.slotId, pickups: best.pickups, full: best.full } : null;
+  return best ? { slotId: best.slotId, pickups: best.pickups, ownPickups: best.ownPickups, full: best.full } : null;
 }
 
 /** 某列首车自动入位后能接走的预估人数（无空位或不可选时为 null，供“可上 N 人”提示） */

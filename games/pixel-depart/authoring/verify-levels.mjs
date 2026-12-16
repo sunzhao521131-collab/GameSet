@@ -5,12 +5,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadCore } from './core-bundle.mjs';
 import { solveLevel } from './solver.mjs';
+import { PLAN, bubbleSim } from './gen-levels.mjs';
 
 const R = await loadCore('rules');
 const here = dirname(fileURLToPath(import.meta.url));
 const gameDir = join(here, '..');
 const fast = process.argv.includes('--fast');
 const quiet = process.argv.includes('--quiet');
+// PLAN 里的 trap 标记：0 友好关（看气泡贪心可直接通关）/ 1 陷阱关（看气泡贪心会堵死，但存在零道具解）
+const planById = new Map(PLAN.map((p) => [p[0], { target: p[4], trap: p[8] }]));
 
 const COLOR_IDS = ['red', 'orange', 'yellow', 'green', 'cyan', 'pink', 'white', 'ink'];
 const picsDir = join(gameDir, 'data', 'pictures');
@@ -50,7 +53,7 @@ function checkLevel(level) {
     fail(id, 'V-01', 'grid.w/h 非法');
     return false;
   }
-  if (g.w < 16 || g.w > 26 || g.h < 18 || g.h > 28) fail(id, 'V-01', `尺寸 ${g.w}×${g.h} 超出 16×18–26×28`);
+  if (g.w < 22 || g.w > 34 || g.h < 24 || g.h > 36) fail(id, 'V-01', `尺寸 ${g.w}×${g.h} 超出 22×24–34×36`);
   if (!Array.isArray(g.cells) || g.cells.length !== g.h) {
     fail(id, 'V-01', `cells 行数 ${g.cells?.length} ≠ ${g.h}`);
     return false;
@@ -87,11 +90,11 @@ function checkLevel(level) {
   }
   if (g.w !== pic?.w && pic) fail(id, 'V-01', '尺寸不一致');
 
-  // V-02 颜色数 2–5，每种 ≥4
+  // V-02 颜色数 2–8（含墨描边），每种 ≥4
   const counts = {};
   for (let y = 0; y < g.h; y += 1) for (const ch of g.cells[y]) if (ch !== '.' && ch !== '#') counts[ch] = (counts[ch] ?? 0) + 1;
   const colorNum = Object.keys(counts).length;
-  if (colorNum < 2 || colorNum > 5) fail(id, 'V-02', `颜色数 ${colorNum} 不在 2–5`);
+  if (colorNum < 2 || colorNum > 8) fail(id, 'V-02', `颜色数 ${colorNum} 不在 2–8`);
   for (const [ch, n] of Object.entries(counts)) if (n < 4) fail(id, 'V-02', `颜色 ${palette[ch]}(${ch}) 仅 ${n} 人（<4）`);
 
   // V-03 车位
@@ -150,7 +153,7 @@ function checkLevel(level) {
   if (carIds.size !== queue.length) fail(id, 'V-06', '车辆 id 重复');
 
   // V-04 车辆数
-  if (queue.length < 6 || queue.length > 20) fail(id, 'V-04', `车辆总数 ${queue.length}（正式关应 6–20）`);
+  if (queue.length < 10 || queue.length > 34) fail(id, 'V-04', `车辆总数 ${queue.length}（正式关应 10–34）`);
   const columns = R.selectableIndices(queue, R.frontSize(level)).length;
   if (columns < 4) fail(id, 'V-04', `可选列数 ${columns}（应 ≥4，对应前台车位数 ${R.frontSize(level)}）`);
   else if (R.frontSize(level) !== 4) warn(id, 'V-04', `frontSize=${R.frontSize(level)}（非默认 4 列）`);
@@ -192,9 +195,22 @@ function checkLevel(level) {
     if (!solve.aborted && solve.safeFirstSteps.length === 0) fail(id, 'V-09', '没有安全首步');
   }
 
+  // V-08（v2.7）看气泡贪心：友好关必须能直接通关；陷阱关必须在走过 ≥30% 车队后才堵死
+  const bubble = bubbleSim(level);
+  const plan = planById.get(id);
+  if (plan) {
+    if (plan.trap === 0 && !bubble.win) fail(id, 'V-08', `友好关但看气泡贪心会堵死（${bubble.steps} 步）`);
+    if (plan.trap === 1) {
+      const minTrapSteps = Math.max(5, Math.floor(plan.target * 0.3));
+      if (bubble.win) fail(id, 'V-08', '陷阱关但看气泡贪心可直接通关');
+      else if (bubble.steps < minTrapSteps) fail(id, 'V-08', `陷阱关看气泡贪心 ${bubble.steps} 步就堵死（应 ≥${minTrapSteps} 步）`);
+    }
+  }
+
   // V-08 教学约束
   if (id === 1) {
-    if (queue.length !== 6) fail(id, 'V-08', `第 1 关车辆数 ${queue.length}（应固定 6 辆）`);
+    if (!bubble.win) fail(id, 'V-08', '第 1 关看气泡贪心不能通关');
+    if (queue.length !== 12) fail(id, 'V-08', `第 1 关车辆数 ${queue.length}（应固定 12 辆）`);
     if (solve) {
       const legalFirst = solve.firstMoves;
       const unsafe = legalFirst.filter((m) => !solve.safeFirstSteps.includes(m.split('>')[0]));
@@ -332,6 +348,15 @@ if (!quiet) {
   }
 }
 console.log(`\n关卡 ${rows.length}/60，可解 ${rows.filter((r) => r.solvable).length}/60`);
+const trapStats = [1, 2, 3].map((ch) => {
+  const ids = levels.filter((l) => l.chapter === ch && planById.get(l.id)?.trap === 1).map((l) => l.id);
+  return { ch, count: ids.length, ids };
+});
+console.log(`陷阱关（看气泡贪心会堵死）：${trapStats.map((t) => `第 ${t.ch} 章 ${t.count} 关`).join(' / ')}，共 ${trapStats.reduce((a, t) => a + t.count, 0)} / 60`);
+for (const t of trapStats) {
+  const want = t.ch === 1 ? 6 : t.ch === 2 ? 12 : 15;
+  if (t.count !== want) errors.push(`全局 [V-08] 第 ${t.ch} 章陷阱关 ${t.count} 关（GDD 5.1 写 ${want} 关）`);
+}
 if (warns.length) {
   console.log(`\n警告 ${warns.length} 条：`);
   for (const w of warns) console.log('  ! ' + w);
