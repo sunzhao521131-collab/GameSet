@@ -1576,6 +1576,7 @@ export class Game {
       void frontIndex;
     }
     this.scheduleStabilize(anim, events.slice(1), enterDur, factor, true);
+    this.sortSteps(anim);
     this.anim = anim;
   }
 
@@ -1619,7 +1620,17 @@ export class Game {
     const rest = events.filter((e) => e.type !== 'clear');
     this.scheduleStabilize(anim, rest, cursor, factor, true);
     void color;
+    this.sortSteps(anim);
     this.anim = anim;
+  }
+
+  /**
+   * 步骤按时间升序稳定排序。stepAnim 用单指针按数组顺序消费步骤，
+   * 而乘客的「清格出发」与「到达扣座」是成对入队的：不排序时后一位乘客的清格步骤
+   * 会排在前一位乘客的到达步骤之后，被堵到对方走到车位才执行，出现「人已经在走、原方块还留在棋盘上」。
+   */
+  private sortSteps(anim: AnimState): void {
+    anim.steps.sort((a, b) => a.t - b.t);
   }
 
   private startRefreshAnim(pre: RunState, nextQueue: CarDef[]): void {
