@@ -502,7 +502,7 @@ export interface DrawFrame {
   hint?: HintView | null;
   targets?: TargetsView | null;
   particles?: ParticleView[];
-  /** released[i][k]：第 i 枚玉环在 adj[i][k] 这处锁扣的这一端是否已松开（本环缺口转到该方向，或相连玉环脱落带松） */
+  /** released[i][k]：第 i 枚玉环在 adj[i][k] 这处锁扣的这一端是否已松开（它是本环最后一处锁扣且缺口转到该方向，或相连玉环脱落时顺势松开） */
   released?: boolean[][];
   /** pinReleased[i]：第 i 枚玉环的玉簪是否已经松开 */
   pinReleased?: boolean[];
@@ -874,7 +874,7 @@ export class BoardRenderer {
    * 双锁扣：两只银箍跨夹在相邻两枚玉环的环身上，中间由花形锁芯连起来。
    * (x, y) 为两环中点，angle 为“从环 i 指向环 j”的方向，dist 为两环中心距。
    * looseI / looseJ 表示对应那一端是否已经松开：松开的一端银箍变淡（缺口已经让开、但锁扣仍留在盘上），
-   * 两端都松开锁扣也不会消失；只有相连的某枚玉环脱落时，调用方不再绘制整条锁扣。
+   * 转开缺口但玉环未脱落时锁扣不会消失；只有相连的某枚玉环脱落时，调用方不再绘制整条锁扣。
    */
   drawBuckle(x: number, y: number, angle: number, dist: number, alpha: number, looseI: boolean, looseJ: boolean): void {
     const { ctx } = this;
@@ -1090,7 +1090,7 @@ export class BoardRenderer {
       this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1);
     });
 
-    // 4. 双锁扣：缺口转到锁扣方向只松开这一端（银箍变淡，锁扣仍留在盘上；两端都松开也不消失），
+    // 4. 双锁扣：缺口转到“最后一处锁扣”方向只松开这一端（银箍变淡，锁扣仍留在盘上），
     //    只有相连的某枚玉环脱落（消除）时锁扣才跟着消失
     const released = frame.released || [];
     prepared.adj.forEach((list, i) => {
