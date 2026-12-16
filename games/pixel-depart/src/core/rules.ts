@@ -329,24 +329,32 @@ export interface AutoTarget {
 
 /**
  * 点击车辆后自动选位：在所有空车位里挑“接走人数最多”的；
- * 平手时优先能让这辆车坐满离场的，再优先不立刻判负的，最后取车位序号靠前的。
+ * 平手时优先能让这辆车坐满离场的，再优先不立刻判负的，再优先避开 avoidSlotIds
+ * （连续点击时动画里正占着的车位，避免几辆车看起来都塞进同一个车位），最后取车位序号靠前的。
  */
-export function bestSlotFor(run: RunState, level: LevelDef, frontIndex: number): AutoTarget | null {
+export function bestSlotFor(
+  run: RunState,
+  level: LevelDef,
+  frontIndex: number,
+  avoidSlotIds?: ReadonlySet<string>,
+): AutoTarget | null {
   if (run.phase !== 'idle' || !isColumnFront(run.queue, frontIndex, frontSize(level))) return null;
   const car = run.queue[frontIndex];
   const before = countPersons(run.board);
-  let best: (AutoTarget & { fail: boolean }) | null = null;
+  let best: (AutoTarget & { fail: boolean; avoid: boolean }) | null = null;
   for (const slot of emptySlots(run, level)) {
     const res = placeCar(run, level, frontIndex, slot.id);
     if (!res.ok) continue;
     const pickups = before - countPersons(res.run.board);
     const full = !res.run.active.some((a) => a.carId === car.id);
     const fail = res.run.phase === 'fail';
+    const avoid = avoidSlotIds?.has(slot.id) ?? false;
     const better = !best
       || pickups > best.pickups
       || (pickups === best.pickups && full && !best.full)
-      || (pickups === best.pickups && full === best.full && best.fail && !fail);
-    if (better) best = { slotId: slot.id, pickups, full, fail };
+      || (pickups === best.pickups && full === best.full && best.fail && !fail)
+      || (pickups === best.pickups && full === best.full && best.fail === fail && best.avoid && !avoid);
+    if (better) best = { slotId: slot.id, pickups, full, fail, avoid };
   }
   return best ? { slotId: best.slotId, pickups: best.pickups, full: best.full } : null;
 }

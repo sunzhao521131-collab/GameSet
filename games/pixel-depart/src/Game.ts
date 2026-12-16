@@ -86,6 +86,16 @@ interface AnimState {
   walkers: WalkerAnim[];
   flyers: FlyerAnim[];
   stickers: StickerAnim[];
+  /** resolve 动画里正在入位的那辆车开往的车位（动画早期它还没进 active，靠它占住视觉车位） */
+  enterSlotId: string | null;
+}
+
+/** 被连续点击打断时仍在车位画面里的车（用于快速驶出，避免凭空消失） */
+interface InterruptedCar {
+  spec: CarDrawSpec;
+  from: Rect;
+  carId: string;
+  slotId: string;
 }
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -696,6 +706,7 @@ export class Game {
     this.tutorialVisible = false;
     this.elapsed = 0;
     this.undoSnapshot = null;
+    this.recentSlots = [];
     this.modalPreviewHighlight = null;
     this.playDirty = true;
     this.particles.clear();
@@ -1076,18 +1087,27 @@ export class Game {
   private onCardTap(frontIndex: number): void {
     if (this.screen !== 'play' || !this.level || !this.run) return;
     if (this.paused || this.modal || this.ended) return;
+    let avoid: ReadonlySet<string> | undefined;
+    let interrupted: InterruptedCar[] = [];
     if (this.anim) {
-      // 入位动画期间允许连续点击：立即收尾当前动画（状态早已结算），再让下一辆出发
+      // 入位动画期间允许连续点击：立即收尾当前动画（状态早已结算），再让下一辆出发。
+      // 连续点击时避开动画里正占着的、以及本轮连点刚用过的车位，让每辆车轮流进不同空车位，
+      // 不会几辆车看起来都塞进同一个车位。
       if (this.anim.kind !== 'resolve') return;
+      avoid = new Set<string>([...this.visualBusySlots(), ...this.recentSlots]);
+      interrupted = this.collectBoardingCars(this.anim);
       this.completeAnimNow();
       if (this.screen !== 'play' || this.paused || this.modal || this.ended || !this.level || !this.run) return;
+    } else {
+      // 上一辆自然播完，重新开始一轮连点
+      this.recentSlots = [];
     }
     if (this.run.phase !== 'idle') return;
     if (!isColumnFront(this.run.queue, frontIndex, frontSize(this.level))) {
       this.sfx.play('car_invalid');
       return;
     }
-    const target = bestSlotFor(this.run, this.level, frontIndex);
+    const target = bestSlotFor(this.run, this.level, frontIndex, avoid);
     if (!target) {
       this.sfx.play('car_invalid');
       return;
@@ -1097,14 +1117,45 @@ export class Game {
     const cardEl = this.screenHost.querySelector<HTMLElement>(`.pd-card[data-front-index="${frontIndex}"]`);
     const r = cardEl?.getBoundingClientRect();
     const sourceRect: Rect | null = r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
-    this.applyPlace(frontIndex, slotIndex, sourceRect);
+    this.applyPlace(frontIndex, slotIndex, sourceRect, interrupted);
+  }
+
+  /** 本轮连点刚用过的车位（最新在前），用于平手时轮流选不同空车位 */
+  private recentSlots: string[] = [];
+
+  private keepRecentSlot(slotId: string): void {
+    const total = this.level?.slots.length ?? 4;
+    const keep = Math.max(1, total - 1);
+    this.recentSlots = [slotId, ...this.recentSlots.filter((s) => s !== slotId)].slice(0, keep);
+  }
+
+  /** 当前动画在画面上占着的车位：已入位正在接人的车 + 还在飞往车位途中的车 */
+  private visualBusySlots(): Set<string> {
+    const busy = new Set<string>();
+    const anim = this.anim;
+    if (!anim) return busy;
+    for (const ac of anim.active) busy.add(ac.slotId);
+    if (anim.enterSlotId) busy.add(anim.enterSlotId);
+    return busy;
+  }
+
+  /** 动画里已经画在车位上的车（打断时若它已满员离场，就让它快速驶出而不是凭空消失） */
+  private collectBoardingCars(anim: AnimState): InterruptedCar[] {
+    const out: InterruptedCar[] = [];
+    if (!this.level) return out;
+    for (const ac of anim.active) {
+      const slotIndex = this.level.slots.findIndex((s) => s.id === ac.slotId);
+      if (slotIndex < 0) continue;
+      out.push({ spec: this.carSpecFromActive(ac), from: this.slotCarRect(slotIndex), carId: ac.carId, slotId: ac.slotId });
+    }
+    return out;
   }
 
   // --------------------------------------------------------------------------
   // 放车 / 消除 / 刷新 动作与动画时间线
   // --------------------------------------------------------------------------
 
-  private applyPlace(frontIndex: number, slotIndex: number, sourceRect: Rect | null): void {
+  private applyPlace(frontIndex: number, slotIndex: number, sourceRect: Rect | null, interrupted: InterruptedCar[] = []): void {
     if (!this.canInteract() || !this.level || !this.run) return;
     const slot = this.level.slots[slotIndex];
     if (!slot) return;
@@ -1117,6 +1168,8 @@ export class Game {
       return;
     }
     const next = res.run;
+    // 被打断的车若已不在新局面的车位里（满员离场），用快速驶出收尾；仍在车位里的保持原地
+    const exits = interrupted.filter((it) => !next.active.some((a) => a.carId === it.carId && a.slotId === it.slotId));
     next.resetUsed = pre.resetUsed;
     next.undoUsed = pre.undoUsed;
     next.undoCount = pre.undoCount;
@@ -1124,8 +1177,9 @@ export class Game {
     next.refreshUsed = pre.refreshUsed;
     this.undoSnapshot = snap;
     this.run = next;
+    this.keepRecentSlot(slot.id);
     this.playEl()?.classList.add('is-busy');
-    this.startResolveAnim(pre, res.events, slot.id, sourceRect, frontIndex);
+    this.startResolveAnim(pre, res.events, slot.id, sourceRect, frontIndex, exits);
     this.updatePlayDom();
     this.playDirty = true;
   }
@@ -1153,6 +1207,7 @@ export class Game {
       walkers: [],
       flyers: [],
       stickers: [],
+      enterSlotId: null,
     };
   }
 
@@ -1256,11 +1311,29 @@ export class Game {
     return cursor;
   }
 
-  private startResolveAnim(pre: RunState, events: GameEvent[], slotId: string, sourceRect: Rect | null, frontIndex: number): void {
+  private startResolveAnim(pre: RunState, events: GameEvent[], slotId: string, sourceRect: Rect | null, frontIndex: number, interrupted: InterruptedCar[] = []): void {
     const factor = this.speedFactor();
     const anim = this.newAnim('resolve', pre);
+    anim.enterSlotId = slotId;
     const enterDur = Math.max(0.12, 0.35 * factor);
     const animRef = anim;
+    // 被连续点击打断的上一辆若已满员离场：让它从车位快速驶出，避免“凭空消失”
+    if (interrupted.length) {
+      const quickExit = Math.max(0.14, 0.3 * factor);
+      const half = Math.floor((this.level?.slots.length ?? 2) / 2);
+      for (const it of interrupted) {
+        const slotIdx = this.level ? this.level.slots.findIndex((s) => s.id === it.slotId) : -1;
+        const dir = slotIdx >= 0 && slotIdx < half ? -1 : 1;
+        const to: Rect = {
+          x: dir < 0 ? -it.from.w * 1.6 : this.fxW + it.from.w * 0.6,
+          y: it.from.y - 10,
+          w: it.from.w,
+          h: it.from.h,
+        };
+        anim.flyers.push({ spec: it.spec, from: it.from, to, start: 0, dur: quickExit, arc: 20, mode: 'exit' });
+      }
+      anim.end = Math.max(anim.end, quickExit);
+    }
     // 先处理 place
     const place = events[0];
     if (place && place.type === 'place') {

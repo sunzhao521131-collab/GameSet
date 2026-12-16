@@ -433,6 +433,12 @@ function play(run, level, frontIndex, slotId) {
   const target = R.bestSlotFor(run, lvl, 1);
   check('T12 点列首自动选位返回合法空位', target !== null && lvl.slots.some((s) => s.id === target.slotId));
   check('T12 候车车辆没有自动选位', R.bestSlotFor(run, lvl, 5) === null);
+  // 连续点击：避开动画里正占着的车位（avoidSlotIds）只在平手时生效，不牺牲接人数
+  const alt = target ? R.bestSlotFor(run, lvl, 1, new Set([target.slotId])) : null;
+  check(
+    'T12 避开动画占位车位时仍选合法空位且接人数不降',
+    alt === null || (alt.slotId !== target.slotId && lvl.slots.some((s) => s.id === alt.slotId) && alt.pickups === target.pickups),
+  );
 }
 
 console.log(`test-rules：通过 ${passed} 项，失败 ${failures.length} 项`);
