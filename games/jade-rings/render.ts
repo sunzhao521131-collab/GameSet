@@ -502,7 +502,7 @@ export interface DrawFrame {
   hint?: HintView | null;
   targets?: TargetsView | null;
   particles?: ParticleView[];
-  /** released[i][k]：第 i 枚玉环 adj[i][k] 这处锁扣是否已解开（解开时两端一起置 true） */
+  /** released[i][k]：第 i 枚玉环在 adj[i][k] 这处锁扣的这一端是否已松开（只由本环缺口转到该方向来置位） */
   released?: boolean[][];
   /** pinReleased[i]：第 i 枚玉环的玉簪是否已经松开 */
   pinReleased?: boolean[];
@@ -873,9 +873,10 @@ export class BoardRenderer {
   /**
    * 双锁扣：两只银箍跨夹在相邻两枚玉环的环身上，中间由花形锁芯连起来。
    * (x, y) 为两环中点，angle 为“从环 i 指向环 j”的方向，dist 为两环中心距。
-   * 任一端玉环把缺口转到锁扣方向、整条锁扣解开消失后才会收起不画。
+   * attachI / attachJ 表示两端是否还夹在对应玉环上：只松开一端时只画另一端银箍 + 锁芯，
+   * 锁扣仍留在盘上；两端都不夹了（都已松开或玉环已脱落）调用方不再绘制整条锁扣。
    */
-  drawBuckle(x: number, y: number, angle: number, dist: number, alpha: number): void {
+  drawBuckle(x: number, y: number, angle: number, dist: number, alpha: number, attachI: boolean, attachJ: boolean): void {
     const { ctx } = this;
     const R = this.layout.R;
     const cw = 0.33 * R;
@@ -885,8 +886,9 @@ export class BoardRenderer {
     ctx.rotate(angle);
     // 两枚环身到中点的距离（减去半径就是环身中心到中点的距离）
     const rim = Math.max(0.06 * R, dist / 2 - R);
-    this.drawCollar(-rim, 0, cw, chh, alpha);
-    this.drawCollar(rim, 0, cw, chh, alpha);
+    if (attachI) this.drawCollar(-rim, 0, cw, chh, alpha);
+    if (attachJ) this.drawCollar(rim, 0, cw, chh, alpha);
+    // 两端都没夹住时调用方会跳过不画；单端松开时锁芯仍留在原位
     this.drawRosette(0, 0, 0.27 * R, alpha);
     ctx.restore();
   }
@@ -1089,17 +1091,23 @@ export class BoardRenderer {
       this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1);
     });
 
-    // 4. 双锁扣：夹在两环之间；任一端玉环把缺口转到锁扣方向，整条锁扣立刻解开、消失
+    // 4. 双锁扣：按端夹在两环之间；一端缺口转到锁扣方向只松开这一端，锁扣仍夹在另一端，
+    //    两端都松开（或相连玉环都已脱落）后整条锁扣才消失
     const released = frame.released || [];
+    const attached = (r: number, k: number): boolean => {
+      if (!frame.alive[r]) return false;
+      if (prepared.rings[r].type !== 0) return true; // 主环没有缺口，存活时始终夹着
+      return !(released[r] && released[r][k]);
+    };
     prepared.adj.forEach((list, i) => {
       list.forEach((edge, k) => {
         const j = edge.j;
         if (j <= i) return;
         const kj = this.adjRev[i][k];
         if (kj < 0) return;
-        // 解开时两端一起置 true；任何一端为 true 即整条锁扣已解开（含连向主环的锁扣）
-        const gone = (!!released[i] && !!released[i][k]) || (!!released[j] && !!released[j][kj]);
-        if (gone) return;
+        const attachI = attached(i, k);
+        const attachJ = attached(j, kj);
+        if (!attachI && !attachJ) return;
 
         const a = centers[i];
         const b = centers[j];
@@ -1108,9 +1116,9 @@ export class BoardRenderer {
         const dist = Math.hypot(dx, dy);
         const angle = Math.atan2(dy, dx); // 从环 i 指向环 j
         let alpha = 1;
-        if (dying[i]) alpha = Math.min(alpha, Math.max(0, 1 - dying[i].t * 1.45));
-        if (dying[j]) alpha = Math.min(alpha, Math.max(0, 1 - dying[j].t * 1.45));
-        this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, angle, dist, alpha);
+        if (attachI && dying[i]) alpha = Math.min(alpha, Math.max(0, 1 - dying[i].t * 1.45));
+        if (attachJ && dying[j]) alpha = Math.min(alpha, Math.max(0, 1 - dying[j].t * 1.45));
+        this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, angle, dist, alpha, attachI, attachJ);
       });
     });
 
