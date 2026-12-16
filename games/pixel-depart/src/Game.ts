@@ -914,14 +914,14 @@ export class Game {
     return this.screenHost.querySelector<HTMLElement>('.pd-play');
   }
 
-  private updatePlayDom(): void {
+  private updatePlayDom(promoteQueue = false): void {
     if (this.screen !== 'play' || !this.level || !this.run) return;
     const play = this.playEl();
     if (!play) return;
     const badge = play.querySelector<HTMLElement>('[data-el="badge"]');
     if (badge) badge.textContent = T.levelBadge(this.level.id);
     this.renderSlots();
-    this.renderQueue();
+    this.renderQueue(promoteQueue);
     this.renderHudBits();
     // 车位 DOM 刚重建：同步一次几何，拖拽落点判定与棋盘绘制都以它为唯一来源
     this.measureLayout();
@@ -986,15 +986,27 @@ export class Game {
   }
 
   /** 车队分列（固定车道）：每辆车按开局分配的车道归列，同列可混色；某列车全部驶离后保留空列占位，其余列不移位 */
-  private renderQueue(): void {
+  private renderQueue(promote = false): void {
     if (!this.level || !this.run) return;
     const frontEl = this.screenHost.querySelector<HTMLElement>('.pd-front');
     if (!frontEl) return;
+    // 放车后本列候车升到列首：先记下旧位置，重绘后把新列首从旧位置平滑驶入首部（FLIP）
+    const prevRects = new Map<string, Rect>();
+    if (promote) {
+      frontEl.querySelectorAll<HTMLElement>('.pd-card[data-car-id]').forEach((el) => {
+        const id = el.dataset.carId;
+        if (!id) return;
+        const r = el.getBoundingClientRect();
+        if (r.width > 1 && r.height > 1) prevRects.set(id, { x: r.left, y: r.top, w: r.width, h: r.height });
+      });
+    }
     const queue = this.visualQueue();
     const active = this.anim !== null || this.bgAnims.length > 0;
     const resolving = this.anim ? this.anim.kind === 'resolve' : this.bgAnims.length > 0;
     const canPreview = this.run.phase === 'idle' && (!active || resolving);
     const canTap = this.run.phase === 'idle' && (!active || resolving);
+    // 画面上还停着前一辆的车位：只作为预览/点击的硬排除，避免“最优解被占着就整次点击无效”
+    const busy = canPreview && active ? this.visualBusySlots() : undefined;
     const avoid = canTap && active ? new Set<string>([...this.visualBusySlots(), ...this.recentSlots]) : undefined;
     const cols = queueColumns(queue, frontSize(this.level));
     if (!cols.length || !queue.length) {
@@ -1014,13 +1026,13 @@ export class Game {
           const colorCn = COLOR_CN[seg.color] ?? '';
           const tint = `--car-main:${COLOR_SPECS[seg.color]?.main ?? '#fffdf7'}`;
           if (row === 0) {
-            const target = canPreview ? bestSlotFor(this.run!, this.level!, index, avoid) : null;
+            const target = canPreview ? bestSlotFor(this.run!, this.level!, index, avoid, busy) : null;
             const badge = target && !this.save.settings.expert
               ? `<span class="pd-pick-badge${target.pickups === 0 ? ' is-zero' : ''}">${target.pickups === 0 ? T.previewBlocked : T.previewPickups(target.pickups)}</span>`
               : '';
-            return `<button class="pd-card pd-card--col pd-card--front" data-front-index="${index}" style="${tint}" aria-label="第 ${colIdx + 1} 列最前：${colorCn}色车，剩余 ${seg.cap}，点击自动入位"${canTap ? '' : ' disabled'}>${badge}<canvas class="pd-card-canvas" data-front-canvas="${index}" data-car-kind="${spec.kind}"></canvas></button>`;
+            return `<button class="pd-card pd-card--col pd-card--front" data-car-id="${car.id}" data-front-index="${index}" style="${tint}" aria-label="第 ${colIdx + 1} 列最前：${colorCn}色车，剩余 ${seg.cap}，点击自动入位"${canTap ? '' : ' disabled'}>${badge}<canvas class="pd-card-canvas" data-front-canvas="${index}" data-car-kind="${spec.kind}"></canvas></button>`;
           }
-          return `<div class="pd-card pd-card--col pd-card--wait" style="${tint}" aria-hidden="true"><canvas class="pd-card-canvas" data-front-canvas="${index}"></canvas></div>`;
+          return `<div class="pd-card pd-card--col pd-card--wait" data-car-id="${car.id}" style="${tint}" aria-hidden="true"><canvas class="pd-card-canvas" data-front-canvas="${index}"></canvas></div>`;
         }).join('');
         return `<section class="pd-col" data-col="${colIdx}" aria-label="第 ${colIdx + 1} 列，共 ${indices.length} 辆">
           <header class="pd-col-head"><span class="pd-col-name">第${colIdx + 1}列</span><em class="pd-col-count">×${indices.length}</em></header>
@@ -1037,6 +1049,52 @@ export class Game {
       if (r.width < 2 || r.height < 2) return;
       paintCarCanvas(cv, r.width, r.height, this.carSpecFromDef(car), this.fxDpr);
     });
+    if (promote && prevRects.size && !this.save.settings.reduceMotion) {
+      const factor = this.speedFactor();
+      const dur = Math.max(150, 320 * factor);
+      // 稍等前一辆驶离列首卡、离开车队面板后再让候车驶入首部，避免两辆车叠在一起
+      const delay = Math.max(0, 170 * factor);
+      frontEl.querySelectorAll<HTMLElement>('.pd-card[data-car-id]').forEach((el) => {
+        const id = el.dataset.carId;
+        const old = id ? prevRects.get(id) : undefined;
+        if (!old) return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return;
+        const dx = old.x - r.left;
+        const dy = old.y - r.top;
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+        // 本列候车整体向上滑入列首：新列首从候车位驶入首部，其余候车跟着前移
+        const end = el.classList.contains('pd-card--wait') ? 'scale(0.93)' : 'translateY(0) scale(1)';
+        const anim = el.animate(
+          [
+            { transform: `translate(${dx}px, ${dy}px)` },
+            { transform: end },
+          ],
+          { duration: dur, delay, easing: 'cubic-bezier(0.22, 1.18, 0.36, 1)', fill: 'both' },
+        );
+        anim.onfinish = () => anim.cancel();
+        // 新列首还在驶入途中时，它的布局框已在首部但视觉上还在下方；
+        // 在首部盖一层透明点击区，玩家立刻再点首部也能点中这辆正在驶入的车。
+        if (el.classList.contains('pd-card--front') && el.dataset.frontIndex !== undefined) {
+          const colCars = el.closest<HTMLElement>('.pd-col-cars');
+          if (colCars) {
+            const hit = document.createElement('button');
+            hit.type = 'button';
+            hit.className = 'pd-head-hit';
+            hit.tabIndex = -1;
+            hit.setAttribute('aria-hidden', 'true');
+            hit.dataset.frontIndex = el.dataset.frontIndex;
+            hit.style.height = `${el.offsetHeight}px`;
+            const removeHit = (): void => hit.remove();
+            anim.onfinish = () => {
+              anim.cancel();
+              removeHit();
+            };
+            colCars.append(hit);
+          }
+        }
+      });
+    }
     const pill = this.screenHost.querySelector<HTMLElement>('.pd-queue-pill');
     if (pill) pill.textContent = T.queuePill(queue.length);
   }
@@ -1207,7 +1265,7 @@ export class Game {
       this.sfx.play('car_invalid');
       return;
     }
-    const target = bestSlotFor(this.run, this.level, frontIndex, avoid);
+    const target = bestSlotFor(this.run, this.level, frontIndex, avoid, busy);
     if (!target) {
       this.sfx.play('car_invalid');
       return;
@@ -1324,7 +1382,7 @@ export class Game {
     this.keepRecentSlot(slot.id);
     this.playEl()?.classList.add('is-busy');
     this.startResolveAnim(pre, res.events, slot.id, sourceRect, frontIndex);
-    this.updatePlayDom();
+    this.updatePlayDom(true);
     this.playDirty = true;
   }
 
@@ -1499,7 +1557,6 @@ export class Game {
         t: 0,
         fn: () => {
           this.sfx.play('car_select');
-          this.renderQueue();
         },
       });
       anim.steps.push({
@@ -2405,11 +2462,11 @@ export class Game {
     const target = e.target as HTMLElement | null;
     if (!target) return;
     // 点按/键盘激活颜色列首车：自动进空车位
-    const card = target.closest<HTMLElement>('.pd-card[data-front-index]');
+    const card = target.closest<HTMLElement>('.pd-card[data-front-index], .pd-head-hit[data-front-index]');
     if (card) {
       if (card instanceof HTMLButtonElement && card.disabled) return;
-      // 忽略双击的第二次 click（点车即发车后该位置会立刻补上新列首）
-      if (e.detail > 1) return;
+      // 不忽略双击的第二次 click：第一次点走的车已经离队，原位置补上的是本列下一辆车，
+      // 玩家快速连点同一列首部就是要连续发车（以前按 detail>1 吞掉会表现为“点了没反应”）
       const idx = Number(card.dataset.frontIndex);
       if (Number.isInteger(idx)) this.onCardTap(idx);
       return;

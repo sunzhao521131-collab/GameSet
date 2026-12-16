@@ -369,3 +369,39 @@
 | 刷新验证（`.zcode/tmp/pd-refresh-lanes.mjs`，第 5 关） | 车辆集合不变、顺序重排、车道按行优先重新分配、列数与位置不变；0 报错 |
 | 回归（`.zcode/tmp/pd-v24-verify.mjs`） | 驶入 / 连点 3 列并行入位 / 满员倒车驶离 16 项全部通过，0 报错 |
 | `npm run build` / `smoke` / G5 / `check:dist` / `check:repo` / `check:docs` | 构建通过；smoke 三视口通过；G5 全部通过；产物检查通过；仓库结构性问题 0 项；文档检查 0 项失败 0 项警告 |
+
+## v2.6 改版（2026-12-16：有空位却点不动车 + 候车驶入列首）
+
+### 玩家反馈
+
+- 「在点击车辆时，发现还是会存在明明有空闲车位，但点击车辆就是不去车位」。
+- 「第一辆发出后第二辆能够是驶入的形式进入队列首部，而不是现在直接刷新到首部的形式」。
+
+### 根因
+
+- **点车无响应（两处叠加）**：
+  1. `bestSlotFor` 只按逻辑空位选最优，不考虑画面上被前一辆车占着的车位：前一辆立刻满员时逻辑上已释放该车位，但动画还要演驶入/接人/离场，`bestSlotFor` 仍把它选为最优目标，`onCardTap` 再因 `busy.has(target.slotId)` 整次拒绝——旁边明明还有别的空位也不发车。
+  2. `onUiClick` 里 `if (e.detail > 1) return;` 把双击的第二次 click 吞掉；固定车道下同列第二辆补上原位后，玩家在同一位置快速连点第二下时 `detail === 2`，表现为点了没反应。
+- **候车瞬间刷新到首部**：`renderQueue` 每次放车都直接重建 `.pd-front` 的 innerHTML，本列第二辆从 62px 候车卡瞬间变成 78px 高亮列首卡，没有任何过渡。
+
+### 改动
+
+- `rules.ts`：`bestSlotFor` 新增第 5 个可选参数 `blockedSlotIds`（硬排除，跳过画面上仍被占着的车位）；`avoidSlotIds` 仍只作平手时的避让提示。
+- `Game.ts`：
+  - `onCardTap` 把 `visualBusySlots()` 作为 `blockedSlotIds` 传入 `bestSlotFor`；只有所有空位都被硬排除时才返回 `null` 并播不可用反馈。
+  - `renderQueue` 的可上人数预览也带 `blockedSlotIds`，与实际点击落点一致。
+  - 取消 `onUiClick` 的 `e.detail > 1` 忽略，同列首部快速连点会连续发车。
+  - `renderQueue(promote)`：放车后的那次渲染先记录各卡片 `data-car-id` 的旧位置，重绘后用 Web Animations 做 FLIP——新列首从原候车位滑入首部（`cubic-bezier(0.22, 1.18, 0.36, 1)`，延迟 170ms×速度系数等前车驶离面板、行程 320ms×速度系数；减速设置下跳过）；同列其余候车同步前移。
+  - 驶入途中在首部布局框上盖透明点击区 `.pd-head-hit`（随动画结束移除），立刻再点首部也能命中正在驶入的新列首；`startResolveAnim` 的 t=0 不再重复 `renderQueue`，避免打断 FLIP 动画。
+- `style.css`：`.pd-col-cars` 设 `position: relative`，新增 `.pd-head-hit`。
+- `authoring/test-rules.mjs`：新增 3 项（硬排除最优空位后改选其他空位、全部硬排除返回 null、空位最优解满员前提）。
+- `DESIGN.md` v2.6、`game.json` 操作说明同步。
+
+### 本轮验证
+
+| 检查 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `test-rules` | 569 项全部通过（新增 3 项） |
+| 无头行为验证（`.zcode/tmp/pd-queue-fix.mjs`，第 1 关手机竖屏） | 8 项全部通过、0 报错：放车后 q04 成为列首并带 FLIP 动画（`translateY≈84px` → 原位、动画收束后移除）；q00 立刻满员释放 s0 但动画仍占着时，马上再点同列首部（透明点击区命中）→ 第二辆改选 s1 出发（旧逻辑会选 s0 被 busy 拒绝或双击被吞）；全部动画自然收束；唯一空位仍被占着时点击被拒绝且不消耗车辆 |
+| 回归（`.zcode/tmp/pd-cols.mjs`，固定车道连放 6 辆） | 4 列位置/宽度全程不变、空列占位、无报错 |

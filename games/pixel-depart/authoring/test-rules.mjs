@@ -459,6 +459,19 @@ function play(run, level, frontIndex, slotId) {
     'T12 避开动画占位车位时仍选合法空位且接人数不降',
     alt === null || (alt.slotId !== target.slotId && lvl.slots.some((s) => s.id === alt.slotId) && alt.pickups === target.pickups),
   );
+  // 硬排除（blockedSlotIds）：画面上被前一辆占着的空位直接跳过；还有别的空位就必须能选出来
+  const fixtureRun = R.createRun(FIXTURE, false);
+  const fixtureBest = R.bestSlotFor(fixtureRun, FIXTURE, 0);
+  check('T12 空位最优解存在', fixtureBest !== null && fixtureBest.full === true);
+  const fallback = fixtureBest ? R.bestSlotFor(fixtureRun, FIXTURE, 0, undefined, new Set([fixtureBest.slotId])) : null;
+  check(
+    'T12 最优空位被硬排除时改选其他空位（不会整次点击失效）',
+    fallback !== null && fallback.slotId !== fixtureBest.slotId && fixtureBest.full === fallback.full,
+  );
+  check(
+    'T12 所有空位都被硬排除时返回 null',
+    R.bestSlotFor(fixtureRun, FIXTURE, 0, undefined, new Set(FIXTURE.slots.map((s) => s.id))) === null,
+  );
 }
 
 console.log(`test-rules：通过 ${passed} 项，失败 ${failures.length} 项`);

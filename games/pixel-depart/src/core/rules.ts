@@ -343,18 +343,22 @@ export interface AutoTarget {
  * 点击车辆后自动选位：在所有空车位里挑“接走人数最多”的；
  * 平手时优先能让这辆车坐满离场的，再优先不立刻判负的，再优先避开 avoidSlotIds
  * （连续点击时动画里正占着的车位，避免几辆车看起来都塞进同一个车位），最后取车位序号靠前的。
+ * blockedSlotIds 是硬排除：画面上还停着前一辆车的车位（逻辑已空、但动画未收尾）直接跳过，
+ * 只要还有别的可用空位就选别的，不会因为最优解被占着就整次点击失效。
  */
 export function bestSlotFor(
   run: RunState,
   level: LevelDef,
   frontIndex: number,
   avoidSlotIds?: ReadonlySet<string>,
+  blockedSlotIds?: ReadonlySet<string>,
 ): AutoTarget | null {
   if (run.phase !== 'idle' || !isColumnFront(run.queue, frontIndex, frontSize(level))) return null;
   const car = run.queue[frontIndex];
   const before = countPersons(run.board);
   let best: (AutoTarget & { fail: boolean; avoid: boolean }) | null = null;
   for (const slot of emptySlots(run, level)) {
+    if (blockedSlotIds?.has(slot.id)) continue;
     const res = placeCar(run, level, frontIndex, slot.id);
     if (!res.ok) continue;
     const pickups = before - countPersons(res.run.board);

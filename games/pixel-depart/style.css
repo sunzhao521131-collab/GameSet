@@ -1516,6 +1516,7 @@ button:disabled {
 }
 
 .pd-col-cars {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1599,6 +1600,23 @@ button:disabled {
   background: rgba(27, 27, 36, 0.16);
   border: 2px solid transparent;
   transform: scale(0.93);
+}
+
+/* 放车后新列首驶入首部期间盖在首部布局框上的透明点击区（视觉车还在下方滑入） */
+.pd-head-hit {
+  position: absolute;
+  top: 3px;
+  left: 1px;
+  right: 1px;
+  z-index: 2;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 @media (hover: hover) and (pointer: fine) {
