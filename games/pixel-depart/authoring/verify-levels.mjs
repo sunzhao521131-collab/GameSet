@@ -151,9 +151,9 @@ function checkLevel(level) {
 
   // V-04 车辆数
   if (queue.length < 6 || queue.length > 20) fail(id, 'V-04', `车辆总数 ${queue.length}（正式关应 6–20）`);
-  const columns = R.selectableIndices(queue).length;
-  if (columns < 2) fail(id, 'V-04', `可选颜色列 ${columns}（应 ≥2）`);
-  if (Math.min(R.frontSize(level), queue.length) < 4) warn(id, 'V-04', `frontSize 字段 ${R.frontSize(level)}（旧参数，仅兼容保留）`);
+  const columns = R.selectableIndices(queue, R.frontSize(level)).length;
+  if (columns < 4) fail(id, 'V-04', `可选列数 ${columns}（应 ≥4，对应前台车位数 ${R.frontSize(level)}）`);
+  else if (R.frontSize(level) !== 4) warn(id, 'V-04', `frontSize=${R.frontSize(level)}（非默认 4 列）`);
 
   // V-05 精确覆盖
   const covered = {};
@@ -272,7 +272,7 @@ function checkLevel(level) {
 function firstStepMoves(level) {
   const run = R.createRun(level, false);
   const out = [];
-  for (const i of R.selectableIndices(run.queue)) {
+  for (const i of R.selectableIndices(run.queue, R.frontSize(level))) {
     for (const slot of R.emptySlots(run, level)) {
       const res = R.placeCar(run, level, i, slot.id);
       if (res.ok) out.push({ car: run.queue[i].id, slot: slot.id, phase: res.run.phase });

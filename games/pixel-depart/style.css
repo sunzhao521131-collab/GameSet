@@ -2,7 +2,8 @@
  * 拼拼发车（pixel-depart）界面样式
  * - 三层：WebGL 背景（.pd-bg）→ 主画布 2D 粒子/走位（.pd-fx）→ DOM 界面（.pd-ui）
  * - 配色令牌按 ART_BIBLE 3.1/3.2/8.2；主题只改背景/强调色（--bg-top/--bg-bottom/--on-bg）
- * - 竖屏单列；横屏/桌面两栏（左棋盘 + 右控制）；紧凑横屏（高度 ≤ 360）再压间距
+ * - 竖屏游戏：所有界面收在居中的竖屏舞台（≤ 480px）内；桌面宽屏两侧留主题背景
+ * - 手机横持（低高度）显示“请竖屏游玩”提示
  */
 
 /* ---------------- 基础与令牌 ---------------- */
@@ -76,6 +77,7 @@ button:disabled {
   --slot-line: #ffe27a;
   --slot-mark: #ffe27a;
   --overlay: rgba(18, 12, 38, 0.58);
+  --stage-w: 480px;
   --bg-top: #5b54e8;
   --bg-mid: #a45cf5;
   --bg-bottom: #ff8fa3;
@@ -148,6 +150,20 @@ button:disabled {
   inset: 0;
   z-index: 10;
   pointer-events: none;
+}
+
+/* 桌面宽屏：把界面收进居中的竖屏舞台，两侧压暗并勾出舞台边缘 */
+.pd-ui::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: min(100vw, var(--stage-w));
+  transform: translateX(-50%);
+  pointer-events: none;
+  box-shadow: 0 0 54px rgba(12, 8, 36, 0.45), 0 0 0 9999px rgba(18, 12, 46, 0.34),
+    inset 1px 0 0 rgba(255, 253, 247, 0.3), inset -1px 0 0 rgba(255, 253, 247, 0.3);
 }
 
 .pd-screen-host,
@@ -425,10 +441,13 @@ button:disabled {
 
 .pd-screen {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: min(100vw, var(--stage-w));
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
-  width: 100%;
   padding: calc(8px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px))
     calc(10px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
   overflow-x: hidden;
@@ -443,12 +462,12 @@ button:disabled {
 .pd-gallery,
 .pd-garage,
 .pd-shop {
-  max-width: 720px;
+  max-width: 100%;
   margin: 0 auto;
 }
 
 .pd-title {
-  max-width: 520px;
+  max-width: 100%;
 }
 
 .pd-simple-top {
@@ -1068,11 +1087,9 @@ button:disabled {
 
 .pd-play {
   position: absolute;
-  inset: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  width: 100%;
   padding: calc(6px + env(safe-area-inset-top, 0px)) 0 0 0;
   overflow: hidden;
   pointer-events: auto;
@@ -1390,7 +1407,7 @@ button:disabled {
   justify-content: center;
 }
 
-/* 车队：按颜色分列，每列首辆可选（点击自动入位） */
+/* 车队：按队列行优先分列（同列可混色），每列最前一辆可选（点击自动入位） */
 .pd-queue-panel {
   position: relative;
   display: flex;
@@ -1436,12 +1453,12 @@ button:disabled {
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
-  min-width: 62px;
-  max-width: 124px;
+  min-width: 0;
+  max-width: 132px;
   min-height: 0;
   padding: 3px 3px 4px;
   border-radius: 16px;
-  background: linear-gradient(180deg, rgba(255, 253, 247, 0.16) 0%, rgba(27, 27, 36, 0.16) 100%);
+  background: linear-gradient(180deg, rgba(255, 253, 247, 0.15) 0%, rgba(27, 27, 36, 0.18) 100%);
   border: 2px solid rgba(255, 253, 247, 0.24);
 }
 
@@ -1459,19 +1476,14 @@ button:disabled {
   white-space: nowrap;
 }
 
-.pd-col-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--col-main);
-  border: 1.5px solid #fffdf7;
-  box-shadow: 0 0 0 1px var(--col-dark);
+.pd-col-name {
+  opacity: 0.95;
 }
 
 .pd-col-count {
   font-style: normal;
   font-size: 10px;
-  opacity: 0.85;
+  opacity: 0.82;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1525,11 +1537,16 @@ button:disabled {
   height: 78px;
 }
 
+.pd-card--col.pd-card--wait {
+  height: 62px;
+}
+
 .pd-card--front {
   z-index: 1;
-  background: linear-gradient(180deg, rgba(255, 253, 247, 0.26) 0%, rgba(255, 253, 247, 0.08) 100%);
-  border: 2px solid rgba(255, 253, 247, 0.85);
-  box-shadow: 0 3px 0 rgba(27, 27, 36, 0.36), inset 0 2px 0 rgba(255, 255, 255, 0.3);
+  background: linear-gradient(180deg, rgba(255, 253, 247, 0.28) 0%, rgba(255, 253, 247, 0.1) 100%);
+  border: 2px solid #fffdf7;
+  box-shadow: 0 3px 0 var(--car-main, rgba(27, 27, 36, 0.36)), 0 3px 0 1px rgba(27, 27, 36, 0.3),
+    inset 0 2px 0 rgba(255, 255, 255, 0.32);
   cursor: pointer;
 }
 
@@ -1587,6 +1604,7 @@ button:disabled {
   align-items: start;
   gap: 2px;
   min-height: 88px;
+  margin: 0 6px;
   padding: 12px 8px calc(8px + env(safe-area-inset-bottom, 0px));
   border-radius: 24px 24px 0 0;
   background: linear-gradient(180deg, var(--nav-top) 0%, var(--nav-bottom) 100%);
@@ -1748,184 +1766,39 @@ button:disabled {
   font-size: 13px;
 }
 
-/* ---------------- 游戏主界面：横屏 / 桌面两栏 ---------------- */
+/* ---------------- 竖屏游戏：矮屏压缩（小屏手机 / 矮窗口） ---------------- */
 
-@media (orientation: landscape) {
+@media (max-height: 640px) {
   .pd-play {
-    left: 0;
-    right: 0;
-    max-width: 1120px;
-    margin: 0 auto;
-    display: grid;
-    grid-template-columns: 42% 58%;
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      "board topbar"
-      "board slots"
-      "board ctrl"
-      "board queue"
-      "board bottom";
-    column-gap: 4px;
-    gap: 4px 4px;
-    padding: calc(6px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px)) 0
-      calc(8px + env(safe-area-inset-left, 0px));
+    gap: 3px;
+    padding-top: calc(4px + env(safe-area-inset-top, 0px));
   }
 
-  .pd-play > .pd-board-wrap {
-    grid-area: board;
-    align-self: stretch;
-    min-height: 0;
-    height: auto;
-    margin: 0;
+  .pd-topbar {
+    height: 40px;
   }
 
-  .pd-play > .pd-topbar {
-    grid-area: topbar;
-    padding: 0 8px;
+  .pd-board-wrap {
+    min-height: 96px;
   }
 
-  .pd-play > .pd-slots {
-    grid-area: slots;
-    justify-content: flex-start;
-    gap: 7px;
-    min-height: 0;
-    padding: 2px 8px 6px;
-  }
-
-  .pd-play > .pd-ctrl-row {
-    grid-area: ctrl;
-    padding: 0 8px;
-  }
-
-  .pd-play > .pd-queue-panel {
-    grid-area: queue;
-    height: auto;
-    min-height: 0;
-    margin: 0 4px;
-    padding: 6px 8px 6px;
-    border-radius: 22px 22px 0 0;
-  }
-
-  .pd-play > .pd-bottombar {
-    grid-area: bottom;
-    min-height: 62px;
-    padding: 7px 6px calc(6px + env(safe-area-inset-bottom, 0px));
-    border-radius: 20px 20px 0 0;
+  .pd-slots {
+    min-height: 54px;
+    padding: 0 8px 6px;
   }
 
   .pd-slot {
-    width: 58px;
-    height: 48px;
-    border-radius: 14px;
+    width: 50px;
+    height: 50px;
   }
 
-  .pd-slot--locked .pd-ico {
-    width: 15px;
-    height: 15px;
+  .pd-ctrl-row {
+    height: 40px;
   }
 
-  .pd-slot-dots {
-    bottom: -8px;
-  }
-
-  .pd-front {
-    flex: 1 1 auto;
-  }
-
-  .pd-card--col {
-    height: 86px;
-  }
-
-  .pd-bar-btn {
-    min-height: 54px;
-  }
-
-  .pd-bar-btn > .pd-ico {
-    width: 44px;
-    height: 44px;
-  }
-
-  .pd-ended-bar {
-    left: auto;
-    right: 12px;
-    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
-    max-width: 56%;
-  }
-
-  .pd-tutorial {
-    left: calc(8px + env(safe-area-inset-left, 0px));
-    right: calc(58% + 6px);
-    top: calc(8px + env(safe-area-inset-top, 0px));
-    bottom: auto;
-    padding: 8px 8px 8px 10px;
-  }
-
-  .pd-tutorial-text {
-    font-size: 11.5px;
-    line-height: 1.35;
-  }
-
-  .pd-map-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  .pd-gal-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .pd-gal-frame {
-    height: 84px;
-  }
-
-  .pd-title-main {
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px 18px;
-    padding: 6px 0;
-  }
-
-  .pd-title-art {
-    width: clamp(96px, 32vh, 160px);
-    height: clamp(104px, 35vh, 174px);
-  }
-
-  .pd-logo {
-    flex-basis: 100%;
-    margin-top: 0;
-    font-size: clamp(30px, 8vh, 40px);
-  }
-
-  .pd-tagline {
-    max-width: 340px;
-  }
-
-  .pd-title-progress {
-    flex-basis: 100%;
-  }
-}
-
-@media (orientation: landscape) and (min-width: 1000px) {
-  .pd-play {
-    grid-template-columns: 48% 52%;
-  }
-
-  .pd-tutorial {
-    right: calc(52% + 6px);
-  }
-
-  .pd-card--col {
-    height: 94px;
-  }
-
-  .pd-front {
-    gap: 8px;
-  }
-}
-
-@media (orientation: landscape) and (max-height: 360px) {
-  .pd-card--col {
-    height: 64px;
+  .pd-queue-panel {
+    height: clamp(140px, 27vh, 190px);
+    padding: 5px 6px 5px;
   }
 
   .pd-col-head {
@@ -1933,8 +1806,23 @@ button:disabled {
     font-size: 10px;
   }
 
-  .pd-slot {
-    height: 44px;
+  .pd-card--col {
+    height: 68px;
+  }
+
+  .pd-card--col.pd-card--wait {
+    height: 52px;
+  }
+
+  .pd-bottombar {
+    min-height: 68px;
+    padding: 7px 6px calc(5px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .pd-bar-btn {
+    min-height: 54px;
+    gap: 1px;
+    font-size: 11px;
   }
 
   .pd-bar-btn > .pd-ico {
@@ -1942,39 +1830,98 @@ button:disabled {
     height: 38px;
   }
 
-  .pd-bottombar {
-    min-height: 54px;
-    padding-top: 5px;
+  .pd-badge {
+    top: -6px;
   }
 }
 
-/* 桌面键鼠暂停提示（仅横屏 + 精确指针；触屏隐藏） */
-.pd-play::after {
-  content: "P / Esc 暂停";
+/* ---------------- 竖屏游戏：手机横持提示 ---------------- */
+
+.pd-rotate {
   display: none;
 }
 
-@media (orientation: landscape) and (hover: hover) and (pointer: fine) {
-  .pd-play::after {
-    content: "点车自动入位 · P / Esc 暂停";
-    display: block;
+@media (orientation: landscape) and (max-height: 520px) {
+  .pd-rotate {
     position: absolute;
-    left: 21%;
-    bottom: 4px;
-    transform: translateX(-50%);
-    font-size: 11px;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 16px;
+    background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 52%, var(--bg-bottom) 100%);
+    color: #fffdf7;
+    text-align: center;
+    pointer-events: auto;
+  }
+
+  .pd-rotate-phone {
+    display: block;
+    width: 34px;
+    height: 56px;
+    margin-bottom: 6px;
+    border: 4px solid #fffdf7;
+    border-radius: 10px;
+    box-shadow: 0 4px 0 rgba(27, 27, 36, 0.4);
+    animation: pd-rotate-hint 2.2s ease-in-out infinite;
+  }
+
+  .pd-rotate strong {
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 1px;
+    text-shadow: 0 2px 0 rgba(27, 27, 36, 0.55);
+  }
+
+  .pd-rotate span:last-child {
+    font-size: 12.5px;
     font-weight: 700;
-    letter-spacing: 0.5px;
-    color: rgba(255, 253, 247, 0.62);
-    text-shadow: 0 1px 0 rgba(27, 27, 36, 0.4);
-    pointer-events: none;
-    white-space: nowrap;
+    opacity: 0.9;
+    text-shadow: 0 1px 0 rgba(27, 27, 36, 0.45);
   }
 }
 
-@media (orientation: landscape) and (min-width: 1000px) and (hover: hover) and (pointer: fine) {
-  .pd-play::after {
-    left: 24%;
+@keyframes pd-rotate-hint {
+  0%,
+  30% {
+    transform: rotate(-90deg);
+  }
+  70%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+/* 窄屏微调 */
+@media (max-width: 360px) {
+  .pd-col-head {
+    font-size: 10px;
+    gap: 2px;
+  }
+
+  .pd-card--col {
+    height: 70px;
+  }
+
+  .pd-card--col.pd-card--wait {
+    height: 56px;
+  }
+
+  .pd-queue-panel {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .pd-front {
+    gap: 5px;
+  }
+
+  .pd-bar-btn > .pd-ico {
+    width: 42px;
+    height: 42px;
   }
 }
 
@@ -2030,7 +1977,11 @@ button:disabled {
 
 .pd-modal-backdrop {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: min(100vw, var(--stage-w));
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   justify-content: center;

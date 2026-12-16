@@ -24,35 +24,43 @@ const DIRS4: readonly [number, number][] = [
   [0, -1],
 ];
 
-/** 每列车色可选的数量上限（旧“前排 4 辆”参数，仅保留数据兼容与关卡校验；实际可选由 selectableIndices 决定） */
+/** 前排可选车辆数（默认 4）；也是车队并排显示的列数上限 */
 export function frontSize(level: LevelDef): number {
   return level.options?.frontSize ?? 4;
 }
 
+function clampFront(front: number, len: number): number {
+  if (!Number.isFinite(front)) return Math.min(4, len);
+  return Math.max(0, Math.min(Math.floor(front), len));
+}
+
 /**
- * 同色车排成一列：每列车色列最前面（队列序最靠前）的那辆可选。
- * 返回可选车辆的队列下标，按颜色首次出现的顺序（对应界面里的颜色列顺序 1..N）。
+ * 车队分列（竖向车道）：列数 C = min(frontSize, 队列长度)，按行优先把队列依次摆进各列。
+ * 第 c 列（0 起）= queue[c], queue[c+C], queue[c+2C]…；同列可以混有多种颜色。
+ * 返回每列的队列下标数组（列内按队列顺序，最前一辆在前）。
  */
-export function selectableIndices(queue: readonly CarDef[]): number[] {
-  const seen = new Set<ColorId>();
-  const out: number[] = [];
-  for (let i = 0; i < queue.length; i += 1) {
-    const color = carColor(queue[i]);
-    if (seen.has(color)) continue;
-    seen.add(color);
-    out.push(i);
+export function queueColumns(queue: readonly CarDef[], front = 4): number[][] {
+  const cols = clampFront(front, queue.length);
+  const out: number[][] = [];
+  for (let c = 0; c < cols; c += 1) {
+    const col: number[] = [];
+    for (let i = c; i < queue.length; i += cols) col.push(i);
+    out.push(col);
   }
   return out;
 }
 
-/** 该下标是否为所在颜色列的第一辆（可选） */
-export function isColumnFront(queue: readonly CarDef[], index: number): boolean {
-  if (index < 0 || index >= queue.length) return false;
-  const color = carColor(queue[index]);
-  for (let i = 0; i < index; i += 1) {
-    if (carColor(queue[i]) === color) return false;
-  }
-  return true;
+/** 前排可选车辆：每列最前一辆，即队列前 min(frontSize, 长度) 辆（对应键盘 1..N） */
+export function selectableIndices(queue: readonly CarDef[], front = 4): number[] {
+  const cols = clampFront(front, queue.length);
+  const out: number[] = [];
+  for (let i = 0; i < cols; i += 1) out.push(i);
+  return out;
+}
+
+/** 该下标是否为所在列的第一辆（可选） */
+export function isColumnFront(queue: readonly CarDef[], index: number, front = 4): boolean {
+  return index >= 0 && index < clampFront(front, queue.length);
 }
 
 export function slotUnlocked(slot: SlotDef, bonusUnlocked: boolean): boolean {
@@ -302,9 +310,9 @@ export function emptySlots(run: RunState, level: LevelDef): SlotDef[] {
   );
 }
 
-/** 选中某列首车时，放入指定空位能接走几人（仅颜色列首车有效） */
+/** 选中某列首车时，放入指定空位能接走几人（仅每列最前一排车有效） */
 export function previewPickups(run: RunState, level: LevelDef, frontIndex: number, slotId: string): number {
-  if (!isColumnFront(run.queue, frontIndex)) return 0;
+  if (!isColumnFront(run.queue, frontIndex, frontSize(level))) return 0;
   const slot = level.slots.find((s) => s.id === slotId);
   if (!slot || !slotUnlocked(slot, run.bonusUnlocked)) return 0;
   if (run.active.some((car) => car.slotId === slot.id)) return 0;
@@ -324,7 +332,7 @@ export interface AutoTarget {
  * 平手时优先能让这辆车坐满离场的，再优先不立刻判负的，最后取车位序号靠前的。
  */
 export function bestSlotFor(run: RunState, level: LevelDef, frontIndex: number): AutoTarget | null {
-  if (run.phase !== 'idle' || !isColumnFront(run.queue, frontIndex)) return null;
+  if (run.phase !== 'idle' || !isColumnFront(run.queue, frontIndex, frontSize(level))) return null;
   const car = run.queue[frontIndex];
   const before = countPersons(run.board);
   let best: (AutoTarget & { fail: boolean }) | null = null;
@@ -428,7 +436,7 @@ export type PlaceResult =
 
 export function placeCar(run: RunState, level: LevelDef, frontIndex: number, slotId: string): PlaceResult {
   if (run.phase !== 'idle') return { ok: false, reason: 'phase' };
-  if (!isColumnFront(run.queue, frontIndex)) return { ok: false, reason: 'front' };
+  if (!isColumnFront(run.queue, frontIndex, frontSize(level))) return { ok: false, reason: 'front' };
   const slot = level.slots.find((s) => s.id === slotId);
   if (!slot || !slotUnlocked(slot, run.bonusUnlocked)) return { ok: false, reason: 'slot' };
   if (run.active.some((car) => car.slotId === slot.id)) return { ok: false, reason: 'slot' };

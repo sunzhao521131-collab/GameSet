@@ -387,6 +387,54 @@ function play(run, level, frontIndex, slotId) {
   check('T11 随机关有胜有负', wins > 0);
 }
 
+
+// ---------- T12 分列排队（同列可混色）规则 ----------
+{
+  const q = [
+    { id: 'a0', kind: 'normal', color: 'ink', cap: 4 },
+    { id: 'a1', kind: 'normal', color: 'cyan', cap: 4 },
+    { id: 'a2', kind: 'normal', color: 'ink', cap: 4 },
+    { id: 'a3', kind: 'normal', color: 'pink', cap: 4 },
+    { id: 'a4', kind: 'normal', color: 'cyan', cap: 4 },
+    { id: 'a5', kind: 'normal', color: 'pink', cap: 4 },
+    { id: 'a6', kind: 'normal', color: 'ink', cap: 4 },
+    { id: 'a7', kind: 'normal', color: 'ink', cap: 4 },
+    { id: 'a8', kind: 'normal', color: 'cyan', cap: 4 },
+    { id: 'a9', kind: 'normal', color: 'pink', cap: 4 },
+  ];
+  eq('T12 默认 4 列行优先分列', R.queueColumns(q), [[0, 4, 8], [1, 5, 9], [2, 6], [3, 7]]);
+  eq('T12 列首即队列前 4 辆', R.selectableIndices(q), [0, 1, 2, 3]);
+  check('T12 同列允许多种颜色', new Set(R.queueColumns(q)[0].map((i) => q[i].color)).size === 2);
+  eq('T12 front=3 时 3 列', R.queueColumns(q, 3), [[0, 3, 6, 9], [1, 4, 7], [2, 5, 8]]);
+  eq('T12 front=3 列首', R.selectableIndices(q, 3), [0, 1, 2]);
+  eq('T12 两辆车分两列', R.queueColumns(q.slice(0, 2), 4), [[0], [1]]);
+  eq('T12 空车队无列', R.queueColumns([], 4), []);
+  eq('T12 缓冲属性：分列覆盖全部下标一次', R.queueColumns(q).flat().sort((a, b) => a - b), q.map((_, i) => i));
+  check('T12 候车下标不算列首', !R.isColumnFront(q, 4) && !R.isColumnFront(q, 9) && R.isColumnFront(q, 2));
+  check('T12 front=3 时第 4 辆不可选', R.isColumnFront(q, 3, 3) === false && R.isColumnFront(q, 0, 3));
+
+  const lvl = mkLevel(
+    FIXTURE.grid.cells, FIXTURE.palette, FIXTURE.slots,
+    [q[0], q[1], q[2], q[3], q[4], q[5]], undefined,
+  );
+  const run = R.createRun(lvl, false);
+  const bad = R.placeCar(run, lvl, 4, 's0');
+  check('T12 候车车辆不可入位', !bad.ok && bad.reason === 'front');
+  const ok = R.placeCar(run, lvl, 1, 's0');
+  check('T12 列首车辆可入位', ok.ok === true);
+  if (ok.ok) {
+    eq('T12 入位后其余队列相对顺序不变', ok.run.queue.map((c) => c.id), ['a0', 'a2', 'a3', 'a4', 'a5']);
+    eq('T12 入位后重新分列为 4 列', R.queueColumns(ok.run.queue).map((c) => c.length), [2, 1, 1, 1]);
+  }
+  const lvlF3 = { ...lvl, options: { gateMode: 'per_slot', frontSize: 3 } };
+  const runF3 = R.createRun(lvlF3, false);
+  check('T12 frontSize=3 时第 4 辆不可入位', !R.placeCar(runF3, lvlF3, 3, 's0').ok);
+  check('T12 frontSize=3 时第 3 辆可入位', R.placeCar(runF3, lvlF3, 2, 's0').ok === true);
+  const target = R.bestSlotFor(run, lvl, 1);
+  check('T12 点列首自动选位返回合法空位', target !== null && lvl.slots.some((s) => s.id === target.slotId));
+  check('T12 候车车辆没有自动选位', R.bestSlotFor(run, lvl, 5) === null);
+}
+
 console.log(`test-rules：通过 ${passed} 项，失败 ${failures.length} 项`);
 for (const f of failures.slice(0, 20)) console.log('  ✗ ' + f);
 process.exit(failures.length ? 1 : 0);

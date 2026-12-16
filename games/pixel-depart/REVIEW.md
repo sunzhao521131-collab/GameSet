@@ -175,3 +175,41 @@
 - **未跑真机**：iOS Safari / Android 实机触控、安全区、音频策略与低端机帧率仍待真机验证（本轮仅无头 Chrome 视口与触摸事件模拟）。
 - **失败/回退真实路径未重新全程复测**：本轮改动只涉及队列渲染与入位输入，失败弹窗逻辑未改；`doUndo` 仍走 `updatePlayDom()` 重渲染队列与车位。规则内核的失败/撤销由 `test-rules.mjs` 覆盖。
 - 第 1 关新求解器参考解 6 步全为同色列首（`frontIndex=0`）；`pd-solutions.json` 已按新规则重生成（本地探针数据，不入库）。
+
+---
+
+## v2.3 改版复核（2026-12-16：竖屏舞台 + 分列混色车队）
+
+> 玩家反馈：桌面宽屏下左右两栏布局“很奇怪”，希望做成竖屏游戏重新排布；同一列的车应允许出现多种颜色（不再强制同色成列）。
+
+### 改动范围
+
+1. **竖屏舞台（全部界面）**
+   - `style.css`：删除 `orientation: landscape` 两栏布局与桌面提示；`.pd-screen` / `.pd-modal-backdrop` 统一收进居中竖屏舞台 `width: min(100vw, 480px)`；`.pd-ui::before` 在宽屏两侧压暗并给舞台加细亮边与投影。
+   - 高度 ≤ 640px 自动进入紧凑档（顶栏 40、车位 50、卡片 68/52、底栏 68、车队面板 140–190）；手机横持（`landscape` 且高 ≤ 520）显示“请竖屏游玩”覆盖层（`.pd-rotate`）。
+   - 底栏与车队面板同宽对齐（`margin: 0 6px`）。
+2. **车队分列（同列可混色）**
+   - `src/core/rules.ts`：`queueColumns(queue, front)` 按行优先分成 `C = min(frontSize, |Q|)` 列（第 c 列 = `Q[c], Q[c+C]…`），同列允许混色；`selectableIndices` / `isColumnFront` 改为“列首 = 队列前 C 辆”（`frontSize` 默认 4，重新参与规则）；`placeCar` / `previewPickups` / `bestSlotFor` 均使用 `frontSize(level)` 判定。
+   - `Game.ts` `renderQueue()`：列头改为中性“第N列 ×N”（不再显示颜色色点/颜色名）；列首与候车卡按各自车身颜色绘制；点列首仍由 `bestSlotFor` 自动入位；`onCardTap` / 键盘 `1–8` / 完整车队抽屉均按 `frontSize` 取列首。
+   - `authoring/solver.mjs`、`verify-levels.mjs` 适配 `frontSize`；`test-rules.mjs` 新增 T12 分列混色用例（557 项）。
+   - 文案：`strings.ts` 车队提示与教学 2 改为“同列可混多种颜色，只能先发最前面一辆”；`game.json` description / controls 同步。
+3. **文档与缩略图**
+   - `DESIGN.md` v2.3、`ART_BIBLE.md` v2.3、`game.json`、`docs/ROADMAP.md` 同步；`thumbnail.png` 重新生成 960×540（第 22 关 candy 主题、桌面竖屏舞台、真实点按 2 步）。
+
+### 本轮验证
+
+| 检查 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `node games/pixel-depart/authoring/test-rules.mjs` | 通过 557 项，失败 0 项 |
+| `node games/pixel-depart/authoring/verify-levels.mjs --fast` | 60/60 可解，V-01..V-12 全部通过 |
+| 无头 Chrome 实玩（`.zcode/tmp/pd-portrait.mjs` / `pd-screens2.mjs`） | 桌面 1280×720：标题/游戏/地图/图鉴/车库/商店/暂停/完整车队均居中 480×720 舞台（左侧 400，右侧 880），无横向溢出/裁切；第 1 关 4 列（第 2 列白+墨混色）、第 21 关 4 列×3 辆（多列混色）、第 41 关 4 列（橙/墨/白/红混色）；点列首步数 +1、队列 −1、棋盘人数 188→152；点候车卡无动作；竖屏 390×844 同流程（触摸）通过；320×568 紧凑档通过；844×390 横持显示“请竖屏游玩” |
+| `npm run smoke -- pixel-depart --build` | 桌面 1280×720、手机竖屏 390×844、手机横屏 844×390 三视口全过 |
+| `check:game --gate G5 --local` / `check:dist` / `check:repo` / `check:docs` | 全部通过（0 结构性问题、0 文档警告） |
+| 线上复验 | 部署后无痕打开 `https://sunzhao521131-collab.github.io/GameSet/games/pixel-depart/` 复核桌面竖屏舞台、点击列首自动入位与混色列 |
+
+### 未验证 / 限制
+
+- 未跑真机；iOS Safari / Android 实机触控、安全区与低端机帧率仍待真机验证。
+- 手机横持改为提示竖屏，不再提供横持游玩布局（按本轮“做成竖屏游戏”的要求）。
+- 已知取舍：矮窗口（高度 521–640）使用紧凑档，棋盘会更小但仍完整可玩；高度 ≤ 520 的横持视口显示旋转提示。

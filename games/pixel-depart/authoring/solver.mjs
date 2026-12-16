@@ -34,7 +34,7 @@ export function solveLevel(level, opts = {}) {
   function legalMoves(run) {
     const slots = R.emptySlots(run, solveLevelDef);
     const moves = [];
-    for (const i of R.selectableIndices(run.queue)) {
+    for (const i of R.selectableIndices(run.queue, R.frontSize(solveLevelDef))) {
       const car = run.queue[i];
       for (const slot of slots) {
         const res = R.placeCar(run, solveLevelDef, i, slot.id);
