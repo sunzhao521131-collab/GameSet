@@ -188,7 +188,7 @@
   - 手机竖屏 `390×844` 触控模拟第 1 关：① 右下翠环顺时针 1 格脱落（进度 1/5，其余 4 环仍在）；② 紫环逆时针 1 次不脱落、再逆时针 1 次与 #0 连锁脱落（3/5）；③ 右侧粉环逆时针 1 格连锁带走 #3；共 4 步通关，进度 5/5、灵石 200；结算卡完整在视口内（4 / 4 / 4、3 星「天工巧手」、+50）；`scrollWidth === innerWidth === 390`，无横向滚动、无遮挡；气泡与道具栏正常。
   - 同步检查：玩法说明为按端松开 / 锁扣留盘 / 环落带扣连锁三、四条新文案；第 1 关气泡「按住玉环拖动，缺口转到**双锁扣**上，这一端就松开了！」；第 2 关气泡如上；消除提示气泡为新文案。
 - 构建与门禁：`npm run typecheck` 通过；`SITE_REPO=GameSet npm run build` 成功；`SITE_REPO=GameSet npm run smoke -- jade-rings` 桌面 1280×720 / 手机竖屏 390×844 / 手机横屏 844×390 三视口全部通过、0 报错；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:game -- jade-rings --gate G5 --local` 通过（G0–G5 全绿）；`npm run check`（含 docs）0 失败。
-- 发布与线上复验（第八轮）：待推送 `main` 后补写提交号、Actions 部署与线上无痕复验结果。
+- 发布与线上复验（第八轮，提交 `485f0d7`）：推送 `main` 后 `Deploy to GitHub Pages` 成功（run 49755897943）；线上 `https://sunzhao521131-collab.github.io/GameSet/games/jade-rings/` 用无头 Chrome 打开 0 报错，按最优路线实玩第 1 关（翠环顺时针 1 格 → 紫环逆时针 2 格 → 粉环逆时针 1 格，共 4 步）结算 4 / 4 / 4、3 星「天工巧手」、灵石 +50；线上入口 JS `assets/games/jade-rings-DJgzx3w1.js` 与本地 `SITE_REPO=GameSet npm run build` 产物 SHA-256 完全一致（同一提交构建）。
 - 待真机确认：真机触控拖拽手感与防误触、iOS Safari 音频解锁、低端机帧率（无头 Chrome 触控是模拟，SwiftShader 帧率不代表真机）。
 
 ## 9. 非目标与风险
