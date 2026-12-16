@@ -297,6 +297,9 @@ export class Game {
 
     // 全局事件
     this.ui.addEventListener('click', this.onUiClick);
+    this.ui.addEventListener('pointerdown', this.onUiPointerDown);
+    window.addEventListener('pointerup', this.onWindowPointerUp);
+    window.addEventListener('pointercancel', this.onWindowPointerCancel);
     window.addEventListener('pointerdown', this.onFirstGesture, { capture: true });
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('resize', this.onResize);
@@ -383,6 +386,9 @@ export class Game {
     this.clearTimers();
     window.clearTimeout(this.toastTimer);
     this.ui.removeEventListener('click', this.onUiClick);
+    this.ui.removeEventListener('pointerdown', this.onUiPointerDown);
+    window.removeEventListener('pointerup', this.onWindowPointerUp);
+    window.removeEventListener('pointercancel', this.onWindowPointerCancel);
     window.removeEventListener('pointerdown', this.onFirstGesture, { capture: true });
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('resize', this.onResize);
@@ -2469,6 +2475,46 @@ export class Game {
   // 界面事件
   // --------------------------------------------------------------------------
 
+  /** 按下时命中的列首（或首部透明点击区）；抬起时即使卡片已滑走也按它发车 */
+  private tapCandidate: { pointerId: number; idx: number; x: number; y: number; t: number } | null = null;
+
+  private cardIndexFromTarget(target: EventTarget | null): number | null {
+    const el = target instanceof Element
+      ? target.closest<HTMLElement>('.pd-card[data-front-index], .pd-head-hit[data-front-index]')
+      : null;
+    if (!el) return null;
+    if (el instanceof HTMLButtonElement && el.disabled) return null;
+    const idx = Number(el.dataset.frontIndex);
+    return Number.isInteger(idx) ? idx : null;
+  }
+
+  private onUiPointerDown = (e: PointerEvent): void => {
+    this.tapCandidate = null;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const idx = this.cardIndexFromTarget(e.target);
+    if (idx === null) return;
+    this.tapCandidate = { pointerId: e.pointerId, idx, x: e.clientX, y: e.clientY, t: performance.now() };
+  };
+
+  /**
+   * 点按在抬起时立即发车，不依赖浏览器 click 的最终命中元素：
+   * 同列第二辆正从候车位滑入列首时卡片一直在动，按下后卡片已离开指尖，
+   * click 会落到候车卡或 .pd-col-cars 上被吞掉，玩家只能等动画停下再点。
+   */
+  private onWindowPointerUp = (e: PointerEvent): void => {
+    const cand = this.tapCandidate;
+    if (!cand || cand.pointerId !== e.pointerId) return;
+    this.tapCandidate = null;
+    // 移动过多视为列内滚动，不当作点按；长按也不触发
+    if (Math.hypot(e.clientX - cand.x, e.clientY - cand.y) > 16) return;
+    if (performance.now() - cand.t > 800) return;
+    this.onCardTap(cand.idx);
+  };
+
+  private onWindowPointerCancel = (e: PointerEvent): void => {
+    if (this.tapCandidate && this.tapCandidate.pointerId === e.pointerId) this.tapCandidate = null;
+  };
+
   private onUiClick = (e: MouseEvent): void => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
@@ -2476,8 +2522,9 @@ export class Game {
     const card = target.closest<HTMLElement>('.pd-card[data-front-index], .pd-head-hit[data-front-index]');
     if (card) {
       if (card instanceof HTMLButtonElement && card.disabled) return;
-      // 不忽略双击的第二次 click：第一次点走的车已经离队，原位置补上的是本列下一辆车，
-      // 玩家快速连点同一列首部就是要连续发车（以前按 detail>1 吞掉会表现为“点了没反应”）
+      // 指针点按在 pointerup 已经处理（见 onWindowPointerUp）；这里只响应键盘/读屏等
+      // 不产生指针事件的 click（detail === 0），避免一次点按触发两辆车。
+      if (e.detail > 0) return;
       const idx = Number(card.dataset.frontIndex);
       if (Number.isInteger(idx)) this.onCardTap(idx);
       return;

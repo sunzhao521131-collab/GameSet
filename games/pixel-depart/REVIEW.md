@@ -430,3 +430,31 @@
 | `test-rules` | 569 项全部通过 |
 | 无头行为验证（`.zcode/tmp/pd-walk-sync.mjs`，第 1 关手机竖屏） | 3 项全部通过、0 报错：单次放车 75 次采样中 `nextStep === 到点步骤数` 恒成立、`已清除格子数 === 已起步小人数` 恒成立；动画收束后可见棋盘与逻辑棋盘一致；连点两辆时主/后台动画 91 次采样步骤均按时间执行 |
 | 回归（`pd-queue-fix.mjs` / `pd-cols.mjs`） | 见下轮发布记录 |
+
+## v2.6.2 修复（2026-12-16：同列连点第二次点击不及时生效）
+
+### 玩家反馈
+
+- 「当我连续点击同一列上的车时，明明有空位，但第二次点击却不能及时生效，要过几秒点击车辆才能驶出，手感不好」。
+
+### 根因
+
+- 放车后本列候车会用 FLIP 从候车位滑入列首（延迟 170ms + 行程 320ms，缓动前段速度很快），卡片在手指按下后会继续移动。
+- 界面原来只监听 `click`：浏览器在 `pointerup` 后按最终命中元素派发 `click`，卡片滑走后点击目标变成候车卡（`aria-hidden` 的 `div`，无 `data-front-index`）或 `.pd-col-cars`，`onUiClick` 找不到列首直接忽略；表现为第二辆明明已经是列首、也有空位，却怎么点都不发车，只能等驶入动画停下后再点。
+
+### 改动
+
+- `Game.ts`：
+  - 新增 `onUiPointerDown`（`this.ui` 上监听）：在 `.pd-card[data-front-index]` 或 `.pd-head-hit[data-front-index]` 上按下时记录 `{ pointerId, idx, x, y, t }`。
+  - 新增 `onWindowPointerUp` / `onWindowPointerCancel`（`window` 上监听）：抬起时若位移 ≤16px 且按下时长 ≤800ms，立即用记录的 `idx` 调用 `onCardTap` 发车——不依赖 `click` 最终命中哪个元素；拖动滚动、pointercancel、长按不触发。
+  - `onUiClick` 的列首分支只处理 `e.detail === 0`（键盘 Enter/Space、读屏等无指针事件的 click），指针触发的 click 不再重复发车；`dispose()` 同步移除新监听。
+- `DESIGN.md` v2.6.2 与实现注记同步。
+
+### 本轮验证
+
+| 检查 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `test-rules` | 569 项全部通过 |
+| 无头行为验证（`.zcode/tmp/pd-samecol-tap.mjs`，第 5 关第 1 列 3 辆车） | 5 项全部通过、0 报错：第二辆带 FLIP 动画滑入途中（`anims=1`、`translateY≈84px`）按下它当时的视觉位置 → 抬起即发车（q04 离队、新动画进 s2、旧动画进后台）；在延迟/滑入阶段点首部原位（透明点击区）→ 立刻生效；一次点按后补发 `click(detail=1)` 不重复发车；列内拖动 48px 不触发放车；键盘/读屏 `click(detail=0)` 仍可发车 |
+| 回归 `pd-queue-fix.mjs`（真实触摸事件） | 8 项全部通过、0 报错 |
