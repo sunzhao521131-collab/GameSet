@@ -501,6 +501,8 @@ export interface FloatTextView {
 }
 
 export const FLOAT_FONT = '"STKaiti", "KaiTi", "Kaiti SC", "Songti SC", "Noto Serif SC", serif';
+/** 锁扣不再夹着任何玉环、又没有玉环正在脱落时的淡出时长 */
+export const LOCK_OPEN_MS = 220;
 
 export interface ParticleView {
   x: number;
@@ -529,6 +531,8 @@ export interface DrawFrame {
   preview?: PreviewView | null;
   /** 连锁飘字 */
   texts?: FloatTextView[];
+  /** 当前时刻（ms），用于“不再夹着玉环的锁扣”的短淡出计时 */
+  now?: number;
 }
 
 export class BoardRenderer {
@@ -538,6 +542,8 @@ export class BoardRenderer {
   private readonly prepared: Prepared;
   /** adjRev[i][k]：第 i 枚玉环的第 k 个邻接在邻环 adj 里的下标 */
   private readonly adjRev: number[][];
+  /** lockOpenAt：每处锁扣从什么时刻起不再夹着任何玉环（用于短淡出；重新夹住玉环时清除） */
+  private readonly lockOpenAt = new Map<string, number>();
   readonly layout: BoardLayout;
 
   constructor(ctx: Ctx, width: number, height: number, prepared: Prepared) {
@@ -896,7 +902,7 @@ export class BoardRenderer {
   /**
    * 双锁扣：两只银箍跨夹在相邻两枚玉环的环身上，中间由花形锁芯连起来。
    * (x, y) 为两环中点，angle 为“从环 i 指向环 j”的方向，dist 为两环中心距。
-   * showI / showJ：对应那一端的玉环是否还在盘上（脱落一端后不再画那只银箍，锁扣留在盘上等另一端）。
+   * showI / showJ：对应那一端的玉环是否还在盘上（脱落一端后不再画那只银箍；两端都不再夹着玉环时调用方整条淡出）。
    * alphaI / alphaJ：两侧银箍各自的不透明度（已松开的一端变淡、随玉环脱落淡出），alphaCore 为锁芯不透明度。
    * aimI / aimJ：拖动预览——松手就能转开的那一端银箍描一圈金边。
    */
@@ -1201,10 +1207,12 @@ export class BoardRenderer {
       this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1);
     });
 
-    // 4. 双锁扣：缺口转到“最后一处锁扣”方向只松开这一端（银箍变淡），锁扣仍留在盘上；
-    //    玉环脱落后它那一侧的银箍随之淡出，锁扣（锁芯 + 仍存活那一端的银箍）留在盘上，
-    //    直到两端相连的玉环都脱落才整条消失（连主环的锁扣等主环结算时才消失）
+    // 4. 双锁扣：缺口转到“最后一处锁扣”方向只松开这一端（银箍变淡）；只要还夹着一端玉环，锁扣就留在盘上。
+    //    两端都不再夹着玉环时锁扣消失：相连玉环脱落时另一端会顺势松开，所以玉环一脱落，与它相连的锁扣
+    //    随之消失（有玉环正在脱落就随它一起淡出；只靠转动松开两端的用短淡出）。
+    //    连主环的锁扣始终夹着主环，要等主环结算时才消失。
     const released = frame.released || [];
+    const now = frame.now ?? 0;
     const fadeOf = (r: number): number => {
       const d = dying[r];
       return d ? Math.max(0, 1 - d.t * 1.45) : 1;
@@ -1223,6 +1231,25 @@ export class BoardRenderer {
         const looseI = prepared.rings[i].type === 0 && !!(released[i] && released[i][k]);
         const looseJ = prepared.rings[j].type === 0 && !!(released[j] && released[j][kj]);
 
+        // 这处锁扣是否还夹着玉环：某一端的玉环存活且这一端没有松开（主环不能转，只要在盘上就一直夹着）
+        const gripI = !!frame.alive[i] && !looseI;
+        const gripJ = !!frame.alive[j] && !looseJ;
+        let open = 1;
+        if (!gripI && !gripJ) {
+          // 不再夹着任何玉环：整条锁扣淡出。有玉环正在脱落时随它淡出；没有的话从这一刻起 220 ms 淡出
+          const key = `${i}:${k}`;
+          const since = this.lockOpenAt.get(key);
+          if (since === undefined) this.lockOpenAt.set(key, now);
+          const fadeMs = since === undefined ? 1 : clamp(1 - (now - since) / LOCK_OPEN_MS, 0, 1);
+          let dyingFade = 1;
+          if (dying[i]) dyingFade = Math.min(dyingFade, fadeOf(i));
+          if (dying[j]) dyingFade = Math.min(dyingFade, fadeOf(j));
+          open = Math.min(fadeMs, dyingFade);
+          if (open <= 0) return;
+        } else {
+          this.lockOpenAt.delete(`${i}:${k}`);
+        }
+
         const a = centers[i];
         const b = centers[j];
         const dx = b.x - a.x;
@@ -1233,11 +1260,11 @@ export class BoardRenderer {
         // 某一端的玉环正在脱落时，另一端已顺势松开的银箍从实色渐变到淡色，而不是瞬间变淡
         const settleI = looseI ? Math.max(0.3, visJ ? fadeOf(j) : 0) : 1;
         const settleJ = looseJ ? Math.max(0.3, visI ? fadeOf(i) : 0) : 1;
-        const alphaI = fadeOf(i) * settleI;
-        const alphaJ = fadeOf(j) * settleJ;
+        const alphaI = fadeOf(i) * settleI * open;
+        const alphaJ = fadeOf(j) * settleJ * open;
         // 锁芯：只要还有一端玉环稳稳留在盘上就不动；只剩正在脱落的玉环时随它一起淡出
         const coreAlpha =
-          frame.alive[i] || frame.alive[j] ? 1 : Math.min(visI ? fadeOf(i) : 1, visJ ? fadeOf(j) : 1);
+          (frame.alive[i] || frame.alive[j] ? 1 : Math.min(visI ? fadeOf(i) : 1, visJ ? fadeOf(j) : 1)) * open;
 
         // 拖动预览高亮：被按住的玉环缺口正对着这处“松手就能转开”的锁扣
         const aimI = !!preview && preview.i === i && preview.k === k && !looseI;

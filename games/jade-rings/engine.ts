@@ -8,14 +8,14 @@
  *    才能把缺口转到它的方向、把这一处转开（`released[i][k] = true`）；被两处以上锁扣同时夹住的玉环
  *    无论怎么转都松不开，必须先解开旁边的玉环，让它身上的锁扣少到一处。
  *    - 玉环一脱落，夹在邻环身上的那一端随之松开（邻环身上的卡扣数减一，可能因此连锁脱落）；
- *      但锁扣本身要等两端相连的玉环都脱落才销毁（一端连主环的，等到主环结算时才消失）。
+ *      这处锁扣两端都不再夹着玉环，随即消失（见 `lockGone`）。
  *    - 开局缺口就已经朝向“最后一处锁扣” / 玉簪的，开局即算松开（`createState` 先按初始缺口结算一遍）。
  * 3. 玉簪按在某一枚玉环的某个方向：缺口转到簪头方向，玉簪即松开、消失。
  * 4. 一枚普通玉环要把自己身上的每一处锁扣都松开（玉簪也松开）才会脱落；锁扣可以由邻环脱落时
  *    顺势松开。邻环若因此只剩最后一处锁扣、而缺口正好对着它，会立刻连锁脱落。
- *    已松开的一端不再束缚玉环，但锁扣要等两端玉环都脱落才销毁（见 `lockGone`）。
+ *    已松开的一端不再束缚玉环；锁扣只要还夹着一端玉环就留在盘上，一端都不夹了才消失。
  * 5. 红色主环没有缺口、不能转动（连向主环的锁扣只能由玉环这一端把缺口转过去松开；
- *    主环那一端在存活期间始终夹着）；所有普通玉环清空后，主环自动解开。
+ *    主环那一端在存活期间始终夹着，连主环的锁扣要等主环结算时才消失）；所有普通玉环清空后，主环自动解开。
  */
 
 export const N = 0;
@@ -295,18 +295,31 @@ function unlockAtGap(prepared: Prepared, state: GameState, i: number): void {
 }
 
 /**
- * 第 i 枚玉环第 k 处锁扣是否已经销毁：卡扣没有独立生命周期，要等它两端相连的两枚玉环都脱落（消除）
- * 后才消失；只脱落一端时锁扣留在盘上，但不再束缚剩下那枚玉环（那一端已顺势松开）；
- * 仅靠缺口转开（哪怕两端都转开）都不会销毁。一端连主环的锁扣，要等主环结算时才消失。
+ * 第 i 枚玉环在 adj[i][k] 这处锁扣上的那一端是否还被夹着：玉环存活，并且这一端没有松开。
+ * 红色主环不能转动，只要还在盘上就一直被夹着（连主环的锁扣要等主环结算时才消失）。
+ */
+export function endGrips(prepared: Prepared, state: GameState, i: number, k: number): boolean {
+  if (!state.alive[i]) return false;
+  if (prepared.rings[i].type === RING_MAIN) return true;
+  return !state.released[i][k];
+}
+
+/**
+ * 第 i 枚玉环第 k 处锁扣是否已经消失：卡扣没有独立生命周期，只要还夹着一端玉环就留在盘上
+ * （那一端银箍实色，已松开的另一端银箍变淡）；两端都不再夹着玉环时立即消失——
+ * 相连玉环脱落时另一端会顺势松开，所以玉环一脱落，与它相连的锁扣（连主环的除外）随之消失；
+ * 两端都靠转动松开（玉环因玉簪未松开而留在盘上）时锁扣同样消失。
  */
 export function lockGone(prepared: Prepared, state: GameState, i: number, k: number): boolean {
+  if (endGrips(prepared, state, i, k)) return false;
   const j = prepared.adj[i][k].j;
-  return !state.alive[i] && !state.alive[j];
+  const back = backIndex(prepared, j, i);
+  return back < 0 || !endGrips(prepared, state, j, back);
 }
 
 /**
  * 一枚玉环脱落时：夹在它身上的各处锁扣都松开它这一端，夹在邻环身上的那一端随之松开
- * （邻环的卡扣数减一，锁扣本身等两端玉环都脱落才销毁）；邻环若因此只剩最后一处锁扣
+ * （邻环的卡扣数减一；这处锁扣两端都不再夹着玉环，随即消失）；邻环若因此只剩最后一处锁扣
  * 且缺口正对着它，立即结算连锁脱落。
  */
 function detachRing(prepared: Prepared, state: GameState, i: number): void {
@@ -335,7 +348,7 @@ export function isRingClear(prepared: Prepared, state: GameState, i: number): bo
 
 /**
  * 结算自动脱落：凡是自己这一侧锁扣端全部松开、玉簪已松开的普通玉环立即脱落；
- * 玉环脱落后松开夹在邻环身上的锁扣端（锁扣本身等两端玉环都脱落才销毁），邻环可能因此连锁脱落；
+ * 玉环脱落后松开夹在邻环身上的锁扣端（不再夹着任何玉环的锁扣随之消失），邻环可能因此连锁脱落；
  * 普通玉环清空后主环自动解开。
  */
 export function resolve(prepared: Prepared, state: GameState): Wave[] {
@@ -414,9 +427,9 @@ export function rotate(prepared: Prepared, state: GameState, i: number, dir: 1 |
 
 /**
  * “消除”道具：直接拿走一枚普通玉环（不增加步数，但会记入已用道具）。
- * 与它相连的锁扣松开夹在邻环身上的那一端（锁扣本身等两枚玉环都脱落才销毁），邻环可能因此连锁脱落
- * （锁扣少到一处的可以接着转开）。消除只会减少锁扣约束，剩下的局面必然仍有解（每个存活叶子玉环至多只剩
- * 一处未松开锁扣，转过去就能脱落），不会造成死局。
+ * 与它相连的锁扣松开夹在邻环身上的那一端（不再夹着任何玉环的锁扣随之消失，连主环的等主环结算时消失），
+ * 邻环可能因此连锁脱落（锁扣少到一处的可以接着转开）。消除只会减少锁扣约束，剩下的局面必然仍有解
+ * （每个存活叶子玉环至多只剩一处未松开锁扣，转过去就能脱落），不会造成死局。
  */
 export function hammer(prepared: Prepared, state: GameState, i: number): HammerResult {
   const ring = prepared.rings[i];
