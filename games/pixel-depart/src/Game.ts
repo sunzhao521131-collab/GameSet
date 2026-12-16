@@ -887,7 +887,9 @@ export class Game {
     if (!frontEl) return;
     const queue = this.visualQueue();
     const active = this.anim !== null;
-    const canPreview = !active && this.run.phase === 'idle';
+    const resolving = this.anim?.kind === 'resolve';
+    const canPreview = this.run.phase === 'idle' && (!active || resolving);
+    const canTap = this.run.phase === 'idle' && (!active || resolving);
     const cols = queueColumns(queue, frontSize(this.level));
     if (!cols.length) {
       frontEl.innerHTML = `<span class="pd-preview-empty">${T.queueDrawerEmpty}</span>`;
@@ -904,7 +906,7 @@ export class Game {
             const badge = target && !this.save.settings.expert
               ? `<span class="pd-pick-badge${target.pickups === 0 ? ' is-zero' : ''}">${target.pickups === 0 ? T.previewBlocked : T.previewPickups(target.pickups)}</span>`
               : '';
-            return `<button class="pd-card pd-card--col pd-card--front" data-front-index="${index}" style="${tint}" aria-label="第 ${colIdx + 1} 列最前：${colorCn}色车，剩余 ${seg.cap}，点击自动入位"${active ? ' disabled' : ''}>${badge}<canvas class="pd-card-canvas" data-front-canvas="${index}" data-car-kind="${spec.kind}"></canvas></button>`;
+            return `<button class="pd-card pd-card--col pd-card--front" data-front-index="${index}" style="${tint}" aria-label="第 ${colIdx + 1} 列最前：${colorCn}色车，剩余 ${seg.cap}，点击自动入位"${canTap ? '' : ' disabled'}>${badge}<canvas class="pd-card-canvas" data-front-canvas="${index}" data-car-kind="${spec.kind}"></canvas></button>`;
           }
           return `<div class="pd-card pd-card--col pd-card--wait" style="${tint}" aria-hidden="true"><canvas class="pd-card-canvas" data-front-canvas="${index}"></canvas></div>`;
         }).join('');
@@ -1072,7 +1074,15 @@ export class Game {
   // --------------------------------------------------------------------------
 
   private onCardTap(frontIndex: number): void {
-    if (!this.canInteract() || !this.level || !this.run) return;
+    if (this.screen !== 'play' || !this.level || !this.run) return;
+    if (this.paused || this.modal || this.ended) return;
+    if (this.anim) {
+      // 入位动画期间允许连续点击：立即收尾当前动画（状态早已结算），再让下一辆出发
+      if (this.anim.kind !== 'resolve') return;
+      this.completeAnimNow();
+      if (this.screen !== 'play' || this.paused || this.modal || this.ended || !this.level || !this.run) return;
+    }
+    if (this.run.phase !== 'idle') return;
     if (!isColumnFront(this.run.queue, frontIndex, frontSize(this.level))) {
       this.sfx.play('car_invalid');
       return;
@@ -1354,6 +1364,15 @@ export class Game {
   }
 
   private animDone: (() => void) | null = null;
+
+  /** 立即收尾当前动画：跳过中间帧，按已结算的 run 状态直接刷新界面（用于连续点击时秒接下一辆） */
+  private completeAnimNow(): void {
+    const anim = this.anim;
+    if (!anim) return;
+    anim.t = anim.end;
+    anim.nextStep = anim.steps.length;
+    this.finishAnim(anim);
+  }
 
   private finishAnim(anim: AnimState): void {
     if (this.anim === anim) this.anim = null;
@@ -2138,6 +2157,8 @@ export class Game {
     const card = target.closest<HTMLElement>('.pd-card[data-front-index]');
     if (card) {
       if (card instanceof HTMLButtonElement && card.disabled) return;
+      // 忽略双击的第二次 click（点车即发车后该位置会立刻补上新列首）
+      if (e.detail > 1) return;
       const idx = Number(card.dataset.frontIndex);
       if (Number.isInteger(idx)) this.onCardTap(idx);
       return;
@@ -2464,7 +2485,7 @@ export class Game {
       }
       return;
     }
-    if (this.screen === 'play' && this.canInteract() && key >= '1' && key <= '8') {
+    if (this.screen === 'play' && !this.modal && !this.paused && !this.ended && key >= '1' && key <= '8') {
       const col = Number(key) - 1;
       const idx = this.run && this.level ? selectableIndices(this.run.queue, frontSize(this.level))[col] : undefined;
       if (idx !== undefined) {
