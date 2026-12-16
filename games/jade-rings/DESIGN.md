@@ -184,6 +184,7 @@
   - 同步检查：玩法说明首条为按端松扣规则（只松开本环端、锁扣仍在另一端、两端都松开或环脱落才消失），气泡 / 玩法说明 / `game.json` 新文案；提示光圈无单向箭头。
   - 手机竖屏 `390×844` 触控模拟：向左拖动左侧翠环 1 格脱落，锁扣单边留在紫环上（进度 1/5）；第 2 关气泡与 4×6 棋盘完整可见、无溢出。
 - 构建与门禁：`SITE_REPO=GameSet npm run build` 成功；`SITE_REPO=GameSet npm run smoke -- jade-rings` 桌面 1280×720 / 手机竖屏 390×844 / 手机横屏 844×390 三视口全部通过、0 报错；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:game -- jade-rings --gate G5 --local` 通过（G0–G5 全绿）；`npm run check` 通过。
+- 发布与线上复验（提交 `081aa3d`）：推送 `main` 后 `Deploy to GitHub Pages` 成功；线上 `https://sunzhao521131-collab.github.io/GameSet/games/jade-rings/` 无头 Chrome 打开无控制台报错，进入第 1 关棋盘与道具栏正常，气泡为新文案「按住玉环拖动，缺口转到**双锁扣**上，这一端就松开了！」；线上入口 JS `assets/games/jade-rings-Cbf404D3.js` 与本地 `SITE_REPO=GameSet npm run build` 产物 SHA-256 完全一致（同一提交构建）。
 - 待真机确认：真机触控拖拽手感与防误触、iOS Safari 音频解锁、低端机帧率（无头 Chrome 触控是模拟，SwiftShader 帧率不代表真机）。
 
 ## 9. 非目标与风险
