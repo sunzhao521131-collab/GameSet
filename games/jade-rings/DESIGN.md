@@ -181,7 +181,7 @@
   - 提示：点提示扣 15 灵石（150 → 135），金色光圈标出紫环、气泡「看，金色光圈里的玉环再转 2 下，转开缺口就能解扣！」；消除：对左翠环轻点消除扣 50 灵石（135 → 85），翠环与身上锁扣消失（已解 1/5），「撤回」后灵石回到 135、盘面回到 0 / 5。
   - 玩法说明面板首条为拖动规则（按住拖动、顺 / 逆时针、松手吸附最近 90°、轻点不会转）；提示初始化光圈不再有顺时针箭头。
   - 手机竖屏 `390×844` 触控模拟：同样顺时针拖紫环 2 格、逆时针拖右粉环 2 格，4 步 3 星通关（4 / 4 / 4、灵石 +50），布局无溢出。
-- 构建与门禁：`SITE_REPO=GameSet vite build` 成功；`SITE_REPO=GameSet npm run smoke -- jade-rings` 桌面 1280×720 / 手机竖屏 390×844 / 手机横屏 844×390 三视口全部通过、0 报错；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:game -- jade-rings --gate G5 --local` 通过（G0–G5 全绿）；`npm run check` 通过。
+- 构建与门禁：`SITE_REPO=GameSet vite build` 成功；`SITE_REPO=GameSet npm run smoke -- jade-rings` 桌面 1280×720 / 手机竖屏 390×844 / 手机横屏 844×390 三视口全部通过、0 报错；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:game -- jade-rings --gate G5 --local` 通过（G0–G5 全绿）；`npm run check` 通过。提交 `7dc7e9b` 推送 `main` 后 Actions 部署成功，线上 `.../games/jade-rings/` 复验：开局气泡为拖拽文案，拖紫环顺时针 2 格 + 右粉环逆时针 2 格，4 步 3 星（4 / 4 / 4、灵石 +50）。
 - 待真机确认：真机触控拖拽手感与防误触、iOS Safari 音频解锁、低端机帧率（无头 Chrome 触控是模拟，SwiftShader 帧率不代表真机）。
 
 ## 9. 非目标与风险
