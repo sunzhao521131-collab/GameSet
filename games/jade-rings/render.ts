@@ -466,6 +466,8 @@ export interface RotateView {
   from: number;
   to: number;
   t: number;
+  /** 正被手指按住拖动（而非松手后的吸附动画）：玉环描边高亮并轻微放大 */
+  held?: boolean;
 }
 
 export interface DeathView {
@@ -482,6 +484,23 @@ export interface TargetsView {
   active: boolean;
   progress: number;
 }
+
+/** 拖动预览：松手后会被转开的锁扣（第 i 枚玉环 adj 下标 k 处）；转动过程中只高亮，不结算 */
+export interface PreviewView {
+  i: number;
+  /** 会被转开的锁扣在 adj[i] 里的下标；-1 表示对准的是玉簪 */
+  k: number;
+}
+
+/** 连锁脱落的飘字（「连锁 ×2」等） */
+export interface FloatTextView {
+  x: number;
+  y: number;
+  text: string;
+  t: number;
+}
+
+export const FLOAT_FONT = '"STKaiti", "KaiTi", "Kaiti SC", "Songti SC", "Noto Serif SC", serif';
 
 export interface ParticleView {
   x: number;
@@ -506,6 +525,10 @@ export interface DrawFrame {
   released?: boolean[][];
   /** pinReleased[i]：第 i 枚玉环的玉簪是否已经松开 */
   pinReleased?: boolean[];
+  /** 拖动预览：缺口正对着“松手就能转开”的锁扣 / 玉簪时高亮它 */
+  preview?: PreviewView | null;
+  /** 连锁飘字 */
+  texts?: FloatTextView[];
 }
 
 export class BoardRenderer {
@@ -873,10 +896,23 @@ export class BoardRenderer {
   /**
    * 双锁扣：两只银箍跨夹在相邻两枚玉环的环身上，中间由花形锁芯连起来。
    * (x, y) 为两环中点，angle 为“从环 i 指向环 j”的方向，dist 为两环中心距。
-   * looseI / looseJ 表示对应那一端是否已经松开：松开的一端银箍变淡（缺口已经让开、但锁扣仍留在盘上），
-   * 转开缺口但玉环未脱落时锁扣不会消失；只有相连的某枚玉环脱落时，调用方不再绘制整条锁扣。
+   * showI / showJ：对应那一端的玉环是否还在盘上（脱落一端后不再画那只银箍，锁扣留在盘上等另一端）。
+   * alphaI / alphaJ：两侧银箍各自的不透明度（已松开的一端变淡、随玉环脱落淡出），alphaCore 为锁芯不透明度。
+   * aimI / aimJ：拖动预览——松手就能转开的那一端银箍描一圈金边。
    */
-  drawBuckle(x: number, y: number, angle: number, dist: number, alpha: number, looseI: boolean, looseJ: boolean): void {
+  drawBuckle(
+    x: number,
+    y: number,
+    angle: number,
+    dist: number,
+    showI: boolean,
+    showJ: boolean,
+    alphaI: number,
+    alphaJ: number,
+    alphaCore: number,
+    aimI: boolean,
+    aimJ: boolean,
+  ): void {
     const { ctx } = this;
     const R = this.layout.R;
     const cw = 0.33 * R;
@@ -885,10 +921,72 @@ export class BoardRenderer {
     ctx.translate(x, y);
     ctx.rotate(angle);
     // 两枚环身到中点的距离（减去半径就是环身中心到中点的距离）
-    const rim = Math.max(0.06 * R, dist / 2 - R);
-    this.drawCollar(-rim, 0, cw, chh, alpha * (looseI ? 0.3 : 1));
-    this.drawCollar(rim, 0, cw, chh, alpha * (looseJ ? 0.3 : 1));
-    this.drawRosette(0, 0, 0.27 * R, alpha);
+    const rim = this.buckleRim(dist);
+    if (showI && alphaI > 0) this.drawCollar(-rim, 0, cw, chh, alphaI);
+    if (showJ && alphaJ > 0) this.drawCollar(rim, 0, cw, chh, alphaJ);
+    this.drawRosette(0, 0, 0.27 * R, alphaCore);
+    // 拖动预览：被对准的那只银箍描金边
+    for (const [on, sx] of [[aimI, -1], [aimJ, 1]] as Array<[boolean, number]>) {
+      if (!on) continue;
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 196, 92, 0.9)';
+      ctx.shadowBlur = R * 0.3;
+      ctx.strokeStyle = '#ffd27a';
+      ctx.lineWidth = Math.max(1.6, R * 0.07);
+      rr(ctx, sx * rim - cw - R * 0.07, -chh - R * 0.07, cw * 2 + R * 0.14, chh * 2 + R * 0.14, chh * 0.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  /** 银箍中心到两环中点的距离 */
+  private buckleRim(dist: number): number {
+    return Math.max(0.06 * this.layout.R, dist / 2 - this.layout.R);
+  }
+
+  /** 拖动预览高亮：在锁扣 / 玉簪的银箍后面垫一圈暖金光 */
+  private drawAimGlow(x: number, y: number, radius: number): void {
+    const { ctx } = this;
+    const g = ctx.createRadialGradient(x, y, radius * 0.15, x, y, radius);
+    g.addColorStop(0, 'rgba(255, 222, 140, 0.72)');
+    g.addColorStop(0.6, 'rgba(255, 200, 96, 0.3)');
+    g.addColorStop(1, 'rgba(255, 200, 96, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /** 连锁飘字：先弹出放大、上浮，末段淡出 */
+  drawFloatText(view: FloatTextView): void {
+    const { ctx } = this;
+    const t = clamp(view.t, 0, 1);
+    const R = this.layout.R;
+    const size = clamp(R * 0.62, 14, 26);
+    const pop = t < 0.2 ? 0.6 + 0.6 * easeOutCubic(t / 0.2) : 1.2 - 0.2 * Math.min(1, (t - 0.2) / 0.3);
+    const alpha = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+    const rise = 16 * easeOutCubic(t);
+    ctx.save();
+    ctx.globalAlpha *= clamp(alpha, 0, 1);
+    ctx.translate(view.x, view.y - rise);
+    ctx.scale(pop, pop);
+    ctx.font = `700 ${size}px ${FLOAT_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(20, 56, 46, 0.45)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+    ctx.strokeStyle = 'rgba(31, 86, 70, 0.9)';
+    ctx.lineWidth = Math.max(3, size * 0.2);
+    ctx.strokeText(view.text, 0, 0);
+    const grad = ctx.createLinearGradient(0, -size * 0.6, 0, size * 0.6);
+    grad.addColorStop(0, '#fff6d8');
+    grad.addColorStop(0.5, '#ffd77a');
+    grad.addColorStop(1, '#e9a23b');
+    ctx.fillStyle = grad;
+    ctx.fillText(view.text, 0, 0);
     ctx.restore();
   }
 
@@ -1076,7 +1174,20 @@ export class BoardRenderer {
         gapValue = lerp(frame.rotate.from, frame.rotate.to, easeOutCubic(frame.rotate.t));
       }
       const gapAngle = -Math.PI / 2 + (gapValue * Math.PI) / 2;
-      this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, 1, 1, ring.type === 1);
+      const isMain = ring.type === 1;
+      const held = !!(frame.rotate && frame.rotate.i === i && frame.rotate.held);
+      this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, 1, held ? 1.05 : 1, isMain);
+      // 被按住的玉环：外沿一圈淡金描边，提示“正在转的是这一枚”
+      if (held) {
+        const w = R * 0.35;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 236, 170, 0.72)';
+        ctx.lineWidth = Math.max(1.5, R * 0.08);
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, R * 1.05 + w * 0.72, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     });
 
     // 3. 正在脱落的玉环
@@ -1090,16 +1201,25 @@ export class BoardRenderer {
       this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1);
     });
 
-    // 4. 双锁扣：缺口转到“最后一处锁扣”方向只松开这一端（银箍变淡，锁扣仍留在盘上），
-    //    只有相连的某枚玉环脱落（消除）时锁扣才跟着消失
+    // 4. 双锁扣：缺口转到“最后一处锁扣”方向只松开这一端（银箍变淡），锁扣仍留在盘上；
+    //    玉环脱落后它那一侧的银箍随之淡出，锁扣（锁芯 + 仍存活那一端的银箍）留在盘上，
+    //    直到两端相连的玉环都脱落才整条消失（连主环的锁扣等主环结算时才消失）
     const released = frame.released || [];
+    const fadeOf = (r: number): number => {
+      const d = dying[r];
+      return d ? Math.max(0, 1 - d.t * 1.45) : 1;
+    };
+    const onBoard = (r: number): boolean => isVis(r);
+    const preview = frame.preview || null;
     prepared.adj.forEach((list, i) => {
       list.forEach((edge, k) => {
         const j = edge.j;
         if (j <= i) return;
         const kj = this.adjRev[i][k];
         if (kj < 0) return;
-        if (!isVis(i) || !isVis(j)) return;
+        const visI = onBoard(i);
+        const visJ = onBoard(j);
+        if (!visI && !visJ) return;
         const looseI = prepared.rings[i].type === 0 && !!(released[i] && released[i][k]);
         const looseJ = prepared.rings[j].type === 0 && !!(released[j] && released[j][kj]);
 
@@ -1109,10 +1229,26 @@ export class BoardRenderer {
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy);
         const angle = Math.atan2(dy, dx); // 从环 i 指向环 j
-        let alpha = 1;
-        if (dying[i]) alpha = Math.min(alpha, Math.max(0, 1 - dying[i].t * 1.45));
-        if (dying[j]) alpha = Math.min(alpha, Math.max(0, 1 - dying[j].t * 1.45));
-        this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, angle, dist, alpha, looseI, looseJ);
+        const rim = this.buckleRim(dist);
+        // 某一端的玉环正在脱落时，另一端已顺势松开的银箍从实色渐变到淡色，而不是瞬间变淡
+        const settleI = looseI ? Math.max(0.3, visJ ? fadeOf(j) : 0) : 1;
+        const settleJ = looseJ ? Math.max(0.3, visI ? fadeOf(i) : 0) : 1;
+        const alphaI = fadeOf(i) * settleI;
+        const alphaJ = fadeOf(j) * settleJ;
+        // 锁芯：只要还有一端玉环稳稳留在盘上就不动；只剩正在脱落的玉环时随它一起淡出
+        const coreAlpha =
+          frame.alive[i] || frame.alive[j] ? 1 : Math.min(visI ? fadeOf(i) : 1, visJ ? fadeOf(j) : 1);
+
+        // 拖动预览高亮：被按住的玉环缺口正对着这处“松手就能转开”的锁扣
+        const aimI = !!preview && preview.i === i && preview.k === k && !looseI;
+        const aimJ = !!preview && preview.i === j && preview.k === kj && !looseJ;
+        if (aimI || aimJ) {
+          const mx = (a.x + b.x) / 2;
+          const my = (a.y + b.y) / 2;
+          if (aimI) this.drawAimGlow(mx + (dx / dist) * -rim, my + (dy / dist) * -rim, R * 1.2);
+          if (aimJ) this.drawAimGlow(mx + (dx / dist) * rim, my + (dy / dist) * rim, R * 1.2);
+        }
+        this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, angle, dist, visI, visJ, alphaI, alphaJ, coreAlpha, aimI, aimJ);
       });
     });
 
@@ -1123,11 +1259,29 @@ export class BoardRenderer {
       let alpha = 1;
       if (dying[i]) alpha = Math.max(0, 1 - dying[i].t * 1.45);
       const c = centers[i];
+      if (preview && preview.i === i && preview.k < 0 && alpha > 0.5) {
+        const ang = -Math.PI / 2 + (ring.pin * Math.PI) / 2;
+        this.drawAimGlow(c.x + Math.cos(ang) * R * 1.04, c.y + Math.sin(ang) * R * 1.04, R * 0.95);
+        // 玉簪根部的银箍描金边
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(ang);
+        ctx.shadowColor = 'rgba(255, 196, 92, 0.9)';
+        ctx.shadowBlur = R * 0.3;
+        ctx.strokeStyle = '#ffd27a';
+        ctx.lineWidth = Math.max(1.6, R * 0.07);
+        rr(ctx, R * 1.04 - R * 0.2, -R * 0.22, R * 0.4, R * 0.44, R * 0.1);
+        ctx.stroke();
+        ctx.restore();
+      }
       this.drawPin(i, c.x, c.y, R, alpha);
     });
 
     // 6. 粒子
     (frame.particles || []).forEach((p) => this.drawParticle(p));
+
+    // 7. 连锁飘字
+    (frame.texts || []).forEach((t) => this.drawFloatText(t));
   }
 }
 

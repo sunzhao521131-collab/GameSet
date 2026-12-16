@@ -30,6 +30,7 @@ import {
   type DeathView,
   type DrawFrame,
   type ParticleView,
+  type PreviewView,
   type RotateView,
   type TargetsView,
 } from './render';
@@ -47,6 +48,12 @@ const STAR_SLOTS = [1, 2, 3];
 const ROTATE_MS = 155;
 const WAVE_GAP_MS = 92;
 const WIN_DELAY_MS = 430;
+/** 拖动预览：缺口离“松手就能转开的锁扣 / 玉簪”不超过这个角度（90° 一格里的一半多）时高亮 */
+const PREVIEW_DEG = 26;
+/** 连锁飘字时长 */
+const FLOAT_MS = 760;
+/** 同一次操作里连续脱落 n 波（n ≥ 2）时的飘字 */
+const CHAIN_TEXTS: Record<number, string> = { 2: '连锁 ×2', 3: '妙手 ×3' };
 
 interface TipSeg {
   text: string;
@@ -59,7 +66,7 @@ const TIPS: Record<string, TipSeg[]> = {
   main: [{ text: '红色' }, { text: '主环', accent: true }, { text: '无法转动，清空其余玉环即可自动解开！' }],
   focus: [{ text: '先解开' }, { text: '只连着一处锁扣', accent: true }, { text: '的玉环，它一脱落，旁边的锁扣就少一处！' }],
   pin: [{ text: '玉簪', accent: true }, { text: '夹住玉环，把缺口转到簪头方向，它才会松开！' }],
-  combo: [{ text: '玉环一脱落，连着的' }, { text: '锁扣跟着消失', accent: true }, { text: '；邻环只剩一处锁扣且缺口正对着，就会连锁脱落！' }],
+  combo: [{ text: '玉环一脱落，夹在邻环上的' }, { text: '锁扣顺势松开', accent: true }, { text: '；邻环只剩一处锁扣且缺口正对着，就会连锁脱落！' }],
 };
 
 interface Progress {
@@ -128,6 +135,12 @@ interface HintMark {
   i: number;
   start: number;
   taps: number;
+}
+
+interface FloatText {
+  i: number;
+  text: string;
+  start: number;
 }
 
 interface WinView {
@@ -249,6 +262,7 @@ export class JadeRings implements GameModule {
   private cascadeStart = 0;
   private deathAnims: DeathAnim[] = [];
   private particles: Particle[] = [];
+  private floatTexts: FloatText[] = [];
   private hint: HintMark | null = null;
   private eliminating = false;
 
@@ -393,6 +407,12 @@ export class JadeRings implements GameModule {
       animating = true;
     }
 
+    // 连锁飘字
+    if (this.floatTexts.length) {
+      this.floatTexts = this.floatTexts.filter((t) => now - t.start < FLOAT_MS);
+      animating = true;
+    }
+
     // 旋转动画：转满 90° 后把这一转松开的锁扣 / 玉簪反映到画面上，再开始脱落波次
     if (this.rotateAnim) {
       animating = true;
@@ -524,6 +544,7 @@ export class JadeRings implements GameModule {
     drawScenery(this.bgCtx, W, H);
     this.computeBoardRect();
     this.particles = [];
+    this.floatTexts = [];
     this.deathAnims = [];
     this.rebuildRenderer();
     this.dirty = true;
@@ -600,14 +621,18 @@ export class JadeRings implements GameModule {
     const now = this.clockMs;
     const deaths: DeathView[] = this.deathAnims.map((d) => ({ i: d.i, t: clamp((now - d.start) / d.dur, 0, 1) }));
     let rotate: RotateView | null = null;
+    let preview: PreviewView | null = null;
     if (this.drag && this.drag.index >= 0 && this.viewAlive[this.drag.index]) {
-      // 拖动中：玉环角度实时跟随手指，松手再吸附到最近的 90°
+      // 拖动中：玉环角度实时跟随手指，松手再吸附到最近的 90°；缺口正对着“松手就能转开”的
+      // 锁扣 / 玉簪时先把它高亮出来（只预览，不结算，松手时才转开）
       const quarter = Math.PI / 2;
+      preview = this.dragPreview(this.drag);
       rotate = {
         i: this.drag.index,
         from: this.viewGaps[this.drag.index],
         to: this.viewGaps[this.drag.index] + this.drag.accum / quarter,
         t: 1,
+        held: true,
       };
     } else if (this.rotateAnim) {
       rotate = {
@@ -642,11 +667,36 @@ export class JadeRings implements GameModule {
       particles,
       released: this.viewReleased,
       pinReleased: this.viewPinReleased,
+      preview,
+      texts: this.floatTexts.map((t) => {
+        const c = this.renderer ? this.renderer.layout.centers[t.i] : { x: 0, y: 0 };
+        return { x: c.x, y: c.y, text: t.text, t: clamp((now - t.start) / FLOAT_MS, 0, 1) };
+      }),
     };
     ctx.save();
     ctx.translate(this.boardRect.x, this.boardRect.y);
     this.renderer.draw(frame);
     ctx.restore();
+  }
+
+  /**
+   * 拖动预览：按松手时会吸附到的方向看，缺口是否正对着这枚玉环“最后一处未松开的锁扣”或尚未松开的玉簪
+   * （离对准不超过 PREVIEW_DEG 才算），是的话返回它，让画面先高亮；被两处以上锁扣夹住的玉环怎么转都不松，不预览。
+   */
+  private dragPreview(d: DragState): PreviewView | null {
+    if (!this.prepared || !this.state || !this.level) return null;
+    const i = d.index;
+    const ring = this.prepared.rings[i];
+    const quarter = Math.PI / 2;
+    const unwrapped = this.state.gaps[i] + d.accum / quarter;
+    const nearest = Math.round(unwrapped);
+    if (Math.abs(unwrapped - nearest) * 90 > PREVIEW_DEG) return null;
+    const dir = ((nearest % 4) + 4) % 4;
+    if (ring.pin >= 0 && !this.state.pinReleased[i] && ring.pin === dir) return { i, k: -1 };
+    if (openClipCount(this.prepared, this.state, i) !== 1) return null;
+    const k = this.state.released[i].findIndex((open) => !open);
+    if (k < 0 || this.prepared.adj[i][k].dir !== dir) return null;
+    return { i, k };
   }
 
   /* ============================ 音效与提示 ============================ */
@@ -715,6 +765,7 @@ export class JadeRings implements GameModule {
     this.state = createState(prepared);
     this.history = [];
     this.particles = [];
+    this.floatTexts = [];
     this.deathAnims = [];
     this.drag = null;
     this.ctx.canvas.style.cursor = '';
@@ -826,6 +877,15 @@ export class JadeRings implements GameModule {
       const isMain = ring.type === RING_MAIN;
       this.deathAnims.push({ i, start: now, dur: isMain ? 560 : 430 });
       this.spawnBurst(i, isMain ? 6 : ring.color, isMain ? 20 : wave.reason === 'hammer' ? 16 : 9, wave.reason);
+    }
+    // 同一次操作里连锁脱落到第 2 波以后：在波次里第一枚玉环的位置飘字（主环结算那一波不飘）
+    const chain = this.cascadeIdx + 1;
+    if (wave.reason !== 'main' && chain >= 2) {
+      this.floatTexts.push({
+        i: ids[0],
+        text: CHAIN_TEXTS[chain] || `出神入化 ×${chain}`,
+        start: now,
+      });
     }
     if (wave.reason === 'free') this.playSound('unlock');
     else if (wave.reason === 'hammer') this.playSound('hammer');
@@ -1090,7 +1150,7 @@ export class JadeRings implements GameModule {
     this.hint = null;
     this.setEliminating(false);
     this.busy = true;
-    // 消除时被带走的锁扣随被消除的玉环波次淡出；邻环被带松的锁扣端已即时同步
+    // 消除时被拿走的玉环那一侧的银箍随波次淡出；锁扣本体留在盘上等邻环脱落，邻环那一端已顺势松开（显示为淡色）
     this.syncReleasedView();
     this.beginCascade(this.clockMs, res.waves);
     this.syncHud();
@@ -1121,7 +1181,7 @@ export class JadeRings implements GameModule {
     this.updateBubble([
       { text: '点选一枚普通玉环，消耗 ' },
       { text: `${ELIMINATE_COST} 灵石`, accent: true },
-      { text: '直接拿走，与它相连的锁扣一起消失、顺势松开邻环那一端' },
+      { text: '直接拿走，夹在邻环身上的锁扣顺势松开；锁扣要等相连的两枚玉环都脱落才消失' },
     ]);
     this.playSound('tap');
   }
@@ -1176,6 +1236,7 @@ export class JadeRings implements GameModule {
     this.cascadeWaves = null;
     this.deathAnims = [];
     this.particles = [];
+    this.floatTexts = [];
     this.hint = null;
     this.eliminating = false;
     this.busy = false;
@@ -1395,10 +1456,10 @@ export class JadeRings implements GameModule {
 
   private helpPanelHtml(): string {
     const rules: Array<[string, string, string]> = [
-      ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。银色双锁扣夹在相邻两环之间；玉簪则在缺口转到簪头方向时松开。开局缺口已经朝向“最后一处锁扣”或簪头的，一开始就算松开。'],
+      ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。拖动时被按住的玉环会描边高亮；缺口快要转到“松手就能转开的锁扣”或簪头上时，锁扣 / 玉簪会先亮起来，松手才真正松开（玉簪在缺口转到簪头方向时松开）。银色双锁扣夹在相邻两环之间；开局缺口已经朝向“最后一处锁扣”或簪头的，一开始就算松开。'],
       ['贰', '锁扣少到一处才转得开', '一枚玉环只有在自己身上只剩最后一处未松开的锁扣时，才能把缺口转过去松开它；被两处以上锁扣同时夹住的玉环无论怎么转都松不开，要先解开旁边的玉环，让它身上的锁扣少到一处。玉环身上的锁扣全部松开、玉簪也松开，才会自己脱落。'],
-      ['叁', '锁扣消失与连锁脱落', '玉环一脱落，连在它身上的锁扣整条消失，夹在邻环上的那一端也随之松开——邻环若因此只剩最后一处锁扣、而缺口正好对着它，会立刻连锁脱落。只转开缺口但没有玉环脱落时，锁扣不会先消失（松开的一端银箍变淡）。连向红色主环的锁扣只能由玉环这一端松开；清空其余玉环后主环自动解开。'],
-      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出现在就能转开、照做走在最优步数上的玉环，并告诉你往哪边转几下。消除花费 50 灵石，轻点直接拿走一枚普通玉环，与它相连的锁扣一并消失并顺势松开邻环那一端（可能连锁脱落），不计步数，但本关最高只能得二星。'],
+      ['叁', '锁扣消失与连锁脱落', '只转开缺口但没有玉环脱落时，锁扣不会消失（松开的一端银箍变淡）。玉环一脱落，夹在邻环身上的那一端顺势松开、不再束缚邻环；锁扣本身要等相连的两枚玉环都脱落才消失（夹在主环上的，等主环结算时才消失）。邻环若因此只剩最后一处锁扣、而缺口正好对着它，会立刻连锁脱落。连向红色主环的锁扣只能由玉环这一端松开；清空其余玉环后主环自动解开。'],
+      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出现在就能转开、照做走在最优步数上的玉环，并告诉你往哪边转几下。消除花费 50 灵石，轻点直接拿走一枚普通玉环，夹在邻环身上的锁扣顺势松开（邻环可能因此连锁脱落，锁扣本身等两枚玉环都脱落才消失），不计步数，但本关最高只能得二星。'],
       ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
       ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],
     ];
