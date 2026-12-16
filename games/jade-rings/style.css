@@ -341,11 +341,31 @@
 }
 
 .jr-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
   padding: 0 6px;
   font-size: 12px;
   color: #5d6d60;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.jr-progress-main {
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.jr-progress-sub {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: #7b8a7d;
+}
+
+.jr-progress-sub.over {
+  color: #b5523a;
+  font-weight: 700;
 }
 
 /* ---------------- 弹层通用 ---------------- */
@@ -698,6 +718,57 @@
   color: #2f6f5a;
 }
 
+.jr-chapter-tabs {
+  display: flex;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.jr-chapter-tab {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 44px;
+  padding: 0 2px;
+  border-radius: 11px;
+  border: 1px solid #cfae80;
+  background: rgba(255, 250, 240, 0.72);
+  color: #6b4a2e;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.jr-chapter-tab b {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: #e7d6b8;
+  color: #8a5b2c;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.jr-chapter-tab.active {
+  border-color: #3f917d;
+  background: #e6f3ea;
+  color: #2f6f5a;
+  box-shadow: 0 0 0 2px rgba(63, 145, 125, 0.2);
+}
+
+.jr-chapter-tab.active b {
+  background: #3f917d;
+  color: #fffaf0;
+}
+
 .jr-chapters {
   flex: 1;
   min-height: 0;
@@ -901,16 +972,18 @@
   position: absolute;
   left: 50%;
   top: calc(108px + env(safe-area-inset-top, 0px));
-  max-width: 90%;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(92%, 440px);
   padding: 8px 16px;
   border-radius: 18px;
   background: rgba(46, 38, 28, 0.88);
   color: #fff6e4;
   font-size: 13px;
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.45;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
   opacity: 0;
   transform: translate(-50%, -8px);
   transition: opacity 0.18s ease, transform 0.18s ease;
@@ -1023,10 +1096,15 @@
 
 .jr-compact .jr-progress {
   width: 100%;
+  align-items: center;
   padding: 0;
   font-size: 10px;
   text-align: center;
   white-space: normal;
+}
+
+.jr-compact .jr-progress-sub {
+  font-size: 9.5px;
 }
 
 .jr-compact .jr-win-card {
@@ -1154,6 +1232,10 @@
   }
 
   .jr-tile:hover:not(.locked) {
+    border-color: #b08a50;
+  }
+
+  .jr-chapter-tab:hover:not(.active) {
     border-color: #b08a50;
   }
 

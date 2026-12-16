@@ -9,10 +9,12 @@ import {
   createState,
   getHint,
   hammer,
+  isRingClear,
   isSolved,
   openClipCount,
   parMoves,
   prepare,
+  remainingCost,
   resolve,
   turn,
   type GameState,
@@ -40,6 +42,8 @@ const PACK = rawLevels as LevelPack;
 
 /** 存档键：本机进度（关卡、玉星、灵石、音效） */
 const PROGRESS_KEY = 'gameset:jade-rings:progress:v1';
+/** 存档键：未通关关卡的当前盘面（每次旋转 / 消除 / 撤回后写入，过关或重开时清空） */
+const SESSION_KEY = 'gameset:jade-rings:session:v1';
 
 const HINT_COST = 15;
 const ELIMINATE_COST = 50;
@@ -83,6 +87,18 @@ interface Progress {
 interface HistoryEntry {
   state: GameState;
   cost: number;
+}
+
+/** 本机保存的当前盘面（续玩用）：只保存纯规则状态，撤回记录与提示光圈不跨页面保留 */
+interface SavedSession {
+  version: number;
+  levelId: number;
+  gaps: number[];
+  alive: boolean[];
+  released: boolean[][];
+  pinReleased: boolean[];
+  moves: number;
+  boosterUsed: number;
 }
 
 interface Particle {
@@ -155,7 +171,8 @@ interface WinView {
   reward: number;
   firstClear: boolean;
   usedBooster: boolean;
-  starCap: boolean;
+  /** 没拿到三星时的原因说明（用了消除 / 比最优多走了几步），三星时为空 */
+  starTip: string;
   hasNext: boolean;
   nextId: number;
   isFinal: boolean;
@@ -233,6 +250,8 @@ export class JadeRings implements GameModule {
   private readonly undoSub: HTMLSpanElement;
   private readonly hintBtn: HTMLButtonElement;
   private readonly progressText: HTMLSpanElement;
+  private readonly progressMain: HTMLSpanElement;
+  private readonly progressSub: HTMLSpanElement;
   private readonly winOverlay: HTMLDivElement;
   private readonly panelOverlay: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
@@ -267,6 +286,8 @@ export class JadeRings implements GameModule {
   private eliminating = false;
 
   private busy = false;
+  /** 是否处于「暂停中」：此时再点外壳的「再来一局」要重开本关，而不是恢复刚才的盘面 */
+  private wasPaused = false;
   private clockMs = 0;
   private dirty = true;
   private winAt = -1;
@@ -341,7 +362,11 @@ export class JadeRings implements GameModule {
       '<span class="jr-tool-icon"><i class="jr-tool-ring"></i><b class="jr-tool-glyph">?</b></span><span class="jr-tool-name">提示</span><span class="jr-tool-cost">15 灵石</span>',
     );
     this.hintBtn.addEventListener('click', () => this.handleHint());
-    this.progressText = el('span', 'jr-progress', '已解 0 / 0 环');
+    this.progressText = el('span', 'jr-progress');
+    this.progressText.title = '步数不超过最优步数且不用消除，可得三星';
+    this.progressMain = el('span', 'jr-progress-main', '已解 0 / 0 环');
+    this.progressSub = el('span', 'jr-progress-sub', '步数 0 · 最优 0');
+    this.progressText.append(this.progressMain, this.progressSub);
     this.bottombar.append(this.elimBtn, this.undoBtn, this.hintBtn, this.progressText);
 
     this.winOverlay = el('div', 'jr-mask jr-win-mask');
@@ -374,7 +399,8 @@ export class JadeRings implements GameModule {
     ctx.on('resize', () => this.resize());
 
     this.resize();
-    if (this.progress.currentLevel >= 1) this.loadLevel(this.progress.currentLevel);
+    // 开始画面背后先把进度里的关卡摆好；点「开始游戏」时再由 onStart 决定恢复盘面还是重开
+    if (this.progress.currentLevel >= 1) this.loadLevel(this.progress.currentLevel, true);
   }
 
   /* ============================ 外壳生命周期 ============================ */
@@ -385,7 +411,18 @@ export class JadeRings implements GameModule {
     this.sfx.setEnabled(this.progress.sound);
     this.sfx.unlock(['tap']);
     this.sfx.play('tap');
-    this.loadLevel(this.progress.currentLevel);
+    // 从暂停面板点「再来一局」：重开本关（清空盘面存档）；从开始画面进入：恢复上次未通关的盘面
+    const restart = this.wasPaused;
+    this.wasPaused = false;
+    this.loadLevel(this.progress.currentLevel, !restart);
+  }
+
+  onPause(): void {
+    this.wasPaused = true;
+  }
+
+  onResume(): void {
+    this.wasPaused = false;
   }
 
   update(dt: number, _time: number): void {
@@ -521,6 +558,88 @@ export class JadeRings implements GameModule {
       localStorage.setItem(PROGRESS_KEY, JSON.stringify(this.progress));
     } catch {
       // 写不进去时只在本次会话有效
+    }
+  }
+
+  /** 把当前未通关的盘面写入本机存档（每步旋转 / 消除 / 撤回后调用） */
+  private saveSession(): void {
+    if (!this.level || !this.prepared || !this.state) return;
+    if ((this.state.moves === 0 && this.state.boosterUsed === 0) || isSolved(this.prepared, this.state)) {
+      this.clearSession();
+      return;
+    }
+    const data: SavedSession = {
+      version: 1,
+      levelId: this.level.id,
+      gaps: this.state.gaps.slice(),
+      alive: this.state.alive.slice(),
+      released: this.state.released.map((row) => row.slice()),
+      pinReleased: this.state.pinReleased.slice(),
+      moves: this.state.moves,
+      boosterUsed: this.state.boosterUsed,
+    };
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+    } catch {
+      // 写不进去时只在本次会话有效
+    }
+  }
+
+  private clearSession(): void {
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // 隐私模式下可能删不掉，读取时还会再校验一次
+    }
+  }
+
+  /**
+   * 读取并校验当前关卡的盘面存档：结构对不上、已经通关或剩余局面无解（关卡数据更新、存档损坏）
+   * 一律丢弃，回到新开局。
+   */
+  private loadSession(prepared: Prepared, levelId: number): GameState | null {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw) as Partial<SavedSession>;
+      if (!data || data.version !== 1 || data.levelId !== levelId) return null;
+      const n = prepared.rings.length;
+      const { gaps, alive, released, pinReleased } = data;
+      if (!Array.isArray(gaps) || gaps.length !== n) return null;
+      if (!Array.isArray(alive) || alive.length !== n) return null;
+      if (!Array.isArray(released) || released.length !== n) return null;
+      if (!Array.isArray(pinReleased) || pinReleased.length !== n) return null;
+      const state: GameState = {
+        gaps: new Array<number>(n).fill(-1),
+        alive: alive.map((v) => v === true),
+        released: new Array<boolean[]>(n),
+        pinReleased: new Array<boolean>(n).fill(true),
+        moves: Math.max(0, Math.floor(Number(data.moves) || 0)),
+        boosterUsed: Math.max(0, Math.floor(Number(data.boosterUsed) || 0)),
+      };
+      for (let i = 0; i < n; i += 1) {
+        const ring = prepared.rings[i];
+        const row = released[i];
+        if (!Array.isArray(row) || row.length !== prepared.adj[i].length) return null;
+        state.released[i] = row.map((v) => v === true);
+        state.pinReleased[i] = ring.pin < 0 ? true : pinReleased[i] === true;
+        if (ring.type === RING_MAIN) {
+          // 主环只会在普通玉环清空时解开；还有别的玉环存活却已经脱落的主环视为损坏存档
+          if (!state.alive[i] && state.alive.some((v, k) => k !== i && v)) return null;
+        } else {
+          const gap = Number(gaps[i]);
+          if (!Number.isInteger(gap) || gap < 0 || gap > 3) return null;
+          state.gaps[i] = gap;
+        }
+      }
+      if (isSolved(prepared, state)) return null;
+      // 至少还要有一枚普通玉环可操作；正常存档写入前已经结算过脱落，不该有“满足脱落条件却还活着”的玉环
+      if (!prepared.jadeIds.some((i) => state.alive[i])) return null;
+      if (prepared.jadeIds.some((i) => state.alive[i] && isRingClear(prepared, state, i))) return null;
+      if (!Number.isFinite(remainingCost(prepared, state))) return null;
+      return state;
+    } catch {
+      return null;
     }
   }
 
@@ -754,16 +873,25 @@ export class JadeRings implements GameModule {
 
   /* ============================ 关卡装载 ============================ */
 
-  private loadLevel(levelId: number): void {
+  /**
+   * 装载关卡。restore 为真时（从开始画面进入）尝试恢复本机关卡上次未通关的盘面；
+   * 换关、重玩本关、再来一局都走新开局并清掉旧盘面存档。
+   */
+  private loadLevel(levelId: number, restore = false): void {
     const id = clamp(Math.round(levelId), 1, PACK.levels.length);
     const def = PACK.levels[id - 1];
     if (!def) return;
     const prepared = prepare(def);
+    const saved = restore ? this.loadSession(prepared, id) : null;
+    const resumed = !!saved && (saved.moves > 0 || saved.boosterUsed > 0);
+    const state = resumed ? (saved as GameState) : createState(prepared);
+    // 新开局 / 损坏或过期的存档：直接清掉，免得下次刷新再读一遍
+    if (!resumed) this.clearSession();
 
     this.gen += 1;
     this.level = def;
     this.prepared = prepared;
-    this.state = createState(prepared);
+    this.state = state;
     this.history = [];
     this.particles = [];
     this.floatTexts = [];
@@ -777,29 +905,38 @@ export class JadeRings implements GameModule {
     this.hint = null;
     this.eliminating = false;
     this.busy = false;
+    this.blockedTipCount = 0;
+    this.blockedTipPending = false;
     this.winAt = -1;
     this.win = null;
     this.winHtml = '';
     this.modal = '';
     this.par = parMoves(prepared);
-    this.viewAlive = this.state.alive.slice();
-    this.viewGaps = this.state.gaps.slice();
+    this.viewAlive = state.alive.slice();
+    this.viewGaps = state.gaps.slice();
     this.syncReleasedView();
 
     this.progress.currentLevel = id;
     this.saveProgress();
 
-    this.updateBubble(this.tipBubbleFor(def.tipKey));
+    // 换关 / 重开时收起上一关残留的轻提示
+    window.clearTimeout(this.toastTimer);
+    this.toastEl.classList.remove('show');
+    this.updateBubble(resumed ? this.remainingBubble(aliveCount(prepared, state)) : this.tipBubbleFor(def.tipKey));
     this.lastHudKey = '';
     this.syncHud();
     this.syncPanels();
     this.computeBoardRect();
     this.rebuildRenderer();
-    // 开局就已经所有锁扣都解开、玉簪也松开的玉环（正常关卡不会有）立即脱落
-    const opening = resolve(prepared, this.state);
-    if (opening.length) {
-      this.busy = true;
-      this.beginCascade(this.clockMs, opening);
+    if (resumed) {
+      this.toast('已恢复上次的进度');
+    } else {
+      // 开局就已经所有锁扣都解开、玉簪也松开的玉环（正常关卡不会有）立即脱落
+      const opening = resolve(prepared, this.state);
+      if (opening.length) {
+        this.busy = true;
+        this.beginCascade(this.clockMs, opening);
+      }
     }
     this.dirty = true;
     this.paint();
@@ -1102,6 +1239,7 @@ export class JadeRings implements GameModule {
       this.state.alive[index] && res.waves.length === 0 && openClipCount(this.prepared, this.state, index) >= 2;
     this.history.push({ state: before, cost: 0 });
     if (this.history.length > 80) this.history.shift();
+    this.saveSession();
     // 拖的是提示的那枚玉环时保留光圈，拖了别的环才收掉提示
     if (this.hint && this.hint.i !== index) this.hint = null;
     this.busy = true;
@@ -1148,6 +1286,7 @@ export class JadeRings implements GameModule {
     if (this.history.length > 80) this.history.shift();
     this.progress.coins -= ELIMINATE_COST;
     this.saveProgress();
+    this.saveSession();
     this.hint = null;
     this.setEliminating(false);
     this.busy = true;
@@ -1231,6 +1370,7 @@ export class JadeRings implements GameModule {
       this.progress.coins += prev.cost;
       this.saveProgress();
     }
+    this.saveSession();
     this.syncViewFromState();
     this.rotateAnim = null;
     this.pendingWaves = null;
@@ -1240,6 +1380,7 @@ export class JadeRings implements GameModule {
     this.floatTexts = [];
     this.hint = null;
     this.eliminating = false;
+    this.blockedTipPending = false;
     this.busy = false;
     this.updateBubble(this.state.moves > 0 ? this.remainingBubble(this.remaining()) : this.tipBubbleFor(this.level.tipKey));
     this.syncHud();
@@ -1272,6 +1413,18 @@ export class JadeRings implements GameModule {
     this.progress.coins += reward;
     this.progress.totalClears = Object.keys(this.progress.stars).filter((k) => Number(this.progress.stars[k]) > 0).length;
     this.saveProgress();
+    // 过关后盘面存档作废：下次进入从下一关新开局
+    this.clearSession();
+
+    // 没拿到三星时告诉玩家差在哪：用了消除 / 比最优步数多走了几步
+    let starTip = '';
+    if (stars < 3) {
+      const reasons: string[] = [];
+      if (state.boosterUsed > 0) reasons.push('使用了「消除」');
+      const over = state.moves - this.par;
+      if (over > 0) reasons.push(`比最优步数多走了 ${over} 步`);
+      starTip = `${reasons.join('，')}；三星需不超过 ${this.par} 步且不用消除`;
+    }
 
     this.win = {
       levelId: level.id,
@@ -1285,7 +1438,7 @@ export class JadeRings implements GameModule {
       reward,
       firstClear,
       usedBooster: state.boosterUsed > 0,
-      starCap: state.boosterUsed > 0 && state.moves <= this.par,
+      starTip,
       hasNext: !!nextId,
       nextId,
       isFinal: !nextId,
@@ -1314,7 +1467,7 @@ export class JadeRings implements GameModule {
     } else {
       note = `<div class="jr-win-note"><b>本关已通过</b><span>三星需不超过 ${win.par} 步且不用消除</span></div>`;
     }
-    const tip = win.starCap ? '<div class="jr-win-tip">本关使用了「消除」，最高可得二星</div>' : '';
+    const tip = win.starTip ? `<div class="jr-win-tip">${win.starTip}</div>` : '';
     return `
       <div class="jr-win-card" role="dialog" aria-modal="true" aria-label="过关结算">
         <div class="jr-ribbon">${win.isFinal ? '完美收官' : '过关大吉'}</div>
@@ -1379,6 +1532,11 @@ export class JadeRings implements GameModule {
     if (this.modal === 'levels') {
       this.panelOverlay.innerHTML = this.levelsPanelHtml();
       this.panelOverlay.scrollTop = 0;
+      // 打开卷轴时直接定位到当前关所在章节，并把当前关滚进可视区
+      const cur = PACK.levels[clamp(this.progress.currentLevel, 1, PACK.levels.length) - 1];
+      this.scrollLevelsToChapter(cur ? cur.chapter : 0, false);
+      const list = this.panelOverlay.querySelector<HTMLElement>('.jr-chapters');
+      if (list) this.bindChapterScroll(list);
     } else if (this.modal === 'help') {
       this.panelOverlay.innerHTML = this.helpPanelHtml();
     } else if (!showPanel) {
@@ -1397,8 +1555,56 @@ export class JadeRings implements GameModule {
     return { cleared, stars, totalStars: PACK.levels.length * 3 };
   }
 
+  /** 把关卡卷轴滚到第 chapterIdx 章的开头；当前关在这章里但没露全时再多滚一点 */
+  private scrollLevelsToChapter(chapterIdx: number, smooth: boolean): void {
+    const list = this.panelOverlay.querySelector<HTMLElement>('.jr-chapters');
+    const sec = this.panelOverlay.querySelector<HTMLElement>(`.jr-chapter[data-chapter="${chapterIdx}"]`);
+    if (!list || !sec) return;
+    const base = list.getBoundingClientRect().top;
+    const secTop = sec.getBoundingClientRect().top - base + list.scrollTop - 2;
+    let target = Math.max(0, Math.round(secTop));
+    const cur = sec.querySelector<HTMLElement>('.jr-tile.current');
+    if (cur) {
+      const curBottom = cur.getBoundingClientRect().bottom - base + list.scrollTop;
+      if (curBottom > target + list.clientHeight) target = Math.round(curBottom - list.clientHeight + 6);
+    }
+    target = Math.max(0, Math.min(target, list.scrollHeight - list.clientHeight));
+    if (smooth) list.scrollTo({ top: target, behavior: 'smooth' });
+    else list.scrollTop = target;
+    const tabs = Array.from(this.panelOverlay.querySelectorAll<HTMLElement>('.jr-chapter-tab'));
+    tabs.forEach((tab, idx) => tab.classList.toggle('active', idx === chapterIdx));
+  }
+
+  /** 手动滚动章节列表时，让顶部的章节页签跟着当前看到的那一章高亮 */
+  private bindChapterScroll(list: HTMLElement): void {
+    list.addEventListener(
+      'scroll',
+      () => {
+        const sections = Array.from(list.querySelectorAll<HTMLElement>('.jr-chapter'));
+        const tabs = Array.from(this.panelOverlay.querySelectorAll<HTMLElement>('.jr-chapter-tab'));
+        if (!sections.length || tabs.length !== sections.length) return;
+        const base = list.getBoundingClientRect().top + 24;
+        let active = 0;
+        sections.forEach((sec, idx) => {
+          if (sec.getBoundingClientRect().top <= base) active = idx;
+        });
+        if (list.scrollTop + list.clientHeight >= list.scrollHeight - 4) active = sections.length - 1;
+        tabs.forEach((tab, idx) => tab.classList.toggle('active', idx === active));
+      },
+      { passive: true },
+    );
+  }
+
   private levelsPanelHtml(): string {
     const sum = this.chapterSummary();
+    const curLevel = PACK.levels[clamp(this.progress.currentLevel, 1, PACK.levels.length) - 1];
+    const curChapter = curLevel ? curLevel.chapter : 0;
+    const tabsHtml = PACK.chapters
+      .map(
+        (ch) =>
+          `<button type="button" class="jr-chapter-tab${ch.index === curChapter ? ' active' : ''}" data-act="chapter" data-chapter="${ch.index}" aria-label="第 ${ch.index + 1} 章 ${ch.name}"><b>${ch.index + 1}</b>${ch.name.slice(0, 2)}</button>`,
+      )
+      .join('');
     const chaptersHtml = PACK.chapters
       .map((ch) => {
         const tiles: string[] = [];
@@ -1413,12 +1619,17 @@ export class JadeRings implements GameModule {
           if (s > 0) cls.push('cleared');
           if (current) cls.push('current');
           const dots = STAR_SLOTS.map((n) => `<i class="jr-dot${n <= s ? ' on' : ''}"></i>`).join('');
+          const lv = PACK.levels[id - 1];
+          const best = Number(this.progress.bestMoves[String(id)]) || 0;
+          const tip = unlocked
+            ? `第 ${id} 关 · 最优 ${lv ? lv.par : '?'} 步${s > 0 && best > 0 ? ` · 最佳 ${best} 步` : ''}`
+            : `第 ${id} 关 · 通过前一关后解锁`;
           tiles.push(
-            `<button type="button" class="${cls.join(' ')}" data-act="level" data-id="${id}" data-unlocked="${unlocked ? '1' : '0'}" aria-label="第 ${id} 关${unlocked ? '' : '（未解锁）'}"><span class="jr-tile-num">${id}</span><span class="jr-tile-dots">${dots}</span></button>`,
+            `<button type="button" class="${cls.join(' ')}" data-act="level" data-id="${id}" data-unlocked="${unlocked ? '1' : '0'}" title="${tip}" aria-label="第 ${id} 关${unlocked ? '' : '（未解锁）'}"><span class="jr-tile-num">${id}</span><span class="jr-tile-dots">${dots}</span></button>`,
           );
         }
         return `
-          <section class="jr-chapter">
+          <section class="jr-chapter" data-chapter="${ch.index}">
             <div class="jr-chapter-head">
               <div class="jr-chapter-name"><span class="jr-seal">${ch.index + 1}</span><b>${ch.name}</b></div>
               <span class="jr-chapter-stars">${starSum} / ${(ch.to - ch.from + 1) * 3} 星</span>
@@ -1450,6 +1661,7 @@ export class JadeRings implements GameModule {
           <button type="button" class="jr-chip" data-act="restart">重玩本关</button>
           <button type="button" class="jr-chip${this.progress.sound ? ' on' : ''}" data-act="sound" aria-pressed="${this.progress.sound ? 'true' : 'false'}">${soundLabel}</button>
         </div>
+        <div class="jr-chapter-tabs" role="tablist" aria-label="章节">${tabsHtml}</div>
         <div class="jr-chapters">${chaptersHtml}</div>
         <div class="jr-sheet-foot">进度与玉星会自动保存在本机</div>
       </div>`;
@@ -1513,12 +1725,24 @@ export class JadeRings implements GameModule {
       this.playSound('tap');
       this.loadLevel(id);
       this.toast('已重新开始本关');
+    } else if (act === 'chapter') {
+      const idx = parseInt(btn.dataset.chapter || '', 10);
+      if (Number.isFinite(idx)) {
+        this.playSound('tap');
+        this.scrollLevelsToChapter(idx, true);
+      }
     } else if (act === 'level') {
       const id = parseInt(btn.dataset.id || '', 10);
       if (!id) return;
       if (btn.dataset.unlocked !== '1') {
         this.toast('通过前一关后解锁');
         this.playSound('error');
+        return;
+      }
+      // 点的就是正在玩的这一关：收起卷轴、保留盘面进度（想重开请用「重玩本关」）
+      const solved = !!(this.win && this.state && this.prepared && isSolved(this.prepared, this.state));
+      if (this.level && id === this.level.id && !solved) {
+        this.closePanel();
         return;
       }
       this.playSound('tap');
@@ -1554,6 +1778,8 @@ export class JadeRings implements GameModule {
       total - remaining,
       total,
       this.state.moves,
+      this.par,
+      this.state.boosterUsed,
       this.progress.coins,
       this.history.length > 0 ? 1 : 0,
       this.eliminating ? 1 : 0,
@@ -1566,7 +1792,15 @@ export class JadeRings implements GameModule {
     const chapter = PACK.chapters[this.level.chapter];
     this.plaqueSub.textContent = chapter ? chapter.name : '';
     this.coinNum.textContent = String(this.progress.coins);
-    this.progressText.textContent = `已解 ${total - remaining} / ${total} 环`;
+    this.progressMain.textContent = `已解 ${total - remaining} / ${total} 环`;
+    // 局内直接显示步数与最优步数：超过最优（或用了消除）就变红，提醒三星条件已经不满足
+    const overPar = this.state.moves > this.par;
+    const usedBooster = this.state.boosterUsed > 0;
+    let sub = `步数 ${this.state.moves} · 最优 ${this.par}`;
+    if (overPar) sub = `步数 ${this.state.moves} · 已超最优 ${this.par}`;
+    else if (usedBooster) sub = `步数 ${this.state.moves} · 已用消除`;
+    this.progressSub.textContent = sub;
+    this.progressSub.classList.toggle('over', overPar || usedBooster);
     this.undoBtn.disabled = this.history.length === 0;
     this.undoSub.textContent = this.history.length > 0 ? '上一步' : '暂无可撤';
     this.elimBtn.classList.toggle('active', this.eliminating);
