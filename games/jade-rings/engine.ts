@@ -3,9 +3,9 @@
  *
  * 规则（双锁扣夹在相邻两枚玉环的环身上，任一端把缺口转过去就整条解开）：
  * 1. 普通玉环有一个 90° 缺口，每点一次顺时针转 90°（缺口方向 0 北 1 东 2 南 3 西）。
- * 2. 银色双锁扣夹在相邻两枚玉环的环身上：哪一端的玉环把缺口【转到】锁扣所在方向，
- *    整条锁扣立即解开、从盘上消失（两端一起算解开）。开局缺口就已经朝向某处锁扣的，
- *    要再转过它一次才算（继续顺时针转，最多转满一圈 4 下）。
+ * 2. 银色双锁扣夹在相邻两枚玉环的环身上：哪一端的玉环把缺口转到锁扣所在方向，
+ *    整条锁扣立即解开、从盘上消失（两端一起算解开）。开局缺口就已经朝向某处锁扣 /
+ *    玉簪的，开局即算解开（`createState` 先按初始缺口结算一遍）。
  * 3. 玉簪按在某一枚玉环的某个方向：缺口转到簪头方向，玉簪即松开、消失。
  * 4. 一枚普通玉环身上的锁扣全部解开、玉簪也松开后，它才会自己脱落。
  *    玉环脱落不会带走别的锁扣——它身上的锁扣在脱落前就已经全部解开了。
@@ -196,7 +196,7 @@ export function prepare(level: LevelDef): Prepared {
 }
 
 export function createState(prepared: Prepared): GameState {
-  return {
+  const state: GameState = {
     gaps: prepared.rings.map((ring) => (ring.type === RING_JADE ? ring.gap : -1)),
     alive: prepared.rings.map(() => true),
     released: prepared.adj.map((list) => list.map(() => false)),
@@ -204,6 +204,9 @@ export function createState(prepared: Prepared): GameState {
     moves: 0,
     boosterUsed: 0,
   };
+  // 开局缺口就已经朝向某处锁扣 / 玉簪的，按“缺口在锁扣上即解开”直接算已解开
+  prepared.jadeIds.forEach((i) => unlockAtGap(prepared, state, i));
+  return state;
 }
 
 export function cloneState(state: GameState): GameState {
@@ -350,10 +353,9 @@ export function hammer(prepared: Prepared, state: GameState, i: number): HammerR
 
 /* ============================ 最优步数求解（树形 DP） ============================ */
 
-/** 从缺口 from 顺时针转到方向 to 需要点几下；方向与当前缺口重合（开局已对准）时要转满一圈 4 下 */
+/** 从缺口 from 顺时针转到方向 to 需要点几下（已经朝向它则不需要再转） */
 function cycDist(from: number, to: number): number {
-  const d = (to - from + 4) % 4;
-  return d === 0 ? 4 : d;
+  return (to - from + 4) % 4;
 }
 
 interface ForestResult {
