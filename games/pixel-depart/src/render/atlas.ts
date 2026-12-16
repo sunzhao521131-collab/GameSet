@@ -328,7 +328,7 @@ export function cellSprite(opts: CellSpriteOpts): HTMLCanvasElement {
 }
 
 // ----------------------------------------------------------------------------
-// 车辆绘制
+// 车辆绘制（俯视糖果小汽车：按车头朝上设计，行驶时由调用方旋转画布）
 // ----------------------------------------------------------------------------
 
 export interface CarDrawSpec {
@@ -343,302 +343,324 @@ export interface CarDrawSpec {
   scale?: number;
 }
 
-function paintBodyPath(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-  // 底盘
-  roundRect(ctx, w * 0.06, h * 0.40, w * 0.88, h * 0.40, w * 0.12);
-  // 车顶（略窄，叠在底盘上方）
-  roundRect(ctx, w * 0.18, h * 0.11, w * 0.64, h * 0.50, w * 0.13);
+/** 俯视车辆基准设计尺寸（按此比例等比居中适配进任意画布矩形） */
+const CAR_W = 100;
+const CAR_H = 120;
+const CAR_FONT = 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+const CAR_INK = 2.6;
+
+function fitCarBox(w: number, h: number): { s: number; ox: number; oy: number } {
+  const s = Math.min(w / CAR_W, h / CAR_H);
+  return { s, ox: (w - CAR_W * s) / 2, oy: (h - CAR_H * s) / 2 };
 }
 
-function fillPart(ctx: CanvasRenderingContext2D, w: number, h: number, color: ColorId, ink: number): void {
-  const spec = COLOR_SPECS[color];
-  // 先整块墨描边，再填主面（描边被填充盖住一半，形成外轮廓）
+function carBodyPath(ctx: CanvasRenderingContext2D): void {
+  roundRect(ctx, 3, 2, 94, 116, 28);
+}
+
+function drawWheels(ctx: CanvasRenderingContext2D, ink: number): void {
+  for (const [x, y] of [[-1, 22], [90, 22], [-1, 76], [90, 76]] as const) {
+    roundRect(ctx, x, y, 11, 20, 4.5);
+    ctx.fillStyle = '#1E1E2A';
+    ctx.fill();
+    ctx.lineWidth = ink;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    roundRect(ctx, x + 3.4, y + 4, 2.8, 12, 1.4);
+    ctx.fillStyle = '#56557A';
+    ctx.fill();
+  }
+}
+
+function drawMirror(ctx: CanvasRenderingContext2D, ink: number, mx: number, color: ColorId): void {
   ctx.save();
-  paintBodyPath(ctx, w, h);
+  roundRect(ctx, mx, 54, 10, 7, 3.5);
+  ctx.fillStyle = COLOR_SPECS[color].main;
+  ctx.fill();
+  ctx.lineWidth = ink * 0.7;
   ctx.strokeStyle = INK;
-  ctx.lineWidth = ink * 2.1;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 车漆主体：墨描边 + 提亮渐变 + 左上高光 + 右下淡暗边 */
+function paintCarBody(ctx: CanvasRenderingContext2D, ink: number, color: ColorId): void {
+  const cs = COLOR_SPECS[color];
+  ctx.save();
+  carBodyPath(ctx);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = ink * 2.0;
   ctx.lineJoin = 'round';
   ctx.stroke();
   ctx.restore();
   ctx.save();
-  paintBodyPath(ctx, w, h);
-  ctx.fillStyle = spec.main;
+  carBodyPath(ctx);
+  const g = ctx.createLinearGradient(0, 2, 0, 118);
+  g.addColorStop(0, cs.light);
+  g.addColorStop(0.16, cs.main);
+  g.addColorStop(0.82, cs.main);
+  g.addColorStop(1, cs.dark);
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.clip();
-  // 顶部高光带
-  ctx.fillStyle = spec.light;
-  ctx.globalAlpha = 0.9;
-  roundRect(ctx, w * 0.24, h * 0.14, w * 0.52, h * 0.07, h * 0.035);
+  ctx.fillStyle = 'rgba(255,255,255,0.24)';
+  roundRect(ctx, 11, 8, 20, 48, 10);
   ctx.fill();
-  roundRect(ctx, w * 0.10, h * 0.43, w * 0.7, h * 0.055, h * 0.03);
+  roundRect(ctx, 11, 8, 62, 6, 3);
   ctx.fill();
-  // 底部暗部
-  ctx.fillStyle = spec.dark;
-  ctx.globalAlpha = 0.75;
-  roundRect(ctx, 0, h * 0.72, w, h * 0.12, h * 0.04);
+  ctx.fillStyle = 'rgba(15,14,30,0.13)';
+  roundRect(ctx, 87, 16, 10, 94, 5);
   ctx.fill();
-  ctx.globalAlpha = 1;
-  ctx.restore();
-}
-
-function drawCarStandard(ctx: CanvasRenderingContext2D, w: number, h: number, spec: CarDrawSpec, color: ColorId): void {
-  const ink = Math.max(1.2, w * 0.036);
-  const actualKind = spec.kind;
-  // 车窗/前脸
-  const isBig = actualKind === 'big';
-
-  // 轮胎
-  const wheelW = w * 0.15;
-  const wheelH = h * 0.16;
-  for (const wx of [w * 0.12, w * 0.73]) {
-    ctx.save();
-    roundRect(ctx, wx, h * 0.70, wheelW, wheelH, wheelW * 0.4);
-    ctx.fillStyle = '#1B1B24';
-    ctx.fill();
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = ink;
-    ctx.stroke();
-    ctx.fillStyle = '#5A5878';
-    ellipse(ctx, wx + wheelW * 0.5, h * 0.70 + wheelH * 0.5, wheelW * 0.22, wheelW * 0.22);
-    ctx.fill();
-    ctx.restore();
-  }
-  // 车底投影
-  ctx.save();
-  ctx.fillStyle = 'rgba(27,27,36,0.28)';
-  ellipse(ctx, w * 0.5, h * 0.87, w * 0.4, h * 0.06);
+  roundRect(ctx, 16, 108, 68, 9, 4.5);
   ctx.fill();
   ctx.restore();
-
-  fillPart(ctx, w, h, color, ink);
-
-  // 墨色车加冷灰轮廓光
+  // 墨色车加冷灰轮廓光，避免在深色背景上糊成一团
   if (color === 'ink') {
     ctx.save();
-    paintBodyPath(ctx, w, h);
-    ctx.strokeStyle = 'rgba(141,141,168,0.75)';
-    ctx.lineWidth = ink * 1.1;
-    ctx.stroke();
-    ctx.restore();
-    ctx.save();
-    paintBodyPath(ctx, w, h);
-    ctx.clip();
-    ctx.fillStyle = '#4A4A5E';
-    roundRect(ctx, w * 0.24, h * 0.15, w * 0.52, h * 0.065, h * 0.03);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // 色弱纹理
-  if (spec.colorBlind) {
-    ctx.save();
-    paintBodyPath(ctx, w, h);
-    ctx.clip();
-    drawTexture(ctx, w * 0.05, h * 0.08, w * 0.9, h * 0.74, color);
-    ctx.restore();
-  }
-
-  // 大巴腰线与车窗带
-  if (isBig) {
-    ctx.save();
-    paintBodyPath(ctx, w, h);
-    ctx.clip();
-    ctx.fillStyle = CREAM;
-    ctx.globalAlpha = 0.85;
-    ctx.fillRect(w * 0.06, h * 0.52, w * 0.88, h * 0.045);
-    for (let i = 0; i < 3; i += 1) {
-      roundRect(ctx, w * (0.17 + i * 0.23), h * 0.585, w * 0.17, h * 0.085, h * 0.03);
-      ctx.fillStyle = 'rgba(255,253,247,0.78)';
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  // 车灯
-  for (const lx of [w * 0.2, w * 0.8]) {
-    ctx.save();
-    ellipse(ctx, lx, h * 0.74, w * 0.055, w * 0.055);
-    ctx.fillStyle = '#FFE79A';
-    ctx.fill();
+    carBodyPath(ctx);
+    ctx.strokeStyle = 'rgba(160,160,196,0.78)';
     ctx.lineWidth = ink * 0.8;
-    ctx.strokeStyle = INK;
+    ctx.lineJoin = 'round';
     ctx.stroke();
     ctx.restore();
   }
+}
 
-  // 皮肤装饰
-  if (spec.skin === 'taxi') {
-    // 腰线棋盘格
-    ctx.save();
-    paintBodyPath(ctx, w, h);
-    ctx.clip();
-    const cellW = w * 0.07;
-    for (let row = 0; row < 2; row += 1) {
-      for (let i = 0; i < 14; i += 1) {
-        if ((i + row) % 2 === 0) {
-          ctx.fillStyle = 'rgba(255,249,239,0.85)';
-          ctx.fillRect(w * 0.06 + i * cellW, h * 0.66 + row * h * 0.035, cellW, h * 0.035);
-        }
-      }
-    }
-    // 奶油护条
-    ctx.fillStyle = CREAM;
-    roundRect(ctx, w * 0.05, h * 0.775, w * 0.9, h * 0.045, h * 0.02);
-    ctx.fill();
-    ctx.restore();
-    // 车顶小灯箱
-    ctx.save();
-    roundRect(ctx, w * 0.38, h * 0.045, w * 0.24, h * 0.085, h * 0.03);
-    ctx.fillStyle = CREAM;
-    ctx.fill();
-    ctx.lineWidth = ink;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-    ctx.fillStyle = '#FF9838';
-    roundRect(ctx, w * 0.42, h * 0.068, w * 0.045, h * 0.038, 2);
-    ctx.fill();
-    roundRect(ctx, w * 0.535, h * 0.068, w * 0.045, h * 0.038, 2);
-    ctx.fill();
-    ctx.restore();
-  } else if (spec.skin === 'ambulance') {
-    // 车顶灰蓝警灯
-    ctx.save();
-    roundRect(ctx, w * 0.35, h * 0.045, w * 0.3, h * 0.08, h * 0.035);
-    ctx.fillStyle = '#6D8DB8';
-    ctx.fill();
-    ctx.lineWidth = ink;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    roundRect(ctx, w * 0.39, h * 0.06, w * 0.09, h * 0.025, 2);
-    ctx.fill();
-    ctx.restore();
-    // 加厚奶油保险杠
-    ctx.save();
-    paintBodyPath(ctx, w, h);
-    ctx.clip();
-    ctx.fillStyle = CREAM;
-    roundRect(ctx, w * 0.05, h * 0.755, w * 0.9, h * 0.06, h * 0.025);
-    ctx.fill();
-    // 车侧小十字标
-    ellipse(ctx, w * 0.2, h * 0.61, w * 0.065, w * 0.065);
-    ctx.fillStyle = CREAM;
-    ctx.fill();
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = ink * 0.8;
-    ctx.stroke();
-    ctx.fillStyle = COLOR_SPECS.red.main;
-    ctx.fillRect(w * 0.188, h * 0.585, w * 0.024, h * 0.095);
-    ctx.fillRect(w * 0.16, h * 0.622, w * 0.08, h * 0.03);
-    ctx.restore();
-  }
-
-  // 车顶标记（顶部中央）
-  const badgeR = Math.max(w * 0.085, 6);
-  const badgeY = Math.max(h * 0.155, badgeR + 1);
-  markerBadge(ctx, w * (isBig ? 0.3 : 0.5), badgeY, badgeR, color);
-
-  // 挡风玻璃数字底板
-  const pw = w * (isBig ? 0.42 : 0.46);
-  const ph = h * 0.27;
-  const px = w * (isBig ? 0.5 : 0.5) - pw / 2;
-  const py = h * 0.24;
+/** 车窗：蓝灰玻璃 + 两道斜向高光 + 墨描边 */
+function drawCarGlass(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, ink: number): void {
   ctx.save();
-  roundRect(ctx, px, py, pw, ph, Math.min(ph * 0.28, w * 0.08));
-  ctx.fillStyle = PLAQUE;
+  roundRect(ctx, x, y, w, h, r);
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, '#8197C2');
+  g.addColorStop(0.45, '#43567F');
+  g.addColorStop(1, '#28324F');
+  ctx.fillStyle = g;
   ctx.fill();
   ctx.lineWidth = ink;
   ctx.strokeStyle = INK;
   ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.10)';
-  roundRect(ctx, px + pw * 0.08, py + ph * 0.1, pw * 0.84, ph * 0.24, ph * 0.1);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.16, y);
+  ctx.lineTo(x + w * 0.33, y);
+  ctx.lineTo(x + w * 0.16, y + h);
+  ctx.lineTo(x - 2, y + h);
+  ctx.closePath();
   ctx.fill();
-  ctx.restore();
-
-  // 数字（白字 + 墨描边 + 下阴影）
-  const text = String(spec.remaining);
-  const baseFont = Math.max(10, Math.min(w * 0.34, h * 0.22));
-  const fontSize = text.length >= 2 ? baseFont * 0.9 : baseFont;
-  ctx.save();
-  ctx.font = `900 ${fontSize}px system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  const cx = px + pw / 2;
-  const cy = py + ph / 2 + fontSize * 0.04;
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.fillText(text, cx, cy + Math.max(1.5, fontSize * 0.08));
-  ctx.lineWidth = Math.max(2.4, fontSize * 0.22);
-  ctx.strokeStyle = INK;
-  ctx.strokeText(text, cx, cy);
-  ctx.fillStyle = '#FFFDF7';
-  ctx.fillText(text, cx, cy);
+  ctx.beginPath();
+  ctx.moveTo(x + w * 0.45, y);
+  ctx.lineTo(x + w * 0.51, y);
+  ctx.lineTo(x + w * 0.34, y + h);
+  ctx.lineTo(x + w * 0.28, y + h);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 }
 
-function drawCarDouble(ctx: CanvasRenderingContext2D, w: number, h: number, spec: CarDrawSpec): void {
-  const ink = Math.max(1.2, w * 0.036);
-  const c0 = spec.colors[0] ?? 'cyan';
-  const c1 = spec.colors[1] ?? c0;
-  const cap0 = spec.caps[0] ?? 0;
-  const cap1 = spec.caps[1] ?? 0;
-
-  // 轮胎 + 投影
-  const wheelW = w * 0.15;
-  const wheelH = h * 0.16;
-  for (const wx of [w * 0.12, w * 0.73]) {
-    ctx.save();
-    roundRect(ctx, wx, h * 0.70, wheelW, wheelH, wheelW * 0.4);
-    ctx.fillStyle = '#1B1B24';
-    ctx.fill();
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = ink;
-    ctx.stroke();
-    ctx.restore();
-  }
+/** 车顶剩余人数牌：深色底板 + 当前段配色描边 + 粗体白字 */
+function drawCarPlaque(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  pw: number,
+  ph: number,
+  text: string,
+  border: string,
+  ink: number,
+): void {
+  const x = cx - pw / 2;
+  const y = cy - ph / 2;
   ctx.save();
-  ctx.fillStyle = 'rgba(27,27,36,0.28)';
-  ellipse(ctx, w * 0.5, h * 0.87, w * 0.4, h * 0.06);
+  roundRect(ctx, x, y, pw, ph, ph * 0.34);
+  ctx.fillStyle = PLAQUE;
+  ctx.fill();
+  ctx.lineWidth = ink * 1.05;
+  ctx.strokeStyle = border;
+  ctx.stroke();
+  ctx.save();
+  roundRect(ctx, x, y, pw, ph, ph * 0.34);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  roundRect(ctx, x + pw * 0.12, y + ph * 0.1, pw * 0.76, ph * 0.24, ph * 0.12);
   ctx.fill();
   ctx.restore();
-
-  // 整体墨轮廓
+  ctx.restore();
+  const len = text.length;
+  const fontSize = len >= 3 ? ph * 0.58 : len === 2 ? ph * 0.74 : ph * 0.86;
+  const ty = cy + fontSize * 0.04;
   ctx.save();
-  paintBodyPath(ctx, w, h);
+  ctx.font = `900 ${fontSize}px ${CAR_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.fillText(text, cx, ty + 1.2);
+  ctx.lineWidth = Math.max(3, fontSize * 0.26);
   ctx.strokeStyle = INK;
-  ctx.lineWidth = ink * 2.1;
+  ctx.strokeText(text, cx, ty);
+  ctx.fillStyle = '#FFFDF7';
+  ctx.fillText(text, cx, ty);
+  ctx.restore();
+}
+
+function drawHeadlights(ctx: CanvasRenderingContext2D, ink: number): void {
+  for (const lx of [21, 79]) {
+    ctx.save();
+    ellipse(ctx, lx, 13.5, 7.4, 5);
+    ctx.fillStyle = '#FFF4B8';
+    ctx.fill();
+    ctx.lineWidth = ink * 0.75;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ellipse(ctx, lx - 1.6, 12.4, 2.6, 1.6);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawTaillights(ctx: CanvasRenderingContext2D, ink: number): void {
+  for (const lx of [21, 79]) {
+    ctx.save();
+    ellipse(ctx, lx, 110.5, 7.4, 4);
+    ctx.fillStyle = '#FF5A5F';
+    ctx.fill();
+    ctx.lineWidth = ink * 0.75;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ellipse(ctx, lx, 109.9, 3.2, 1.4);
+    ctx.fillStyle = 'rgba(255,220,216,0.92)';
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawCarStandard(ctx: CanvasRenderingContext2D, spec: CarDrawSpec): void {
+  const ink = CAR_INK;
+  const color = spec.colors[0] ?? 'ink';
+  drawWheels(ctx, ink);
+  drawMirror(ctx, ink, -1.5, color);
+  drawMirror(ctx, ink, 91.5, color);
+  paintCarBody(ctx, ink, color);
+
+  // 色弱纹理
+  if (spec.colorBlind) {
+    ctx.save();
+    carBodyPath(ctx);
+    ctx.clip();
+    ctx.globalAlpha = 0.5;
+    drawTexture(ctx, 3, 2, 94, 116, color);
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  // 出租车：两侧棋盘格腰线
+  if (spec.skin === 'taxi') {
+    ctx.save();
+    carBodyPath(ctx);
+    ctx.clip();
+    const sq = 7;
+    for (let row = 0; row < 7; row += 1) {
+      for (let col = 0; col < 2; col += 1) {
+        if ((row + col) % 2 === 0) continue;
+        ctx.fillStyle = 'rgba(255,249,239,0.94)';
+        ctx.fillRect(4 + col * sq, 55 + row * sq, sq, sq);
+        ctx.fillRect(96 - (col + 1) * sq, 55 + row * sq, sq, sq);
+      }
+    }
+    ctx.restore();
+  }
+
+  drawHeadlights(ctx, ink);
+  drawTaillights(ctx, ink);
+
+  // 前挡风 + 后窗
+  drawCarGlass(ctx, 15, 35, 70, 18, 8, ink * 0.85);
+  drawCarGlass(ctx, 19, 94, 62, 12, 6, ink * 0.85);
+
+  // 大巴：车顶多一条天窗带
+  if (spec.kind === 'big') {
+    ctx.save();
+    roundRect(ctx, 16, 56, 68, 4, 2);
+    ctx.fillStyle = 'rgba(255,253,247,0.78)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 救护车：车头蓝红警灯 + 后窗红十字
+  if (spec.skin === 'ambulance') {
+    ctx.save();
+    roundRect(ctx, 31, 4, 19, 7, 3.5);
+    ctx.fillStyle = '#4F8DFF';
+    ctx.fill();
+    ctx.lineWidth = ink * 0.65;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    roundRect(ctx, 50, 4, 19, 7, 3.5);
+    ctx.fillStyle = '#FF5A5F';
+    ctx.fill();
+    ctx.lineWidth = ink * 0.65;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ellipse(ctx, 50, 100, 6.2, 6.2);
+    ctx.fillStyle = CREAM;
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = ink * 0.65;
+    ctx.stroke();
+    ctx.fillStyle = COLOR_SPECS.red.main;
+    ctx.fillRect(47.8, 95.6, 4.4, 8.8);
+    ctx.fillRect(46, 97.4, 8, 4.4);
+    ctx.restore();
+  }
+
+  // 车顶徽章 + 人数牌
+  markerBadge(ctx, 50, 22.5, 10.5, color);
+  drawCarPlaque(ctx, 50, 74, 66, 32, String(spec.remaining), INK, ink);
+}
+
+function drawCarDouble(ctx: CanvasRenderingContext2D, spec: CarDrawSpec): void {
+  const ink = CAR_INK;
+  const c0 = spec.colors[0] ?? 'cyan';
+  const c1 = spec.colors[1] ?? c0;
+  const caps = spec.caps;
+  drawWheels(ctx, ink);
+  drawMirror(ctx, ink, -1.5, c0);
+  drawMirror(ctx, ink, 91.5, c1);
+
+  // 整体墨描边
+  ctx.save();
+  carBodyPath(ctx);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = ink * 2.0;
   ctx.lineJoin = 'round';
   ctx.stroke();
   ctx.restore();
 
   // 左右分色
   for (const [idx, color] of [c0, c1].entries()) {
+    const cs = COLOR_SPECS[color];
     ctx.save();
-    if (idx === 0) {
-      ctx.beginPath();
-      ctx.rect(0, 0, w * 0.5, h);
-      ctx.clip();
-    } else {
-      ctx.beginPath();
-      ctx.rect(w * 0.5, 0, w * 0.5, h);
-      ctx.clip();
-    }
-    paintBodyPath(ctx, w, h);
-    ctx.fillStyle = COLOR_SPECS[color].main;
-    ctx.fill();
+    carBodyPath(ctx);
     ctx.clip();
-    ctx.fillStyle = COLOR_SPECS[color].light;
-    ctx.globalAlpha = 0.9;
-    roundRect(ctx, w * 0.22, h * 0.14, w * 0.56, h * 0.065, h * 0.03);
+    ctx.beginPath();
+    if (idx === 0) ctx.rect(0, 0, 50, CAR_H);
+    else ctx.rect(50, 0, 50, CAR_H);
+    ctx.clip();
+    const g = ctx.createLinearGradient(0, 2, 0, 118);
+    g.addColorStop(0, cs.light);
+    g.addColorStop(0.16, cs.main);
+    g.addColorStop(0.82, cs.main);
+    g.addColorStop(1, cs.dark);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, CAR_W, CAR_H);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    roundRect(ctx, idx === 0 ? 11 : 57, 8, 19, 48, 10);
     ctx.fill();
-    ctx.globalAlpha = 0.75;
-    ctx.fillStyle = COLOR_SPECS[color].dark;
-    roundRect(ctx, 0, h * 0.73, w, h * 0.11, h * 0.04);
-    ctx.fill();
-    ctx.globalAlpha = 1;
     if (spec.colorBlind) {
       ctx.globalAlpha = 0.5;
-      drawTexture(ctx, 0, h * 0.08, w, h * 0.74, color);
+      drawTexture(ctx, idx === 0 ? 3 : 50, 2, 47, 116, color);
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -646,100 +668,59 @@ function drawCarDouble(ctx: CanvasRenderingContext2D, w: number, h: number, spec
 
   // 中缝奶油白 + 墨线
   ctx.save();
-  paintBodyPath(ctx, w, h);
+  carBodyPath(ctx);
   ctx.clip();
   ctx.fillStyle = CREAM;
-  ctx.fillRect(w * 0.5 - w * 0.035, 0, w * 0.07, h);
+  ctx.fillRect(45.5, 0, 9, CAR_H);
   ctx.strokeStyle = INK;
-  ctx.lineWidth = Math.max(1, ink * 0.75);
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(w * 0.5 - w * 0.04, 0);
-  ctx.lineTo(w * 0.5 - w * 0.04, h);
-  ctx.moveTo(w * 0.5 + w * 0.04, 0);
-  ctx.lineTo(w * 0.5 + w * 0.04, h);
+  ctx.moveTo(45.5, 2);
+  ctx.lineTo(45.5, 118);
+  ctx.moveTo(54.5, 2);
+  ctx.lineTo(54.5, 118);
   ctx.stroke();
   ctx.restore();
 
-  // 两枚车顶标记
-  const badgeR = Math.max(w * 0.08, 5.5);
-  const badgeY = Math.max(h * 0.155, badgeR + 1);
-  markerBadge(ctx, w * 0.27, badgeY, badgeR, c0);
-  markerBadge(ctx, w * 0.73, badgeY, badgeR, c1);
+  drawHeadlights(ctx, ink);
+  drawTaillights(ctx, ink);
+  drawCarGlass(ctx, 15, 35, 70, 18, 8, ink * 0.85);
 
-  // 双芯片（显示两段容量；当前段白圈高亮，已完成打勾）
-  const chipW = w * 0.27;
-  const chipH = h * 0.15;
+  // 双段容量小牌
   for (let i = 0; i < 2; i += 1) {
-    const cx0 = w * 0.5 + (i === 0 ? -1 : 1) * (chipW * 0.5 + w * 0.025);
+    const cx = 50 + (i === 0 ? -15.5 : 15.5);
     const color = i === 0 ? c0 : c1;
     const done = i < spec.segIndex;
     const active = i === spec.segIndex;
     ctx.save();
-    ctx.globalAlpha = done ? 0.45 : 1;
-    roundRect(ctx, cx0 - chipW / 2, h * 0.655, chipW, chipH, chipH / 2);
+    ctx.globalAlpha = done ? 0.55 : 1;
+    roundRect(ctx, cx - 12.5, 93.5, 25, 13.5, 6.5);
     ctx.fillStyle = COLOR_SPECS[color].main;
     ctx.fill();
-    ctx.lineWidth = active ? Math.max(1.8, ink * 1.2) : ink * 0.8;
+    ctx.lineWidth = active ? 2.8 : 1.9;
     ctx.strokeStyle = active ? '#FFFFFF' : INK;
     ctx.stroke();
-    ctx.fillStyle = '#FFFDF7';
-    ctx.font = `800 ${Math.max(8, chipH * 0.72)}px system-ui, sans-serif`;
+    const label = done ? '✓' : String(caps[i] ?? 0);
+    ctx.font = `900 10.5px ${CAR_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = Math.max(1.5, chipH * 0.14);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.8;
     ctx.strokeStyle = INK;
-    const label = done ? '✓' : String(i === 0 ? cap0 : cap1);
-    ctx.strokeText(label, cx0, h * 0.655 + chipH * 0.54);
-    ctx.fillText(label, cx0, h * 0.655 + chipH * 0.54);
+    ctx.strokeText(label, cx, 100.8);
+    ctx.fillStyle = '#FFFDF7';
+    ctx.fillText(label, cx, 100.8);
     ctx.restore();
   }
 
-  // 数字底板
-  const pw = w * 0.46;
-  const ph = h * 0.25;
-  const px = w * 0.5 - pw / 2;
-  const py = h * 0.265;
-  ctx.save();
-  roundRect(ctx, px, py, pw, ph, Math.min(ph * 0.28, w * 0.08));
-  ctx.fillStyle = PLAQUE;
-  ctx.fill();
-  ctx.lineWidth = Math.max(1.5, ink * 1.1);
-  ctx.strokeStyle = COLOR_SPECS[spec.segIndex === 0 ? c0 : c1].main;
-  ctx.stroke();
-  ctx.restore();
-
-  const text = String(spec.remaining);
-  const baseFont = Math.max(10, Math.min(w * 0.32, h * 0.2));
-  const fontSize = text.length >= 2 ? baseFont * 0.9 : baseFont;
-  ctx.save();
-  ctx.font = `900 ${fontSize}px system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  const cx = px + pw / 2;
-  const cy = py + ph / 2 + fontSize * 0.04;
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.fillText(text, cx, cy + Math.max(1.5, fontSize * 0.08));
-  ctx.lineWidth = Math.max(2.4, fontSize * 0.22);
-  ctx.strokeStyle = INK;
-  ctx.strokeText(text, cx, cy);
-  ctx.fillStyle = '#FFFDF7';
-  ctx.fillText(text, cx, cy);
-  ctx.restore();
-
-  // 皮肤装饰
-  if (spec.skin === 'taxi' || spec.skin === 'ambulance') {
-    ctx.save();
-    paintBodyPath(ctx, w, h);
-    ctx.clip();
-    ctx.fillStyle = CREAM;
-    roundRect(ctx, w * 0.05, h * 0.775, w * 0.9, h * 0.045, h * 0.02);
-    ctx.fill();
-    ctx.restore();
-  }
+  // 双徽章 + 人数牌
+  markerBadge(ctx, 27, 22.5, 9.2, c0);
+  markerBadge(ctx, 73, 22.5, 9.2, c1);
+  const activeColor = COLOR_SPECS[spec.segIndex === 0 ? c0 : c1].main;
+  drawCarPlaque(ctx, 50, 74, 64, 31, String(spec.remaining), activeColor, ink);
 }
 
-/** 按给定矩形画一辆车（用于队列卡、车位、拖拽幽灵、飞车） */
+/** 按给定矩形画一辆车（用于队列卡、车位、画廊预览、行驶动画） */
 export function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, spec: CarDrawSpec): void {
   ctx.save();
   ctx.translate(x, y);
@@ -749,8 +730,13 @@ export function drawCar(ctx: CanvasRenderingContext2D, x: number, y: number, w: 
     ctx.scale(spec.scale, spec.scale);
     ctx.translate(-w / 2, -h / 2);
   }
-  if (spec.kind === 'double') drawCarDouble(ctx, w, h, spec);
-  else drawCarStandard(ctx, w, h, spec, spec.colors[0]);
+  const { s, ox, oy } = fitCarBox(w, h);
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.scale(s, s);
+  if (spec.kind === 'double') drawCarDouble(ctx, spec);
+  else drawCarStandard(ctx, spec);
+  ctx.restore();
   ctx.restore();
 }
 

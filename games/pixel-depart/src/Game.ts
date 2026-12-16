@@ -57,14 +57,25 @@ interface WalkerAnim {
   seed: number;
 }
 
+interface DriveRoute {
+  pts: { x: number; y: number }[];
+  cum: number[];
+  total: number;
+}
+
 interface FlyerAnim {
   spec: CarDrawSpec;
   from: Rect;
   to: Rect;
   start: number;
   dur: number;
-  arc: number;
   mode: 'enter' | 'exit';
+  /** 入位行驶路线（视口坐标采样折线，带圆角转弯） */
+  route?: DriveRoute;
+  /** 驶出时倒车退到的横向车道 y（视口坐标） */
+  laneY?: number;
+  /** 驶出方向：-1 向左，1 向右 */
+  dir?: -1 | 1;
 }
 
 interface StickerAnim {
@@ -115,6 +126,81 @@ function rectCenter(r: Rect): { x: number; y: number } {
   return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
 }
 
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+/** 五次平滑（起步/刹车都柔和） */
+function smoothStep(t: number): number {
+  const x = clamp(t, 0, 1);
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+
+/** 把折线航点做圆角转弯后采样成折线路径（按弧长参数化） */
+function buildDriveRoute(waypoints: { x: number; y: number }[], corner = 26): DriveRoute {
+  const raw: { x: number; y: number }[] = [];
+  const push = (pt: { x: number; y: number }): void => {
+    const last = raw[raw.length - 1];
+    if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) > 0.4) raw.push(pt);
+  };
+  push(waypoints[0]);
+  for (let i = 1; i < waypoints.length - 1; i += 1) {
+    const prev = waypoints[i - 1];
+    const c = waypoints[i];
+    const next = waypoints[i + 1];
+    const lenIn = Math.hypot(c.x - prev.x, c.y - prev.y);
+    const lenOut = Math.hypot(next.x - c.x, next.y - c.y);
+    if (lenIn < 1 || lenOut < 1) {
+      push(c);
+      continue;
+    }
+    const r = Math.min(corner, lenIn * 0.45, lenOut * 0.45);
+    const din = { x: (c.x - prev.x) / lenIn, y: (c.y - prev.y) / lenIn };
+    const dout = { x: (next.x - c.x) / lenOut, y: (next.y - c.y) / lenOut };
+    const pIn = { x: c.x - din.x * r, y: c.y - din.y * r };
+    const pOut = { x: c.x + dout.x * r, y: c.y + dout.y * r };
+    push(pIn);
+    const steps = 10;
+    for (let k = 1; k <= steps; k += 1) {
+      const t = k / steps;
+      const mt = 1 - t;
+      raw.push({
+        x: mt * mt * pIn.x + 2 * mt * t * c.x + t * t * pOut.x,
+        y: mt * mt * pIn.y + 2 * mt * t * c.y + t * t * pOut.y,
+      });
+    }
+  }
+  push(waypoints[waypoints.length - 1]);
+  const cum: number[] = [0];
+  for (let i = 1; i < raw.length; i += 1) {
+    cum.push(cum[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
+  }
+  return { pts: raw, cum, total: cum[cum.length - 1] || 1 };
+}
+
+function routePointAt(route: DriveRoute, d: number): { x: number; y: number } {
+  const dist = clamp(d, 0, route.total);
+  let i = 1;
+  while (i < route.pts.length - 1 && route.cum[i] < dist) i += 1;
+  const p0 = route.pts[i - 1];
+  const p1 = route.pts[i];
+  const segLen = Math.max(0.0001, route.cum[i] - route.cum[i - 1]);
+  const f = clamp((dist - route.cum[i - 1]) / segLen, 0, 1);
+  return { x: p0.x + (p1.x - p0.x) * f, y: p0.y + (p1.y - p0.y) * f };
+}
+
+/** 取路线 u∈[0,1] 处的位置与车头朝向（车头默认朝上 = 0） */
+function sampleDriveRoute(route: DriveRoute, u: number): { x: number; y: number; angle: number } {
+  const d = clamp(u, 0, 1) * route.total;
+  const pos = routePointAt(route, d);
+  const a = routePointAt(route, clamp(d - 6, 0, route.total));
+  const b = routePointAt(route, clamp(d + 6, 0, route.total));
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const angle = Math.hypot(dx, dy) > 0.001 ? Math.atan2(dy, dx) + Math.PI / 2 : 0;
+  return { x: pos.x, y: pos.y, angle };
+}
+
 function deepCopyActive(list: ActiveCar[]): ActiveCar[] {
   return list.map((c) => ({ ...c, segments: c.segments.map((s) => ({ ...s })) }));
 }
@@ -124,6 +210,8 @@ export class Game {
   private readonly bgCanvas: HTMLCanvasElement;
   private readonly fxCanvas: HTMLCanvasElement;
   private readonly fx: CanvasRenderingContext2D | null;
+  private readonly fxTopCanvas: HTMLCanvasElement;
+  private readonly fxTop: CanvasRenderingContext2D | null;
   private readonly ui: HTMLElement;
   private readonly screenHost: HTMLElement;
   private readonly modalHost: HTMLElement;
@@ -173,6 +261,9 @@ export class Game {
     this.fxCanvas = document.createElement('canvas');
     this.fxCanvas.className = 'pd-fx';
     this.fxCanvas.setAttribute('aria-hidden', 'true');
+    this.fxTopCanvas = document.createElement('canvas');
+    this.fxTopCanvas.className = 'pd-fx pd-fx-top';
+    this.fxTopCanvas.setAttribute('aria-hidden', 'true');
     this.ui = document.createElement('div');
     this.ui.className = 'pd-ui';
     this.ui.innerHTML = `
@@ -185,8 +276,9 @@ export class Game {
         <span>${T.rotateHint}</span>
       </div>
     `;
-    app.append(this.bgCanvas, this.fxCanvas, this.ui);
+    app.append(this.bgCanvas, this.fxCanvas, this.ui, this.fxTopCanvas);
     this.fx = this.fxCanvas.getContext('2d');
+    this.fxTop = this.fxTopCanvas.getContext('2d');
     const screenHost = this.ui.querySelector<HTMLElement>('.pd-screen-host');
     const modalHost = this.ui.querySelector<HTMLElement>('.pd-modal-host');
     const toastEl = this.ui.querySelector<HTMLElement>('.pd-toast');
@@ -264,7 +356,10 @@ export class Game {
     this.fxDpr = dpr;
     this.fxCanvas.width = Math.round(w * dpr);
     this.fxCanvas.height = Math.round(h * dpr);
+    this.fxTopCanvas.width = Math.round(w * dpr);
+    this.fxTopCanvas.height = Math.round(h * dpr);
     if (this.fx) this.fx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.fxTop) this.fxTop.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.stage.resize(w, h);
   }
 
@@ -400,6 +495,7 @@ export class Game {
     this.playDirty = true;
     if (this.screen !== 'play' && this.fx) {
       this.fx.clearRect(0, 0, this.fxW, this.fxH);
+      this.fxTop?.clearRect(0, 0, this.fxW, this.fxH);
       this.particles.clear();
     }
   }
@@ -571,8 +667,8 @@ export class Game {
   private garageHtml(): string {
     const skins: { id: 'classic' | 'taxi' | 'ambulance'; name: string; desc: string }[] = [
       { id: 'classic', name: T.skinClassic, desc: '圆润玩具车，保留 8 种功能色车漆' },
-      { id: 'taxi', name: T.skinTaxi, desc: `车顶小灯箱 + 棋盘格腰线 · ${SKIN_PRICES.taxi} 金币` },
-      { id: 'ambulance', name: T.skinAmbulance, desc: `车顶小警灯 + 车侧十字标 · ${T.skinLockedGallery}` },
+      { id: 'taxi', name: T.skinTaxi, desc: `车侧棋盘格腰线 + 奶油高光 · ${SKIN_PRICES.taxi} 金币` },
+      { id: 'ambulance', name: T.skinAmbulance, desc: `车头蓝红警灯 + 后窗红十字 · ${T.skinLockedGallery}` },
     ];
     const owned = this.save.skins.owned;
     const equipped = this.save.skins.equipped;
@@ -848,6 +944,7 @@ export class Game {
     const slotsEl = this.screenHost.querySelector<HTMLElement>('.pd-slots');
     if (!slotsEl) return;
     const active = this.visualActive();
+    const incoming = this.incomingSlotIds();
     const bonusStars = chapterStats(this.save, this.level.chapter).stars;
     let html = '';
     this.level.slots.forEach((slot, i) => {
@@ -870,7 +967,8 @@ export class Game {
           <span class="pd-slot-dots" aria-hidden="true">${gateDots}</span>
         </div>`;
       } else {
-        html += `<div class="pd-slot pd-slot--empty" role="img" aria-label="${T.slotEmpty(i + 1)}">
+        const inc = incoming.has(slot.id) ? ' pd-slot--incoming' : '';
+        html += `<div class="pd-slot pd-slot--empty${inc}" role="img" aria-label="${T.slotEmpty(i + 1)}">
           <span class="pd-slot-dots" aria-hidden="true">${gateDots}</span>
         </div>`;
       }
@@ -1120,7 +1218,9 @@ export class Game {
     }
     const slotIndex = this.level.slots.findIndex((s) => s.id === target.slotId);
     if (slotIndex < 0) return;
-    const cardEl = this.screenHost.querySelector<HTMLElement>(`.pd-card[data-front-index="${frontIndex}"]`);
+    const cardEl =
+      this.screenHost.querySelector<HTMLElement>(`.pd-card[data-front-index="${frontIndex}"] .pd-card-canvas`) ??
+      this.screenHost.querySelector<HTMLElement>(`.pd-card[data-front-index="${frontIndex}"]`);
     const r = cardEl?.getBoundingClientRect();
     const sourceRect: Rect | null = r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
     this.applyPlace(frontIndex, slotIndex, sourceRect);
@@ -1170,6 +1270,25 @@ export class Game {
     return busy;
   }
 
+  /** 正在驶入（还没停稳）的车位：用于车位脉冲高亮，给玩家车辆去向的预期 */
+  private incomingSlotIds(): Set<string> {
+    const out = new Set<string>();
+    const anims = this.anim ? [this.anim, ...this.bgAnims] : this.bgAnims;
+    for (const anim of anims) if (anim.enterSlotId) out.add(anim.enterSlotId);
+    return out;
+  }
+
+  /** 车位区与车队面板之间的横向车道中心线（视口 y）：车辆倒车出库/驶入都走这条道 */
+  private driveLaneY(slotRect: Rect): number {
+    const slots = this.layout?.slots ?? [];
+    const slotBottom = slots.length ? Math.max(...slots.map((r) => r.y + r.h)) : slotRect.y + slotRect.h;
+    const panel = this.screenHost.querySelector<HTMLElement>('.pd-queue-panel');
+    const panelTop = panel ? panel.getBoundingClientRect().top : slotBottom + 92;
+    const gap = panelTop - slotBottom;
+    if (gap > 24) return Math.round(slotBottom + clamp(gap * 0.42, 26, 56));
+    return Math.round(slotBottom + 30);
+  }
+
   // --------------------------------------------------------------------------
   // 放车 / 消除 / 刷新 动作与动画时间线
   // --------------------------------------------------------------------------
@@ -1205,7 +1324,8 @@ export class Game {
 
   private slotCarRect(slotIndex: number): Rect {
     const r = this.layout?.slots[slotIndex] ?? { x: 0, y: 0, w: 48, h: 48 };
-    return { x: r.x + r.w * 0.06, y: r.y + r.h * 0.06, w: r.w * 0.88, h: r.h * 0.88 };
+    // 与 .pd-slot 2.5px 边框内的 canvas 实际区域对齐（56→51、58→53），入场落点与车位画布无缝衔接
+    return { x: r.x + r.w * 0.045, y: r.y + r.h * 0.045, w: r.w * 0.91, h: r.h * 0.91 };
   }
 
   private makeActive(car: CarDef, slotId: string): ActiveCar {
@@ -1235,7 +1355,7 @@ export class Game {
     let cursor = cursorIn;
     const carBusy = new Map<string, number>();
     const interval = Math.max(0.04, 0.09 * factor);
-    const exitDur = Math.max(0.12, 0.4 * factor);
+    const exitDur = Math.max(0.34, 0.66 * factor);
     const cell = this.layout?.cell ?? 16;
     const boardRect = this.layout?.board ?? { x: 0, y: 0, w: 320, h: 320 };
     const hop = Math.max(0.1, 0.2 * factor);
@@ -1313,14 +1433,15 @@ export class Game {
               const ac = anim.active[idx];
               const spec = this.carSpecFromActive(ac);
               anim.active.splice(idx, 1);
-              const dir = slotIdx < Math.floor((this.level?.slots.length ?? 2) / 2) ? -1 : 1;
+              const dir: -1 | 1 = slotIdx < Math.floor((this.level?.slots.length ?? 2) / 2) ? -1 : 1;
+              const laneY = this.driveLaneY(slotRect);
               const to: Rect = {
-                x: dir < 0 ? -slotRect.w * 1.6 : this.fxW + slotRect.w * 0.6,
-                y: slotRect.y - 12,
+                x: dir < 0 ? -slotRect.w * 1.7 : this.fxW + slotRect.w * 0.7,
+                y: laneY,
                 w: slotRect.w,
                 h: slotRect.h,
               };
-              anim.flyers.push({ spec, from: slotRect, to, start: tFull, dur: exitDur, arc: 26, mode: 'exit' });
+              anim.flyers.push({ spec, from: slotRect, to, start: tFull, dur: exitDur, mode: 'exit', laneY, dir });
               anim.stickers.push({ text: '满员!', x: center.x, y: slotRect.y - 6, start: tFull });
               if (emitEvents) {
                 this.sfx.play('car_full');
@@ -1345,7 +1466,8 @@ export class Game {
     // 连点期间所有在播动画共用同一块可见棋盘：前一辆还没接走的小人继续留着，新一辆接的人立即消失
     if (sharedBoard && this.bgAnims.length > 0) anim.board = sharedBoard;
     anim.enterSlotId = slotId;
-    const enterDur = Math.max(0.12, 0.35 * factor);
+    // 入位：从车队卡片出发，沿车道开到目标车位（比之前的弧线跳入更长、更有行驶感）
+    const enterDur = Math.max(0.28, 0.72 * factor);
     const animRef = anim;
     // 先处理 place
     const place = events[0];
@@ -1358,7 +1480,14 @@ export class Game {
       const from = sourceRect ? { ...sourceRect } : { ...to };
       const ac = this.makeActive(car, slotId);
       const spec = this.carSpecFromDef(car);
-      anim.flyers.push({ spec, from, to, start: 0, dur: enterDur, arc: 48, mode: 'enter' });
+      const fc = rectCenter(from);
+      const tc = rectCenter(to);
+      const laneY = this.driveLaneY(to);
+      const route =
+        Math.hypot(tc.x - fc.x, tc.y - fc.y) > 6
+          ? buildDriveRoute([fc, { x: fc.x, y: laneY }, { x: tc.x, y: laneY }, tc], 26)
+          : undefined;
+      anim.flyers.push({ spec, from, to, start: 0, dur: enterDur, mode: 'enter', route });
       anim.end = Math.max(anim.end, enterDur);
       anim.steps.push({
         t: 0,
@@ -2650,6 +2779,11 @@ export class Game {
     if (!ctx) return;
     ctx.setTransform(this.fxDpr, 0, 0, this.fxDpr, 0, 0);
     ctx.clearRect(0, 0, this.fxW, this.fxH);
+    const topCtx = this.fxTop;
+    if (topCtx) {
+      topCtx.setTransform(this.fxDpr, 0, 0, this.fxDpr, 0, 0);
+      topCtx.clearRect(0, 0, this.fxW, this.fxH);
+    }
     if (this.screen !== 'play' || !this.level || !this.run || !this.layout) return;
     const { board: boardRect, cell } = this.layout;
     const visualBoard = this.visualBoard();
@@ -2749,37 +2883,84 @@ export class Game {
         ctx.fillText(text, 0, 1);
         ctx.restore();
       }
-      // 飞车
-      for (const fl of anim.flyers) {
-        const age = t - fl.start;
-        if (age < 0 || age > fl.dur) continue;
-        const k = clamp(age / fl.dur, 0, 1);
-        const fc = rectCenter(fl.from);
-        const tc = rectCenter(fl.to);
-        let x = 0;
-        let y = 0;
-        let w = 0;
-        let h = 0;
-        let alpha = 1;
-        if (fl.mode === 'enter') {
-          const e = easeOutCubic(k);
-          x = fc.x + (tc.x - fc.x) * e;
-          y = fc.y + (tc.y - fc.y) * e - Math.sin(e * Math.PI) * fl.arc;
-          w = fl.from.w + (fl.to.w - fl.from.w) * e;
-          h = fl.from.h + (fl.to.h - fl.from.h) * e;
-          alpha = 1;
-        } else {
-          const e = easeInCubic(k);
-          x = fc.x + (tc.x - fc.x) * e;
-          y = fc.y + (tc.y - fc.y) * e - Math.sin(k * Math.PI) * fl.arc;
-          w = fl.from.w;
-          h = fl.from.h;
-          alpha = 1 - 0.35 * k;
-        }
-        drawCar(ctx, x - w / 2, y - h / 2, w, h, { ...fl.spec, alpha });
-      }
     }
     this.particles.draw(ctx);
+    this.drawFlyers();
+  }
+
+  /** 行驶中的车辆画在界面之上的独立画布：不会被车队卡片/车位面板挡住 */
+  private drawFlyers(): void {
+    const ctx = this.fxTop;
+    if (!ctx || this.screen !== 'play' || !this.level) return;
+    const anims: AnimState[] = [...this.bgAnims];
+    if (this.anim) anims.push(this.anim);
+    for (const anim of anims) {
+      for (const fl of anim.flyers) {
+        const age = anim.t - fl.start;
+        if (age < 0 || age > fl.dur) continue;
+        const k = clamp(age / fl.dur, 0, 1);
+        let cx = 0;
+        let cy = 0;
+        let w = fl.from.w;
+        let h = fl.from.h;
+        let angle = 0;
+        let alpha = 1;
+        if (fl.mode === 'enter') {
+          if (fl.route) {
+            const u = smoothStep(k);
+            const sp = sampleDriveRoute(fl.route, u);
+            cx = sp.x;
+            cy = sp.y;
+            angle = sp.angle;
+            const e = easeOutCubic(k);
+            w = lerp(fl.from.w, fl.to.w, e);
+            h = lerp(fl.from.h, fl.to.h, e);
+          } else {
+            const fc = rectCenter(fl.from);
+            const tc = rectCenter(fl.to);
+            cx = lerp(fc.x, tc.x, k);
+            cy = lerp(fc.y, tc.y, k);
+            w = lerp(fl.from.w, fl.to.w, k);
+            h = lerp(fl.from.h, fl.to.h, k);
+          }
+        } else {
+          // 驶出：先倒车退到横向车道（车头仍朝上），再原地打方向加速驶离画面
+          const fc = rectCenter(fl.from);
+          const laneY = fl.laneY ?? fc.y + 40;
+          const dir = fl.dir ?? 1;
+          const split = 0.3;
+          if (k < split) {
+            const u = smoothStep(k / split);
+            cx = fc.x;
+            cy = lerp(fc.y, laneY, u);
+            angle = 0;
+          } else {
+            const v = (k - split) / (1 - split);
+            const edgeX = dir < 0 ? -fl.from.w * 1.7 : this.fxW + fl.from.w * 0.7;
+            const u = easeInCubic(v);
+            cx = lerp(fc.x, edgeX, u);
+            cy = laneY;
+            angle = dir * (Math.PI / 2) * easeOutCubic(Math.min(1, v / 0.42));
+            alpha = v > 0.82 ? 1 - (v - 0.82) / 0.18 : 1;
+          }
+          w = fl.from.w;
+          h = fl.from.h;
+        }
+        // 车底软阴影（落在路面上，不随车身旋转）
+        ctx.save();
+        ctx.globalAlpha = 0.2 * alpha;
+        ctx.fillStyle = '#120F24';
+        ctx.beginPath();
+        ctx.ellipse(cx + 2, cy + h * 0.06 + 4, w * 0.33, h * 0.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        drawCar(ctx, -w / 2, -h / 2, w, h, { ...fl.spec, alpha });
+        ctx.restore();
+      }
+    }
   }
 
   // --------------------------------------------------------------------------

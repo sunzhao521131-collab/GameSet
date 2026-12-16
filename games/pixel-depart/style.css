@@ -145,6 +145,11 @@ button:disabled {
   z-index: 5;
 }
 
+/* 车辆行驶层：压在界面之上，驶入/驶出车位时不会被车队面板或车位卡片遮住 */
+.pd-fx-top {
+  z-index: 20;
+}
+
 .pd-ui {
   position: absolute;
   inset: 0;
@@ -1200,6 +1205,18 @@ button:disabled {
   transform: scale(1.07);
 }
 
+.pd-slot--empty.pd-slot--incoming {
+  background: rgba(255, 253, 247, 0.36);
+  border-style: solid;
+  border-color: #fffdf7;
+  box-shadow: 0 0 0 3px rgba(255, 253, 247, 0.34), 0 0 16px rgba(255, 253, 247, 0.6);
+  animation: pd-pulse 0.85s ease-in-out infinite;
+}
+
+.pd-slot--empty.pd-slot--incoming::before {
+  opacity: 0.5;
+}
+
 .pd-slot--occupied {
   background: linear-gradient(180deg, rgba(255, 253, 247, 0.3) 0%, rgba(255, 253, 247, 0.1) 100%);
   border: 2.5px solid var(--car-color, rgba(255, 253, 247, 0.7));
@@ -1531,6 +1548,12 @@ button:disabled {
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+/* 车队卡片里的车留出顶部空间给“可上 N 人”气泡，不压住车头 */
+.pd-card--col .pd-card-canvas {
+  height: 88%;
+  margin-top: 6px;
 }
 
 .pd-card--col {
@@ -2975,6 +2998,7 @@ button:focus-visible,
 
 @media (prefers-reduced-motion: reduce) {
   .pd-slot--empty.is-target,
+  .pd-slot--empty.pd-slot--incoming,
   .pd-slot--locked,
   .pd-queue-panel.is-shuffling {
     animation: none;
