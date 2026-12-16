@@ -151,6 +151,8 @@ interface HintMark {
   i: number;
   start: number;
   taps: number;
+  /** 提示建议的转动方向：1 顺时针、-1 逆时针（与光圈光点的绕行方向一致） */
+  dir: 1 | -1;
 }
 
 interface FloatText {
@@ -173,6 +175,8 @@ interface WinView {
   usedBooster: boolean;
   /** 没拿到三星时的原因说明（用了消除 / 比最优多走了几步），三星时为空 */
   starTip: string;
+  /** 这一关是本章最后一关（通关后结算缎带显示「本章圆满」） */
+  chapterDone: boolean;
   hasNext: boolean;
   nextId: number;
   isFinal: boolean;
@@ -649,6 +653,8 @@ export class JadeRings implements GameModule {
     const W = Math.max(1, this.ctx.size.width);
     const H = Math.max(1, this.ctx.size.height);
     if (W < 50 || H < 50) return;
+    // 尺寸变化（手机地址栏收起、旋转屏幕等）会让拖动锚点失效：先把进行中的拖动按取消处理
+    if (this.drag) this.finishDrag(false);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     for (const [canvas, c2d] of [
       [this.bgCanvas, this.bgCtx],
@@ -761,8 +767,10 @@ export class JadeRings implements GameModule {
         t: clamp((now - this.rotateAnim.start) / this.rotateAnim.dur, 0, 1),
       };
     }
-    let hint: { i: number; progress: number } | null = null;
-    if (this.hint) hint = { i: this.hint.i, progress: ((now - this.hint.start) % 1600) / 1600 };
+    let hint: { i: number; progress: number; dir: 1 | -1 } | null = null;
+    if (this.hint) {
+      hint = { i: this.hint.i, progress: ((now - this.hint.start) % 1600) / 1600, dir: this.hint.dir };
+    }
     let targets: TargetsView | null = null;
     if (this.eliminating) targets = { active: true, progress: (now % 1500) / 1500 };
     const particles: ParticleView[] = this.particles.map((p) => ({
@@ -847,11 +855,13 @@ export class JadeRings implements GameModule {
     return [{ text: '再解开' }, { text: `${n} 环`, accent: true }, { text: '就可以过关啦！' }];
   }
 
-  private hintBubble(taps: number): TipSeg[] {
+  private hintBubble(taps: number, dir: 1 | -1): TipSeg[] {
     return [
       { text: '看，' },
       { text: '金色光圈', accent: true },
-      { text: `里的玉环再转 ${taps} 下，转开缺口就能解扣！` },
+      { text: '里的玉环再' },
+      { text: `${dir > 0 ? '顺' : '逆'}时针转 ${taps} 下`, accent: true },
+      { text: '，转开缺口就能解扣！' },
     ];
   }
 
@@ -1049,19 +1059,22 @@ export class JadeRings implements GameModule {
         this.toast('这枚玉环被两处以上锁扣夹住，转不开——先解开旁边的玉环');
       }
     }
-    // 提示光圈：标出的玉环已经脱落就收掉；还在就沿用，并把剩余点数刷新成最新的
+    // 提示光圈：标出的玉环已经脱落就收掉；还在就沿用，并把剩余点数与方向刷新成最新的
     let hintTaps = 0;
+    let hintDir: 1 | -1 = 1;
     if (this.hint) {
       const stillHint = this.state.alive[this.hint.i];
       const next = stillHint ? getHint(this.prepared, this.state) : null;
       if (next && next.index === this.hint.i) {
         this.hint.taps = next.taps;
+        this.hint.dir = next.dir;
         hintTaps = next.taps;
+        hintDir = next.dir;
       } else {
         this.hint = null;
       }
     }
-    if (this.hint) this.updateBubble(this.hintBubble(hintTaps));
+    if (this.hint) this.updateBubble(this.hintBubble(hintTaps, hintDir));
     else this.updateBubble(this.remainingBubble(remaining));
     this.syncHud();
   }
@@ -1334,11 +1347,12 @@ export class JadeRings implements GameModule {
       this.toast('暂时找不到下一步，试试撤回或重玩');
       return;
     }
-    // 同一处提示仍在闪烁时，只刷新光圈与剩余点数，不重复扣费
+    // 同一处提示仍在闪烁时，只刷新光圈与剩余点数 / 方向，不重复扣费
     if (this.hint && this.hint.i === hint.index && this.clockMs - this.hint.start < 12000) {
       this.hint.start = this.clockMs;
       this.hint.taps = hint.taps;
-      this.updateBubble(this.hintBubble(hint.taps));
+      this.hint.dir = hint.dir;
+      this.updateBubble(this.hintBubble(hint.taps, hint.dir));
       this.dirty = true;
       return;
     }
@@ -1350,8 +1364,8 @@ export class JadeRings implements GameModule {
     this.progress.coins -= HINT_COST;
     this.saveProgress();
     this.setEliminating(false);
-    this.hint = { i: hint.index, start: this.clockMs, taps: hint.taps };
-    this.updateBubble(this.hintBubble(hint.taps));
+    this.hint = { i: hint.index, start: this.clockMs, taps: hint.taps, dir: hint.dir };
+    this.updateBubble(this.hintBubble(hint.taps, hint.dir));
     this.syncHud();
     this.playSound('tap');
     this.dirty = true;
@@ -1426,9 +1440,10 @@ export class JadeRings implements GameModule {
       starTip = `${reasons.join('，')}；三星需不超过 ${this.par} 步且不用消除`;
     }
 
+    const chapter = PACK.chapters[level.chapter];
     this.win = {
       levelId: level.id,
-      chapterName: PACK.chapters[level.chapter] ? PACK.chapters[level.chapter].name : '',
+      chapterName: chapter ? chapter.name : '',
       stars,
       starList: STAR_SLOTS.map((n) => ({ id: n, on: n <= stars })),
       moves: state.moves,
@@ -1439,6 +1454,7 @@ export class JadeRings implements GameModule {
       firstClear,
       usedBooster: state.boosterUsed > 0,
       starTip,
+      chapterDone: !!chapter && level.id === chapter.to,
       hasNext: !!nextId,
       nextId,
       isFinal: !nextId,
@@ -1463,14 +1479,23 @@ export class JadeRings implements GameModule {
     if (win.reward > 0) {
       note = `<div class="jr-win-note"><b>灵石 +${win.reward}</b><span>首次通关奖励</span></div>`;
     } else if (win.isNewBest) {
-      note = `<div class="jr-win-note"><b>刷新最佳步数</b><span>再试一次，步数还能更少</span></div>`;
+      // 复玩刷新最佳步数：告诉玩家离最优步数还有几步
+      const gap = win.moves - win.par;
+      const sub = gap <= 0 ? '已追平最优步数' : `距最优步数还差 ${gap} 步`;
+      note = `<div class="jr-win-note"><b>刷新最佳步数</b><span>${sub}</span></div>`;
+    } else if (win.stars === 3) {
+      // 三星复玩不再重复“三星条件”，改为对比最佳纪录
+      const diff = win.moves - win.best;
+      const sub = diff <= 0 ? `追平最佳纪录 ${win.best} 步` : `距最佳纪录还差 ${diff} 步`;
+      note = `<div class="jr-win-note"><b>三星达成</b><span>${sub}</span></div>`;
     } else {
-      note = `<div class="jr-win-note"><b>本关已通过</b><span>三星需不超过 ${win.par} 步且不用消除</span></div>`;
+      note = `<div class="jr-win-note"><b>本关已通过</b><span>最佳纪录 ${win.best} 步 · 最优 ${win.par} 步</span></div>`;
     }
+    const ribbon = win.isFinal ? '完美收官' : win.chapterDone ? '本章圆满' : '过关大吉';
     const tip = win.starTip ? `<div class="jr-win-tip">${win.starTip}</div>` : '';
     return `
       <div class="jr-win-card" role="dialog" aria-modal="true" aria-label="过关结算">
-        <div class="jr-ribbon">${win.isFinal ? '完美收官' : '过关大吉'}</div>
+        <div class="jr-ribbon">${ribbon}</div>
         <div class="jr-win-chapter">${win.chapterName} · 第 ${win.levelId} 关</div>
         <div class="jr-win-stars">${starsHtml}</div>
         <div class="jr-win-title">${win.title}</div>
@@ -1672,7 +1697,7 @@ export class JadeRings implements GameModule {
       ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。拖动时被按住的玉环会描边高亮；缺口快要转到“松手就能转开的锁扣”或簪头上时，锁扣 / 玉簪会先亮起来，松手才真正松开（玉簪在缺口转到簪头方向时松开）。银色双锁扣夹在相邻两环之间；开局缺口已经朝向“最后一处锁扣”或簪头的，一开始就算松开。'],
       ['贰', '锁扣少到一处才转得开', '一枚玉环只有在自己身上只剩最后一处未松开的锁扣时，才能把缺口转过去松开它；被两处以上锁扣同时夹住的玉环无论怎么转都松不开，要先解开旁边的玉环，让它身上的锁扣少到一处。玉环身上的锁扣全部松开、玉簪也松开，才会自己脱落。'],
       ['叁', '锁扣消失与连锁脱落', '只转开缺口但没有玉环脱落时，锁扣不会消失（松开的一端银箍变淡），只要还夹着一端玉环它就留在盘上。玉环一脱落，夹在邻环身上的那一端顺势松开、不再束缚邻环，这处锁扣两端都不再夹着玉环，随即消失（连主环的锁扣始终夹着主环，等主环结算时才消失）。邻环若因此只剩最后一处锁扣、而缺口正好对着它，会立刻连锁脱落。连向红色主环的锁扣只能由玉环这一端松开；清空其余玉环后主环自动解开。'],
-      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出现在就能转开、照做走在最优步数上的玉环，并告诉你往哪边转几下。消除花费 50 灵石，轻点直接拿走一枚普通玉环，与它相连的锁扣一并消失并顺势松开邻环那一端（邻环可能因此连锁脱落；夹在主环上的锁扣等主环结算时才消失），不计步数，但本关最高只能得二星。'],
+      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出现在就能转开、照做走在最优步数上的玉环，并写明该顺时针还是逆时针转几下（光圈上的光点也顺着这个方向绕行）。消除花费 50 灵石，轻点直接拿走一枚普通玉环，与它相连的锁扣一并消失并顺势松开邻环那一端（邻环可能因此连锁脱落；夹在主环上的锁扣等主环结算时才消失），不计步数，但本关最高只能得二星。'],
       ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
       ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],
     ];

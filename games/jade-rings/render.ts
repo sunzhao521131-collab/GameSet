@@ -478,6 +478,8 @@ export interface DeathView {
 export interface HintView {
   i: number;
   progress: number;
+  /** 提示建议的转动方向：1 顺时针、-1 逆时针；光圈上的光点顺着这个方向绕行 */
+  dir: 1 | -1;
 }
 
 export interface TargetsView {
@@ -696,7 +698,7 @@ export class BoardRenderer {
     ctx.fill();
   }
 
-  drawHalo(cx: number, cy: number, R: number, progress: number, color: string, strong: boolean): void {
+  drawHalo(cx: number, cy: number, R: number, progress: number, color: string, strong: boolean, dir: 1 | -1 = 1): void {
     const { ctx } = this;
     const pulse = 0.5 + 0.5 * Math.sin(progress * Math.PI * 2);
     ctx.save();
@@ -715,15 +717,15 @@ export class BoardRenderer {
       ctx.strokeStyle = hexToRgba(color, 0.82);
       ctx.lineWidth = 2.2;
       ctx.setLineDash([5, 5]);
-      ctx.lineDashOffset = -progress * 26;
+      ctx.lineDashOffset = -dir * progress * 26;
       ctx.beginPath();
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      // 光圈上的小光点（不画方向箭头：玉环可顺时针也可逆时针拖转）
+      // 光圈上的两颗小光点顺着提示的转动方向绕行（顺时针 dir=1 / 逆时针 dir=-1），配合气泡里的方向文字
       const a = R * 0.16;
       for (let k = 0; k < 2; k += 1) {
-        const ang = progress * Math.PI * 2 * (k === 0 ? 1 : -1);
+        const ang = dir * (progress * Math.PI * 2 + k * Math.PI);
         const px = Math.cos(ang) * radius;
         const py = Math.sin(ang) * radius;
         ctx.fillStyle = hexToRgba(color, 0.95);
@@ -1156,7 +1158,7 @@ export class BoardRenderer {
     }
     if (frame.hint && frame.hint.i >= 0 && frame.alive[frame.hint.i]) {
       const c = centers[frame.hint.i];
-      this.drawHalo(c.x, c.y, R, frame.hint.progress, '#f0ae3c', true);
+      this.drawHalo(c.x, c.y, R, frame.hint.progress, '#f0ae3c', true, frame.hint.dir);
     }
     // 主环柔光
     prepared.mainIds.forEach((i) => {

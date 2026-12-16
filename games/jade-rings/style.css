@@ -194,6 +194,7 @@
   left: 50%;
   bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
+  box-sizing: border-box;
   width: min(92%, 400px);
   padding: 8px 20px;
   border-radius: 14px;
