@@ -231,6 +231,7 @@
   - 手机竖屏 `390×844`：底部两行进度完整（宽 83 px，道具栏 35–355 在视口内，`scrollWidth === innerWidth === 390`）；拖被夹紫环 → toast 折两行（359×54，左右 16–374，未截断）；走 2 步刷新 → 恢复 2/5、步数 4、toast「已恢复上次的进度」；第 1 关与第 60 关打开卷轴当前关都在可视区、页签高亮正确，点页签 3 滚到第 3 章；玩法说明可滚动。
   - 手机横屏 `844×390`：右侧竖排工具栏内两行进度 112×24 px 可读、不挤按钮；第 30 关卷轴打开即见 30 与页签「3玉簪」高亮，点页签 1 切到「1初识」；第 1 关消除拿二星结算卡完整在视口内（top 12 / bottom 378，390 高），二星说明一行显示，无横向滚动。
 - 构建与门禁（第十二轮）：`games/jade-rings` 类型检查 0 错误（`npx tsc --noEmit` 仅剩另一会话未提交的 `games/pixel-depart` 改动报错，与本轮无关，不随本提交入库）；`SITE_REPO=GameSet npx vite build` 成功；`SITE_REPO=GameSet npm run smoke -- jade-rings` 三视口通过、0 报错；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:game -- jade-rings --gate G5 --local` 通过（G0–G5 全绿）；`npm run check`（含 docs）0 失败。
+- 发布与线上复验（第十二轮，提交 `ad26f60`）：`Deploy to GitHub Pages` 成功（run 49784272888，headSha `ad26f60`）；线上 `https://sunzhao521131-collab.github.io/GameSet/games/jade-rings/` 用无头 Chrome 打开 0 报错（桌面 + 手机竖屏，入口 JS `assets/games/jade-rings-C7iSPyVB.js` 含「已恢复上次的进度 / 已超最优 / 已用消除 / jr-chapter-tab」新代码）：桌面第 1 关开局两行进度、翠环顺 1 格后「步数 1 · 最优 5」并存档；刷新再进 → 恢复 1/5、toast「已恢复上次的进度」、撤回置灰；暂停 →「再来一局」→ 重置 0/5、存档清空；消除翠环（灵石 150 → 100，「步数 0 · 已用消除」变红）+ 3 步通关 → 2 星「环环相扣」、二星说明「使用了『消除』；三星需不超过 5 步且不用消除」、灵石 +40；第 60 关打开卷轴 → 页签「6解环」高亮、60 在可视区，点页签 1 →「1初识」、点页签 6 → 回到 60 可见；手机竖屏 `390×844`：被夹紫环 toast 折两行不截断、走 2 步刷新恢复 1/5 与步数 2、卷轴当前关可见、无横向滚动（`scrollWidth 390`）。（本地工作区同时有另一会话未提交的 `games/pixel-depart` 改动，本地构建的共享 `game` 分包哈希与线上不同，故本地入口 JS 文件名与线上不同；线上行为复验以线上产物为准。）
 
 ## 9. 非目标与风险
 
