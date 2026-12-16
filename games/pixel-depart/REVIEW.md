@@ -338,3 +338,4 @@
 | `test-rules`（558 项）/ `verify-levels --fast`（60/60） | 全部通过 |
 | `npm run build` / `npm run smoke -- pixel-depart --build` | 构建通过；smoke 桌面 1280×720、手机竖屏 390×844、手机横屏 844×390 全部通过 |
 | `check-game --gate G5 --local` / `check:dist` / `check:repo` / `check:docs` | G5 全部通过；产物检查通过（最大文件 1.3 MB）；仓库结构性问题 0 项（pixel-depart 0 报错 0 警告）；文档检查 0 项失败 0 项警告 |
+| 线上复验（`90e9c5c`，`.zcode/tmp/pd-v24-verify.mjs` 指向线上地址） | 16 项全部通过、0 报错：单点 0.12 s 出现 24 点入位路由、目标车位高亮、顶层画布有车辆像素，0.95 s 停稳；第 5 关连点 3 列并行入位且目标车位不重复；全部动画自然收束；第 16 关满员车倒车驶离（laneY=478） |
