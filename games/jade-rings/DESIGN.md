@@ -244,6 +244,7 @@
   - 手机竖屏 `390×844` 触控模拟：第 1 关棋盘 359×244（bx 16 / by 277，R 38.5），提示气泡「…再顺时针转 1 下…」折两行（359×60，左右 16–374，未截断）；消除模式三行气泡 359×81（左右 16–374、不截断、不压底栏）；照提示走 5 步通关，结算卡在视口内（top 217 / bottom 641）；`scrollWidth === innerWidth === 390`。
   - 手机横屏 `844×390` 触控模拟：棋盘 359×244（bx 177 / by 114），顶栏单行提示胶囊显示「看，金色光圈里的玉环再顺时针转 1 下，转开缺口就能解扣！」，无横向滚动。
 - 构建与门禁（第十三轮）：`npm run typecheck` 通过（全仓 0 错误）；`SITE_REPO=GameSet npm run build` 成功；`SITE_REPO=GameSet npm run smoke -- jade-rings --build` 桌面 1280×720 / 手机竖屏 390×844 / 手机横屏 844×390 三视口全部通过、0 报错；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:game -- jade-rings --gate G5 --local` 通过（G0–G5 全绿）；`npm run check`（含 docs）0 失败。
+- 发布与线上复验（第十三轮，提交 `804f911`）：推送 `main` 后 `Deploy to GitHub Pages` 成功（run 49795968961，headSha `804f911`，build / deploy 均 success）；线上 `https://sunzhao521131-collab.github.io/GameSet/games/jade-rings/` 用无头 Chrome 打开 0 报错（入口 JS `assets/games/jade-rings-B-jbiAin.js`）：开始面板操作说明为精简版（含按钮共 146 字，原约 500 字）；桌面第 1 关棋盘 359×244、R 38.5（3×2 铺满）；点提示（150 → 135）气泡「…再顺时针转 1 下…」，翠环顺 1 → 粉环顺 1 ×2 后「已解 2 / 5 环 · 步数 3 · 最优 5」，再点提示（120）为「…再逆时针转 1 下…」，紫环逆 1 → 右侧粉环逆 1 连锁青环 5 步通关，结算「过关大吉 / 天工巧手 / 5 / 5 / 5 / 灵石 +50 首次通关奖励」；手机竖屏 `390×844`：棋盘 359×244、提示气泡 359×60（左右 16–374、不截断）、消除模式三行气泡 359×81、无横向滚动（`scrollWidth 390`）。
 
 ## 9. 非目标与风险
 
