@@ -280,3 +280,29 @@
 | 无头实玩（`.zcode/tmp/pd-diag-bg.mjs` / `pd-bg-long.mjs`） | 第 5 关 120ms 连点 2 辆车：两辆同时停在车位 2/3，各自把剩余人数从 23/33 倒数到 0，期间无 `exit`；满员后才分别触发 `exit`。第 1 关（3 车位）120ms 连点：前 3 辆分别占用 3 个车位并各自计时，第 4–6 次点击不再塞进有车的车位；等待后各动画分别满员驶出、全部收束后 `is-busy` 解除、0 报错 |
 | `test-rules`（558 项）/ `verify-levels --fast`（60/60） | 全部通过 |
 | `npm run smoke -- pixel-depart --build` / G5 / `check:dist` / `check:repo` / `check:docs` | 三视口 smoke 通过，G5 全部通过，检查全部通过 |
+
+
+---
+
+## v2.3.4 修复（2026-12-16：车上数字等到乘客真正上车才递减）
+
+> 玩家反馈：车上的数字应该和接纳乘客数量一致，现在还没接完所有乘客就归 0 了，对不上。
+
+### 原因
+
+- `scheduleStabilize` 在乘客触发 `pick` 时就把 `anim.active[].remaining` 设成事件里的扣减后数值；而乘客从棋盘走到车位还有一段路要飞（`dur = travel + hop`），小车出发间隔又很短（0.09s×速度系数），导致所有 `pick` 很快触发完、车上显示已经 0，画面上乘客仍在半路。
+
+### 改动
+
+- `Game.ts` `scheduleStabilize`：`pick` 拆成两帧——出发帧只把小人从棋盘格子移走并起粒子/音效；到达帧（`start + dur - 0.001`）才把该车 `remaining` 减 1 并刷新车位显示（`renderSlots`）。
+- 双段车 `segment` 换段改为等待上一段乘客全部到达（`max(cursor, carBusy) + 0.02`）后再切换颜色与剩余容量；`full` 满员/离场原本就排在全部乘客到达之后，保持不变。
+- 逻辑内核 `rules.ts` 的结算不变，只调整表现层；`DESIGN.md` v2.3.4（版本表、变更记录、R-09 实现注记、FR-02）同步。
+
+### 本轮验证
+
+| 检查 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| 无头实玩（`.zcode/tmp/pd-count.mjs`） | 第 5 关点单列：车上数字从 29 起随乘客到达逐个递减（如 t=1.17s 剩余 25、7 人在途；t=2.47s 剩余 17、13 人在途；t=4.72s 剩余 1），全程 `inflight>0` 时剩余从未提前为 0（违规 0 次）；截图可见车显示 26 时仍有 4 个小人走向车位；0 报错 |
+| `test-rules`（558 项）/ `verify-levels --fast`（60/60） | 全部通过 |
+| `npm run smoke -- pixel-depart --build` / G5 / `check:dist` / `check:repo` / `check:docs` | 三视口 smoke 通过，G5 全部通过，dist/repo/docs 检查全部通过 |

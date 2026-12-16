@@ -1258,24 +1258,32 @@ export class Game {
         carBusy.set(ev.carId, Math.max(carBusy.get(ev.carId) ?? 0, start + dur));
         anim.end = Math.max(anim.end, start + dur);
         const evCopy = ev;
+        // 出发时：棋盘上的小人起身，从格子里消失；车上数字等到真正走到车位门口再减
         anim.steps.push({
           t: start,
           fn: () => {
             const pmx = boardRect.x + (evCopy.x + 0.5) * cell;
             const pmy = boardRect.y + (evCopy.y + 0.5) * cell;
             if (anim.board[evCopy.y] && anim.board[evCopy.y][evCopy.x] === evCopy.color) anim.board[evCopy.y][evCopy.x] = null;
-            const car = anim.active.find((c) => c.carId === evCopy.carId);
-            if (car) car.remaining = evCopy.remaining;
             if (emitEvents) {
               emit.wake(this.particles, pmx, pmy, cell, evCopy.color);
               this.sfx.play('board_tick');
             }
+          },
+        });
+        // 到达车位：真正“上车”后再扣 1 个剩余座位，保证数字和已接纳乘客数一致
+        anim.steps.push({
+          t: start + dur - 0.001,
+          fn: () => {
+            const car = anim.active.find((c) => c.carId === evCopy.carId);
+            if (car) car.remaining = Math.max(0, car.remaining - 1);
             this.renderSlots();
           },
         });
         cursor = start + interval;
       } else if (ev.type === 'segment') {
-        const t = cursor + 0.02;
+        // 双段车换色/换容量要等上一段乘客全部走到车上
+        const t = Math.max(cursor, carBusy.get(ev.carId) ?? 0) + 0.02;
         const evCopy = ev;
         anim.steps.push({
           t,
