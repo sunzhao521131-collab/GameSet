@@ -13,13 +13,12 @@ import {
   parMoves,
   prepare,
   resolve,
-  rotate,
+  turn,
   type GameState,
   type Hint,
   type LevelDef,
   type LevelPack,
   type Prepared,
-  type RotateResult,
   type Wave,
 } from './engine';
 import {
@@ -54,7 +53,7 @@ interface TipSeg {
 }
 
 const TIPS: Record<string, TipSeg[]> = {
-  buckle: [{ text: '轻点玉环，把缺口转到' }, { text: '双锁扣', accent: true }, { text: '上，整条锁扣就解开了！' }],
+  buckle: [{ text: '按住玉环拖动，缺口转到' }, { text: '双锁扣', accent: true }, { text: '上，整条锁扣就解开了！' }],
   buckle2: [{ text: '哪一端的缺口转到' }, { text: '锁扣', accent: true }, { text: '上，锁扣都会整条解开！' }],
   main: [{ text: '红色' }, { text: '主环', accent: true }, { text: '无法转动，清空其余玉环即可自动解开！' }],
   focus: [{ text: '环上的' }, { text: '锁扣全部解开', accent: true }, { text: '，玉环才会自己脱落！' }],
@@ -106,6 +105,22 @@ interface RotateAnim {
   to: number;
   start: number;
   dur: number;
+  /** 未转满一格 / 取消拖动时的回弹动画：只还原画面角度，不结算锁扣与波次 */
+  snapBack?: boolean;
+}
+
+interface DragState {
+  pointerId: number;
+  index: number;
+  centerX: number;
+  centerY: number;
+  minR: number;
+  lastAngle: number | null;
+  /** 累计拖过的角度（弧度，屏幕顺时针为正） */
+  accum: number;
+  startX: number;
+  startY: number;
+  moved: number;
 }
 
 interface HintMark {
@@ -222,6 +237,8 @@ export class JadeRings implements GameModule {
   private viewPinReleased: boolean[] = [];
   private par = 0;
   private rotateAnim: RotateAnim | null = null;
+  private drag: DragState | null = null;
+  private dragHintShown = false;
   private pendingWaves: Wave[] | null = null;
   private cascadeWaves: Wave[] | null = null;
   private cascadeIdx = 0;
@@ -333,6 +350,9 @@ export class JadeRings implements GameModule {
     ctx.hud.append(this.hudRoot);
 
     ctx.canvas.addEventListener('pointerdown', this.onPointerDown);
+    ctx.canvas.addEventListener('pointermove', this.onPointerMove);
+    ctx.canvas.addEventListener('pointerup', this.onPointerUp);
+    ctx.canvas.addEventListener('pointercancel', this.onPointerCancel);
     ctx.on('resize', () => this.resize());
 
     this.resize();
@@ -375,11 +395,15 @@ export class JadeRings implements GameModule {
       if (now - this.rotateAnim.start >= this.rotateAnim.dur) {
         const ra = this.rotateAnim;
         this.rotateAnim = null;
-        this.viewGaps[ra.i] = ((ra.to % 4) + 4) % 4;
-        this.syncReleasedView();
-        const waves = this.pendingWaves || [];
-        this.pendingWaves = null;
-        this.beginCascade(now, waves);
+        this.viewGaps[ra.i] = ((Math.round(ra.to) % 4) + 4) % 4;
+        if (ra.snapBack) {
+          this.dirty = true;
+        } else {
+          this.syncReleasedView();
+          const waves = this.pendingWaves || [];
+          this.pendingWaves = null;
+          this.beginCascade(now, waves);
+        }
       }
     }
 
@@ -434,6 +458,10 @@ export class JadeRings implements GameModule {
   dispose(): void {
     window.clearTimeout(this.toastTimer);
     this.ctx.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.ctx.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.ctx.canvas.removeEventListener('pointerup', this.onPointerUp);
+    this.ctx.canvas.removeEventListener('pointercancel', this.onPointerCancel);
+    this.ctx.canvas.style.cursor = '';
     this.bgCanvas.remove();
     this.stageCanvas.remove();
     this.hudRoot.remove();
@@ -568,7 +596,16 @@ export class JadeRings implements GameModule {
     const now = this.clockMs;
     const deaths: DeathView[] = this.deathAnims.map((d) => ({ i: d.i, t: clamp((now - d.start) / d.dur, 0, 1) }));
     let rotate: RotateView | null = null;
-    if (this.rotateAnim) {
+    if (this.drag && this.drag.index >= 0 && this.viewAlive[this.drag.index]) {
+      // 拖动中：玉环角度实时跟随手指，松手再吸附到最近的 90°
+      const quarter = Math.PI / 2;
+      rotate = {
+        i: this.drag.index,
+        from: this.viewGaps[this.drag.index],
+        to: this.viewGaps[this.drag.index] + this.drag.accum / quarter,
+        t: 1,
+      };
+    } else if (this.rotateAnim) {
       rotate = {
         i: this.rotateAnim.i,
         from: this.rotateAnim.from,
@@ -640,7 +677,7 @@ export class JadeRings implements GameModule {
     return [
       { text: '看，' },
       { text: '金色光圈', accent: true },
-      { text: `里的玉环再点 ${taps} 下，转开缺口就能解扣！` },
+      { text: `里的玉环再转 ${taps} 下，转开缺口就能解扣！` },
     ];
   }
 
@@ -675,6 +712,8 @@ export class JadeRings implements GameModule {
     this.history = [];
     this.particles = [];
     this.deathAnims = [];
+    this.drag = null;
+    this.ctx.canvas.style.cursor = '';
     this.rotateAnim = null;
     this.pendingWaves = null;
     this.cascadeWaves = null;
@@ -820,20 +859,192 @@ export class JadeRings implements GameModule {
 
   /* ============================ 输入 ============================ */
 
+  private canvasPoint(event: PointerEvent): { x: number; y: number } {
+    const rect = this.ctx.canvas.getBoundingClientRect();
+    return {
+      x: event.clientX - rect.left - this.boardRect.x,
+      y: event.clientY - rect.top - this.boardRect.y,
+    };
+  }
+
   private readonly onPointerDown = (event: PointerEvent): void => {
     if (this.modal !== '' || this.busy) return;
     if (!this.renderer || !this.state || !this.prepared) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    const rect = this.ctx.canvas.getBoundingClientRect();
-    const x = event.clientX - rect.left - this.boardRect.x;
-    const y = event.clientY - rect.top - this.boardRect.y;
+    if (this.drag) return;
+    const { x, y } = this.canvasPoint(event);
     const idx = this.renderer.hitTest(x, y);
     if (idx < 0) return;
+
+    if (this.eliminating) {
+      event.preventDefault();
+      this.handleRingClick(idx);
+      return;
+    }
+    const ring = this.prepared.rings[idx];
+    if (!ring || !this.state.alive[idx]) return;
+    if (ring.type === RING_MAIN) {
+      event.preventDefault();
+      this.toast('主环无法转动，清空其余玉环即可');
+      this.playSound('error');
+      return;
+    }
     event.preventDefault();
-    this.handleRingTap(idx);
+    if (this.rotateAnim && this.rotateAnim.snapBack) this.rotateAnim = null;
+
+    const c = this.renderer.layout.centers[idx];
+    const R = this.renderer.layout.R;
+    const dx = x - c.x;
+    const dy = y - c.y;
+    const r = Math.hypot(dx, dy);
+    this.drag = {
+      pointerId: event.pointerId,
+      index: idx,
+      centerX: c.x,
+      centerY: c.y,
+      minR: R * 0.28,
+      lastAngle: r >= R * 0.28 ? Math.atan2(dy, dx) : null,
+      accum: 0,
+      startX: x,
+      startY: y,
+      moved: 0,
+    };
+    try {
+      this.ctx.canvas.setPointerCapture(event.pointerId);
+    } catch {
+      // 合成事件或旧浏览器没有指针捕获时，画布内拖动仍然有效
+    }
+    this.ctx.canvas.style.cursor = 'grabbing';
+    this.dirty = true;
   };
 
-  private handleRingTap(index: number): void {
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    if (!this.renderer || !this.state || !this.prepared) return;
+    if (this.drag) {
+      const d = this.drag;
+      if (event.pointerId !== d.pointerId) return;
+      const { x, y } = this.canvasPoint(event);
+      d.moved = Math.max(d.moved, Math.hypot(x - d.startX, y - d.startY));
+      const dx = x - d.centerX;
+      const dy = y - d.centerY;
+      const r = Math.hypot(dx, dy);
+      if (r < d.minR) {
+        // 手指太靠近圆心时角度跳变不可靠，等移出圆心附近再重新锚定
+        d.lastAngle = null;
+      } else {
+        const angle = Math.atan2(dy, dx);
+        if (d.lastAngle !== null) {
+          let delta = angle - d.lastAngle;
+          while (delta > Math.PI) delta -= Math.PI * 2;
+          while (delta < -Math.PI) delta += Math.PI * 2;
+          const limit = Math.PI * 1.5; // 一次拖动最多累计 3 格（540° → 3 格）
+          d.accum = clamp(d.accum + delta, -limit, limit);
+        }
+        d.lastAngle = angle;
+      }
+      this.dirty = true;
+      return;
+    }
+    // 桌面悬停：可拖动的玉环上显示抓手
+    if (event.pointerType === 'mouse' && this.modal === '' && !this.busy && !this.eliminating) {
+      const { x, y } = this.canvasPoint(event);
+      const idx = this.renderer.hitTest(x, y);
+      const canDrag =
+        idx >= 0 && this.state.alive[idx] && this.prepared.rings[idx].type !== RING_MAIN;
+      this.ctx.canvas.style.cursor = canDrag ? 'grab' : '';
+    }
+  };
+
+  private readonly onPointerUp = (event: PointerEvent): void => {
+    const d = this.drag;
+    if (!d || event.pointerId !== d.pointerId) return;
+    this.finishDrag(true);
+  };
+
+  private readonly onPointerCancel = (event: PointerEvent): void => {
+    const d = this.drag;
+    if (!d || event.pointerId !== d.pointerId) return;
+    this.finishDrag(false);
+  };
+
+  private finishDrag(commit: boolean): void {
+    const d = this.drag;
+    if (!d) return;
+    this.drag = null;
+    try {
+      if (this.ctx.canvas.hasPointerCapture(d.pointerId)) {
+        this.ctx.canvas.releasePointerCapture(d.pointerId);
+      }
+    } catch {
+      // 忽略不支持指针捕获的环境
+    }
+    this.ctx.canvas.style.cursor = '';
+    if (!this.state || !this.prepared) {
+      this.dirty = true;
+      return;
+    }
+    const quarter = Math.PI / 2;
+    const snapped = commit ? clamp(Math.round(d.accum / quarter), -3, 3) : 0;
+    if (snapped === 0) {
+      // 没转满半格（或拖动被取消）：回弹，不计步数
+      if (Math.abs(d.accum) > 1e-4) {
+        this.rotateAnim = {
+          i: d.index,
+          from: this.viewGaps[d.index] + d.accum / quarter,
+          to: this.viewGaps[d.index],
+          start: this.clockMs,
+          dur: 140,
+          snapBack: true,
+        };
+      } else if (d.moved < 8 && !this.dragHintShown && this.modal === '' && !this.eliminating) {
+        this.dragHintShown = true;
+        this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
+        this.playSound('tap');
+      }
+      this.dirty = true;
+      return;
+    }
+    this.applyTurn(d.index, snapped, this.viewGaps[d.index] + d.accum / quarter);
+  }
+
+  /** 提交一次拖动：按松手时吸附的格数转动玉环（正为顺时针、负为逆时针） */
+  private applyTurn(index: number, steps: number, fromUnwrapped: number): void {
+    if (this.busy || !this.state || !this.prepared) return;
+    const oldGap = this.viewGaps[index];
+    const before = cloneState(this.state);
+    const res = turn(this.prepared, this.state, index, steps);
+    if (!res.ok || res.steps === 0) {
+      this.rotateAnim = {
+        i: index,
+        from: fromUnwrapped,
+        to: oldGap,
+        start: this.clockMs,
+        dur: 140,
+        snapBack: true,
+      };
+      this.dirty = true;
+      return;
+    }
+    this.history.push({ state: before, cost: 0 });
+    if (this.history.length > 80) this.history.shift();
+    // 拖的是提示的那枚玉环时保留光圈，拖了别的环才收掉提示
+    if (this.hint && this.hint.i !== index) this.hint = null;
+    this.busy = true;
+    this.rotateAnim = {
+      i: index,
+      from: fromUnwrapped,
+      to: oldGap + res.dir * res.steps,
+      start: this.clockMs,
+      dur: ROTATE_MS,
+    };
+    this.pendingWaves = res.waves;
+    this.syncHud();
+    this.playSound('rotate');
+    this.dirty = true;
+  }
+
+  /** 点击玉环：仅用于「消除」模式选取目标（普通模式下玉环只能拖动旋转） */
+  private handleRingClick(index: number): void {
     if (this.busy || !this.state || !this.prepared) return;
     const ring = this.prepared.rings[index];
     if (!ring) return;
@@ -843,28 +1054,7 @@ export class JadeRings implements GameModule {
       return;
     }
     if (!this.state.alive[index]) return;
-
-    if (this.eliminating) {
-      this.applyEliminate(index);
-      return;
-    }
-
-    this.history.push({ state: cloneState(this.state), cost: 0 });
-    if (this.history.length > 80) this.history.shift();
-    const res: RotateResult = rotate(this.prepared, this.state, index);
-    if (!res.ok) {
-      this.history.pop();
-      return;
-    }
-    // 点的就是提示的那枚玉环时保留光圈（它往往还要再转几下），点了别的环才收掉提示
-    if (this.hint && this.hint.i !== index) this.hint = null;
-    this.busy = true;
-    // to 取“解卷绕”的 from + 1，保证从西(3)转到北(0)时也是顺时针走满 90°
-    this.rotateAnim = { i: index, from: res.from, to: res.from + 1, start: this.clockMs, dur: ROTATE_MS };
-    this.pendingWaves = res.waves;
-    this.syncHud();
-    this.playSound('rotate');
-    this.dirty = true;
+    if (this.eliminating) this.applyEliminate(index);
   }
 
   private applyEliminate(index: number): void {
@@ -1191,10 +1381,10 @@ export class JadeRings implements GameModule {
 
   private helpPanelHtml(): string {
     const rules: Array<[string, string, string]> = [
-      ['壹', '缺口转到锁扣上', '轻点普通玉环，每次顺时针转 90°。银色双锁扣夹在相邻两环之间：哪一端的玉环把缺口转到锁扣方向，整条锁扣就立刻解开、从盘上消失；玉簪则在缺口转到簪头方向时松开。开局缺口已经朝向锁扣或簪头的，一开始就算解开。'],
+      ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。银色双锁扣夹在相邻两环之间：哪一端的玉环把缺口转到锁扣方向，整条锁扣就立刻解开、从盘上消失；玉簪则在缺口转到簪头方向时松开。开局缺口已经朝向锁扣或簪头的，一开始就算解开。'],
       ['贰', '锁扣全解开才脱落', '一枚玉环身上的锁扣全部解开（玉簪也松开）后，它会自己脱落。玉环脱落不会影响别的锁扣——锁扣都是被哪一端的缺口转到才解开的，环掉走后盘上不会残留锁扣。'],
       ['叁', '双锁扣与主环', '双锁扣两端任一端把缺口转过去就整条解开、两端一起消失。红色主环没有缺口、不能转动，连向主环的锁扣只能靠玉环这一端把缺口转过去解开；清空其余玉环后主环自动解开。'],
-      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出还差步数最少的玉环，并告诉你还要点几下。消除花费 50 灵石，直接拿走一枚普通玉环，把压在它身上的锁扣一并拆掉（邻环因此少一处锁扣，可能凑齐而脱落），不计步数，但本关最高只能得二星。'],
+      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出还差步数最少的玉环，并告诉你还要转几下。消除花费 50 灵石，轻点拿走一枚普通玉环，把压在它身上的锁扣一并拆掉（邻环因此少一处锁扣，可能凑齐而脱落），不计步数，但本关最高只能得二星。'],
       ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
       ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],
     ];

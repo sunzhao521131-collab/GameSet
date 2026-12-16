@@ -691,20 +691,17 @@ export class BoardRenderer {
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      // 顺时针箭头
-      ctx.save();
-      ctx.rotate(progress * Math.PI * 2 * 0.5 - Math.PI * 0.25);
-      ctx.translate(radius, 0);
-      ctx.fillStyle = hexToRgba(color, 0.95);
-      ctx.beginPath();
-      const a = R * 0.24;
-      ctx.moveTo(a * 0.9, 0);
-      ctx.lineTo(-a * 0.45, -a * 0.72);
-      ctx.lineTo(-a * 0.12, 0);
-      ctx.lineTo(-a * 0.45, a * 0.72);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      // 光圈上的小光点（不画方向箭头：玉环可顺时针也可逆时针拖转）
+      const a = R * 0.16;
+      for (let k = 0; k < 2; k += 1) {
+        const ang = progress * Math.PI * 2 * (k === 0 ? 1 : -1);
+        const px = Math.cos(ang) * radius;
+        const py = Math.sin(ang) * radius;
+        ctx.fillStyle = hexToRgba(color, 0.95);
+        ctx.beginPath();
+        ctx.arc(px, py, a * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
