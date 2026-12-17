@@ -1070,12 +1070,12 @@ export class Game {
         const dx = old.x - r.left;
         const dy = old.y - r.top;
         if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
-        // 本列候车整体向上滑入列首：新列首从候车位驶入首部，其余候车跟着前移
-        const end = el.classList.contains('pd-card--wait') ? 'scale(0.93)' : 'translateY(0) scale(1)';
+        // 本列候车整体向上滑入列首：新列首从候车位驶入首部，其余候车跟着前移；
+        // FLIP 只做位移，不做缩放，保证同列车辆视觉尺寸一致
         const anim = el.animate(
           [
             { transform: `translate(${dx}px, ${dy}px)` },
-            { transform: end },
+            { transform: 'translate(0px, 0px)' },
           ],
           { duration: dur, delay, easing: 'cubic-bezier(0.22, 1.18, 0.36, 1)', fill: 'both' },
         );
@@ -1156,7 +1156,7 @@ export class Game {
     if (!wrap) return;
     const lv = this.level;
     const wr = wrap.getBoundingClientRect();
-    const pad = 4;
+    const pad = 2;
     const availW = Math.max(40, wr.width - pad * 2);
     const availH = Math.max(40, wr.height - pad * 2);
     const cell = Math.max(6, Math.floor(Math.min(availW / lv.grid.w, availH / lv.grid.h) * 2) / 2);
@@ -3024,8 +3024,9 @@ export class Game {
         const k = clamp(age / fl.dur, 0, 1);
         let cx = 0;
         let cy = 0;
-        let w = fl.from.w;
-        let h = fl.from.h;
+        // 入位全程使用车位内车辆的固定尺寸，不随路径插值缩放，避免忽大忽小
+        let w = fl.mode === 'enter' ? fl.to.w : fl.from.w;
+        let h = fl.mode === 'enter' ? fl.to.h : fl.from.h;
         let angle = 0;
         let alpha = 1;
         if (fl.mode === 'enter') {
@@ -3035,16 +3036,11 @@ export class Game {
             cx = sp.x;
             cy = sp.y;
             angle = sp.angle;
-            const e = easeOutCubic(k);
-            w = lerp(fl.from.w, fl.to.w, e);
-            h = lerp(fl.from.h, fl.to.h, e);
           } else {
             const fc = rectCenter(fl.from);
             const tc = rectCenter(fl.to);
             cx = lerp(fc.x, tc.x, k);
             cy = lerp(fc.y, tc.y, k);
-            w = lerp(fl.from.w, fl.to.w, k);
-            h = lerp(fl.from.h, fl.to.h, k);
           }
         } else {
           // 驶出：先倒车退到横向车道（车头仍朝上），再原地打方向加速驶离画面

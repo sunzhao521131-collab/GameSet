@@ -24,7 +24,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, opts: BoardDrawOpts): v
   const { board, rect, cell, dpr } = opts;
   ctx.save();
   if (opts.plate) {
-    const pad = Math.max(6, cell * 0.5);
+    const pad = Math.max(4, cell * 0.32);
     roundRect(ctx, rect.x - pad, rect.y - pad, rect.w + pad * 2, rect.h + pad * 2, Math.min(28, cell * 1.8));
     ctx.fillStyle = opts.plate;
     ctx.fill();

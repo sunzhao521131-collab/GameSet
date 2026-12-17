@@ -520,3 +520,31 @@
 ### 未验证 / 已知限制
 
 - 真机触控手感、iOS Safari 音频策略、低端机帧率未测（与之前各版相同，只做了无头浏览器视口与触摸模拟）。
+
+## v2.9 改版（2026-12-17：玩家反馈车辆尺寸/方框与棋盘放大）
+
+### 玩家反馈
+
+1. 车辆驶入停车位时忽大忽小，入位动画期间必须固定大小。
+2. 同一列所有车辆（列首与候车）大小完全一致，去掉候车缩放与不同高度，FLIP 只位移不缩放。
+3. 去掉车辆下方方框：车队卡片无背景/边框/底阴影，已占车位无实线方框/底板；保留点击热区、空位虚线 P 框与车位编号徽章。
+4. 放大棋盘像素画在竖屏舞台中的面积，兼顾手机竖屏 390×844、桌面 1280×720 与手机横屏 844×390（竖屏提示）。
+
+### 改动
+
+- `src/Game.ts`：`drawFlyers()` 入位（enter）全程使用 `fl.to.w/h` 固定尺寸，删除 `from → to` 宽高插值；`renderQueue()` 的 FLIP 改为 `translate(old-new) → translate(0,0)`，不做缩放；`measureLayout()` 外围留白 `pad` 4→2。
+- `style.css`：新增 `--pd-car-h`（默认 53px、矮屏 45px、≤340 宽 49px）统一列首/候车画布高度，并与车位内车高对齐；列首/候车卡片高度统一（72/64/70px），去掉 `.pd-card--wait` 的 `scale(0.93)` 与独立高度；卡片与已占车位去掉背景/边框/底阴影（已占车位保留透明边框维持画布尺寸）；收紧竖屏间距、车位条/底栏留白、车队面板高度，增大 `.pd-board-wrap` 可用高度；列内顶部 padding 8px 避免“可上 N 人”气泡被滚动容器裁切，`.pd-head-hit` 同步对齐。
+- `src/render/board.ts`：棋盘底板外围留白由 `max(6, cell*0.5)` 收紧为 `max(4, cell*0.32)`。
+- `DESIGN.md` / `ART_BIBLE.md`：同步 v2.9 说明；规则层、关卡数据、求解器与 v2.8 已移除的棋盘底部入口标签未改动。
+
+### 本轮验证
+
+| 检查 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `test-rules` | 569 项全部通过 |
+| `SITE_REPO=GameSet npm run build` | 通过 |
+| `SITE_REPO=GameSet npm run smoke -- pixel-depart --build` | 桌面 1280×720、竖屏 390×844、横屏 844×390 全部通过；截图确认棋盘乘客图案放大、车队车辆无方框、列首/候车同尺寸 |
+| `npm run check:game -- pixel-depart --gate G5 --local` / `SITE_REPO=GameSet npm run check:dist` / `npm run check` | 全部通过，0 失败 0 警告 |
+| 代码核对 | `drawFlyers` enter 模式固定使用 `fl.to.w/h`；候车 `scale(0.93)` 已移除；列首/候车卡片与已占车位背景/边框/阴影透明 |
+| 未验证 | 真机触控手感、iOS Safari 音频策略、低端机帧率（与之前各版相同，仅做无头浏览器视口与触摸模拟） |
