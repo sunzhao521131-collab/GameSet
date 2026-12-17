@@ -36,6 +36,7 @@ export const PIN_COLORS: ReadonlyArray<{ main: string; light: string; dark: stri
   { main: '#e8535a', light: '#ffd0d0', dark: '#a32c36' }, // 红杆 / 红 T 钉
   { main: '#4c9fe8', light: '#cfe8ff', dark: '#2266a8' }, // 蓝杆
   { main: '#f08a3c', light: '#ffe0c2', dark: '#ad5519' }, // 橙杆
+  { main: '#a6d94c', light: '#eaf9c0', dark: '#6d9a28' }, // 青绿杆件 7
 ];
 
 const DIR_VEC = [
@@ -465,6 +466,7 @@ export interface BoardLayout {
   centers: Array<{ x: number; y: number }>;
   pinsLong: boolean[];
   scale: number;
+  free: boolean;
 }
 
 export interface RotateView {
@@ -548,6 +550,7 @@ export class BoardRenderer {
   private readonly W: number;
   private readonly H: number;
   private readonly prepared: Prepared;
+  private readonly modern: boolean;
   /** adjRev[i][k]：第 i 枚玉环的第 k 个邻接在邻环 adj 里的下标 */
   private readonly adjRev: number[][];
   /** lockOpenAt：每处锁扣从什么时刻起不再夹着任何玉环（用于短淡出；重新夹住玉环时清除） */
@@ -559,6 +562,7 @@ export class BoardRenderer {
     this.W = width;
     this.H = height;
     this.prepared = prepared;
+    this.modern = prepared.lockMode === 'channelAxis';
     this.adjRev = prepared.adj.map((list, i) =>
       list.map((edge) => (edge.j < 0 ? -1 : prepared.adj[edge.j].findIndex((back) => back.j === i))),
     );
@@ -572,14 +576,22 @@ export class BoardRenderer {
     const padX = Math.max(14, W * 0.05);
     const padY = Math.max(14, H * 0.04);
     const board = { x: 5, y: 5, w: W - 10, h: H - 10, r: 26 };
-    const cellW = (W - padX * 2) / cols;
-    const cellH = (H - padY * 2) / rows;
+    const free = prepared.rings.some((r) => typeof r.x === 'number' && typeof r.y === 'number');
+    const innerW = W - padX * 2;
+    const innerH = H - padY * 2;
+    const cellW = innerW / cols;
+    const cellH = innerH / rows;
     // 玉环画得接近原版比例：相邻玉环的环身几乎相碰，锁扣才有“夹在两枚环身上”的样子
-    const R = clamp(Math.min(cellW, cellH) * 0.42, 12, 64);
-    const centers = prepared.rings.map((ring) => ({
-      x: padX + (ring.c + 0.5) * cellW,
-      y: padY + (ring.r + 0.5) * cellH,
-    }));
+    const R = clamp(Math.min(cellW, cellH) * (free ? 0.34 : 0.42), 12, 64);
+    const centers = free
+      ? prepared.rings.map((ring) => ({
+          x: padX + (typeof ring.x === 'number' ? ring.x : 0.5) * innerW,
+          y: padY + (typeof ring.y === 'number' ? ring.y : 0.5) * innerH,
+        }))
+      : prepared.rings.map((ring) => ({
+          x: padX + (ring.c + 0.5) * cellW,
+          y: padY + (ring.r + 0.5) * cellH,
+        }));
     const occ: Record<string, boolean> = {};
     prepared.rings.forEach((ring) => {
       occ[`${ring.r},${ring.c}`] = true;
@@ -592,16 +604,16 @@ export class BoardRenderer {
       if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) return true;
       return !occ[`${nr},${nc}`];
     });
-    return { board, cellW, cellH, R, centers, pinsLong, scale: clamp(R / 28, 0.72, 1.08) };
+    return { board, cellW, cellH, R, centers, pinsLong, scale: clamp(R / 28, 0.72, 1.08), free };
   }
 
   hitTest(x: number, y: number): number {
-    const { centers, R, cellW, cellH } = this.layout;
+    const { centers, R, cellW, cellH, free } = this.layout;
     let best = -1;
     let bestDist = Infinity;
     // 命中框至少覆盖整格（宽/高取格半宽与环外扩的较大值），随 R 同步放大
-    const reachX = Math.max(R * 1.22, cellW * 0.5);
-    const reachY = Math.max(R * 1.22, cellH * 0.5);
+    const reachX = free ? R * 1.35 : Math.max(R * 1.22, cellW * 0.5);
+    const reachY = free ? R * 1.35 : Math.max(R * 1.22, cellH * 0.5);
     for (let i = 0; i < centers.length; i += 1) {
       const dx = x - centers[i].x;
       const dy = y - centers[i].y;
@@ -745,11 +757,11 @@ export class BoardRenderer {
     ctx.restore();
   }
 
-  drawJadeRing(cx: number, cy: number, R: number, gapAngle: number, colorIndex: number, alpha: number, scale: number, isMain: boolean): void {
+  drawJadeRing(cx: number, cy: number, R: number, gapAngle: number, colorIndex: number, alpha: number, scale: number, isMain: boolean, modern = false): void {
     const { ctx } = this;
     const pal = JADE[colorIndex] || JADE[1];
-    const w = R * (isMain ? 0.4 : 0.38);
-    const halfGap = (isMain ? 0 : 39) * (Math.PI / 180);
+    const w = R * (modern ? 0.46 : isMain ? 0.4 : 0.38);
+    const halfGap = (isMain ? 0 : modern ? 24 : 39) * (Math.PI / 180);
     const start = gapAngle + halfGap;
     const end = gapAngle + Math.PI * 2 - halfGap;
     ctx.save();
@@ -759,7 +771,7 @@ export class BoardRenderer {
     ctx.lineCap = 'round';
 
     // 0. 闭合环（type 1）内部的淡色玉石内芯；diamond 由独立绘制函数处理，开口环不加
-    if (isMain) {
+    if (isMain && !modern) {
       const innerR = R - w * 0.42;
       const core = ctx.createRadialGradient(-R * 0.22, -R * 0.26, R * 0.06, 0, 0, innerR);
       core.addColorStop(0, hexToRgba(pal.light, 0.48));
@@ -831,7 +843,7 @@ export class BoardRenderer {
         ctx.arc(px, py, w * 0.56, 0, Math.PI * 2);
         ctx.fill();
       });
-    } else {
+    } else if (!modern) {
       // 主环：四枚小金钉点缀
       for (let k = 0; k < 4; k += 1) {
         const ang = Math.PI / 4 + (k * Math.PI) / 2;
@@ -1008,7 +1020,8 @@ export class BoardRenderer {
     aimJ: boolean,
   ): void {
     const { ctx } = this;
-    const R = this.layout.R;
+    const R0 = this.layout.R;
+    const R = this.modern ? R0 * 1.15 : R0;
     const cw = 0.33 * R;
     const chh = 0.37 * R;
     ctx.save();
@@ -1106,11 +1119,19 @@ export class BoardRenderer {
     ctx.rotate(ang + tilt); // 本地 +x 指向玉簪方向
     ctx.globalAlpha *= alpha;
 
-    const thick = Math.max(5.4, R * 0.26);
-    const x0 = R * 0.72;
-    const bend = bent ? (style === 'lLong' ? Math.max(22, R * 0.95) : Math.max(18, R * 0.72)) : 0;
+    const thick = Math.max(5.4, R * (this.modern ? 0.3 : 0.26));
+    const x0 = typeof ring.pinInner === 'number' ? R * ring.pinInner : R * 0.72;
+    const bend =
+      typeof ring.pinBend === 'number'
+        ? R * ring.pinBend
+        : bent
+          ? style === 'lLong'
+            ? Math.max(22, R * 0.95)
+            : Math.max(18, R * 0.72)
+          : 0;
     let len = R + 9 * s;
-    if (isArc) len = Math.max(R + 18, R * 1.85);
+    if (typeof ring.pinLen === 'number') len = R * ring.pinLen;
+    else if (isArc) len = Math.max(R + 18, R * 1.85);
     else if (bent) len = style === 'lLong' ? Math.max(R + 26, R * 2.35) : Math.max(R + 10, R * 1.35);
     else if (style === 'rod' || style === 'redRod') len = isLong ? Math.max(R + 16, R * 1.72) : Math.max(R + 12, R * 1.52);
     else if (style === 't' || style === 'redT') len = Math.max(R + 10, R * 1.38);
@@ -1161,7 +1182,7 @@ export class BoardRenderer {
 
     // T 形头（绿色 T 杆 / 红色 T 钉）
     if (style === 't' || style === 'redT') {
-      const head = Math.max(R * 0.42, 8 * s);
+      const head = style === 't' ? Math.max(R * (this.modern ? 0.46 : 0.44), 8 * s) : Math.max(R * 0.42, 8 * s);
       const drawHead = (width: number, color: string | CanvasGradient): void => {
         ctx.strokeStyle = color;
         ctx.lineWidth = width;
@@ -1191,27 +1212,29 @@ export class BoardRenderer {
     }
 
     // 银箍
-    const fw = 6.6 * s + 1.8;
-    const fh = thick + 4.4;
-    const fx = isArc ? R * 0.92 : R * 1.04;
-    ctx.save();
-    ctx.shadowColor = 'rgba(20, 58, 52, 0.3)';
-    ctx.shadowBlur = 3;
-    ctx.shadowOffsetY = 1;
-    rr(ctx, fx - fw / 2, -fh / 2, fw, fh, 2.4);
-    const fgrad = ctx.createLinearGradient(fx - fw / 2, 0, fx + fw / 2, 0);
-    fgrad.addColorStop(0, '#f8fafc');
-    fgrad.addColorStop(0.45, '#cfd7e1');
-    fgrad.addColorStop(1, '#8f9cae');
-    ctx.fillStyle = fgrad;
-    ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(74, 88, 108, 0.6)';
-    ctx.lineWidth = 0.9;
-    rr(ctx, fx - fw / 2, -fh / 2, fw, fh, 2.4);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.fillRect(fx - fw / 2 + 1.2, -fh / 2 + 1.4, fw * 0.25, fh - 2.8);
+    if (ring.pinCuff !== false) {
+      const fw = 6.6 * s + 1.8;
+      const fh = thick + 4.4;
+      const fx = typeof ring.pinCollar === 'number' ? R * ring.pinCollar : isArc ? R * 0.92 : R * 1.04;
+      ctx.save();
+      ctx.shadowColor = 'rgba(20, 58, 52, 0.3)';
+      ctx.shadowBlur = 3;
+      ctx.shadowOffsetY = 1;
+      rr(ctx, fx - fw / 2, -fh / 2, fw, fh, 2.4);
+      const fgrad = ctx.createLinearGradient(fx - fw / 2, 0, fx + fw / 2, 0);
+      fgrad.addColorStop(0, '#f8fafc');
+      fgrad.addColorStop(0.45, '#cfd7e1');
+      fgrad.addColorStop(1, '#8f9cae');
+      ctx.fillStyle = fgrad;
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(74, 88, 108, 0.6)';
+      ctx.lineWidth = 0.9;
+      rr(ctx, fx - fw / 2, -fh / 2, fw, fh, 2.4);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillRect(fx - fw / 2 + 1.2, -fh / 2 + 1.4, fw * 0.25, fh - 2.8);
+    }
 
     // 短簪：末端小玉珠（旧关卡默认短簪造型）
     if (!ring.pinStyle && !isLong) {
@@ -1348,7 +1371,8 @@ export class BoardRenderer {
     aimChannel: boolean,
   ): void {
     const { ctx } = this;
-    const R = this.layout.R;
+    const R0 = this.layout.R;
+    const R = this.modern ? R0 * 1.15 : R0;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const dist = Math.hypot(dx, dy);
@@ -1536,6 +1560,67 @@ export class BoardRenderer {
     });
   }
 
+  /** 游离装饰杆（原版第 3 关粉色弧杆）：不参与玩法，仅按归一化坐标绘制 */
+  private drawLooseRods(): void {
+    const { ctx, prepared, W, H } = this;
+    const rods = prepared.looseRods || [];
+    if (rods.length === 0) return;
+    const R = this.layout.R;
+    const padX = Math.max(14, W * 0.05);
+    const padY = Math.max(14, H * 0.04);
+    rods.forEach((rod) => {
+      const style = rod.style ?? 'arc';
+      if (style !== 'arc') return;
+      const cx = padX + rod.x * (W - padX * 2);
+      const cy = padY + rod.y * (H - padY * 2);
+      const rad = (rod.radius ?? 0.94) * R;
+      const a0 = ((rod.start ?? 200) * Math.PI) / 180;
+      const a1 = ((rod.end ?? 350) * Math.PI) / 180;
+      const rawIdx = rod.color ?? 3;
+      const colorIdx = ((rawIdx % PIN_COLORS.length) + PIN_COLORS.length) % PIN_COLORS.length;
+      const pc = PIN_COLORS[colorIdx] || PIN_COLORS[3];
+      const thick = Math.max(4.8, R * 0.28);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.lineCap = 'round';
+      // 深色底 + 投影
+      ctx.save();
+      ctx.shadowColor = 'rgba(22, 58, 54, 0.3)';
+      ctx.shadowBlur = 4.5;
+      ctx.shadowOffsetY = 1.8;
+      ctx.strokeStyle = pc.dark;
+      ctx.lineWidth = thick;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, a0, a1);
+      ctx.stroke();
+      ctx.restore();
+      // 渐变主体
+      const grad = ctx.createLinearGradient(-rad, -rad, rad, rad);
+      grad.addColorStop(0, pc.light);
+      grad.addColorStop(0.4, pc.main);
+      grad.addColorStop(1, pc.dark);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = thick - 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, a0, a1);
+      ctx.stroke();
+      // 白色细高光
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.lineWidth = Math.max(1, thick * 0.22);
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(1, rad - thick * 0.22), a0 + 0.04, a1 - 0.04);
+      ctx.stroke();
+      // 银箍（沿弧切线方向）
+      const ca = ((rod.cuffAngle ?? 289) * Math.PI) / 180;
+      ctx.save();
+      ctx.translate(Math.cos(ca) * rad, Math.sin(ca) * rad);
+      ctx.rotate(ca + Math.PI / 2);
+      this.drawCollar(0, 0, R * 0.2, R * 0.34, 1);
+      ctx.restore();
+      ctx.restore();
+    });
+  }
+
   draw(frame: DrawFrame): void {
     const { ctx, prepared, W, H } = this;
     const { centers, R } = this.layout;
@@ -1595,13 +1680,13 @@ export class BoardRenderer {
       if (frame.rotate && frame.rotate.i === i) {
         gapValue = lerp(frame.rotate.from, frame.rotate.to, easeOutCubic(frame.rotate.t));
       }
-      const gapAngle = -Math.PI / 2 + (gapValue * Math.PI) / 2;
+      const gapAngle = -Math.PI / 2 + (gapValue * Math.PI) / 2 + (typeof ring.gapOffset === 'number' ? ring.gapOffset : 0) * Math.PI / 180;
       const isMain = ring.type === 1;
       const held = !!(frame.rotate && frame.rotate.i === i && frame.rotate.held);
       if (ring.shape === 'diamond') {
         this.drawDiamondFrame(c.x, c.y, R, ring.color, 1, held ? 1.05 : 1);
       } else {
-        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, 1, held ? 1.05 : 1, isMain);
+        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, 1, held ? 1.05 : 1, isMain, this.modern);
       }
       // 被按住的玉环：外沿一圈淡金描边，提示“正在转的是这一枚”
       if (held) {
@@ -1623,11 +1708,11 @@ export class BoardRenderer {
       const ease = easeOutCubic(d.t);
       const alpha = Math.pow(1 - clamp(d.t, 0, 1), 1.25);
       const sc = 1 + 0.26 * ease;
-      const gapAngle = -Math.PI / 2 + (frame.gaps[d.i] * Math.PI) / 2;
+      const gapAngle = -Math.PI / 2 + (frame.gaps[d.i] * Math.PI) / 2 + (typeof ring.gapOffset === 'number' ? ring.gapOffset : 0) * Math.PI / 180;
       if (ring.shape === 'diamond') {
         this.drawDiamondFrame(c.x, c.y, R, ring.color, alpha, sc);
       } else {
-        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1);
+        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1, this.modern);
       }
     });
 
@@ -1708,9 +1793,10 @@ export class BoardRenderer {
     }
 
     // 5. 玉簪：缺口转到簪头方向后才松开、消失
+    const persistentPin = prepared.lockMode === 'channelAxis';
     prepared.rings.forEach((ring, i) => {
       if (ring.pin < 0 || !isVis(i)) return;
-      if (frame.pinReleased && frame.pinReleased[i]) return;
+      if (!persistentPin && frame.pinReleased && frame.pinReleased[i]) return;
       let alpha = 1;
       if (dying[i]) alpha = Math.max(0, 1 - dying[i].t * 1.45);
       const c = centers[i];
@@ -1732,6 +1818,9 @@ export class BoardRenderer {
       }
       this.drawPin(i, c.x, c.y, R, alpha);
     });
+
+    // 5.5 游离装饰杆
+    this.drawLooseRods();
 
     // 6. 粒子
     (frame.particles || []).forEach((p) => this.drawParticle(p));

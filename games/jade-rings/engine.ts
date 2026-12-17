@@ -46,6 +46,33 @@ export interface LevelRing {
   pinTilt?: number;
   /** 闭合元素造型：值为 "diamond" 时绘制空心菱形框（type 1 闭合不可转） */
   shape?: string;
+  /** 自由布局：棋盘内归一化坐标（0..1，按棋盘内区 pad 后的区域映射）；缺省按 r,c 网格居中 */
+  x?: number;
+  y?: number;
+  /** 缺口视觉偏移（度，顺时针为正，叠加在逻辑缺口方向 gap 上） */
+  gapOffset?: number;
+  /** 杆件外端长度（单位：环半径 R 的倍数） */
+  pinLen?: number;
+  /** 杆件内端起点（R 倍数） */
+  pinInner?: number;
+  /** 银箍位置（R 倍数） */
+  pinCollar?: number;
+  /** L 形弯折长度（R 倍数） */
+  pinBend?: number;
+  /** false 时不画银箍 */
+  pinCuff?: boolean;
+}
+
+/** 游离装饰杆（不与任何玉环相连，仅用于绘制） */
+export interface LevelLooseRodDef {
+  x: number;
+  y: number;
+  radius?: number;
+  start?: number;
+  end?: number;
+  cuffAngle?: number;
+  color?: number;
+  style?: string;
 }
 
 /** 通道/轴锁型（仅 lockMode = "channelAxis" 的关卡使用） */
@@ -63,6 +90,9 @@ export interface LevelLockDef {
   dir?: number;
   /** kind = channel 时，通道单杆配色下标（PIN_COLORS）；缺省为原橙色 */
   color?: number;
+  /** 显式指定 a / b 端的逻辑缺口方向（0 北 1 东 2 南 3 西）；给出时不再要求 a、b 在 r/c 网格相邻 */
+  dirA?: number;
+  dirB?: number;
 }
 
 export interface LevelDef {
@@ -78,6 +108,8 @@ export interface LevelDef {
   lockMode?: string;
   /** lockMode = "channelAxis" 时使用的锁扣表 */
   locks?: LevelLockDef[];
+  /** 游离装饰杆 */
+  looseRods?: LevelLooseRodDef[];
 }
 
 export interface ChapterDef {
@@ -105,6 +137,14 @@ export interface PreparedRing {
   pinColor?: number;
   pinTilt?: number;
   shape?: string;
+  x?: number;
+  y?: number;
+  gapOffset?: number;
+  pinLen?: number;
+  pinInner?: number;
+  pinCollar?: number;
+  pinBend?: number;
+  pinCuff?: boolean;
 }
 
 export type LockMode = 'legacy' | 'channelAxis';
@@ -133,6 +173,7 @@ export interface Prepared {
   adj: AdjEdge[][];
   jadeIds: number[];
   mainIds: number[];
+  looseRods: LevelLooseRodDef[];
 }
 
 export interface GameState {
@@ -240,6 +281,14 @@ export function prepare(level: LevelDef): Prepared {
     pinColor: typeof ring.pinColor === 'number' ? ring.pinColor : undefined,
     pinTilt: typeof ring.pinTilt === 'number' ? ring.pinTilt : undefined,
     shape: typeof ring.shape === 'string' ? ring.shape : undefined,
+    x: typeof ring.x === 'number' ? ring.x : undefined,
+    y: typeof ring.y === 'number' ? ring.y : undefined,
+    gapOffset: typeof ring.gapOffset === 'number' ? ring.gapOffset : undefined,
+    pinLen: typeof ring.pinLen === 'number' ? ring.pinLen : undefined,
+    pinInner: typeof ring.pinInner === 'number' ? ring.pinInner : undefined,
+    pinCollar: typeof ring.pinCollar === 'number' ? ring.pinCollar : undefined,
+    pinBend: typeof ring.pinBend === 'number' ? ring.pinBend : undefined,
+    pinCuff: typeof ring.pinCuff === 'boolean' ? ring.pinCuff : undefined,
   }));
   const adj: AdjEdge[][] = rings.map(() => []);
   const lockMode: LockMode = level.lockMode === 'channelAxis' ? 'channelAxis' : 'legacy';
@@ -261,8 +310,10 @@ export function prepare(level: LevelDef): Prepared {
       }
       const b = typeof lock.b === 'number' ? lock.b : -1;
       if (!rings[b] || b === a) return;
-      const ab = dirBetween(rings, a, b);
-      const ba = dirBetween(rings, b, a);
+      const explicitA = typeof lock.dirA === 'number' && Number.isInteger(lock.dirA) && lock.dirA >= 0 && lock.dirA <= 3;
+      const explicitB = typeof lock.dirB === 'number' && Number.isInteger(lock.dirB) && lock.dirB >= 0 && lock.dirB <= 3;
+      const ab = explicitA ? (lock.dirA as number) : dirBetween(rings, a, b);
+      const ba = explicitB ? (lock.dirB as number) : dirBetween(rings, b, a);
       if (ab < 0 || ba < 0) return;
       if (lock.kind === 'channelAxisChannel') {
         adj[a].push({ j: b, dir: ab, kind: 'channelAxisChannel', isChannel: true });
@@ -285,6 +336,23 @@ export function prepare(level: LevelDef): Prepared {
       adj[b].push({ j: a, dir: ba, kind: 'legacy', isChannel: true });
     });
   }
+  const looseRods: LevelLooseRodDef[] = [];
+  if (Array.isArray(level.looseRods)) {
+    level.looseRods.forEach((rod) => {
+      if (!rod || typeof rod.x !== 'number' || typeof rod.y !== 'number') return;
+      if (!Number.isFinite(rod.x) || !Number.isFinite(rod.y)) return;
+      looseRods.push({
+        x: rod.x,
+        y: rod.y,
+        radius: typeof rod.radius === 'number' && Number.isFinite(rod.radius) ? rod.radius : undefined,
+        start: typeof rod.start === 'number' && Number.isFinite(rod.start) ? rod.start : undefined,
+        end: typeof rod.end === 'number' && Number.isFinite(rod.end) ? rod.end : undefined,
+        cuffAngle: typeof rod.cuffAngle === 'number' && Number.isFinite(rod.cuffAngle) ? rod.cuffAngle : undefined,
+        color: typeof rod.color === 'number' && Number.isFinite(rod.color) ? rod.color : undefined,
+        style: typeof rod.style === 'string' ? rod.style : undefined,
+      });
+    });
+  }
   return {
     id: level.id,
     rows: level.rows,
@@ -297,6 +365,7 @@ export function prepare(level: LevelDef): Prepared {
     adj,
     jadeIds: rings.map((ring, i) => (ring.type === RING_JADE ? i : -1)).filter((i) => i >= 0),
     mainIds: rings.map((ring, i) => (ring.type === RING_MAIN ? i : -1)).filter((i) => i >= 0),
+    looseRods,
   };
 }
 
