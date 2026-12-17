@@ -277,6 +277,7 @@
   - 验证：`npm run typecheck` 通过；`node games/jade-rings/analysis/verify-r16.mjs`：60 关 `prepare → parMoves == levels.json.par == solve(createState).cost` 0 失配；第 3 关严格按 `getHint` 逐条 `turn` 41 步清盘（0 失败）；`npm run check:game -- jade-rings --gate G4` 通过；`SITE_REPO=GameSet npm run smoke -- jade-rings --build` 三视口通过；`npm run check:game -- jade-rings --gate G5 --local` G0–G5 全绿；`SITE_REPO=GameSet npm run check:dist`、`npm run check`（0 失败 0 警告）通过。
   - 本地实玩（无头 Chrome CDP，1280×720 与 390×844 / 844×390 截图对照原版）：拖轴侧蓝环 `#1` 不转、步数 0、toast「这枚玉环被轴固定住了——先把通道侧玉环的缺口转到锁扣」；拖通道侧橙环 `#0` 逆时针 1 步即脱落，步数 1、已解 1/40、撤回可用；三视口无横向溢出；`analysis/r16b-compare.png` 对照原版布局 / 元素 / 杆件 / 闭合环 / 菱形框接近。对照后 R16-D 再收紧环宽、缺口、锁扣与杆件比例。
   - 本轮由 WorkBuddy 免费模型（Apple 主号，deepseek-v4.1-flash）按微任务 R16-A/B/C/D 完成代码与数据改动，调度者负责逐件分析、草稿、验收、截图对照、门禁与发布；WorkBuddy 在本机非交互会话中 Bash 被权限拒绝，验证命令全部由调度者独立补跑。
+  - 构建 / 发布与线上复验（第十六轮，提交 `eb88395`）：`npm run typecheck`、`SITE_REPO=GameSet npm run smoke -- jade-rings --build`（三视口）、`npm run check:game -- jade-rings --gate G5 --local`（G0–G5）、`SITE_REPO=GameSet npm run check:dist`、`npm run check`（0 失败 0 警告）全部通过；推送 `main` 后 `Deploy to GitHub Pages` 成功（run 50086451756，headSha `eb88395`）；线上 `https://sunzhao521131-collab.github.io/GameSet/games/jade-rings/` 入口 JS `assets/games/jade-rings-NajCprWW.js`，无头 Chrome 复验 0 报错：第 3 关 40 元素 / 已解 0 / 40 环、步数 0 · 最优 41，布局与本地构建一致（`analysis/online-lv3-play.png`）。
 
 ## 9. 非目标与风险
 
