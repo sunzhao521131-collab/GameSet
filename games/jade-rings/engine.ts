@@ -42,6 +42,10 @@ export interface LevelRing {
   pinStyle?: string;
   /** 玉簪 / 杆件配色下标（PIN_COLORS）；缺省按 (环下标 + 方向) % 4 */
   pinColor?: number;
+  /** 玉簪 / 杆件绕环心额外旋转角度（度，顺时针为正）；缺省 0 */
+  pinTilt?: number;
+  /** 闭合元素造型：值为 "diamond" 时绘制空心菱形框（type 1 闭合不可转） */
+  shape?: string;
 }
 
 /** 通道/轴锁型（仅 lockMode = "channelAxis" 的关卡使用） */
@@ -57,6 +61,8 @@ export interface LevelLockDef {
   channel?: 0 | 1;
   /** kind = channel 时，通道单锁从 a 环指向的方向（0 北 1 东 2 南 3 西） */
   dir?: number;
+  /** kind = channel 时，通道单杆配色下标（PIN_COLORS）；缺省为原橙色 */
+  color?: number;
 }
 
 export interface LevelDef {
@@ -97,6 +103,8 @@ export interface PreparedRing {
   color: number;
   pinStyle?: string;
   pinColor?: number;
+  pinTilt?: number;
+  shape?: string;
 }
 
 export type LockMode = 'legacy' | 'channelAxis';
@@ -109,6 +117,8 @@ export interface AdjEdge {
   kind: AdjLockKind;
   /** 这一端是否是通道（channelAxis 的轴端为 false；旧锁扣与其它锁型恒为 true） */
   isChannel: boolean;
+  /** 通道单杆配色下标（PIN_COLORS）；缺省为原橙色 */
+  color?: number;
 }
 
 export interface Prepared {
@@ -228,6 +238,8 @@ export function prepare(level: LevelDef): Prepared {
     color: typeof ring.color === 'number' ? ring.color : 1,
     pinStyle: typeof ring.pinStyle === 'string' ? ring.pinStyle : undefined,
     pinColor: typeof ring.pinColor === 'number' ? ring.pinColor : undefined,
+    pinTilt: typeof ring.pinTilt === 'number' ? ring.pinTilt : undefined,
+    shape: typeof ring.shape === 'string' ? ring.shape : undefined,
   }));
   const adj: AdjEdge[][] = rings.map(() => []);
   const lockMode: LockMode = level.lockMode === 'channelAxis' ? 'channelAxis' : 'legacy';
@@ -238,7 +250,13 @@ export function prepare(level: LevelDef): Prepared {
       if (lock.kind === 'channel') {
         const dir = typeof lock.dir === 'number' ? lock.dir : -1;
         if (dir < 0 || dir > 3) return;
-        adj[a].push({ j: -1, dir, kind: 'channel', isChannel: true });
+        adj[a].push({
+          j: -1,
+          dir,
+          kind: 'channel',
+          isChannel: true,
+          color: typeof lock.color === 'number' ? lock.color : undefined,
+        });
         return;
       }
       const b = typeof lock.b === 'number' ? lock.b : -1;
