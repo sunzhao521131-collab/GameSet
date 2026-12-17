@@ -16,8 +16,6 @@ export interface BoardDrawOpts {
   highlighted?: ReadonlySet<string>;
   colorBlind: boolean;
   plate?: string | null;
-  /** 底板下沿相对棋盘底边的留白（默认与其它三边相同的 pad；给底部入口编号标签留出条带时传更大值） */
-  platePadBottom?: number;
   glow?: string | null;
 }
 
@@ -27,8 +25,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, opts: BoardDrawOpts): v
   ctx.save();
   if (opts.plate) {
     const pad = Math.max(6, cell * 0.5);
-    const padB = Math.max(pad, opts.platePadBottom ?? pad);
-    roundRect(ctx, rect.x - pad, rect.y - pad, rect.w + pad * 2, rect.h + pad + padB, Math.min(28, cell * 1.8));
+    roundRect(ctx, rect.x - pad, rect.y - pad, rect.w + pad * 2, rect.h + pad * 2, Math.min(28, cell * 1.8));
     ctx.fillStyle = opts.plate;
     ctx.fill();
   }
@@ -50,8 +47,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, opts: BoardDrawOpts): v
   if (opts.glow) {
     // 霓虹主题：图案外围 2px 轮廓光（只在棋盘外沿）
     const pad = Math.max(4, cell * 0.35);
-    const padB = Math.max(pad, (opts.platePadBottom ?? 0) - 2);
-    roundRect(ctx, rect.x - pad, rect.y - pad, rect.w + pad * 2, rect.h + pad + padB, Math.min(20, cell * 1.4));
+    roundRect(ctx, rect.x - pad, rect.y - pad, rect.w + pad * 2, rect.h + pad * 2, Math.min(20, cell * 1.4));
     ctx.strokeStyle = opts.glow;
     ctx.lineWidth = 2;
     ctx.stroke();

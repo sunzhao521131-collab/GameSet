@@ -44,18 +44,6 @@ interface Layout {
   board: Rect;
   cell: number;
   slots: Rect[];
-  /** 棋盘下方的入口标签条：top 为视口 y，h 为胶囊高度，strip 为底板向下多留出的高度 */
-  gate: { top: number; h: number; strip: number };
-}
-
-/** 棋盘底部入口标签：与格宽同比例缩放（14–19px），贴在最底行下方、底板加长出来的条带里 */
-const GATE_GAP = 2;
-const GATE_FOOT = 2;
-/** 胶囊相对入口列左右各缩进 1px（相邻入口之间留 2px 缝）、边框 2px（与 style.css 的 .pd-gate 一致） */
-const GATE_INSET = 1;
-const GATE_BORDER = 2;
-function gatePillHeight(cell: number): number {
-  return Math.max(14, Math.min(19, Math.round(cell)));
 }
 
 interface WalkerAnim {
@@ -904,7 +892,7 @@ export class Game {
             <button class="pd-icon-btn" data-action="pause" aria-label="${T.pause}">${icon('pause')}</button>
           </div>
         </header>
-        <div class="pd-board-wrap"><div class="pd-gates" role="group" aria-label="${T.gatesLabel}"></div></div>
+        <div class="pd-board-wrap"></div>
         <div class="pd-slots" role="group" aria-label="车位"></div>
         <div class="pd-ctrl-row">
           <button class="pd-pill pd-speed" data-action="speed" aria-pressed="false">
@@ -967,7 +955,6 @@ export class Game {
     let html = '';
     this.level.slots.forEach((slot, i) => {
       const unlocked = slotUnlocked(slot, this.run!.bonusUnlocked);
-      // 车位编号与棋盘底部同号入口标签一一对应
       const numBadge = `<span class="pd-slot-num" aria-hidden="true">${i + 1}</span>`;
       if (!unlocked) {
         html += `<div class="pd-slot pd-slot--locked" role="img" aria-label="${T.slotLocked(bonusStars)}">
@@ -1003,55 +990,6 @@ export class Game {
       const r = cv.getBoundingClientRect();
       paintCarCanvas(cv, r.width || 46, r.height || 44, this.carSpecFromActive(ac), this.fxDpr);
     });
-    this.renderGates();
-  }
-
-  /**
-   * 棋盘底部入口标签：每个已解锁车位在它绑定的底行列下方画一枚带编号的胶囊，
-   * 编号与车位卡片左上角同号徽章对应；空位为中性色，车辆驶入中为白底脉冲，
-   * 未满在停（等客）时换成车身色并亮起脉冲环——让“这辆车只接从自己入口走得到的同色小人”一眼可见。
-   */
-  private renderGates(): void {
-    const host = this.screenHost.querySelector<HTMLElement>('.pd-gates');
-    const wrap = this.screenHost.querySelector<HTMLElement>('.pd-board-wrap');
-    if (!host || !wrap || !this.level || !this.run || !this.layout) return;
-    const level = this.level;
-    const { board, cell, gate } = this.layout;
-    const wr = wrap.getBoundingClientRect();
-    const active = this.visualActive();
-    const incoming = this.incomingSlotIds();
-    host.classList.toggle('is-reduced', this.save.settings.reduceMotion);
-    const top = gate.top - wr.top;
-    let html = '';
-    level.slots.forEach((slot, i) => {
-      if (!slotUnlocked(slot, this.run!.bonusUnlocked)) return;
-      const cols = slot.gate.filter((c) => c >= 0 && c < level.grid.w);
-      if (!cols.length) return;
-      const minC = Math.min(...cols);
-      const maxC = Math.max(...cols);
-      const left = board.x - wr.left + minC * cell + GATE_INSET;
-      const width = Math.max(cell - 2, (maxC - minC + 1) * cell - GATE_INSET * 2);
-      const ac = active.find((c) => c.slotId === slot.id);
-      let state: 'empty' | 'waiting' | 'incoming' = 'empty';
-      let color = '';
-      let label = T.gateLabel(i + 1, cols);
-      if (ac) {
-        const seg = ac.segments[ac.segIndex] ?? ac.segments[0];
-        state = 'waiting';
-        color = COLOR_SPECS[seg.color]?.main ?? '#fffdf7';
-        label = T.gateWaiting(i + 1, COLOR_CN[seg.color] ?? '', ac.remaining);
-      } else if (incoming.has(slot.id)) {
-        state = 'incoming';
-        label = T.gateIncoming(i + 1);
-      }
-      // 胶囊的绝对定位以 padding box 为基准：扣掉左侧缩进与边框宽，让引脚正对入口列中心
-      const pins = cols
-        .map((c) => `<i class="pd-gate-pin" style="left:${((c - minC + 0.5) * cell - GATE_INSET - GATE_BORDER).toFixed(1)}px"></i>`)
-        .join('');
-      const style = `left:${left.toFixed(1)}px;top:${top.toFixed(1)}px;width:${width.toFixed(1)}px;height:${gate.h}px${color ? `;--gate-color:${color}` : ''}`;
-      html += `<div class="pd-gate pd-gate--${state}" role="img" aria-label="${label}" data-gate-slot="${slot.id}" data-gate-index="${i + 1}" data-gate-state="${state}" style="${style}"><span class="pd-gate-num">${i + 1}</span>${pins}</div>`;
-    });
-    host.innerHTML = html;
   }
 
   /** 车队分列（固定车道）：每辆车按开局分配的车道归列，同列可混色；某列车全部驶离后保留空列占位，其余列不移位 */
@@ -1220,34 +1158,22 @@ export class Game {
     const wr = wrap.getBoundingClientRect();
     const pad = 4;
     const availW = Math.max(40, wr.width - pad * 2);
-    const availHAll = Math.max(40, wr.height - pad * 2);
-    // 棋盘下方要留出入口标签条：先按未扣条带的格子估一版胶囊高度，扣掉后重算格子，
-    // 若最终格子变小使胶囊变矮，再按更矮的条带重算一次（只会让格子更大或不变）
-    const fitCell = (strip: number): number =>
-      Math.max(6, Math.floor(Math.min(availW / lv.grid.w, Math.max(40, availHAll - strip) / lv.grid.h) * 2) / 2);
-    let strip = GATE_GAP + gatePillHeight(fitCell(0)) + GATE_FOOT;
-    let cell = fitCell(strip);
-    const stripFit = GATE_GAP + gatePillHeight(cell) + GATE_FOOT;
-    if (stripFit < strip) {
-      strip = stripFit;
-      cell = fitCell(strip);
-    }
+    const availH = Math.max(40, wr.height - pad * 2);
+    const cell = Math.max(6, Math.floor(Math.min(availW / lv.grid.w, availH / lv.grid.h) * 2) / 2);
     const bw = cell * lv.grid.w;
     const bh = cell * lv.grid.h;
     const board: Rect = {
       x: wr.left + (wr.width - bw) / 2,
-      y: wr.top + (wr.height - (bh + strip)) / 2,
+      y: wr.top + (wr.height - bh) / 2,
       w: bw,
       h: bh,
     };
-    const gate = { top: board.y + bh + GATE_GAP, h: Math.min(gatePillHeight(cell), strip - GATE_GAP - GATE_FOOT), strip };
     const slotRects: Rect[] = [];
     this.screenHost.querySelectorAll<HTMLElement>('.pd-slot').forEach((el) => {
       const r = el.getBoundingClientRect();
       slotRects.push({ x: r.left, y: r.top, w: r.width, h: r.height });
     });
-    this.layout = { board, cell, slots: slotRects, gate };
-    this.renderGates();
+    this.layout = { board, cell, slots: slotRects };
   }
 
   private canInteract(): boolean {
@@ -3000,7 +2926,6 @@ export class Game {
       highlighted: highlighted ?? undefined,
       colorBlind: this.save.settings.colorBlind,
       plate,
-      platePadBottom: GATE_GAP + this.layout.gate.h + 4,
       glow,
     });
     for (const anim of anims) {

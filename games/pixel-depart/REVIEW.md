@@ -492,3 +492,31 @@
 - 图案放大后单格变小：手机竖屏约 8.5–12.5 CSS px、桌面 720 高约 6–9 CSS px（落在小格简化档）。
 - 动画时长随图案变大而变长：×1 速度下 36 座车约 7–10 秒接完，第 1 关 12 辆满员通关约 1 分 47 秒（无头实测）；玩家可用免费速度×2 缩短约一半。若后续试玩反馈节奏偏慢，再考虑调高小人步速或缩短逐人节拍。
 - 连点期间若所有空位都被在播动画占着，后续点击会被拒绝（沿用 v2.6 规则，气泡此时显示「可上 0 人」）；等动画收束后恢复。
+
+## v2.8 改版（2026-12-17：移除棋盘底部入口编号标签）
+
+### 玩家反馈
+
+- 截图圈出棋盘底部的 1/2 号入口胶囊（含白色引脚），明确表示「把红圈里面的去掉，我不要这些」。
+
+### 改动
+
+- 删除棋盘底部 `.pd-gates` 容器、`renderGates` 逻辑、`.pd-gate*` CSS（胶囊、引脚、等待/驶入脉冲环）及对应 aria 文案 `gatesLabel / gateLabel / gateWaiting / gateIncoming`。
+- `measureLayout` 不再为入口标签条预留高度，棋盘恢复居中单格计算；`drawBoard` 移除 `platePadBottom`，底板四边恢复统一留白。
+- 教学 3/4 恢复为不依赖入口标签的说明；车位卡片编号徽章保留。
+- 规则层 `slot.gate`、上人路径、关卡数据、求解器与数值不变。
+
+### 本轮验证
+
+| 检查 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `test-rules` | 569 项全部通过 |
+| `verify-levels --fast` | 关卡 60/60、可解 60/60、V-01..V-12 全部通过；陷阱关 33/60 |
+| `SITE_REPO=GameSet npm run build` | 通过 |
+| `SITE_REPO=GameSet npm run smoke -- pixel-depart --build` | 三视口（桌面 / 竖屏 / 横屏）全部通过；截图确认棋盘底部入口胶囊与引脚已移除、底板恢复正常留白、P 车位编号徽章保留 |
+| `npm run check:game -- pixel-depart --gate G5 --local` / `SITE_REPO=GameSet npm run check:dist` / `npm run check` | 全部通过，0 失败 0 警告 |
+
+### 未验证 / 已知限制
+
+- 真机触控手感、iOS Safari 音频策略、低端机帧率未测（与之前各版相同，只做了无头浏览器视口与触摸模拟）。
