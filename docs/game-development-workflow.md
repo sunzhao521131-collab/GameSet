@@ -29,7 +29,8 @@
 | 新游戏从零开始 | 0 → 1 → 2 → 3 → 6 → 7 → 8 → 9 → 10 |
 | 原版是网上的游戏，有链接 | 6.2 |
 | 原版是微信小游戏，没有链接 | 6.1 → 6.3 |
-| 接手一个做了一半的游戏 | 11 → 6 / 7 → 8 → 9 |
+| 接手一个做了一半的游戏 | 5（先读 SESSION.md）→ 11 → 6 / 7 → 8 → 9 |
+| 用 WorkBuddy 免费额度模型开发 | 8.8 + 5 |
 | 只想发布 | 10 → 9 |
 | 只想做模型 / 音效 | 8.4 / 8.5 |
 | 只想检查 / 发布 | 2.1 → 9 → 10 |
@@ -53,15 +54,15 @@
 
 ## 0. 一分钟版
 
-1. 定游戏 `id`，建 `games/<id>/`，开分支 / worktree；多会话先读第 4 节。
+1. 定游戏 `id`，建 `games/<id>/`，开分支 / worktree；多会话先读第 4 节。**开工前先跑 `npm run handoff -- <id>`，把本次目标、工作计划、恢复入口写进 `games/<id>/analysis/SESSION.md`；每完成一步就更新进度与结果。**
 2. 先定原版来源类型（网页 / 微信小游戏），再净室分析：**先实机试玩 + 截图，再写文档**——网页用 craft-anything 抓页面，小游戏用截图 + 试玩；保留链接或名称/入口、日期和截图，写 `ANALYSIS.md` 和 `REVIEW.md`。报道 / 攻略只能当假设。
 3. 写 `DESIGN.md`：规则、数值、**手机操作**、资产、验收标准；用户复核后再写代码。
-4. 复制 `games/dodge/` 做垂直切片：先跑通「开始 → 一局 → 结算 → 重开」。
+4. 复制 `games/dodge/` 做垂直切片：先跑通「开始 → 一局 → 结算 → 重开」。游戏实现必须由 WorkBuddy 免费模型完成：开工先按第 8.8 节登记任务到 WorkbuddyUse，再用 `workbuddy.mjs run` 派发；调度者只负责发布任务、验收和发布（只允许 `deepseek-v4.1-flash`）。
 5. 3D 用 Forma，音效用 Earshot；成品提交，运行时不依赖工具。
 6. 验证：先 `npm run typecheck`，再 `SITE_REPO=<仓库名> npm run build`，然后 `SITE_REPO=<仓库名> npm run smoke -- <id> --build`、`npm run check:game -- <id> --gate G5 --local`、`SITE_REPO=<仓库名> npm run check:dist`；最后人工确认桌面、手机竖屏/横屏、Safari 音频、性能。
 7. 每完成一版可玩游戏就发布：提交并合并/推送到 `main`，Actions 自动构建并部署 Pages，不需要手动上传 `dist/`。当前仓库是公开仓库（方式 A），源码会随仓库公开；要源码私有，按方式 B/C 迁移后再发布。
 8. 发布后用无痕窗口复验具体游戏链接，更新 README / `ROADMAP.md` 的线上链接和提交号，把 `.../games/<id>/` 发给别人。
-9. 上下文到约 50% 写 handoff 再压缩。
+9. 上下文到约 50% 写 handoff 再压缩；额度将耗尽时立即把当前步骤、已改文件和恢复入口写清楚。
 
 ---
 
@@ -228,47 +229,85 @@ npm ci
 
 ---
 
-## 5. 上下文管理：过半就压缩
+## 5. 工作计划与上下文管理：开工先落盘，边做边更新
 
-游戏开发会话很长。**上下文用到约 50% 时就开始压缩，不要等到快满。**
+模型额度可能随时耗尽，对话上下文也可能在中断后丢失；**磁盘上的文档才是其他模型/会话接手的唯一可靠依据**。所以不能只在快压缩时才写交接，而是每次开工先写计划，过程中实时更新进度。
+
+### 文件放哪
+
+- **游戏任务**：`games/<id>/analysis/SESSION.md`（本地文件，`analysis/` 不进仓库，不提交）。
+- **跨游戏 / 基础设施 / 文档任务**：`.zcode/plans/plan-<任务名>.md`（本地文件，已被 gitignore）。
+- 文件已存在就先读再改，保留之前的目标、决策和进度日志，不要整份覆盖。
+- 计划、进度、命令结果不要只留在对话里；要写到磁盘上。
+
+### 开工前：先写工作计划
+
+在写代码、改共享文件、抓原版或跑构建之前，先花 30 秒更新 `SESSION.md`（游戏任务先跑 `npm run handoff -- <id>` 生成事实部分），至少写清：
+
+- **本次目标**：这一轮要完成什么、对应哪个门禁/模块。
+- **工作计划**：拆成 3–7 个可验证的小步骤，用 `- [ ]` 列表；每步写清要改的文件或要跑的命令。
+- **当前正在做**：第一步是什么，第一条命令是什么。
+- **恢复入口**：如果此刻中断，下一个模型第一条命令该跑什么、先看哪个文件。
+- **已知约束**：分支/worktree、不能动的文件、用户已经确认的决策。
+
+状态标记统一用：`[ ]` 未开始，`[~]` 进行中，`[x]` 已完成，`[!]` 阻塞或失败。
+
+### 过程中：实时更新进度
+
+每完成一步、每换一个模块、每次跑长命令前后，都要更新同一份 `SESSION.md`：
+
+- 开始一步：把该步改成 `[~]`，更新「当前正在做」和「更新时间」。
+- 完成一步：改成 `[x]`，记录改动了哪些文件、跑了什么命令、结果是什么（通过/失败、关键数字），以及下一步。
+- 失败/阻塞：记录报错摘要、原因假设和下一次尝试命令，不要只写「失败了」。
+- 跑构建、smoke、craft-anything、Earshot、Forma 等长任务前：把命令和预期验证点写进去；跑完立即回填结果。
+- 每隔约 10–15 分钟或每完成一个可验证的小目标更新一次，**不要等上下文到 50%**。
+
+示例格式：
+
+```markdown
+## 工作计划
+- [x] 1. 复现问题并记录现象
+- [~] 2. 修改 rules.ts 并补回归用例
+- [ ] 3. 跑 typecheck、check:game 和 smoke
+
+## 当前正在做
+- 当前步骤：2 / 3
+- 已改文件：games/demo/src/core/rules.ts
+- 刚跑过的命令与结果：npm run typecheck 通过
+- 恢复入口：继续改 games/demo/src/core/rules.ts 的 endTurn()，然后跑 typecheck
+- 阻塞 / 未决问题：无
+
+## 进度日志
+- 14:20 步骤 1 [x]：复现成功，录屏见 analysis/playtest/03-bug.png
+- 14:25 步骤 2 [~]：已改权重计算，待补测试
+```
+
+### 额度耗尽 / 上下文压缩前
+
+不要停在「文件改了一半、下一步只在对话里」的状态。发现额度将尽或上下文接近上限时：
+
+- 立即停止开新模块，先把当前小步骤收尾到能编译/能运行，或精确记录停在哪一行、哪个函数。
+- 跑一次 `npm run typecheck`（以及当前阶段需要的检查），把结果写进 `SESSION.md`。
+- 跑 `npm run handoff -- <id>` 更新分支、已改文件、最近提交和门禁；保留手写的计划与进度。
+- 在 `SESSION.md` 写清：当前步骤、已改文件、最后一条成功/失败命令、下一条要跑的命令、未决问题。这就是其他模型的「恢复入口」。
+- 已确认的规则/数值同步写进 `DESIGN.md`，不要只留在 SESSION.md 或对话里。
+- 如果项目允许，在功能分支做 WIP 提交；不要提交 `analysis/`、`dist/`、工具链。
+
+### 另一个模型接手：先恢复，再继续
+
+1. 先找并读 `SESSION.md`（原工作目录或原 worktree 的 `games/<id>/analysis/SESSION.md`；跨机器接手需要上一会话把该文件带过来）。
+2. 读 `DESIGN.md` / 相关文档里「关键决策」对应的章节。
+3. 看「当前正在做」「进度日志」「恢复入口」和「未决问题」。
+4. 跑 `git status --short`、`git diff --stat`，核对实际文件与 SESSION.md 记录是否一致；不一致时以工作区证据为准，并立刻修正文档。
+5. 跑 `npm run typecheck` 和当前阶段需要的 `check:game` 复核，再从 `[~]` 或下一个 `[ ]` 步骤继续；已完成且有证据的步骤不要从头重做。
 
 ### 50 / 70 / 85 三档
 
-- **50%**：写 handoff，准备压缩；完成当前小阶段。
+- **50%**：更新完整 handoff（含恢复入口），准备压缩；完成当前小阶段。
 - **70%**：不再开新模块，只收尾当前垂直切片。
-- **85%**：停止开发，提交/备份，压缩后再继续。
+- **85%**：停止开发，提交/备份，确保 `SESSION.md` 能独立指导接手，压缩后再继续。
 
-判断方式：看客户端显示的上下文占用；没有显示时，按已产生的大截图、日志、代码和工具输出估算，宁可早一点。
-
-### 压缩前：写 handoff
-
-直接跑：
-
-```bash
-npm run handoff -- <id>
-```
-
-它会把分支、worktree、已改文件、最近提交和自动推断的门禁写进 `games/<id>/analysis/SESSION.md`，已有的手写部分保留。然后补上模板里的：
-
-- 当前阶段 / 门禁（以实际阶段为准，自动推断只作参考）
-- 关键决策 / 数值 / API
-- 未决问题 / 等用户确认
-- 下一步 1–3 件事
-
-同时：
-
-- 已确认的规则/数值写进 `DESIGN.md`，不要只留在对话里。
-- 跑一次 `npm run typecheck`（以及当前阶段需要的 build）。
-- 如果项目允许，在功能分支做 WIP 提交；不要提交 `analysis/`、`dist/`、工具链。
-- 不要停在「文件改了一半」的状态。
-
-### 压缩后：先恢复，再继续
-
-1. 读 `SESSION.md`。
-2. 读 `DESIGN.md` 相关章节。
-3. `git status --short`、`git diff --stat`。
-4. 跑 `npm run typecheck`。
-5. 从 handoff 的「下一步」继续。
+判断方式：看客户端显示的上下文占用；没有显示时，按已产生的大截图、日志、代码和工具输出估算，宁可早一点。额度耗尽没有预警，所以平时就要保持 `SESSION.md` 最新。
 
 ---
 
@@ -470,6 +509,81 @@ git commit -m "feat(<id>): ..."
 ```
 
 不要 `git add -A`；不要提交 `analysis/`、`dist/`、工具链。
+
+### 8.8 WorkBuddy 免费额度模型（默认开发模型）
+
+后续游戏开发调用模型**必须使用 WorkBuddy AI 的免费模型 `deepseek-v4.1-flash`**（x0.00 credits）。本机 `D:\Projects\WorkbuddyUse` 是账号切换与额度调度器（默认 `http://127.0.0.1:37621`）：它保存多个 WorkBuddy 账号快照，读取免费额度用尽状态，在额度用尽时保存任务进度并自动切换到下一个可用账号，全部用尽时返回 HTTP 409。
+
+**模型锁定：** 只允许 `deepseek-v4.1-flash`；付费变体 `deepseek-v4.1-flash-sg` 和其他模型一律禁用。切换器接口和 `workbuddy.mjs` 都会拒绝其他模型。
+
+#### 角色分工与任务登记（强制）
+
+- **调度者（ZCode 等编排模型）只做**：拆任务、写 `SESSION.md` 计划、把任务登记进 WorkbuddyUse 任务清单、用 `workbuddy.mjs run` 派发实现任务、验收检查（`typecheck` / 规则测试 / `build` / `smoke`）、发布与线上复验。
+- **具体游戏工作必须由 WorkBuddy 免费模型完成**：分析原版、写策划、改代码/样式/文案、调试、补文档，都通过 `workbuddy.mjs run` 派发给 WorkBuddy 自带 CodeBuddy CLI；调度者不得绕过模型自己直接实现游戏功能。
+- **开工前先登记任务**，否则不算开工；任务清单必须能在 WorkbuddyUse 页面或接口里看到：
+
+```bash
+# 每个游戏任务第一步：登记到 WorkbuddyUse 任务清单
+node tools/scripts/workbuddy.mjs progress --key <id> \
+  --title "游戏名" --goal "本次任务目标" --summary "准备开始" --next "第一步" --percent 0
+
+# 核对任务清单与当前任务（GET 无需令牌）
+curl "http://127.0.0.1:37621/api/tasks?limit=20"
+curl "http://127.0.0.1:37621/api/tasks/active"
+```
+
+- 派发给 WorkBuddy 的提示词要自包含：任务目标、涉及文件/模块、约束（手机、净室、不能改共享文件等）、验收命令和完成标准；派发前把当前进度/下一步通过 `--summary/--next/--percent` 一并传入。
+- 每个关键步骤都用 `workbuddy.mjs progress` 更新进度、下一步和 `percent`；完成时加 `--complete`。页面任务清单和 `/api/tasks/active` 要能实时看到当前任务。
+
+#### 前置检查
+
+1. WorkBuddy AI 桌面端已安装并登录；`WorkbuddyUse` 中已保存可用账号快照（配置方法见 `D:\Projects\WorkbuddyUse\README.md`）。
+2. 切换器在运行：`cd D:\Projects\WorkbuddyUse && node server.mjs`（默认从 37621 起找端口；已在运行就不要重复启动）。
+3. 在游戏仓库根目录检查环境和当前账号：
+
+```bash
+node tools/scripts/workbuddy.mjs check
+```
+
+输出会显示切换器地址、允许的模型、当前账号免费额度、账号列表、`modelGuard` 和 WorkBuddy 自带 CodeBuddy CLI 路径；检查时传 `allowSwitch:false`，不会切换账号。若 `modelGuard` 提醒最近会话用了其他模型，先在 WorkBuddy AI 模型菜单切回 Deepseek-V4.1-Flash。
+
+#### 标准调用流程
+
+每次调用模型前，先按第 5 节更新 `games/<id>/analysis/SESSION.md`（目标 / 工作计划 / 当前步骤 / 恢复入口），再用统一脚本把同一份进度同步给 WorkbuddyUse：
+
+```bash
+# 1) 更新任务进度（开工前登记、步骤之间随时调用；不触发模型请求）
+node tools/scripts/workbuddy.mjs progress --key <id> \
+  --title "游戏名" --summary "已完成第 2 步" --next "下一步做第 3 步" --percent 40
+
+# 2) 调用免费模型：脚本先 POST /api/auto/ensure 保存本次进度并确认账号，
+#    必要时自动切换账号，然后读取切换后的当前登录态调用 WorkBuddy 自带 CodeBuddy CLI
+node tools/scripts/workbuddy.mjs run --key <id> \
+  --title "游戏名" --summary "开始第 3 步" --next "完成第 3 步" --percent 45 \
+  -- -p "<任务提示词>" --permission-mode acceptEdits
+
+# 3) 任务完成
+node tools/scripts/workbuddy.mjs progress --key <id> --summary "已完成" --percent 100 --complete
+```
+
+- `run` 会自动注入 `--model deepseek-v4.1-flash` 并设置 WorkBuddy CLI 所需的运行环境；**不要在 `--` 后传 `--model`、`--fallback-model` 或任何付费变体**，脚本会直接报错。
+- `--` 后的参数原样传给 CodeBuddy CLI。需要自动读写/跑命令时按需加 `--permission-mode acceptEdits`、`--allowedTools` 或 `-y` 等；只做只读分析可限制工具（如 `--tools "Read,Glob,Grep"`）。同一工作区同一时间只跑一个会改文件的模型会话；`build` / `smoke` / 原版抓取等长任务仍按硬规则串行。
+- `--key` 用游戏 `id`（或跨游戏任务名）保持稳定，切换账号时 `handoff.progress` 和 `task.progress` 靠它恢复上下文。
+- 调用前后都要更新 `SESSION.md`：WorkbuddyUse 的进度用于**额度耗尽换账号**，`SESSION.md` 用于**上下文中断/换模型**，两边都要写。
+
+#### 返回值与异常处理
+
+- 正常：打印 `WorkBuddy 账号可用：...（quota_ok）`，模型输出直接流到终端。
+- 自动切换：打印 `已自动切换 WorkBuddy 账号：旧账号 → 新账号`，脚本会等登录态文件同步到新账号后再读取 token；把输出里的交接摘要/下一步与 `SESSION.md` 对齐后继续。
+- **所有账号免费额度用尽且未到重置时间**：脚本打印 `ALL_ACCOUNTS_EXHAUSTED`、最早重置时间和各账号状态，**退出码 3**，不会调用模型。此时停止任务，把重置时间和阻塞写进 `SESSION.md` 与未决问题，并告知用户「请登录/提供一个新的可用账号」或等到重置时间；不要改用付费模型。
+- 其他非零退出码：先跑 `node tools/scripts/workbuddy.mjs check` 看切换器、账号、模型守卫和 CLI；不要把错误重试成付费模型。
+- 如果脚本提示找不到切换器，按前置检查启动 `node server.mjs`；WorkbuddyUse 不在默认位置时用 `WORKBUDDY_USE_DIR` 指定，切换器用非默认端口时用 `WORKBUDDY_SWITCHER_URL` 指定。
+
+#### 凭据与安全
+
+- 切换器写接口令牌在 `D:\Projects\WorkbuddyUse\data\api-token.txt`；WorkBuddy CLI token 由脚本在内存中从当前登录态文件 `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\workbuddy-desktop-ai.info` 解密得到。
+- **不要打印、复制、提交任何 token、登录态快照或 `data/snapshots/`**；不要把 `WorkbuddyUse` 的数据目录放进仓库或分享给他人。`tools/scripts/workbuddy.mjs` 只使用 Node 内置模块，不引入依赖。
+- WorkbuddyUse 只负责账号调度、额度判断、任务进度和交接，不代理模型推理；模型推理由 `run` 调用的 WorkBuddy 自带 CodeBuddy CLI 完成。
 
 ---
 
@@ -715,7 +829,7 @@ https://<用户名>.github.io/<仓库名>/games/<id>/
 如果客户端不支持自动读取，把 `AGENTS.md` 的内容贴进去，再补一句：
 
 ```text
-你在 GameSet 开发游戏 <id>，参考原版 <URL 或微信小游戏名称>。先读 AGENTS.md、docs/game-development-workflow.md、docs/ROADMAP.md；跑 npm run check:game -- <id> 看当前门禁；按 G1 → G2 → G3 → G4 → G5 推进，手机不能玩不算完成。原版是微信小游戏时走 docs/tools/wechat-minigame.md，只截图和试玩，不抓包、不解包。
+你在 GameSet 开发游戏 <id>，参考原版 <URL 或微信小游戏名称>。先读 AGENTS.md、docs/game-development-workflow.md、docs/ROADMAP.md；跑 npm run handoff -- <id> 并读/写 games/<id>/analysis/SESSION.md（本次目标、工作计划、恢复入口），之后每完成一步就更新进度；跑 npm run check:game -- <id> 看当前门禁；调用模型开发走工作流 8.8：node tools/scripts/workbuddy.mjs check，并用 progress/run --key <id> 同步进度和调用免费模型 deepseek-v4.1-flash（禁止付费模型；409 所有账号用尽时停止并告知用户）；按 G1 → G2 → G3 → G4 → G5 推进，手机不能玩不算完成。原版是微信小游戏时走 docs/tools/wechat-minigame.md，只截图和试玩，不抓包、不解包。
 ```
 
 ---

@@ -169,7 +169,7 @@ npm run status
 npm run status -- --write
 ```
 
-- `handoff` 把分支、worktree、已改文件、未暂存改动、最近提交、自动推断的门禁写进 `games/<id>/analysis/SESSION.md`；已有的手写部分保留。
+- `handoff` 把分支、worktree、已改文件、未暂存改动、最近提交、自动推断的门禁写进 `games/<id>/analysis/SESSION.md`；已有的手写部分（本次目标、工作计划、当前进度、进度日志等）保留。每次开工先跑一次并把计划写进 `SESSION.md`，过程中直接编辑它实时更新进度、命令结果和恢复入口，不要只在快压缩或额度耗尽时才写；其他模型接手先读它再继续。
 - `status` 打印总览；`--write` 只替换 `docs/ROADMAP.md` 里 `<!-- AUTO:START -->` 和 `<!-- AUTO:END -->` 之间的内容，人工列不动。
 
 ## CI

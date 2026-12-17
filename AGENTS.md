@@ -28,12 +28,18 @@
 ## 每个会话开始
 
 1. 读 [`docs/ROADMAP.md`](docs/ROADMAP.md)，确认自己负责的游戏、分支/ worktree 和当前门禁。
-2. 只写自己的 `games/<id>/`；共享文件只读，除非用户明确让你改。
-3. 跑一次 `npm run check:game -- <id>`，先看当前门禁和失败项。
-4. 上下文到约 50% 时先写交接（`npm run handoff -- <id>`），再压缩。
+2. **先写工作计划，再动代码。** 游戏任务跑 `npm run handoff -- <id>` 并在 `games/<id>/analysis/SESSION.md` 写清「本次目标 / 工作计划 / 恢复入口」；跨游戏或基础设施任务写到 `.zcode/plans/plan-<任务名>.md`。
+3. **游戏实现必须派发给 WorkBuddy 免费模型，ZCode 只负责调度、检查和发布。** 先跑 `node tools/scripts/workbuddy.mjs check` 确认切换器、账号、模型守卫和 CLI 正常；开工前用 `workbuddy.mjs progress --key <id> --title ... --goal ... --summary ... --next ... --percent 0` 登记到 WorkbuddyUse 任务清单，并确认 `GET http://127.0.0.1:37621/api/tasks`（或页面任务清单）能看到该 key；具体分析/策划/写代码/调样式/调试通过 `workbuddy.mjs run --key <id> ... -- <提示词与工具参数>` 派发给 WorkBuddy 自带 CLI（`run` 会先自动 ensure 并在需要时切换账号），步骤中用 `progress` 实时上报，完成后 `--complete`。只允许 `deepseek-v4.1-flash`，详见 [`docs/game-development-workflow.md`](docs/game-development-workflow.md) 第 8.8 节。
+4. 只写自己的 `games/<id>/`；共享文件只读，除非用户明确让你改。
+5. 跑一次 `npm run check:game -- <id>`，先看当前门禁和失败项。
+6. 过程中每完成一步或跑长命令前后，直接更新 `SESSION.md`：`[ ] / [~] / [x] / [!]`、改了哪些文件、命令结果、下一条命令和「恢复入口」；调用模型时同步用 `workbuddy.mjs progress` / `run` 的 `--summary/--next/--percent` 上报进度。**不要等上下文到 50% 或额度快耗尽才写。**
+7. 上下文到约 50% 时先写完整交接（`npm run handoff -- <id>`）再压缩；额度将尽时立即把当前步骤、已改文件和恢复入口写清楚，让其他模型可以直接接手。
 
 ## 硬规则
 
+- **计划和进度必须落盘。** 每次工作先把本次目标、分步计划、恢复入口写进 `SESSION.md`（游戏任务；本地、不提交），边做边更新进度和验证结果。额度可能随时耗尽，计划只在对话里等于没有；接手其他模型的会话先读 `SESSION.md` 并从「当前正在做 / 恢复入口」继续，已完成且有证据的步骤不要重做。
+- **模型负责开发，调度者只发布任务和检查。** 游戏实现（分析、策划、写代码、调样式、文档、调试）必须通过 `workbuddy.mjs run` 交给 WorkBuddy 免费额度模型；ZCode 等调度者只负责拆解任务、写计划/登记任务、派发、验收（typecheck / test / build / smoke）、发布和线上复验，不得绕过模型自己直接修改游戏实现。
+- **只用免费模型额度，且任务必须出现在 WorkbuddyUse 任务清单。** 后续游戏开发调用模型走 WorkBuddy 的免费模型 `deepseek-v4.1-flash`（`tools/scripts/workbuddy.mjs` + `D:\Projects\WorkbuddyUse` 调度器，见工作流 8.8）；不得使用付费变体 `deepseek-v4.1-flash-sg` 或其他模型。每个游戏任务开工前先用 `workbuddy.mjs progress --key <id> ...` 登记并确认 `GET /api/tasks` 可见；每次调用前先 ensure / 上报进度；所有账号用尽（HTTP 409 / 退出码 3）时停止并告知用户登录新账号或等待重置。不要打印、复制或提交切换器令牌、登录快照或解密后的 token。
 - **方案必须基于实机画面。** 写 `ANALYSIS.md` / `DESIGN.md` 之前先主动试玩原版并截图（网页用 craft-anything 抓页面，微信小游戏用 `win-shot.ps1` + 手机截图），文档结论要能对应到截图索引；报道 / 攻略 / 回忆只能当假设，未实机验证的结论标【待验证】并在 G1 退出前补齐关键截图。
 - **手机是硬要求。** 每款游戏必须同时支持桌面键鼠和手机触屏；手机不能玩就不算完成、不能发布。验收视口是 390×844 和 844×390。
 - **净室。** 只借鉴玩法机制和访客可见信息；不复制原版代码、美术、音频、文案、Logo、关卡数据。原版截图只留在 `games/<id>/analysis/`，不能当游戏素材。微信小游戏还要多守三条：不抓包、不解包 `.wxapkg`、不反编译；不用原版名称、Logo、角色做我们的标题、缩略图和文案。
@@ -69,7 +75,10 @@
 | `npm run check` | 仓库级检查 + 文档链接/模板检查（CI 用） |
 | `npm run check:dist` | 审计 `dist/`：路由、资源引用、源码/密钥泄漏 |
 | `npm run release -- --site-repo GameSet <id>` | 按子路径构建 + 审计产物，不 push |
-| `npm run handoff -- <id>` | 把分支、改动、最近提交、门禁写进 `analysis/SESSION.md` |
+| `npm run handoff -- <id>` | 把分支、改动、最近提交、门禁写进 `analysis/SESSION.md`；保留手写的计划与进度，开工和交接时都跑 |
+| `node tools/scripts/workbuddy.mjs check` | 检查 WorkbuddyUse 切换器、当前账号免费额度、模型守卫和 WorkBuddy CLI |
+| `node tools/scripts/workbuddy.mjs progress --key <id> ...` | 同步任务进度到 WorkbuddyUse（换账号交接用）；`--complete` 标记完成 |
+| `node tools/scripts/workbuddy.mjs run --key <id> ... -- <参数>` | 先 ensure + 保存进度，再用当前账号调用 WorkBuddy 免费模型 CLI；所有账号用尽退出码 3 |
 | `npm run status` | 打印所有游戏的状态；`--write` 更新 ROADMAP 自动区块 |
 
 ## 阶段门禁
@@ -96,6 +105,7 @@
 - `smoke` 默认复用已有 `dist/`；改完代码必须加 `--build`，而且 `--build` 内部只调 Vite，不做类型检查。
 - `check:game --gate G5` 需要先有 `dist/`；smoke 报告缺失只是 warning，报告只校验日期，不保证对应最新代码。
 - `smoke` 是无头 Chrome 的视口/触摸模拟，不覆盖真机触控、音频策略和性能。
+- WorkBuddy 免费额度流程依赖 `D:\Projects\WorkbuddyUse` 切换器运行和 WorkBuddy AI 桌面端已登录；`workbuddy.mjs run` 会自动重读当前账号的登录态，不要在脚本外缓存 token，也不要传 `--model` / `--fallback-model` 绕过模型锁定。所有账号用尽时接口返回 409、脚本退出码 3。
 
 ## 提交与发布
 
@@ -105,7 +115,7 @@
 - 并行时发布串行：一次只合并/推送一个版本；WIP 游戏留在分支，不要让半成品把全仓 `build` 弄失败。
 - 提交前：`npm run check:game -- <id> --gate G4`、`npm run typecheck`，需要时 `npm run build`。
 - 只提交预期文件：游戏源码、`game.json`、`index.html`、`DESIGN.md`、`REVIEW.md`、模型源/产物、音频成品。
-- 不提交：`analysis/`、`dist/`、`tools/`（`tools/scripts/` 除外）、`.env`、密钥、sourcemap。
+- 不提交：`analysis/`、`dist/`（含本地临时目录 `dist.prev*` / `dist.stale*` / `dist.bak-tmp/`）、`.workbuddy/`、`.workbuddy-ai/`、`.zcode/plans/`、`.zcode/tmp/`、`tools/`（`tools/scripts/` 除外）、`.env`、密钥、sourcemap。
 - `git push` 成功不等于发布完成；Pages deploy 成功、线上链接别人能打开才算。
 - 发布方式 A/B/C 见工作流第 10 节；当前仓库是公开仓库（方式 A），源码会随仓库公开，自动发布也会公开源码；只想分享游戏时优先 B/C，需要先迁移仓库。
 
