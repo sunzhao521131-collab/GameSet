@@ -23,9 +23,22 @@ export const JADE: JadePalette[] = [
   { main: '#f26ba9', light: '#ffd5e9', dark: '#c03373', glow: '#ffa3cb', particle: '#ff8fbf' }, // 粉玉 4
   { main: '#48b9ef', light: '#d0f1ff', dark: '#1c7bb8', glow: '#8bd8f8', particle: '#7fd3f7' }, // 蓝玉 5
   { main: '#f26166', light: '#ffd3cf', dark: '#b32d3e', glow: '#ff9d96', particle: '#ff8b84' }, // 主环 6
-  { main: '#f2cb45', light: '#fff4c4', dark: '#b58a1c', glow: '#ffe27a', particle: '#ffdf6e' }, // 明黄 7
-  { main: '#f2973d', light: '#ffe0bd', dark: '#b35c16', glow: '#ffc27a', particle: '#ffb765' }, // 橙玉 8
-  { main: '#3f6fdc', light: '#d3e0ff', dark: '#23429a', glow: '#8aa8ff', particle: '#8fa9ff' }, // 靛蓝 9
+  { main: '#ecd23f', light: '#fff6c4', dark: '#ad8d1b', glow: '#ffe47a', particle: '#ffe06e' }, // 明黄 7
+  { main: '#ee9245', light: '#ffe0bf', dark: '#ad5a17', glow: '#ffc27a', particle: '#ffb968' }, // 橙玉 8
+  { main: '#4c75e8', light: '#d6e2ff', dark: '#2745a0', glow: '#90adff', particle: '#94adff' }, // 靛蓝 9
+];
+
+const MODERN_JADE: JadePalette[] = [
+  { main: '#b16fea', light: '#f2e3ff', dark: '#6f3ec4', glow: '#c9a4ff', particle: '#bd90f4' }, // 紫玉 0
+  { main: '#50ceb6', light: '#d8fbf3', dark: '#23988d', glow: '#8fe8db', particle: '#79dfd2' }, // 青玉 1
+  { main: '#45c96a', light: '#d5f8d6', dark: '#1c8f52', glow: '#8fe2aa', particle: '#79d894' }, // 翠玉 2
+  { main: '#9cd94d', light: '#eefbc8', dark: '#679829', glow: '#c7ee7a', particle: '#c1e86c' }, // 黄绿 3
+  { main: '#f26ba9', light: '#ffd5e9', dark: '#c03373', glow: '#ffa3cb', particle: '#ff8fbf' }, // 粉玉 4
+  { main: '#45c1f0', light: '#d4f3ff', dark: '#1a7fc0', glow: '#8ddcfa', particle: '#82d6f7' }, // 蓝玉 5
+  { main: '#f26166', light: '#ffd3cf', dark: '#b32d3e', glow: '#ff9d96', particle: '#ff8b84' }, // 主环 6
+  { main: '#ecd23f', light: '#fff6c4', dark: '#ad8d1b', glow: '#ffe47a', particle: '#ffe06e' }, // 明黄 7
+  { main: '#ee9245', light: '#ffe0bf', dark: '#ad5a17', glow: '#ffc27a', particle: '#ffb968' }, // 橙玉 8
+  { main: '#4c75e8', light: '#d6e2ff', dark: '#2745a0', glow: '#90adff', particle: '#94adff' }, // 靛蓝 9
 ];
 
 export const PIN_COLORS: ReadonlyArray<{ main: string; light: string; dark: string }> = [
@@ -537,6 +550,14 @@ export interface DrawFrame {
   released?: boolean[][];
   /** pinReleased[i]：第 i 枚玉环的玉簪是否已经松开 */
   pinReleased?: boolean[];
+  /** pinRemoved[i]：第 i 枚玉环的杆件/钉已拖出盘外，不再绘制 */
+  pinRemoved?: boolean[];
+  /** looseRemoved[k]：第 k 根游离装饰杆已拖出 */
+  looseRemoved?: boolean[];
+  /** 正在拖动的杆件/钉：按 dx/dy 画布像素平移绘制 */
+  pinDrag?: { i: number; dx: number; dy: number } | null;
+  /** 正在拖动的游离装饰杆：按 dx/dy 画布像素平移绘制 */
+  looseDrag?: { i: number; dx: number; dy: number } | null;
   /** 拖动预览：缺口正对着“松手就能转开”的锁扣 / 玉簪时高亮它 */
   preview?: PreviewView | null;
   /** 连锁飘字 */
@@ -759,7 +780,7 @@ export class BoardRenderer {
 
   drawJadeRing(cx: number, cy: number, R: number, gapAngle: number, colorIndex: number, alpha: number, scale: number, isMain: boolean, modern = false): void {
     const { ctx } = this;
-    const pal = JADE[colorIndex] || JADE[1];
+    const pal = (this.modern ? MODERN_JADE[colorIndex] : JADE[colorIndex]) || JADE[1];
     const w = R * (modern ? 0.46 : isMain ? 0.4 : 0.38);
     const halfGap = (isMain ? 0 : modern ? 24 : 39) * (Math.PI / 180);
     const start = gapAngle + halfGap;
@@ -798,7 +819,7 @@ export class BoardRenderer {
     // 2. 玉质渐变主体
     const grad = ctx.createLinearGradient(-R, -R, R, R);
     grad.addColorStop(0, pal.light);
-    grad.addColorStop(0.36, pal.main);
+    grad.addColorStop(modern ? 0.30 : 0.36, pal.main);
     grad.addColorStop(1, pal.dark);
     ctx.strokeStyle = grad;
     ctx.lineWidth = w - 1;
@@ -807,15 +828,15 @@ export class BoardRenderer {
     ctx.stroke();
 
     // 3. 内圈高光（玉的润泽感）
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.lineWidth = w * 0.24;
+    ctx.strokeStyle = `rgba(255, 255, 255, ${modern ? 0.50 : 0.42})`;
+    ctx.lineWidth = w * (modern ? 0.27 : 0.24);
     ctx.beginPath();
     ctx.arc(0, 0, R - w * 0.2, start + 0.16, end - 0.42);
     ctx.stroke();
 
     // 4. 外圈微暗边
-    ctx.strokeStyle = 'rgba(10, 40, 34, 0.14)';
-    ctx.lineWidth = Math.max(1, w * 0.09);
+    ctx.strokeStyle = modern ? 'rgba(10, 40, 34, 0.28)' : 'rgba(10, 40, 34, 0.14)';
+    ctx.lineWidth = modern ? Math.max(1.1, w * 0.11) : Math.max(1, w * 0.09);
     ctx.beginPath();
     ctx.arc(0, 0, R + w * 0.42, start + 0.04, end - 0.04);
     ctx.stroke();
@@ -861,8 +882,8 @@ export class BoardRenderer {
   /** 闭合菱形框（原版中右部的蓝色菱形）：空心、无缺口、不可转；线宽与玉环相近 */
   drawDiamondFrame(cx: number, cy: number, R: number, colorIndex: number, alpha: number, scale: number): void {
     const { ctx } = this;
-    const pal = JADE[colorIndex] || JADE[5];
-    const w = R * 0.35;
+    const pal = (this.modern ? MODERN_JADE[colorIndex] : JADE[colorIndex]) || JADE[1];
+    const w = R * (this.modern ? 0.39 : 0.35);
     const rad = R * 1.16;
     const diamond = (radius: number): void => {
       ctx.beginPath();
@@ -934,20 +955,27 @@ export class BoardRenderer {
     ctx.shadowBlur = cw * 0.24;
     ctx.shadowOffsetY = cw * 0.1;
     rr(ctx, x - cw, y - chh, cw * 2, chh * 2, chh * 0.42);
-    ctx.fillStyle = '#b9c4d2';
+    ctx.fillStyle = this.modern ? '#aab6c5' : '#b9c4d2';
     ctx.fill();
     ctx.restore();
     // 金属底
     const body = ctx.createLinearGradient(0, y - chh, 0, y + chh);
-    body.addColorStop(0, '#ffffff');
-    body.addColorStop(0.32, '#eef2f7');
-    body.addColorStop(0.68, '#bfcad8');
-    body.addColorStop(1, '#8d9aad');
+    if (this.modern) {
+      body.addColorStop(0, '#f4f7fb');
+      body.addColorStop(0.30, '#e4eaf2');
+      body.addColorStop(0.68, '#bcc7d6');
+      body.addColorStop(1, '#8a97aa');
+    } else {
+      body.addColorStop(0, '#ffffff');
+      body.addColorStop(0.32, '#eef2f7');
+      body.addColorStop(0.68, '#bfcad8');
+      body.addColorStop(1, '#8d9aad');
+    }
     rr(ctx, x - cw, y - chh, cw * 2, chh * 2, chh * 0.42);
     ctx.fillStyle = body;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(74, 90, 112, 0.66)';
-    ctx.lineWidth = Math.max(1, cw * 0.09);
+    ctx.strokeStyle = this.modern ? 'rgba(74, 90, 112, 0.72)' : 'rgba(74, 90, 112, 0.66)';
+    ctx.lineWidth = Math.max(1, cw * (this.modern ? 0.11 : 0.09));
     ctx.stroke();
     // 上沿高光 + 下沿暗边
     ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
@@ -962,6 +990,46 @@ export class BoardRenderer {
   /** 锁扣中央的小花锁芯 */
   private drawRosette(x: number, y: number, r: number, alpha: number): void {
     const { ctx } = this;
+    if (this.modern) {
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      const petal = (k: number): void => {
+        const a = (k * Math.PI) / 2 + Math.PI / 4;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(a) * r * 0.48, y + Math.sin(a) * r * 0.48, r * 0.62, 0, Math.PI * 2);
+      };
+      ctx.save();
+      ctx.shadowColor = 'rgba(20, 58, 52, 0.3)';
+      ctx.shadowBlur = r * 0.4;
+      ctx.shadowOffsetY = r * 0.14;
+      ctx.fillStyle = '#c7d1de';
+      for (let k = 0; k < 4; k += 1) {
+        petal(k);
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      const core = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
+      core.addColorStop(0, '#ffffff');
+      core.addColorStop(0.55, '#dbe2eb');
+      core.addColorStop(1, '#98a4b5');
+      ctx.fillStyle = core;
+      ctx.strokeStyle = 'rgba(68, 82, 102, 0.65)';
+      ctx.lineWidth = Math.max(1, r * 0.08);
+      for (let k = 0; k < 4; k += 1) {
+        petal(k);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     ctx.save();
     ctx.globalAlpha *= alpha;
     ctx.save();
@@ -1021,9 +1089,9 @@ export class BoardRenderer {
   ): void {
     const { ctx } = this;
     const R0 = this.layout.R;
-    const R = this.modern ? R0 * 1.15 : R0;
-    const cw = 0.33 * R;
-    const chh = 0.37 * R;
+    const R = R0;
+    const cw = (this.modern ? 0.24 : 0.33) * R;
+    const chh = (this.modern ? 0.31 : 0.37) * R;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);
@@ -1031,7 +1099,7 @@ export class BoardRenderer {
     const rim = this.buckleRim(dist);
     if (showI && alphaI > 0) this.drawCollar(-rim, 0, cw, chh, alphaI);
     if (showJ && alphaJ > 0) this.drawCollar(rim, 0, cw, chh, alphaJ);
-    this.drawRosette(0, 0, 0.27 * R, alphaCore);
+    this.drawRosette(0, 0, (this.modern ? 0.24 : 0.27) * R, alphaCore);
     // 拖动预览：被对准的那只银箍描金边
     for (const [on, sx] of [[aimI, -1], [aimJ, 1]] as Array<[boolean, number]>) {
       if (!on) continue;
@@ -1049,7 +1117,10 @@ export class BoardRenderer {
 
   /** 银箍中心到两环中点的距离 */
   private buckleRim(dist: number): number {
-    return Math.max(0.06 * this.layout.R, dist / 2 - this.layout.R);
+    const R = this.layout.R;
+    return this.modern
+      ? Math.max(0.20 * R, dist / 2 - R)
+      : Math.max(0.06 * R, dist / 2 - R);
   }
 
   /** 拖动预览高亮：在锁扣 / 玉簪的银箍后面垫一圈暖金光 */
@@ -1119,7 +1190,7 @@ export class BoardRenderer {
     ctx.rotate(ang + tilt); // 本地 +x 指向玉簪方向
     ctx.globalAlpha *= alpha;
 
-    const thick = Math.max(5.4, R * (this.modern ? 0.3 : 0.26));
+    const thick = Math.max(5.4, R * (this.modern ? 0.38 : 0.26));
     const x0 = typeof ring.pinInner === 'number' ? R * ring.pinInner : R * 0.72;
     const bend =
       typeof ring.pinBend === 'number'
@@ -1135,6 +1206,7 @@ export class BoardRenderer {
     else if (bent) len = style === 'lLong' ? Math.max(R + 26, R * 2.35) : Math.max(R + 10, R * 1.35);
     else if (style === 'rod' || style === 'redRod') len = isLong ? Math.max(R + 16, R * 1.72) : Math.max(R + 12, R * 1.52);
     else if (style === 't' || style === 'redT') len = Math.max(R + 10, R * 1.38);
+    const rodEnd = style === 't' && this.modern ? len + R * 0.28 : len;
 
     const arcMid = (x0 + len) / 2;
     const arcR = (len - x0) / 2;
@@ -1148,7 +1220,7 @@ export class BoardRenderer {
         ctx.arc(arcMid, 0, arcR, Math.PI, Math.PI * 2);
       } else {
         ctx.moveTo(x0, 0);
-        ctx.lineTo(len, 0);
+        ctx.lineTo(rodEnd, 0);
         if (bent) {
           ctx.lineTo(len, bend);
         }
@@ -1175,14 +1247,17 @@ export class BoardRenderer {
       ctx.arc(arcMid, 0, Math.max(1, arcR - thick * 0.22), Math.PI * 1.04, Math.PI * 1.96);
     } else {
       ctx.moveTo(x0 + 2, -thick * 0.22);
-      ctx.lineTo(len - 2, -thick * 0.22);
+      ctx.lineTo(rodEnd - 2, -thick * 0.22);
       if (bent) ctx.lineTo(len - 2, bend - 3);
     }
     ctx.stroke();
 
     // T 形头（绿色 T 杆 / 红色 T 钉）
     if (style === 't' || style === 'redT') {
-      const head = style === 't' ? Math.max(R * (this.modern ? 0.46 : 0.44), 8 * s) : Math.max(R * 0.42, 8 * s);
+      const head =
+        style === 't'
+          ? Math.max(R * (this.modern ? 0.50 : 0.44), 8 * s)
+          : Math.max(R * 0.42, 8 * s);
       const drawHead = (width: number, color: string | CanvasGradient): void => {
         ctx.strokeStyle = color;
         ctx.lineWidth = width;
@@ -1213,8 +1288,8 @@ export class BoardRenderer {
 
     // 银箍
     if (ring.pinCuff !== false) {
-      const fw = 6.6 * s + 1.8;
-      const fh = thick + 4.4;
+      const fw = this.modern ? R * 0.56 : 6.6 * s + 1.8;
+      const fh = this.modern ? R * 0.57 : thick + 4.4;
       const fx = typeof ring.pinCollar === 'number' ? R * ring.pinCollar : isArc ? R * 0.92 : R * 1.04;
       ctx.save();
       ctx.shadowColor = 'rgba(20, 58, 52, 0.3)';
@@ -1372,15 +1447,15 @@ export class BoardRenderer {
   ): void {
     const { ctx } = this;
     const R0 = this.layout.R;
-    const R = this.modern ? R0 * 1.15 : R0;
+    const R = R0;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const dist = Math.hypot(dx, dy);
     if (dist < 1) return;
     const angle = Math.atan2(dy, dx);
     const rim = this.buckleRim(dist);
-    const cw = 0.33 * R;
-    const chh = 0.37 * R;
+    const cw = (this.modern ? 0.24 : 0.33) * R;
+    const chh = (this.modern ? 0.31 : 0.37) * R;
     ctx.save();
     ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
     ctx.rotate(angle);
@@ -1404,7 +1479,7 @@ export class BoardRenderer {
     ctx.stroke();
     ctx.restore();
     if (showChannel && alphaChannel > 0) this.drawCollar(cx, 0, cw, chh, alphaChannel);
-    if (showAxis && alphaAxis > 0) this.drawRosette(ax, 0, 0.28 * R, alphaAxis);
+    if (showAxis && alphaAxis > 0) this.drawRosette(ax, 0, (this.modern ? 0.24 : 0.28) * R, alphaAxis);
     if (aimChannel) {
       ctx.save();
       ctx.globalAlpha *= alphaChannel || 1;
@@ -1561,25 +1636,31 @@ export class BoardRenderer {
   }
 
   /** 游离装饰杆（原版第 3 关粉色弧杆）：不参与玩法，仅按归一化坐标绘制 */
-  private drawLooseRods(): void {
+  private drawLooseRods(frame: DrawFrame): void {
     const { ctx, prepared, W, H } = this;
     const rods = prepared.looseRods || [];
     if (rods.length === 0) return;
+    if (!(frame.alive.some(Boolean) || (frame.deaths && frame.deaths.length > 0))) return;
     const R = this.layout.R;
     const padX = Math.max(14, W * 0.05);
     const padY = Math.max(14, H * 0.04);
-    rods.forEach((rod) => {
+    rods.forEach((rod, k) => {
+      if (frame.looseRemoved && frame.looseRemoved[k]) return;
       const style = rod.style ?? 'arc';
       if (style !== 'arc') return;
-      const cx = padX + rod.x * (W - padX * 2);
-      const cy = padY + rod.y * (H - padY * 2);
+      let cx = padX + rod.x * (W - padX * 2);
+      let cy = padY + rod.y * (H - padY * 2);
+      if (frame.looseDrag && frame.looseDrag.i === k) {
+        cx += frame.looseDrag.dx;
+        cy += frame.looseDrag.dy;
+      }
       const rad = (rod.radius ?? 0.94) * R;
       const a0 = ((rod.start ?? 200) * Math.PI) / 180;
       const a1 = ((rod.end ?? 350) * Math.PI) / 180;
       const rawIdx = rod.color ?? 3;
       const colorIdx = ((rawIdx % PIN_COLORS.length) + PIN_COLORS.length) % PIN_COLORS.length;
       const pc = PIN_COLORS[colorIdx] || PIN_COLORS[3];
-      const thick = Math.max(4.8, R * 0.28);
+      const thick = Math.max(4.8, R * (this.modern ? 0.36 : 0.28));
       ctx.save();
       ctx.translate(cx, cy);
       ctx.lineCap = 'round';
@@ -1615,7 +1696,7 @@ export class BoardRenderer {
       ctx.save();
       ctx.translate(Math.cos(ca) * rad, Math.sin(ca) * rad);
       ctx.rotate(ca + Math.PI / 2);
-      this.drawCollar(0, 0, R * 0.2, R * 0.34, 1);
+      this.drawCollar(0, 0, R * (this.modern ? 0.26 : 0.2), R * (this.modern ? 0.33 : 0.34), 1);
       ctx.restore();
       ctx.restore();
     });
@@ -1797,6 +1878,7 @@ export class BoardRenderer {
     prepared.rings.forEach((ring, i) => {
       if (ring.pin < 0 || !isVis(i)) return;
       if (!persistentPin && frame.pinReleased && frame.pinReleased[i]) return;
+      if (frame.pinRemoved && frame.pinRemoved[i]) return;
       let alpha = 1;
       if (dying[i]) alpha = Math.max(0, 1 - dying[i].t * 1.45);
       const c = centers[i];
@@ -1816,11 +1898,15 @@ export class BoardRenderer {
         ctx.stroke();
         ctx.restore();
       }
-      this.drawPin(i, c.x, c.y, R, alpha);
+      if (frame.pinDrag && frame.pinDrag.i === i) {
+        this.drawPin(i, c.x + frame.pinDrag.dx, c.y + frame.pinDrag.dy, R, alpha);
+      } else {
+        this.drawPin(i, c.x, c.y, R, alpha);
+      }
     });
 
     // 5.5 游离装饰杆
-    this.drawLooseRods();
+    this.drawLooseRods(frame);
 
     // 6. 粒子
     (frame.particles || []).forEach((p) => this.drawParticle(p));

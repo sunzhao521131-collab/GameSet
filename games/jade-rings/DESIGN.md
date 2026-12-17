@@ -59,6 +59,7 @@
   - 求解与提示：`computeChannelPlan` 为每枚开口环枚举 4 向掩码最少步路线（`channelAxisChannel` 枚举由哪端转开取总步数最小），接入 `solve` / `parMoves` / `getHint` / `remainingCost`；旧关卡走原 `computePlan` 森林 DP。
   - 第 3 关盘面（第十六轮按原版高清图逐件重做）：`rows: 7, cols: 5`（棋盘宽高比约 0.74，接近原版）；40 个元素 = 34 枚开口 C 环 + 5 枚闭合 O 环（黄 `#4`、橙 `#21`、深蓝 `#26`、青 `#28`、翠绿 `#32`）+ 1 个浅蓝菱形框 `#17`；36 处锁 = 34 处通道+轴（`channelAxis`，闭合环 / 菱形全部为轴侧）+ 2 处通道+轴+通道（`channelAxisChannel`：`5-6`、`8-9`）；11 处杆件 / 钉挂在 11 枚环的缺口上（绿直杆 `#1`、橙直杆 `#5`、青绿 L 杆 `#9`、红竖杆 `#14`、红横杆 `#18`、红斜杆 `#25`、青绿长 L `#27`、紫长 L `#39`、无银箍青绿 T 钉 `#2/#30/#38`）；另有 1 根粉色游离弧杆（`looseRods`，中心归一化 `(0.5435, 0.7397)`，半径 0.94R，200°..350°，银箍 289°）。所有环 / 元素位置用 `LevelRing.x/y` 归一化坐标按原版内区映射（`R` 取 free 布局 `min(cellW,cellH)×0.34`），缺口用 `gapOffset` 还原斜向朝向，锁扣用 `dirA/dirB` 显式逻辑方向与 `channel` 通道端。第 3 关 `tipKey: "channel"`、`par: 41`。颜色用 render.ts 的 JADE 调色板（0 紫、1 青、2 翠、3 黄绿、4 粉、5 蓝、6 主环红、7 明黄、8 橙、9 靛蓝）。
   - 与原版第 3 关的剩余差异：自由错落坐标、颜色、缺口朝向、闭合环、菱形框、36 锁扣连接与 11 杆件/钉 + 粉色弧杆均按原版逐件对齐（`analysis/playtest/09-original-level3-hires.png`）；原版手绘质感与锁扣花芯 / 银箍细节为我方代码风格原创重绘；个别锁扣通道端依据银箍 / 花形位置判断；杆件长度 / 弯折为按原版量取的比例近似。
+  - **长条杆件拖出消除**（第十七轮新增，仅第 3 关 / `lockMode: "channelAxis"` 生效）：11 处杆件 / T 钉与 1 根粉色游离弧杆可按住拖出盘外消除。`JadeRings.ts` 用 `hitRod` 按杆件折线 / T 头 / 粉弧线段做命中（仅 `channelAxis`，命中宽度 `max(14, R×0.7)`，环心 `0.85R` 内优先玉环旋转），拖动时杆件跟随指针（`DrawFrame.pinDrag/looseDrag`），松手位移 ≥ `max(24, R×1.1)` 即移除并播放解锁音、落点粒子；不耗灵石、不计步数、不改变 `par` 与胜负条件；移除状态记入 `removedPins/removedLoose`，支持撤回（`HistoryEntry` 快照）与续玩存档（`SavedSession.removedPins/removedLoose`，旧存档缺省全 false）；旧 59 关不可拖出、行为不变。全部环清空后粉弧自动隐藏，不残留。
 - 胜负条件：胜 = 盘上全部玉环脱落（含主环）→ 结算；**没有失败条件**（无步数限制、无倒计时）。
 - 盘面续玩与局内进度：
   - 续玩：每次旋转 / 消除 / 撤回后，把当前未通关盘面 `{version,levelId,gaps,alive,released,pinReleased,moves,boosterUsed}` 写入 `gameset:jade-rings:session:v1`。从开始画面点「开始游戏」（刷新页面、关掉重开、从首页再进入）时，若存档对应当前关、结构完整、至少还有一枚普通玉环存活、没有“已满足脱落条件却还活着”的玉环且剩余局面可解，就恢复盘面、进度区照常显示并提示「已恢复上次的进度」；撤回记录与提示光圈不跨页面保留。过关、换关、重玩本关、暂停面板「再来一局」都清空盘面存档走新开局；暂停面板的「再来一局」通过 `wasPaused`（`onPause` 置真、`onResume` 置假）与开始画面区分，不会把旧盘面又恢复回来。损坏、过期、已通关或关卡不匹配的存档在读取时直接丢弃并清除。
@@ -278,6 +279,13 @@
   - 本地实玩（无头 Chrome CDP，1280×720 与 390×844 / 844×390 截图对照原版）：拖轴侧蓝环 `#1` 不转、步数 0、toast「这枚玉环被轴固定住了——先把通道侧玉环的缺口转到锁扣」；拖通道侧橙环 `#0` 逆时针 1 步即脱落，步数 1、已解 1/40、撤回可用；三视口无横向溢出；`analysis/r16b-compare.png` 对照原版布局 / 元素 / 杆件 / 闭合环 / 菱形框接近。对照后 R16-D 再收紧环宽、缺口、锁扣与杆件比例。
   - 本轮由 WorkBuddy 免费模型（Apple 主号，deepseek-v4.1-flash）按微任务 R16-A/B/C/D 完成代码与数据改动，调度者负责逐件分析、草稿、验收、截图对照、门禁与发布；WorkBuddy 在本机非交互会话中 Bash 被权限拒绝，验证命令全部由调度者独立补跑。
   - 构建 / 发布与线上复验（第十六轮，提交 `eb88395`）：`npm run typecheck`、`SITE_REPO=GameSet npm run smoke -- jade-rings --build`（三视口）、`npm run check:game -- jade-rings --gate G5 --local`（G0–G5）、`SITE_REPO=GameSet npm run check:dist`、`npm run check`（0 失败 0 警告）全部通过；推送 `main` 后 `Deploy to GitHub Pages` 成功（run 50086451756，headSha `eb88395`）；线上 `https://sunzhao521131-collab.github.io/GameSet/games/jade-rings/` 入口 JS `assets/games/jade-rings-NajCprWW.js`，无头 Chrome 复验 0 报错：第 3 关 40 元素 / 已解 0 / 40 环、步数 0 · 最优 41，布局与本地构建一致（`analysis/online-lv3-play.png`）。
+
+- 第十七轮（2026-12-18，用户反馈「长条状可以拖出来消除但现在拖不动，另外仍存在和原版第 3 关的差异，继续改」）：
+  - 功能（`JadeRings.ts` + `render.ts`，R17-B/A/D）：第 3 关 11 处杆件/T 钉 + 粉色游离弧杆支持按住拖出盘外消除（`hitRod` 线段/弧线命中、`RodDragState` 跟随指针、阈值 `max(24, 1.1R)`、落点粒子 + `unlock` 音效）；`removedPins/removedLoose` 写入续玩存档、撤回历史与 `DrawFrame`；不耗灵石、不计步数、`par` 仍 41；旧 59 关不可拖出、数据与渲染路径不变；`TIPS.channel` / 玩法说明 / `game.json` controls 增加提示。
+  - 视觉（`render.ts`，R17-A/C/D，全部 `this.modern` 门控）：新增 `MODERN_JADE`（仅第 3 关的紫/青/翠/黄绿/蓝等更贴近原版饱和度；JADE 7/8/9 明黄/橙/靛蓝同步调整，旧 59 关不引用 7-9）；锁扣银箍缩为 `0.24R×0.31R` + 小四瓣花芯 `0.24R`（不再是大白圆片）、`buckleRim` `0.20R`；杆件加粗 `0.38R`、银箍 `0.56R×0.57R`；T 钉主杆穿过十字中心外伸 `0.28R` 成真正十字、T 头 `0.50R`；粉色弧杆 `0.36R` + 银箍 `0.26R×0.33R`；环渐变/高光/外轮廓微调、菱形线宽 `0.39R`。
+  - 验证：`npm run typecheck` 通过；`verify-r16.mjs` 60 关 par 0 失配、第 3 关 `getHint` 41 步清盘、其它 59 关与 HEAD 一致；无头 Chrome 本地实玩（1280×720）：拖出顶部绿杆 / T 钉 `#30` / 粉色弧杆 → 依次写入 `removedPins [1,30]`、`removedLoose [true]`，步数保持 0、撤回可用；撤回一次粉弧恢复；拖轴侧蓝环被拦并 toast；拖通道侧橙环逆时针 1 步脱落（步数 1、已解 1/40）；刷新页面点开始 → 「已恢复上次的进度」，杆件保持已移除（`removedPins [1,30]`、`moves 1`、`已解 1/40`）；0 报错；三视口（1280×720 / 390×844 / 844×390）截图无溢出且 `r17d-compare.png` 并排对照原版，锁扣 / 杆件 / T 钉 / 配色更接近；
+  - 门禁：`SITE_REPO=GameSet npm run smoke -- jade-rings --build` 三视口通过；`npm run check:game -- jade-rings --gate G5 --local` G0–G5 全绿；`SITE_REPO=GameSet npm run check:dist`、`npm run check` 通过。
+  - 仍存差异：原版手绘质感、锁扣花芯/银箍细部为代码原创重绘；个别锁扣通道端按银箍/花形位置判断；杆件长度/弯折为比例近似。
 
 ## 9. 非目标与风险
 

@@ -76,7 +76,7 @@ const TIPS: Record<string, TipSeg[]> = {
     { text: '通道', accent: true },
     { text: '、花形是' },
     { text: '轴', accent: true },
-    { text: '：轴侧玉环不能转，先转通道侧玉环把缺口对到通道；两端都是通道就两边都能转！' },
+    { text: '：轴侧玉环不能转，先转通道侧玉环把缺口对到通道；两端都是通道就两边都能转；长条杆件 / T 钉也能按住拖出消除！' },
   ],
   combo: [{ text: '玉环一脱落，与它相连的' }, { text: '锁扣跟着消失', accent: true }, { text: '，并顺势松开邻环那一端；邻环只剩一处锁扣且缺口正对着，就会连锁脱落！' }],
 };
@@ -95,6 +95,8 @@ interface Progress {
 interface HistoryEntry {
   state: GameState;
   cost: number;
+  removedPins: boolean[];
+  removedLoose: boolean[];
 }
 
 /** 本机保存的当前盘面（续玩用）：只保存纯规则状态，撤回记录与提示光圈不跨页面保留 */
@@ -107,6 +109,8 @@ interface SavedSession {
   pinReleased: boolean[];
   moves: number;
   boosterUsed: number;
+  removedPins?: boolean[];
+  removedLoose?: boolean[];
 }
 
 interface Particle {
@@ -152,6 +156,19 @@ interface DragState {
   accum: number;
   startX: number;
   startY: number;
+  moved: number;
+}
+
+interface RodDragState {
+  pointerId: number;
+  kind: 'pin' | 'loose';
+  index: number; // pin 为玉环下标；loose 为 looseRods 下标
+  startX: number;
+  startY: number; // board 内局部坐标（canvasPoint）
+  lastX: number;
+  lastY: number;
+  dx: number;
+  dy: number;
   moved: number;
 }
 
@@ -283,6 +300,9 @@ export class JadeRings implements GameModule {
   private par = 0;
   private rotateAnim: RotateAnim | null = null;
   private drag: DragState | null = null;
+  private rodDrag: RodDragState | null = null;
+  private removedPins: boolean[] = [];
+  private removedLoose: boolean[] = [];
   private dragHintShown = false;
   /** 被两处以上锁扣夹住的玉环白转了一次：用来控制“先解开旁边的玉环”提示的次数 */
   private blockedTipCount = 0;
@@ -576,7 +596,13 @@ export class JadeRings implements GameModule {
   /** 把当前未通关的盘面写入本机存档（每步旋转 / 消除 / 撤回后调用） */
   private saveSession(): void {
     if (!this.level || !this.prepared || !this.state) return;
-    if ((this.state.moves === 0 && this.state.boosterUsed === 0) || isSolved(this.prepared, this.state)) {
+    if (
+      (this.state.moves === 0 &&
+        this.state.boosterUsed === 0 &&
+        !this.removedPins.some(Boolean) &&
+        !this.removedLoose.some(Boolean)) ||
+      isSolved(this.prepared, this.state)
+    ) {
       this.clearSession();
       return;
     }
@@ -589,6 +615,8 @@ export class JadeRings implements GameModule {
       pinReleased: this.state.pinReleased.slice(),
       moves: this.state.moves,
       boosterUsed: this.state.boosterUsed,
+      removedPins: this.removedPins.slice(),
+      removedLoose: this.removedLoose.slice(),
     };
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify(data));
@@ -609,13 +637,25 @@ export class JadeRings implements GameModule {
    * 读取并校验当前关卡的盘面存档：结构对不上、已经通关或剩余局面无解（关卡数据更新、存档损坏）
    * 一律丢弃，回到新开局。
    */
-  private loadSession(prepared: Prepared, levelId: number): GameState | null {
+  private loadSession(
+    prepared: Prepared,
+    levelId: number,
+  ): { state: GameState; removedPins: boolean[]; removedLoose: boolean[] } | null {
     try {
       const raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return null;
       const data = JSON.parse(raw) as Partial<SavedSession>;
       if (!data || data.version !== 1 || data.levelId !== levelId) return null;
       const n = prepared.rings.length;
+      const looseCount = (prepared.looseRods || []).length;
+      const removedPins =
+        Array.isArray(data.removedPins) && data.removedPins.length === n
+          ? data.removedPins.map((v) => v === true)
+          : new Array<boolean>(n).fill(false);
+      const removedLoose =
+        Array.isArray(data.removedLoose) && data.removedLoose.length === looseCount
+          ? data.removedLoose.map((v) => v === true)
+          : new Array<boolean>(looseCount).fill(false);
       const { gaps, alive, released, pinReleased } = data;
       if (!Array.isArray(gaps) || gaps.length !== n) return null;
       if (!Array.isArray(alive) || alive.length !== n) return null;
@@ -649,7 +689,7 @@ export class JadeRings implements GameModule {
       if (!prepared.jadeIds.some((i) => state.alive[i])) return null;
       if (prepared.jadeIds.some((i) => state.alive[i] && isRingClear(prepared, state, i))) return null;
       if (!Number.isFinite(remainingCost(prepared, state))) return null;
-      return state;
+      return { state, removedPins, removedLoose };
     } catch {
       return null;
     }
@@ -663,6 +703,7 @@ export class JadeRings implements GameModule {
     if (W < 50 || H < 50) return;
     // 尺寸变化（手机地址栏收起、旋转屏幕等）会让拖动锚点失效：先把进行中的拖动按取消处理
     if (this.drag) this.finishDrag(false);
+    if (this.rodDrag) this.finishRodDrag(false);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     for (const [canvas, c2d] of [
       [this.bgCanvas, this.bgCtx],
@@ -802,6 +843,16 @@ export class JadeRings implements GameModule {
       particles,
       released: this.viewReleased,
       pinReleased: this.viewPinReleased,
+      pinRemoved: this.removedPins,
+      looseRemoved: this.removedLoose,
+      pinDrag:
+        this.rodDrag && this.rodDrag.kind === 'pin'
+          ? { i: this.rodDrag.index, dx: this.rodDrag.dx, dy: this.rodDrag.dy }
+          : null,
+      looseDrag:
+        this.rodDrag && this.rodDrag.kind === 'loose'
+          ? { i: this.rodDrag.index, dx: this.rodDrag.dx, dy: this.rodDrag.dy }
+          : null,
       preview,
       now,
       texts: this.floatTexts.map((t) => {
@@ -911,8 +962,13 @@ export class JadeRings implements GameModule {
     if (!def) return;
     const prepared = prepare(def);
     const saved = restore ? this.loadSession(prepared, id) : null;
-    const resumed = !!saved && (saved.moves > 0 || saved.boosterUsed > 0);
-    const state = resumed ? (saved as GameState) : createState(prepared);
+    const resumed =
+      !!saved &&
+      (saved.state.moves > 0 ||
+        saved.state.boosterUsed > 0 ||
+        saved.removedPins.some(Boolean) ||
+        saved.removedLoose.some(Boolean));
+    const state = resumed && saved ? saved.state : createState(prepared);
     // 新开局 / 损坏或过期的存档：直接清掉，免得下次刷新再读一遍
     if (!resumed) this.clearSession();
 
@@ -920,11 +976,18 @@ export class JadeRings implements GameModule {
     this.level = def;
     this.prepared = prepared;
     this.state = state;
+    this.removedPins =
+      resumed && saved ? saved.removedPins.slice() : new Array<boolean>(prepared.rings.length).fill(false);
+    this.removedLoose =
+      resumed && saved
+        ? saved.removedLoose.slice()
+        : new Array<boolean>((prepared.looseRods || []).length).fill(false);
     this.history = [];
     this.particles = [];
     this.floatTexts = [];
     this.deathAnims = [];
     this.drag = null;
+    this.rodDrag = null;
     this.ctx.canvas.style.cursor = '';
     this.rotateAnim = null;
     this.pendingWaves = null;
@@ -1107,12 +1170,202 @@ export class JadeRings implements GameModule {
     };
   }
 
+  /** 第 3 关：命中测试长条杆件 / T 钉 / 粉色游离弧杆（返回离指针最近的杆件） */
+  private hitRod(x: number, y: number): { kind: 'pin' | 'loose'; index: number } | null {
+    if (!this.prepared || !this.state || !this.renderer || this.prepared.lockMode !== 'channelAxis') return null;
+    const R = this.renderer.layout.R;
+    const centers = this.renderer.layout.centers;
+    const hitW = Math.max(14, R * 0.7);
+    let bestKind: 'pin' | 'loose' | null = null;
+    let bestIndex = -1;
+    let bestDist = Infinity;
+    const distSeg = (px: number, py: number, ax: number, ay: number, bx: number, by: number): number => {
+      const vx = bx - ax;
+      const vy = by - ay;
+      const len2 = vx * vx + vy * vy;
+      if (len2 <= 1e-6) return Math.hypot(px - ax, py - ay);
+      const t = clamp(((px - ax) * vx + (py - ay) * vy) / len2, 0, 1);
+      return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+    };
+    for (let i = 0; i < this.prepared.rings.length; i += 1) {
+      const ring = this.prepared.rings[i];
+      if (ring.pin < 0 || this.removedPins[i] || !this.state.alive[i]) continue;
+      const c = centers[i];
+      const dx = x - c.x;
+      const dy = y - c.y;
+      if (Math.hypot(dx, dy) < R * 0.85) continue;
+      const style = ring.pinStyle || 'l';
+      const theta = -Math.PI / 2 + (ring.pin * Math.PI) / 2 + ((ring.pinTilt ?? 0) * Math.PI) / 180;
+      const cos = Math.cos(theta);
+      const sin = Math.sin(theta);
+      const lx = dx * cos + dy * sin;
+      const ly = -dx * sin + dy * cos;
+      const x0 = (ring.pinInner ?? 0.72) * R;
+      const len = (ring.pinLen ?? (style === 'lLong' ? 2.35 : 1.8)) * R;
+      const bend = (ring.pinBend ?? (style === 'lLong' ? 0.95 : style === 'l' ? 0.72 : 0)) * R;
+      let dist = distSeg(lx, ly, x0, 0, len, 0);
+      if (bend > 0) dist = Math.min(dist, distSeg(lx, ly, len, 0, len, bend));
+      if (style === 't' || style === 'redT') {
+        const head = R * (style === 't' ? 0.52 : 0.42);
+        dist = Math.min(dist, distSeg(lx, ly, len, -head, len, head));
+      }
+      if (dist <= hitW && dist < bestDist) {
+        bestDist = dist;
+        bestKind = 'pin';
+        bestIndex = i;
+      }
+    }
+    const rods = this.prepared.looseRods || [];
+    for (let k = 0; k < rods.length; k += 1) {
+      if (this.removedLoose[k]) continue;
+      const rod = rods[k];
+      const padX = Math.max(14, this.boardRect.w * 0.05);
+      const padY = Math.max(14, this.boardRect.h * 0.04);
+      const cx = padX + rod.x * (this.boardRect.w - 2 * padX);
+      const cy = padY + rod.y * (this.boardRect.h - 2 * padY);
+      const rad = (rod.radius ?? 0.94) * R;
+      const dx = x - cx;
+      const dy = y - cy;
+      const dist = Math.abs(Math.hypot(dx, dy) - rad);
+      if (dist > hitW) continue;
+      const ang = (((Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360;
+      const start = rod.start ?? 200;
+      const end = rod.end ?? 350;
+      const span = (((end - start) % 360) + 360) % 360;
+      const rel = (((ang - start) % 360) + 360) % 360;
+      if (rel <= span && dist < bestDist) {
+        bestDist = dist;
+        bestKind = 'loose';
+        bestIndex = k;
+      }
+    }
+    return bestKind !== null ? { kind: bestKind, index: bestIndex } : null;
+  }
+
+  private startRodDrag(
+    event: PointerEvent,
+    hit: { kind: 'pin' | 'loose'; index: number },
+    x: number,
+    y: number,
+  ): void {
+    this.rodDrag = {
+      pointerId: event.pointerId,
+      kind: hit.kind,
+      index: hit.index,
+      startX: x,
+      startY: y,
+      lastX: x,
+      lastY: y,
+      dx: 0,
+      dy: 0,
+      moved: 0,
+    };
+    try {
+      this.ctx.canvas.setPointerCapture(event.pointerId);
+    } catch {
+      // 合成事件或旧浏览器没有指针捕获时，画布内拖动仍然有效
+    }
+    this.ctx.canvas.style.cursor = 'grabbing';
+    if (this.rotateAnim && this.rotateAnim.snapBack) this.rotateAnim = null;
+    this.dirty = true;
+  }
+
+  private finishRodDrag(commit: boolean): void {
+    const d = this.rodDrag;
+    if (!d) return;
+    this.rodDrag = null;
+    try {
+      if (this.ctx.canvas.hasPointerCapture(d.pointerId)) {
+        this.ctx.canvas.releasePointerCapture(d.pointerId);
+      }
+    } catch {
+      // 忽略不支持指针捕获的环境
+    }
+    this.ctx.canvas.style.cursor = '';
+    if (!this.prepared || !this.state || !this.renderer) {
+      this.dirty = true;
+      return;
+    }
+    const threshold = Math.max(24, this.renderer.layout.R * 1.1);
+    if (commit && d.moved >= threshold) {
+      this.applyRodRemove(d.kind, d.index, d.lastX, d.lastY);
+    } else {
+      this.dirty = true;
+    }
+  }
+
+  private applyRodRemove(kind: 'pin' | 'loose', index: number, x: number, y: number): void {
+    if (!this.prepared || !this.state) return;
+    if (kind === 'pin') {
+      const ring = this.prepared.rings[index];
+      if (!ring || ring.pin < 0 || this.removedPins[index] || !this.state.alive[index]) return;
+    } else {
+      const rods = this.prepared.looseRods || [];
+      if (index < 0 || index >= rods.length || this.removedLoose[index]) return;
+    }
+    const before = cloneState(this.state);
+    const bp = this.removedPins.slice();
+    const bl = this.removedLoose.slice();
+    let waves: Wave[] | null = null;
+    if (kind === 'pin') {
+      this.removedPins[index] = true;
+      if (!this.state.pinReleased[index]) {
+        this.state.pinReleased[index] = true;
+        if (isRingClear(this.prepared, this.state, index)) {
+          waves = resolve(this.prepared, this.state);
+        }
+      }
+    } else {
+      this.removedLoose[index] = true;
+    }
+    this.history.push({ state: before, cost: 0, removedPins: bp, removedLoose: bl });
+    if (this.history.length > 80) this.history.shift();
+    this.saveSession();
+    this.syncHud();
+    this.playSound('unlock');
+    const pink = kind === 'loose';
+    const total = 8;
+    for (let k = 0; k < total; k += 1) {
+      const angle = (Math.PI * 2 * k) / total + Math.random() * 0.5;
+      const speed = 0.05 + Math.random() * 0.14;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 6,
+        y: y + (Math.random() - 0.5) * 6,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 0.06,
+        g: 0.00042,
+        r: 2.4 + Math.random() * 2.4,
+        color: pink ? '#ff8fbf' : '#ffd77a',
+        shape: k % 2 === 0 ? 'circle' : 'diamond',
+        rot: Math.random() * Math.PI,
+        spin: (Math.random() - 0.5) * 0.01,
+        born: this.clockMs,
+        life: 360 + Math.random() * 160,
+        alpha: 0.95,
+      });
+    }
+    if (waves && waves.length) {
+      this.syncReleasedView();
+      this.beginCascade(this.clockMs, waves);
+      this.busy = true;
+    }
+    this.dirty = true;
+  }
+
   private readonly onPointerDown = (event: PointerEvent): void => {
     if (this.modal !== '' || this.busy) return;
     if (!this.renderer || !this.state || !this.prepared) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (this.drag) return;
+    if (this.drag || this.rodDrag) return;
     const { x, y } = this.canvasPoint(event);
+    if (!this.eliminating && this.prepared.lockMode === 'channelAxis') {
+      const hit = this.hitRod(x, y);
+      if (hit) {
+        event.preventDefault();
+        this.startRodDrag(event, hit, x, y);
+        return;
+      }
+    }
     const idx = this.renderer.hitTest(x, y);
     if (idx < 0) return;
 
@@ -1166,6 +1419,18 @@ export class JadeRings implements GameModule {
 
   private readonly onPointerMove = (event: PointerEvent): void => {
     if (!this.renderer || !this.state || !this.prepared) return;
+    if (this.rodDrag) {
+      const rd = this.rodDrag;
+      if (event.pointerId !== rd.pointerId) return;
+      const { x, y } = this.canvasPoint(event);
+      rd.lastX = x;
+      rd.lastY = y;
+      rd.dx = x - rd.startX;
+      rd.dy = y - rd.startY;
+      rd.moved = Math.hypot(rd.dx, rd.dy);
+      this.dirty = true;
+      return;
+    }
     if (this.drag) {
       const d = this.drag;
       if (event.pointerId !== d.pointerId) return;
@@ -1196,21 +1461,32 @@ export class JadeRings implements GameModule {
       const { x, y } = this.canvasPoint(event);
       const idx = this.renderer.hitTest(x, y);
       const canDrag =
-        idx >= 0 &&
-        this.state.alive[idx] &&
-        this.prepared.rings[idx].type !== RING_MAIN &&
-        !isRingBlocked(this.prepared, this.state, idx);
+        (idx >= 0 &&
+          this.state.alive[idx] &&
+          this.prepared.rings[idx].type !== RING_MAIN &&
+          !isRingBlocked(this.prepared, this.state, idx)) ||
+        (this.prepared.lockMode === 'channelAxis' && !!this.hitRod(x, y));
       this.ctx.canvas.style.cursor = canDrag ? 'grab' : '';
     }
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    if (this.rodDrag) {
+      if (event.pointerId !== this.rodDrag.pointerId) return;
+      this.finishRodDrag(true);
+      return;
+    }
     const d = this.drag;
     if (!d || event.pointerId !== d.pointerId) return;
     this.finishDrag(true);
   };
 
   private readonly onPointerCancel = (event: PointerEvent): void => {
+    if (this.rodDrag) {
+      if (event.pointerId !== this.rodDrag.pointerId) return;
+      this.finishRodDrag(false);
+      return;
+    }
     const d = this.drag;
     if (!d || event.pointerId !== d.pointerId) return;
     this.finishDrag(false);
@@ -1284,7 +1560,12 @@ export class JadeRings implements GameModule {
       this.state.alive[index] &&
       res.waves.length === 0 &&
       openClipCount(this.prepared, this.state, index) >= 2;
-    this.history.push({ state: before, cost: 0 });
+    this.history.push({
+      state: before,
+      cost: 0,
+      removedPins: this.removedPins.slice(),
+      removedLoose: this.removedLoose.slice(),
+    });
     if (this.history.length > 80) this.history.shift();
     this.saveSession();
     // 拖的是提示的那枚玉环时保留光圈，拖了别的环才收掉提示
@@ -1329,7 +1610,12 @@ export class JadeRings implements GameModule {
     const before = cloneState(this.state);
     const res = hammer(this.prepared, this.state, index);
     if (!res.ok) return;
-    this.history.push({ state: before, cost: ELIMINATE_COST });
+    this.history.push({
+      state: before,
+      cost: ELIMINATE_COST,
+      removedPins: this.removedPins.slice(),
+      removedLoose: this.removedLoose.slice(),
+    });
     if (this.history.length > 80) this.history.shift();
     this.progress.coins -= ELIMINATE_COST;
     this.saveProgress();
@@ -1413,6 +1699,9 @@ export class JadeRings implements GameModule {
       return;
     }
     this.state = prev.state;
+    this.removedPins = prev.removedPins.slice();
+    this.removedLoose = prev.removedLoose.slice();
+    this.rodDrag = null;
     // 消除消耗的灵石随撤回返还；提示消耗不返还
     if (prev.cost) {
       this.progress.coins += prev.cost;
@@ -1730,7 +2019,7 @@ export class JadeRings implements GameModule {
     const rules: Array<[string, string, string]> = [
       ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。拖动时被按住的玉环会描边高亮；缺口快要转到“松手就能转开的锁扣”或簪头上时，锁扣 / 玉簪会先亮起来，松手才真正松开（玉簪在缺口转到簪头方向时松开）。'],
       ['贰', '普通锁扣（第 3 关以外）', '一枚玉环只有在自己身上只剩最后一处未松开的锁扣时，才能把缺口转过去松开它；被两处以上锁扣同时夹住的玉环无论怎么转都松不开，要先解开旁边的玉环，让它身上的锁扣少到一处。玉环身上的锁扣全部松开、玉簪也松开，才会自己脱落。只转开缺口但没有玉环脱落时，锁扣不会消失（松开的一端银箍变淡）；玉环一脱落，夹在邻环身上的那一端顺势松开并随之消失。邻环若因此只剩最后一处锁扣、而缺口正好对着它，会立刻连锁脱落。连向红色主环的锁扣只能由玉环这一端松开；清空其余玉环后主环自动解开。'],
-      ['叁', '通道与轴（第 3 关）', '银箍是「通道」，花形是「轴」。① 通道+轴：通道侧玉环可以转，轴侧玉环被固定住不能拖；通道侧环把缺口转到通道方向就从这处锁脱离，轴侧环同时解锁可以转。② 通道+轴+通道：两端都是通道，两枚环都能转，各自把缺口转到锁处就从这处锁脱离；自己身上所有锁 / 玉簪都脱离后脱落。③ 通道（只有银箍、套在杆件或环身上）：不固定玉环，对应玉环可以直接转，缺口转到通道方向即脱离。闭合圆环没有缺口、不能转，清空其余开口玉环后自动解开。'],
+      ['叁', '通道与轴（第 3 关）', '银箍是「通道」，花形是「轴」。① 通道+轴：通道侧玉环可以转，轴侧玉环被固定住不能拖；通道侧环把缺口转到通道方向就从这处锁脱离，轴侧环同时解锁可以转。② 通道+轴+通道：两端都是通道，两枚环都能转，各自把缺口转到锁处就从这处锁脱离；自己身上所有锁 / 玉簪都脱离后脱落。③ 通道（只有银箍、套在杆件或环身上）：不固定玉环，对应玉环可以直接转，缺口转到通道方向即脱离。闭合圆环没有缺口、不能转，清空其余开口玉环后自动解开。第 3 关的长条杆件、T 钉和粉色游离弧杆可以按住直接拖出盘外消除（不耗灵石、不计步数，可用撤回还原）。'],
       ['肆', '锁扣消失与提示', '通道+轴的通道侧脱离后，锁扣对轴侧失效（淡出）；玉环脱落时与它相连的锁扣一并消失并放开另一端。提示花费 15 灵石，用金色光圈标出现在就能转开、照做走在最优步数上的玉环，并写明该顺时针还是逆时针转几下（光圈上的光点也顺着这个方向绕行）。消除花费 50 灵石，轻点直接拿走一枚普通玉环，与它相连的锁扣一并消失并顺势松开邻环那一端，不计步数，但本关最高只能得二星。'],
       ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
       ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],
