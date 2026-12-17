@@ -286,6 +286,7 @@
   - 验证：`npm run typecheck` 通过；`verify-r16.mjs` 60 关 par 0 失配、第 3 关 `getHint` 41 步清盘、其它 59 关与 HEAD 一致；无头 Chrome 本地实玩（1280×720）：拖出顶部绿杆 / T 钉 `#30` / 粉色弧杆 → 依次写入 `removedPins [1,30]`、`removedLoose [true]`，步数保持 0、撤回可用；撤回一次粉弧恢复；拖轴侧蓝环被拦并 toast；拖通道侧橙环逆时针 1 步脱落（步数 1、已解 1/40）；刷新页面点开始 → 「已恢复上次的进度」，杆件保持已移除（`removedPins [1,30]`、`moves 1`、`已解 1/40`）；0 报错；三视口（1280×720 / 390×844 / 844×390）截图无溢出且 `r17d-compare.png` 并排对照原版，锁扣 / 杆件 / T 钉 / 配色更接近；
   - 门禁：`SITE_REPO=GameSet npm run smoke -- jade-rings --build` 三视口通过；`npm run check:game -- jade-rings --gate G5 --local` G0–G5 全绿；`SITE_REPO=GameSet npm run check:dist`、`npm run check` 通过。
   - 仍存差异：原版手绘质感、锁扣花芯/银箍细部为代码原创重绘；个别锁扣通道端按银箍/花形位置判断；杆件长度/弯折为比例近似。
+  - 发布与线上复验（第十七轮，提交 `f6a66da`）：推送 `main` 后 `Deploy to GitHub Pages` 成功（run 50103436470，headSha `f6a66da`）；线上 `https://sunzhao521131-collab.github.io/GameSet/games/jade-rings/` 入口 JS `assets/games/jade-rings-DFbW908d.js`，无头 Chrome 复验 0 报错，第 3 关 40 环 / 最优 41；线上实拖顶部绿杆 → 消失、撤回可用、`session.moves=0` 且 `removedPins=[1]`，状态与本地一致（`analysis/online-r17-rod-out.png`）。
 
 ## 9. 非目标与风险
 
