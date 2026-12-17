@@ -519,7 +519,7 @@ git commit -m "feat(<id>): ..."
 #### 角色分工与任务登记（强制）
 
 - **调度者（ZCode 等编排模型）只做**：拆任务、写 `SESSION.md` 计划、把任务登记进 WorkbuddyUse 任务清单、用 `workbuddy.mjs run` 派发实现任务、验收检查（`typecheck` / 规则测试 / `build` / `smoke`）、发布与线上复验。
-- **具体游戏工作必须由 WorkBuddy 免费模型完成**：分析原版、写策划、改代码/样式/文案、调试、补文档，都通过 `workbuddy.mjs run` 派发给 WorkBuddy 自带 CodeBuddy CLI；调度者不得绕过模型自己直接实现游戏功能。
+- **具体游戏工作必须由 WorkBuddy 免费模型完成**：分析原版、写策划、改代码/样式/文案、调试、补文档，都通过 `workbuddy.mjs run` 派发给 WorkBuddy 自带 CodeBuddy CLI；调度者不得绕过模型自己直接实现游戏功能。**唯一例外**：按下面「10 分钟无活动检查与降级」确认所有 WorkBuddy 账号都不能正常调用模型后，调度者可依据该流程直接接手完成全部任务，不再调度 WorkbuddyUse。
 - **开工前先登记任务**，否则不算开工；任务清单必须能在 WorkbuddyUse 页面或接口里看到：
 
 ```bash
@@ -571,11 +571,36 @@ node tools/scripts/workbuddy.mjs progress --key <id> --summary "已完成" --per
 - `--key` 用游戏 `id`（或跨游戏任务名）保持稳定，切换账号时 `handoff.progress` 和 `task.progress` 靠它恢复上下文。
 - 调用前后都要更新 `SESSION.md`：WorkbuddyUse 的进度用于**额度耗尽换账号**，`SESSION.md` 用于**上下文中断/换模型**，两边都要写。
 
+#### 10 分钟无活动检查与降级（5 分钟检查点，强制）
+
+`workbuddy.mjs run` 启动后，调度者要盯着模型输出、目标文件变化和子进程活动；**不能只凭“没有 stdout 输出”判断模型中断**：无头 `--output-format text` 可能只在任务结束时一次性输出，正常工作的模型也可能几分钟没有终端输出。判定标准是**连续 10 分钟没有任何活动**，即同时满足：
+- stdout / stderr 没有新增输出（或改用 `--output-format stream-json --include-partial-messages` 后仍无新事件）；
+- `games/<id>/` 没有文件改动（`git status` 或文件 mtime 无变化）；
+- 子进程没有 CPU / 网络活动或工具执行迹象。
+
+**5 分钟只是检查点**：到 5 分钟先看一次输出、文件变化和进程状态；只要有一项仍在活动就继续等待，并在 `SESSION.md` 记录检查结果。连续 10 分钟仍无任何活动，才判定模型中断/卡死，按下面流程处理：
+
+1. **立即终止本次调用**（停掉后台 task 及残留 `codebuddy` 进程），不要把同一个卡死会话继续挂着等。
+2. **检查当前账号是否还能正常使用模型**：
+   - 跑 `node tools/scripts/workbuddy.mjs check`，确认切换器在线、当前账号免费额度未用尽、`modelGuard` 正常、登录态文件存在。
+   - 再发一次最小健康探测（限时 90–150 秒）：
+     ```bash
+     node tools/scripts/workbuddy.mjs run --key <id> -- --no-session-persistence -p "只回复 OK" --tools ""
+     ```
+   - 探测返回 `OK`：账号可用，改用 `--no-session-persistence`、把任务拆小后重试一次（避免会话损坏/提示词过长）；同一账号最多重试一次。
+   - 探测超时、TLS 502/网络报错、非 `OK` 或非零退出：判定**当前账号不能正常使用模型工作**，进第 3 步。
+3. **自动切换到其他可用账号**：
+   - 先 `POST /api/quotas/refresh` 刷新额度；令牌从 `D:\Projects\WorkbuddyUse\data\api-token.txt` 读取，**不要打印、复制或提交令牌**。
+   - 用 `GET /api/quota` 找下一个「免费额度未用尽且未到重置时间」的账号 uid，调 `POST /api/accounts/<uid>/switch` 切换（或重新 `workbuddy.mjs run` 让 `/api/auto/ensure` 自动切）。不得改付费变体或其他模型。
+   - 切完先重新 `check` + 最小探测确认新账号正常，再登记进度、重试原任务；新账号仍连续 10 分钟无活动（5 分钟检查点）/探测失败就继续换下一个。
+4. **所有账号都不能正常工作**（所有可用账号探测均失败，或切换器返回 409 / 全部额度用尽且未到重置时间）：**调度者不再调度 WorkbuddyUse，由 ZCode 直接完成剩余全部任务**（分析、改代码/样式/文案、调试、文档、验收、发布都自己做；仍禁止付费模型）。把判定依据、尝试过的账号与时间、降级时间点写进 `SESSION.md` 进度日志和 WorkbuddyUse 任务进度（`progress --status blocked` 或摘要写明），并在最终汇报中说明「WorkBuddy 全部账号不可用，已由调度者直接完成」。
+5. 每次卡死、终止、切换、重试、降级都要在 `SESSION.md` 记一笔（时间、账号、探测结果、后续动作）；不要无限重试同一会话。
+
 #### 返回值与异常处理
 
 - 正常：打印 `WorkBuddy 账号可用：...（quota_ok）`，模型输出直接流到终端。
 - 自动切换：打印 `已自动切换 WorkBuddy 账号：旧账号 → 新账号`，脚本会等登录态文件同步到新账号后再读取 token；把输出里的交接摘要/下一步与 `SESSION.md` 对齐后继续。
-- **所有账号免费额度用尽且未到重置时间**：脚本打印 `ALL_ACCOUNTS_EXHAUSTED`、最早重置时间和各账号状态，**退出码 3**，不会调用模型。此时停止任务，把重置时间和阻塞写进 `SESSION.md` 与未决问题，并告知用户「请登录/提供一个新的可用账号」或等到重置时间；不要改用付费模型。
+- **所有账号免费额度用尽且未到重置时间**：脚本打印 `ALL_ACCOUNTS_EXHAUSTED`、最早重置时间和各账号状态，**退出码 3**，不会调用模型。此时先按上面「10 分钟无活动检查与降级」第 2–3 步确认是否还有可正常工作的账号（最小健康探测 + `/api/quotas/refresh`）；若所有账号都不能正常工作，调度者直接接手完成全部任务，不再调度 WorkbuddyUse，把重置时间、判定依据和降级决定写进 `SESSION.md` 与未决问题，并在汇报中告知用户；不要改用付费模型。
 - 其他非零退出码：先跑 `node tools/scripts/workbuddy.mjs check` 看切换器、账号、模型守卫和 CLI；不要把错误重试成付费模型。
 - 如果脚本提示找不到切换器，按前置检查启动 `node server.mjs`；WorkbuddyUse 不在默认位置时用 `WORKBUDDY_USE_DIR` 指定，切换器用非默认端口时用 `WORKBUDDY_SWITCHER_URL` 指定。
 
