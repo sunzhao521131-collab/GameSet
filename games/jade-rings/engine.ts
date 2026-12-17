@@ -38,6 +38,25 @@ export interface LevelRing {
   gap: number;
   pin: number;
   color: number;
+  /** 玉簪 / 杆件造型：缺省沿用旧关卡的短簪 / L 形簪 */
+  pinStyle?: string;
+  /** 玉簪 / 杆件配色下标（PIN_COLORS）；缺省按 (环下标 + 方向) % 4 */
+  pinColor?: number;
+}
+
+/** 通道/轴锁型（仅 lockMode = "channelAxis" 的关卡使用） */
+export type ChannelLockKind = 'channelAxis' | 'channelAxisChannel' | 'channel';
+
+export interface LevelLockDef {
+  /** 第一端玉环下标 */
+  a: number;
+  /** 第二端玉环下标；通道单锁省略 / -1 */
+  b?: number;
+  kind: ChannelLockKind;
+  /** kind = channelAxis 时，哪一端是通道：0 = a，1 = b；缺省 0 = a */
+  channel?: 0 | 1;
+  /** kind = channel 时，通道单锁从 a 环指向的方向（0 北 1 东 2 南 3 西） */
+  dir?: number;
 }
 
 export interface LevelDef {
@@ -49,6 +68,10 @@ export interface LevelDef {
   tipKey: string;
   rings: LevelRing[];
   edges: number[][];
+  /** 缺省 legacy（最后一处锁扣才转得开）；"channelAxis" 使用通道/轴锁语义 */
+  lockMode?: string;
+  /** lockMode = "channelAxis" 时使用的锁扣表 */
+  locks?: LevelLockDef[];
 }
 
 export interface ChapterDef {
@@ -72,11 +95,20 @@ export interface PreparedRing {
   gap: number;
   pin: number;
   color: number;
+  pinStyle?: string;
+  pinColor?: number;
 }
 
+export type LockMode = 'legacy' | 'channelAxis';
+export type AdjLockKind = 'legacy' | ChannelLockKind;
+
 export interface AdjEdge {
+  /** 邻环下标；通道单锁为 -1 */
   j: number;
   dir: number;
+  kind: AdjLockKind;
+  /** 这一端是否是通道（channelAxis 的轴端为 false；旧锁扣与其它锁型恒为 true） */
+  isChannel: boolean;
 }
 
 export interface Prepared {
@@ -86,6 +118,7 @@ export interface Prepared {
   par: number;
   tipKey: string;
   chapter: number;
+  lockMode: LockMode;
   rings: PreparedRing[];
   adj: AdjEdge[][];
   jadeIds: number[];
@@ -110,12 +143,12 @@ export interface Wave {
 
 export type RotateResult =
   | { ok: true; index: number; from: number; to: number; waves: Wave[] }
-  | { ok: false; reason: 'invalid' | 'main' | 'gone' };
+  | { ok: false; reason: 'invalid' | 'main' | 'gone' | 'blocked' };
 
 /** `turn` 一次拖拽可能连续转过多个 90°（正数为顺时针、负数为逆时针） */
 export type TurnResult =
   | { ok: true; index: number; from: number; to: number; steps: number; dir: 1 | -1; waves: Wave[] }
-  | { ok: false; reason: 'invalid' | 'main' | 'gone' };
+  | { ok: false; reason: 'invalid' | 'main' | 'gone' | 'blocked' };
 
 export type HammerResult =
   | { ok: true; index: number; waves: Wave[] }
@@ -193,18 +226,47 @@ export function prepare(level: LevelDef): Prepared {
     gap: typeof ring.gap === 'number' ? ring.gap : 0,
     pin: typeof ring.pin === 'number' ? ring.pin : -1,
     color: typeof ring.color === 'number' ? ring.color : 1,
+    pinStyle: typeof ring.pinStyle === 'string' ? ring.pinStyle : undefined,
+    pinColor: typeof ring.pinColor === 'number' ? ring.pinColor : undefined,
   }));
   const adj: AdjEdge[][] = rings.map(() => []);
-  (level.edges || []).forEach((edge) => {
-    const a = edge[0];
-    const b = edge[1];
-    if (!rings[a] || !rings[b]) return;
-    const ab = dirBetween(rings, a, b);
-    const ba = dirBetween(rings, b, a);
-    if (ab < 0 || ba < 0) return;
-    adj[a].push({ j: b, dir: ab });
-    adj[b].push({ j: a, dir: ba });
-  });
+  const lockMode: LockMode = level.lockMode === 'channelAxis' ? 'channelAxis' : 'legacy';
+  if (lockMode === 'channelAxis' && Array.isArray(level.locks)) {
+    level.locks.forEach((lock) => {
+      const a = lock.a;
+      if (!rings[a]) return;
+      if (lock.kind === 'channel') {
+        const dir = typeof lock.dir === 'number' ? lock.dir : -1;
+        if (dir < 0 || dir > 3) return;
+        adj[a].push({ j: -1, dir, kind: 'channel', isChannel: true });
+        return;
+      }
+      const b = typeof lock.b === 'number' ? lock.b : -1;
+      if (!rings[b] || b === a) return;
+      const ab = dirBetween(rings, a, b);
+      const ba = dirBetween(rings, b, a);
+      if (ab < 0 || ba < 0) return;
+      if (lock.kind === 'channelAxisChannel') {
+        adj[a].push({ j: b, dir: ab, kind: 'channelAxisChannel', isChannel: true });
+        adj[b].push({ j: a, dir: ba, kind: 'channelAxisChannel', isChannel: true });
+      } else {
+        const channelA = lock.channel !== 1;
+        adj[a].push({ j: b, dir: ab, kind: 'channelAxis', isChannel: channelA });
+        adj[b].push({ j: a, dir: ba, kind: 'channelAxis', isChannel: !channelA });
+      }
+    });
+  } else {
+    (level.edges || []).forEach((edge) => {
+      const a = edge[0];
+      const b = edge[1];
+      if (!rings[a] || !rings[b]) return;
+      const ab = dirBetween(rings, a, b);
+      const ba = dirBetween(rings, b, a);
+      if (ab < 0 || ba < 0) return;
+      adj[a].push({ j: b, dir: ab, kind: 'legacy', isChannel: true });
+      adj[b].push({ j: a, dir: ba, kind: 'legacy', isChannel: true });
+    });
+  }
   return {
     id: level.id,
     rows: level.rows,
@@ -212,6 +274,7 @@ export function prepare(level: LevelDef): Prepared {
     par: level.par,
     tipKey: level.tipKey || 'buckle',
     chapter: level.chapter || 0,
+    lockMode,
     rings,
     adj,
     jadeIds: rings.map((ring, i) => (ring.type === RING_JADE ? i : -1)).filter((i) => i >= 0),
@@ -261,6 +324,20 @@ function backIndex(prepared: Prepared, j: number, i: number): number {
   return -1;
 }
 
+/** 通道/轴模式下：第 i 枚玉环是否被某处仍生效的锁扣固定在轴侧（不能拖动旋转） */
+export function isRingBlocked(prepared: Prepared, state: GameState, i: number): boolean {
+  if (prepared.lockMode !== 'channelAxis') return false;
+  const ring = prepared.rings[i];
+  if (!ring || !state.alive[i]) return false;
+  if (ring.type === RING_MAIN) return true;
+  const list = prepared.adj[i];
+  for (let k = 0; k < list.length; k += 1) {
+    const edge = list[k];
+    if (edge.kind === 'channelAxis' && !edge.isChannel && !state.released[i][k]) return true;
+  }
+  return false;
+}
+
 /**
  * 第 i 枚玉环身上还有几处未松开的锁扣
  */
@@ -282,6 +359,24 @@ function unlockAtGap(prepared: Prepared, state: GameState, i: number): void {
   if (ring.type !== RING_JADE || !state.alive[i]) return;
   const gap = state.gaps[i];
   const list = prepared.adj[i];
+  if (prepared.lockMode === 'channelAxis') {
+    // 通道/轴：任何通道端（含双通道与单通道）缺口转到锁扣方向即从这处锁扣脱离；
+    // 通道+轴的通道侧脱离后，轴侧同时解锁（不再夹着轴侧玉环）。
+    for (let k = 0; k < list.length; k += 1) {
+      const edge = list[k];
+      if (!edge.isChannel || state.released[i][k] || edge.dir !== gap) continue;
+      state.released[i][k] = true;
+      if (edge.kind === 'channelAxis' && edge.j >= 0) {
+        const back = backIndex(prepared, edge.j, i);
+        if (back >= 0) {
+          state.released[edge.j][back] = true;
+          if (state.alive[edge.j]) unlockAtGap(prepared, state, edge.j);
+        }
+      }
+    }
+    if (ring.pin >= 0 && ring.pin === gap) state.pinReleased[i] = true;
+    return;
+  }
   let last = -1;
   let unopened = 0;
   for (let k = 0; k < list.length; k += 1) {
@@ -313,6 +408,7 @@ export function endGrips(prepared: Prepared, state: GameState, i: number, k: num
 export function lockGone(prepared: Prepared, state: GameState, i: number, k: number): boolean {
   if (endGrips(prepared, state, i, k)) return false;
   const j = prepared.adj[i][k].j;
+  if (j < 0) return true;
   const back = backIndex(prepared, j, i);
   return back < 0 || !endGrips(prepared, state, j, back);
 }
@@ -327,6 +423,7 @@ function detachRing(prepared: Prepared, state: GameState, i: number): void {
   for (let k = 0; k < list.length; k += 1) {
     state.released[i][k] = true;
     const j = list[k].j;
+    if (j < 0) continue;
     const back = backIndex(prepared, j, i);
     if (back >= 0) state.released[j][back] = true;
     if (state.alive[j]) unlockAtGap(prepared, state, j);
@@ -401,6 +498,7 @@ export function turn(prepared: Prepared, state: GameState, i: number, steps: num
     return { ok: false, reason: ring && ring.type === RING_MAIN ? 'main' : 'invalid' };
   }
   if (!state.alive[i]) return { ok: false, reason: 'gone' };
+  if (isRingBlocked(prepared, state, i)) return { ok: false, reason: 'blocked' };
   const dir: 1 | -1 = steps < 0 ? -1 : 1;
   const count = Math.min(3, Math.abs(Math.trunc(steps)));
   const from = state.gaps[i];
@@ -482,6 +580,132 @@ function minRoute(list: RingRoute[], mask: number): RingRoute | null {
 }
 
 /**
+ * 通道/轴模式的最优方案：
+ * - 轴侧玉环被仍生效的「通道+轴」锁扣固定，不能转，但轴端本身不要求缺口对准；
+ *   通道侧玉环必须把缺口转到该锁扣方向才能脱离，脱离后轴侧同时解锁。
+ * - 「通道」单锁只要求对应玉环把缺口转到通道方向；不影响其它环。
+ * - 「通道+轴+通道」两端都是通道：至少一端把缺口转到锁扣方向即可（该端最终脱落时整条锁扣消失并放开另一端）；
+ *   若一端是闭合环（不能转），则只能由开口环这一端转开。
+ * - 玉簪 / 杆件照旧要求对应玉环把缺口转到簪头方向。
+ * - 每个开口玉环的代价 = 从当前缺口出发覆盖上述必须方向的最少步路线（4 方向 4 位掩码，最多 3 步）；
+ *   对少量双通道锁扣枚举由哪一端转开（2^E），取总步数最小的方案。
+ */
+function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
+  const rings = prepared.rings;
+  const n = rings.length;
+  const taps = new Array<number>(n).fill(0);
+  const targets = new Array<number>(n).fill(-1);
+  const routes: number[][] = rings.map(() => []);
+  const aliveJade = prepared.jadeIds.filter((i) => state.alive[i]);
+  if (!aliveJade.length) return { ok: true, cost: 0, taps, targets, order: [], routes };
+  const fail = (): Plan => ({ ok: false, cost: Infinity, taps, targets, order: [], routes });
+
+  const baseMask = new Array<number>(n).fill(0);
+  const costTables: RingRoute[][] = rings.map(() => []);
+  for (const i of aliveJade) {
+    const ring = rings[i];
+    if (ring.pin >= 0 && !state.pinReleased[i]) baseMask[i] |= 1 << ring.pin;
+    costTables[i] = ringOptions(state.gaps[i]);
+  }
+  for (const i of prepared.mainIds) {
+    if (!state.alive[i]) continue;
+    const ring = rings[i];
+    if (ring.pin >= 0 && !state.pinReleased[i]) return fail();
+    const list = prepared.adj[i];
+    for (let k = 0; k < list.length; k += 1) {
+      if (state.released[i][k]) continue;
+      const edge = list[k];
+      if (edge.kind === 'channelAxis' && edge.isChannel) return fail();
+      if (edge.kind === 'channel') return fail();
+    }
+  }
+  for (const i of aliveJade) {
+    const list = prepared.adj[i];
+    for (let k = 0; k < list.length; k += 1) {
+      if (state.released[i][k]) continue;
+      const edge = list[k];
+      if (edge.kind === 'channelAxis' && edge.isChannel) baseMask[i] |= 1 << edge.dir;
+      else if (edge.kind === 'channel') baseMask[i] |= 1 << edge.dir;
+    }
+  }
+
+  const optional: Array<{ a: number; b: number; dirA: number; dirB: number }> = [];
+  for (let i = 0; i < n; i += 1) {
+    const list = prepared.adj[i];
+    for (let k = 0; k < list.length; k += 1) {
+      const edge = list[k];
+      if (edge.kind !== 'channelAxisChannel') continue;
+      const j = edge.j;
+      if (j < 0 || j <= i) continue;
+      const back = backIndex(prepared, j, i);
+      if (back < 0) continue;
+      const relA = !state.alive[i] || state.released[i][k];
+      const relB = !state.alive[j] || state.released[j][back];
+      if (relA || relB) continue;
+      const aOpen = rings[i].type === RING_JADE;
+      const bOpen = rings[j].type === RING_JADE;
+      if (aOpen && bOpen) {
+        optional.push({ a: i, b: j, dirA: edge.dir, dirB: prepared.adj[j][back].dir });
+      } else if (aOpen && !bOpen) {
+        baseMask[i] |= 1 << edge.dir;
+      } else if (!aOpen && bOpen) {
+        baseMask[j] |= 1 << prepared.adj[j][back].dir;
+      } else {
+        return fail();
+      }
+    }
+  }
+  if (optional.length > 20) return fail();
+
+  const masks = new Array<number>(n).fill(0);
+  let bestCost = Infinity;
+  let bestRoutes: Array<RingRoute | null> | null = null;
+  const totalAssignments = 1 << optional.length;
+  for (let assign = 0; assign < totalAssignments; assign += 1) {
+    for (const i of aliveJade) masks[i] = baseMask[i];
+    for (let e = 0; e < optional.length; e += 1) {
+      const opt = optional[e];
+      if (assign & (1 << e)) masks[opt.b] |= 1 << opt.dirB;
+      else masks[opt.a] |= 1 << opt.dirA;
+    }
+    let total = 0;
+    let ok = true;
+    const chosen: Array<RingRoute | null> = new Array<RingRoute | null>(n).fill(null);
+    for (const i of aliveJade) {
+      const route = minRoute(costTables[i], masks[i]);
+      if (!route) {
+        ok = false;
+        break;
+      }
+      total += route.cost;
+      if (total >= bestCost) {
+        ok = false;
+        break;
+      }
+      chosen[i] = route;
+    }
+    if (!ok) continue;
+    bestCost = total;
+    bestRoutes = chosen;
+  }
+  if (!bestRoutes) return fail();
+
+  for (const i of aliveJade) {
+    const route = bestRoutes[i] as RingRoute;
+    taps[i] = route.cost;
+    if (route.cost > 0) {
+      targets[i] = route.endGap;
+      routes[i] = route.moves.slice();
+    } else {
+      targets[i] = state.gaps[i];
+      routes[i] = [];
+    }
+  }
+  const order = aliveJade.filter((i) => taps[i] > 0).sort((a, b) => taps[a] - taps[b] || a - b);
+  return { ok: true, cost: bestCost, taps, targets, order, routes };
+}
+
+/**
  * 当前局面的最优方案：
  * - 一枚玉环只能自己转开它身上“最后一处”锁扣（被两处以上锁扣夹住时怎么转都松不开），
  *   所以每处仍然两端都活着的锁扣，必须由其中一端玉环自己转开；每枚玉环至多自转一处；
@@ -492,6 +716,7 @@ function minRoute(list: RingRoute[], mask: number): RingRoute | null {
  * - 关卡连线图是森林，用树形 DP 为每条边选自转的一端（两端都行时取总代价小者），精确求最少总步数。
  */
 function computePlan(prepared: Prepared, state: GameState): Plan {
+  if (prepared.lockMode === 'channelAxis') return computeChannelPlan(prepared, state);
   const rings = prepared.rings;
   const n = rings.length;
   const taps = new Array<number>(n).fill(0);

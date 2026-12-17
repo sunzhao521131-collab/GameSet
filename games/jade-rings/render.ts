@@ -23,6 +23,9 @@ export const JADE: JadePalette[] = [
   { main: '#f26ba9', light: '#ffd5e9', dark: '#c03373', glow: '#ffa3cb', particle: '#ff8fbf' }, // 粉玉 4
   { main: '#48b9ef', light: '#d0f1ff', dark: '#1c7bb8', glow: '#8bd8f8', particle: '#7fd3f7' }, // 蓝玉 5
   { main: '#f26166', light: '#ffd3cf', dark: '#b32d3e', glow: '#ff9d96', particle: '#ff8b84' }, // 主环 6
+  { main: '#f2cb45', light: '#fff4c4', dark: '#b58a1c', glow: '#ffe27a', particle: '#ffdf6e' }, // 明黄 7
+  { main: '#f2973d', light: '#ffe0bd', dark: '#b35c16', glow: '#ffc27a', particle: '#ffb765' }, // 橙玉 8
+  { main: '#3f6fdc', light: '#d3e0ff', dark: '#23429a', glow: '#8aa8ff', particle: '#8fa9ff' }, // 靛蓝 9
 ];
 
 export const PIN_COLORS: ReadonlyArray<{ main: string; light: string; dark: string }> = [
@@ -30,6 +33,9 @@ export const PIN_COLORS: ReadonlyArray<{ main: string; light: string; dark: stri
   { main: '#3fb77a', light: '#bdf2d3', dark: '#1f7c54' },
   { main: '#eab24b', light: '#ffedbd', dark: '#a56f1e' },
   { main: '#ef73a8', light: '#ffd3e4', dark: '#b13e75' },
+  { main: '#e8535a', light: '#ffd0d0', dark: '#a32c36' }, // 红杆 / 红 T 钉
+  { main: '#4c9fe8', light: '#cfe8ff', dark: '#2266a8' }, // 蓝杆
+  { main: '#f08a3c', light: '#ffe0c2', dark: '#ad5519' }, // 橙杆
 ];
 
 const DIR_VEC = [
@@ -554,7 +560,7 @@ export class BoardRenderer {
     this.H = height;
     this.prepared = prepared;
     this.adjRev = prepared.adj.map((list, i) =>
-      list.map((edge) => prepared.adj[edge.j].findIndex((back) => back.j === i)),
+      list.map((edge) => (edge.j < 0 ? -1 : prepared.adj[edge.j].findIndex((back) => back.j === i))),
     );
     this.layout = this.computeLayout();
   }
@@ -1004,7 +1010,13 @@ export class BoardRenderer {
     if (ring.pin < 0) return;
     const dir = ring.pin;
     const isLong = this.layout.pinsLong[ringIndex];
-    const pc = PIN_COLORS[(ringIndex + dir) % PIN_COLORS.length];
+    const colorIdx =
+      typeof ring.pinColor === 'number'
+        ? ((ring.pinColor % PIN_COLORS.length) + PIN_COLORS.length) % PIN_COLORS.length
+        : (ringIndex + dir) % PIN_COLORS.length;
+    const pc = PIN_COLORS[colorIdx] || PIN_COLORS[0];
+    const style = ring.pinStyle || (isLong ? 'l' : 'short');
+    const bent = style === 'l';
     const s = this.layout.scale;
     const ang = -Math.PI / 2 + (dir * Math.PI) / 2; // 0 -> 北, 1 -> 东...
     ctx.save();
@@ -1014,8 +1026,11 @@ export class BoardRenderer {
 
     const thick = Math.max(5.4, R * 0.26);
     const x0 = R * 0.72;
-    const bend = isLong ? Math.max(18, R * 0.72) : 0;
-    const len = isLong ? Math.max(R + 16, R * 1.48) : R + 9 * s;
+    const bend = bent ? Math.max(18, R * 0.72) : 0;
+    let len = R + 9 * s;
+    if (bent) len = Math.max(R + 16, R * 1.48);
+    else if (style === 'rod' || style === 'redRod') len = isLong ? Math.max(R + 16, R * 1.72) : Math.max(R + 12, R * 1.52);
+    else if (style === 't' || style === 'redT') len = Math.max(R + 10, R * 1.38);
 
     const drawRod = (width: number, color: string | CanvasGradient): void => {
       ctx.strokeStyle = color;
@@ -1025,7 +1040,7 @@ export class BoardRenderer {
       ctx.beginPath();
       ctx.moveTo(x0, 0);
       ctx.lineTo(len, 0);
-      if (isLong) {
+      if (bent) {
         ctx.lineTo(len, bend);
       }
       ctx.stroke();
@@ -1048,8 +1063,39 @@ export class BoardRenderer {
     ctx.beginPath();
     ctx.moveTo(x0 + 2, -thick * 0.22);
     ctx.lineTo(len - 2, -thick * 0.22);
-    if (isLong) ctx.lineTo(len - 2, bend - 3);
+    if (bent) ctx.lineTo(len - 2, bend - 3);
     ctx.stroke();
+
+    // T 形头（绿色 T 杆 / 红色 T 钉）
+    if (style === 't' || style === 'redT') {
+      const head = Math.max(R * 0.42, 8 * s);
+      const drawHead = (width: number, color: string | CanvasGradient): void => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(len, -head);
+        ctx.lineTo(len, head);
+        ctx.stroke();
+      };
+      ctx.save();
+      ctx.shadowColor = 'rgba(22, 58, 54, 0.3)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 1.5;
+      drawHead(thick, pc.dark);
+      ctx.restore();
+      const headGrad = ctx.createLinearGradient(len - thick, -head, len + thick, head);
+      headGrad.addColorStop(0, pc.light);
+      headGrad.addColorStop(0.45, pc.main);
+      headGrad.addColorStop(1, pc.dark);
+      drawHead(thick - 1, headGrad);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+      ctx.lineWidth = Math.max(1, thick * 0.2);
+      ctx.beginPath();
+      ctx.moveTo(len - thick * 0.2, -head + 2);
+      ctx.lineTo(len - thick * 0.2, head - 2);
+      ctx.stroke();
+    }
 
     // 银箍
     const fw = 6.6 * s + 1.8;
@@ -1074,8 +1120,8 @@ export class BoardRenderer {
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.fillRect(fx - fw / 2 + 1.2, -fh / 2 + 1.4, fw * 0.25, fh - 2.8);
 
-    // 短簪：末端小玉珠
-    if (!isLong) {
+    // 短簪：末端小玉珠（旧关卡默认短簪造型）
+    if (!ring.pinStyle && !isLong) {
       ctx.fillStyle = pc.main;
       ctx.strokeStyle = 'rgba(255,255,255,0.55)';
       ctx.lineWidth = 1;
@@ -1124,6 +1170,262 @@ export class BoardRenderer {
     ctx.restore();
   }
 
+  /** 通道单锁：银箍 + 短直杆，套在玉环环身上，不固定玉环 */
+  private drawSingleChannel(cx: number, cy: number, dir: number, alpha: number, aim: boolean): void {
+    const { ctx } = this;
+    const R = this.layout.R;
+    const ang = -Math.PI / 2 + (dir * Math.PI) / 2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    ctx.globalAlpha *= alpha;
+    const thick = Math.max(4.8, R * 0.22);
+    const x0 = R * 0.52;
+    const x1 = R * 1.9;
+    ctx.save();
+    ctx.shadowColor = 'rgba(22, 58, 54, 0.3)';
+    ctx.shadowBlur = 4.5;
+    ctx.shadowOffsetY = 1.8;
+    ctx.strokeStyle = '#a86a22';
+    ctx.lineWidth = thick;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, 0);
+    ctx.lineTo(x1, 0);
+    ctx.stroke();
+    ctx.restore();
+    const rodGrad = ctx.createLinearGradient(x0, -thick, x1, thick);
+    rodGrad.addColorStop(0, '#ffe2b0');
+    rodGrad.addColorStop(0.45, '#e3a24c');
+    rodGrad.addColorStop(1, '#b97428');
+    ctx.strokeStyle = rodGrad;
+    ctx.lineWidth = thick - 1;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, 0);
+    ctx.lineTo(x1, 0);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+    ctx.lineWidth = Math.max(1, thick * 0.2);
+    ctx.beginPath();
+    ctx.moveTo(x0 + 2, -thick * 0.2);
+    ctx.lineTo(x1 - 2, -thick * 0.2);
+    ctx.stroke();
+    if (aim) this.drawAimGlow(R * 1.02, 0, R * 0.95);
+    this.drawCollar(R * 1.02, 0, R * 0.2, R * 0.34, 1);
+    if (aim) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 196, 92, 0.9)';
+      ctx.shadowBlur = R * 0.3;
+      ctx.strokeStyle = '#ffd27a';
+      ctx.lineWidth = Math.max(1.6, R * 0.07);
+      rr(ctx, R * 1.02 - R * 0.2 - R * 0.07, -R * 0.34 - R * 0.07, R * 0.4 + R * 0.14, R * 0.68 + R * 0.14, R * 0.14);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  /** 通道+轴：一端银箍（通道）套在通道侧环身，另一端花形轴固定在轴侧环身，中间银条相连 */
+  private drawChannelAxisLock(
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+    channelIsA: boolean,
+    showChannel: boolean,
+    showAxis: boolean,
+    alphaChannel: number,
+    alphaAxis: number,
+    aimChannel: boolean,
+  ): void {
+    const { ctx } = this;
+    const R = this.layout.R;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1) return;
+    const angle = Math.atan2(dy, dx);
+    const rim = this.buckleRim(dist);
+    const cw = 0.33 * R;
+    const chh = 0.37 * R;
+    ctx.save();
+    ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
+    ctx.rotate(angle);
+    const cx = channelIsA ? -rim : rim;
+    const ax = channelIsA ? rim : -rim;
+    // 连接银条
+    ctx.save();
+    ctx.globalAlpha *= Math.min(alphaChannel || 0, alphaAxis || 0, 1) || 0;
+    ctx.strokeStyle = '#9aa6b6';
+    ctx.lineWidth = Math.max(2.4, R * 0.13);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, 0);
+    ctx.lineTo(ax, 0);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = Math.max(1, R * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(cx, -R * 0.04);
+    ctx.lineTo(ax, -R * 0.04);
+    ctx.stroke();
+    ctx.restore();
+    if (showChannel && alphaChannel > 0) this.drawCollar(cx, 0, cw, chh, alphaChannel);
+    if (showAxis && alphaAxis > 0) this.drawRosette(ax, 0, 0.28 * R, alphaAxis);
+    if (aimChannel) {
+      ctx.save();
+      ctx.globalAlpha *= alphaChannel || 1;
+      ctx.shadowColor = 'rgba(255, 196, 92, 0.9)';
+      ctx.shadowBlur = R * 0.3;
+      ctx.strokeStyle = '#ffd27a';
+      ctx.lineWidth = Math.max(1.6, R * 0.07);
+      rr(ctx, cx - cw - R * 0.07, -chh - R * 0.07, cw * 2 + R * 0.14, chh * 2 + R * 0.14, chh * 0.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  /** 通道/轴关卡：三种锁型（通道+轴 / 通道+轴+通道 / 通道）分别绘制 */
+  private drawChannelLocks(
+    frame: DrawFrame,
+    centers: Array<{ x: number; y: number }>,
+    R: number,
+    dying: Record<number, DeathView>,
+    isVis: (i: number) => boolean,
+    fadeOf: (r: number) => number,
+    now: number,
+  ): void {
+    const { prepared } = this;
+    const released = frame.released || [];
+    const preview = frame.preview || null;
+    const openFade = (key: string, visA: boolean, visB: boolean, dyingA: DeathView | undefined, dyingB: DeathView | undefined): number => {
+      const since = this.lockOpenAt.get(key);
+      if (since === undefined) this.lockOpenAt.set(key, now);
+      const fadeMs = since === undefined ? 1 : clamp(1 - (now - since) / LOCK_OPEN_MS, 0, 1);
+      let dyingFade = 1;
+      if (dyingA) dyingFade = Math.min(dyingFade, fadeOf(dyingA.i));
+      if (dyingB) dyingFade = Math.min(dyingFade, fadeOf(dyingB.i));
+      if (!visA && !visB) dyingFade = 0;
+      return Math.min(fadeMs, dyingFade);
+    };
+
+    prepared.adj.forEach((list, i) => {
+      list.forEach((edge, k) => {
+        const j = edge.j;
+        // 通道单锁：只有一只银箍套在环身 / 杆身上
+        if (j < 0) {
+          if (!isVis(i)) return;
+          const key = `${i}:${k}`;
+          const active = !!frame.alive[i] && !(released[i] && released[i][k]);
+          let open = 1;
+          if (!active) {
+            open = openFade(key, true, false, dying[i], undefined);
+            if (open <= 0) return;
+          } else {
+            this.lockOpenAt.delete(key);
+          }
+          const alpha = fadeOf(i) * open;
+          const aim = !!preview && preview.i === i && preview.k === k && active;
+          if (aim) {
+            const c = centers[i];
+            const ang = -Math.PI / 2 + (edge.dir * Math.PI) / 2;
+            this.drawAimGlow(c.x + Math.cos(ang) * R * 1.02, c.y + Math.sin(ang) * R * 1.02, R * 0.95);
+          }
+          this.drawSingleChannel(centers[i].x, centers[i].y, edge.dir, alpha, aim);
+          return;
+        }
+        if (j <= i) return;
+        const kj = this.adjRev[i][k];
+        if (kj < 0) return;
+        const visI = isVis(i);
+        const visJ = isVis(j);
+        if (!visI && !visJ) return;
+        const key = `${i}:${k}`;
+        const a = centers[i];
+        const b = centers[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx);
+        const rim = this.buckleRim(dist);
+
+        if (edge.kind === 'channelAxis') {
+          const channelIsI = edge.isChannel;
+          const cIdx = channelIsI ? i : j;
+          const aIdx = channelIsI ? j : i;
+          const kC = channelIsI ? k : kj;
+          const kA = channelIsI ? kj : k;
+          const active =
+            !!frame.alive[cIdx] &&
+            !!frame.alive[aIdx] &&
+            !(released[cIdx] && released[cIdx][kC]) &&
+            !(released[aIdx] && released[aIdx][kA]);
+          let open = 1;
+          if (!active) {
+            open = openFade(key, visI, visJ, dying[i], dying[j]);
+            if (open <= 0) return;
+          } else {
+            this.lockOpenAt.delete(key);
+          }
+          const showC = isVis(cIdx);
+          const showA = isVis(aIdx);
+          const alphaC = fadeOf(cIdx) * open;
+          const alphaA = fadeOf(aIdx) * open;
+          const aimChannel =
+            !!preview && preview.i === cIdx && preview.k === kC && active && !(released[cIdx] && released[cIdx][kC]);
+          if (aimChannel) {
+            const ch = centers[cIdx];
+            const other = centers[aIdx];
+            const ux = (other.x - ch.x) / dist;
+            const uy = (other.y - ch.y) / dist;
+            this.drawAimGlow(ch.x + ux * R, ch.y + uy * R, R * 1.15);
+          }
+          this.drawChannelAxisLock(a, b, channelIsI, showC, showA, alphaC, alphaA, aimChannel);
+          return;
+        }
+
+        if (edge.kind === 'channelAxisChannel') {
+          const looseI = !(frame.alive[i] && !(released[i] && released[i][k]));
+          const looseJ = !(frame.alive[j] && !(released[j] && released[j][kj]));
+          const gripI = !looseI;
+          const gripJ = !looseJ;
+          let open = 1;
+          if (!gripI && !gripJ) {
+            open = openFade(key, visI, visJ, dying[i], dying[j]);
+            if (open <= 0) return;
+          } else {
+            this.lockOpenAt.delete(key);
+          }
+          const alphaI = fadeOf(i) * (gripI ? 1 : 0.3) * open;
+          const alphaJ = fadeOf(j) * (gripJ ? 1 : 0.3) * open;
+          const coreAlpha =
+            (frame.alive[i] || frame.alive[j] ? 1 : Math.min(visI ? fadeOf(i) : 1, visJ ? fadeOf(j) : 1)) * open;
+          const aimI = !!preview && preview.i === i && preview.k === k && !looseI;
+          const aimJ = !!preview && preview.i === j && preview.k === kj && !looseJ;
+          if (aimI || aimJ) {
+            const mx = (a.x + b.x) / 2;
+            const my = (a.y + b.y) / 2;
+            if (aimI) this.drawAimGlow(mx + (dx / dist) * -rim, my + (dy / dist) * -rim, R * 1.2);
+            if (aimJ) this.drawAimGlow(mx + (dx / dist) * rim, my + (dy / dist) * rim, R * 1.2);
+          }
+          this.drawBuckle(
+            (a.x + b.x) / 2,
+            (a.y + b.y) / 2,
+            angle,
+            dist,
+            visI,
+            visJ,
+            alphaI,
+            alphaJ,
+            coreAlpha,
+            aimI,
+            aimJ,
+          );
+        }
+      });
+    });
+  }
+
   draw(frame: DrawFrame): void {
     const { ctx, prepared, W, H } = this;
     const { centers, R } = this.layout;
@@ -1160,11 +1462,13 @@ export class BoardRenderer {
       const c = centers[frame.hint.i];
       this.drawHalo(c.x, c.y, R, frame.hint.progress, '#f0ae3c', true, frame.hint.dir);
     }
-    // 主环柔光
+    // 主环柔光（旧关主环为朱红柔光；通道/轴关卡的闭合环按自身玉色发光）
     prepared.mainIds.forEach((i) => {
       if (!frame.alive[i]) return;
       const c = centers[i];
-      this.drawUnglazedGlow(c.x, c.y, R * 0.95, '#ffb08a', 0.75);
+      const ringColor = prepared.rings[i].color;
+      const mainPal = JADE[ringColor] || JADE[6];
+      this.drawUnglazedGlow(c.x, c.y, R * 0.95, ringColor === 6 ? '#ffb08a' : mainPal.glow, 0.75);
     });
     // 脱落光环
     (frame.deaths || []).forEach((d) => {
@@ -1221,7 +1525,10 @@ export class BoardRenderer {
     };
     const onBoard = (r: number): boolean => isVis(r);
     const preview = frame.preview || null;
-    prepared.adj.forEach((list, i) => {
+    if (prepared.lockMode === 'channelAxis') {
+      this.drawChannelLocks(frame, centers, R, dying, isVis, fadeOf, now);
+    } else {
+      prepared.adj.forEach((list, i) => {
       list.forEach((edge, k) => {
         const j = edge.j;
         if (j <= i) return;
@@ -1280,6 +1587,7 @@ export class BoardRenderer {
         this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, angle, dist, visI, visJ, alphaI, alphaJ, coreAlpha, aimI, aimJ);
       });
     });
+    }
 
     // 5. 玉簪：缺口转到簪头方向后才松开、消失
     prepared.rings.forEach((ring, i) => {

@@ -9,6 +9,7 @@ import {
   createState,
   getHint,
   hammer,
+  isRingBlocked,
   isRingClear,
   isSolved,
   openClipCount,
@@ -70,6 +71,13 @@ const TIPS: Record<string, TipSeg[]> = {
   main: [{ text: '红色' }, { text: '主环', accent: true }, { text: '无法转动，清空其余玉环即可自动解开！' }],
   focus: [{ text: '先解开' }, { text: '只连着一处锁扣', accent: true }, { text: '的玉环，它一脱落，旁边的锁扣就少一处！' }],
   pin: [{ text: '玉簪', accent: true }, { text: '夹住玉环，把缺口转到簪头方向，它才会松开！' }],
+  channel: [
+    { text: '银箍是' },
+    { text: '通道', accent: true },
+    { text: '、花形是' },
+    { text: '轴', accent: true },
+    { text: '：轴侧玉环不能转，先转通道侧玉环把缺口对到通道；两端都是通道就两边都能转！' },
+  ],
   combo: [{ text: '玉环一脱落，与它相连的' }, { text: '锁扣跟着消失', accent: true }, { text: '，并顺势松开邻环那一端；邻环只剩一处锁扣且缺口正对着，就会连锁脱落！' }],
 };
 
@@ -815,12 +823,22 @@ export class JadeRings implements GameModule {
     if (!this.prepared || !this.state || !this.level) return null;
     const i = d.index;
     const ring = this.prepared.rings[i];
+    if (isRingBlocked(this.prepared, this.state, i)) return null;
     const quarter = Math.PI / 2;
     const unwrapped = this.state.gaps[i] + d.accum / quarter;
     const nearest = Math.round(unwrapped);
     if (Math.abs(unwrapped - nearest) * 90 > PREVIEW_DEG) return null;
     const dir = ((nearest % 4) + 4) % 4;
     if (ring.pin >= 0 && !this.state.pinReleased[i] && ring.pin === dir) return { i, k: -1 };
+    if (this.prepared.lockMode === 'channelAxis') {
+      const list = this.prepared.adj[i];
+      for (let k = 0; k < list.length; k += 1) {
+        const edge = list[k];
+        if (!edge.isChannel || edge.dir !== dir || this.state.released[i][k]) continue;
+        return { i, k };
+      }
+      return null;
+    }
     if (openClipCount(this.prepared, this.state, i) !== 1) return null;
     const k = this.state.released[i].findIndex((open) => !open);
     if (k < 0 || this.prepared.adj[i][k].dir !== dir) return null;
@@ -1111,6 +1129,12 @@ export class JadeRings implements GameModule {
       this.playSound('error');
       return;
     }
+    if (isRingBlocked(this.prepared, this.state, idx)) {
+      event.preventDefault();
+      this.toast('这枚玉环被轴固定住了——先把通道侧玉环的缺口转到锁扣');
+      this.playSound('error');
+      return;
+    }
     event.preventDefault();
     if (this.rotateAnim && this.rotateAnim.snapBack) this.rotateAnim = null;
 
@@ -1172,7 +1196,10 @@ export class JadeRings implements GameModule {
       const { x, y } = this.canvasPoint(event);
       const idx = this.renderer.hitTest(x, y);
       const canDrag =
-        idx >= 0 && this.state.alive[idx] && this.prepared.rings[idx].type !== RING_MAIN;
+        idx >= 0 &&
+        this.state.alive[idx] &&
+        this.prepared.rings[idx].type !== RING_MAIN &&
+        !isRingBlocked(this.prepared, this.state, idx);
       this.ctx.canvas.style.cursor = canDrag ? 'grab' : '';
     }
   };
@@ -1236,6 +1263,10 @@ export class JadeRings implements GameModule {
     const before = cloneState(this.state);
     const res = turn(this.prepared, this.state, index, steps);
     if (!res.ok || res.steps === 0) {
+      if (!res.ok && res.reason === 'blocked') {
+        this.toast('这枚玉环被轴固定住了——先把通道侧玉环的缺口转到锁扣');
+        this.playSound('error');
+      }
       this.rotateAnim = {
         i: index,
         from: fromUnwrapped,
@@ -1247,9 +1278,12 @@ export class JadeRings implements GameModule {
       this.dirty = true;
       return;
     }
-    // 被两处以上锁扣夹住的玉环怎么转都松不开：转完没有任何脱落时提示玩家先解开旁边的玉环
+    // 旧关卡：被两处以上锁扣夹住的玉环怎么转都松不开：转完没有任何脱落时提示玩家先解开旁边的玉环
     this.blockedTipPending =
-      this.state.alive[index] && res.waves.length === 0 && openClipCount(this.prepared, this.state, index) >= 2;
+      this.prepared.lockMode !== 'channelAxis' &&
+      this.state.alive[index] &&
+      res.waves.length === 0 &&
+      openClipCount(this.prepared, this.state, index) >= 2;
     this.history.push({ state: before, cost: 0 });
     if (this.history.length > 80) this.history.shift();
     this.saveSession();
@@ -1694,10 +1728,10 @@ export class JadeRings implements GameModule {
 
   private helpPanelHtml(): string {
     const rules: Array<[string, string, string]> = [
-      ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。拖动时被按住的玉环会描边高亮；缺口快要转到“松手就能转开的锁扣”或簪头上时，锁扣 / 玉簪会先亮起来，松手才真正松开（玉簪在缺口转到簪头方向时松开）。银色双锁扣夹在相邻两环之间；开局缺口已经朝向“最后一处锁扣”或簪头的，一开始就算松开。'],
-      ['贰', '锁扣少到一处才转得开', '一枚玉环只有在自己身上只剩最后一处未松开的锁扣时，才能把缺口转过去松开它；被两处以上锁扣同时夹住的玉环无论怎么转都松不开，要先解开旁边的玉环，让它身上的锁扣少到一处。玉环身上的锁扣全部松开、玉簪也松开，才会自己脱落。'],
-      ['叁', '锁扣消失与连锁脱落', '只转开缺口但没有玉环脱落时，锁扣不会消失（松开的一端银箍变淡），只要还夹着一端玉环它就留在盘上。玉环一脱落，夹在邻环身上的那一端顺势松开、不再束缚邻环，这处锁扣两端都不再夹着玉环，随即消失（连主环的锁扣始终夹着主环，等主环结算时才消失）。邻环若因此只剩最后一处锁扣、而缺口正好对着它，会立刻连锁脱落。连向红色主环的锁扣只能由玉环这一端松开；清空其余玉环后主环自动解开。'],
-      ['肆', '提示与消除', '提示花费 15 灵石，用金色光圈标出现在就能转开、照做走在最优步数上的玉环，并写明该顺时针还是逆时针转几下（光圈上的光点也顺着这个方向绕行）。消除花费 50 灵石，轻点直接拿走一枚普通玉环，与它相连的锁扣一并消失并顺势松开邻环那一端（邻环可能因此连锁脱落；夹在主环上的锁扣等主环结算时才消失），不计步数，但本关最高只能得二星。'],
+      ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。拖动时被按住的玉环会描边高亮；缺口快要转到“松手就能转开的锁扣”或簪头上时，锁扣 / 玉簪会先亮起来，松手才真正松开（玉簪在缺口转到簪头方向时松开）。'],
+      ['贰', '普通锁扣（第 3 关以外）', '一枚玉环只有在自己身上只剩最后一处未松开的锁扣时，才能把缺口转过去松开它；被两处以上锁扣同时夹住的玉环无论怎么转都松不开，要先解开旁边的玉环，让它身上的锁扣少到一处。玉环身上的锁扣全部松开、玉簪也松开，才会自己脱落。只转开缺口但没有玉环脱落时，锁扣不会消失（松开的一端银箍变淡）；玉环一脱落，夹在邻环身上的那一端顺势松开并随之消失。邻环若因此只剩最后一处锁扣、而缺口正好对着它，会立刻连锁脱落。连向红色主环的锁扣只能由玉环这一端松开；清空其余玉环后主环自动解开。'],
+      ['叁', '通道与轴（第 3 关）', '银箍是「通道」，花形是「轴」。① 通道+轴：通道侧玉环可以转，轴侧玉环被固定住不能拖；通道侧环把缺口转到通道方向就从这处锁脱离，轴侧环同时解锁可以转。② 通道+轴+通道：两端都是通道，两枚环都能转，各自把缺口转到锁处就从这处锁脱离；自己身上所有锁 / 玉簪都脱离后脱落。③ 通道（只有银箍、套在杆件或环身上）：不固定玉环，对应玉环可以直接转，缺口转到通道方向即脱离。闭合圆环没有缺口、不能转，清空其余开口玉环后自动解开。'],
+      ['肆', '锁扣消失与提示', '通道+轴的通道侧脱离后，锁扣对轴侧失效（淡出）；玉环脱落时与它相连的锁扣一并消失并放开另一端。提示花费 15 灵石，用金色光圈标出现在就能转开、照做走在最优步数上的玉环，并写明该顺时针还是逆时针转几下（光圈上的光点也顺着这个方向绕行）。消除花费 50 灵石，轻点直接拿走一枚普通玉环，与它相连的锁扣一并消失并顺势松开邻环那一端，不计步数，但本关最高只能得二星。'],
       ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
       ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],
     ];
