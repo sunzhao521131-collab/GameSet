@@ -259,6 +259,7 @@
 - 引擎回归（第十四轮）：60 关 `prepare → parMoves` 与 `solve(createState)` 全部一致（`parMoves == levels.json.par == solve.cost`，0 失配）；第 3 关 `parMoves` 54、`solve` ok cost 54、严格按 `getHint` 走 54 步清盘（`alive 0`）；其它 59 关关卡 JSON 与改动前逐字段相同（par 5–35、总和 1707 不变；第 3 关 23 → 54，全 60 关总和 1738）；全部 60 关开局自动脱落 0 波。
 - 无头 Chrome 实玩（第十四轮，本地 `SITE_REPO=GameSet` preview + CDP；桌面 `1280×720`、手机竖屏 `390×844`、手机横屏 `844×390`）：第 3 关渲染 5×8 复刻密盘（38 环、三种锁型、闭合环配色、直杆/L 杆/T 钉）；桌面拖轴侧环 `r1c1` 不转、步数保持 0、toast「这枚玉环被轴固定住了——先把通道侧玉环的缺口转到锁扣」；拖通道侧环 `r0c1` 顺 1 格 → 「步数 1 · 最优 54」、撤回变为可用；竖屏 `scrollWidth === innerWidth === 390`、横屏 `844`，棋盘 / 气泡 / 道具栏均在视口内不溢出；开始面板与「解环心法」文案已显示通道/轴规则。
 - 构建与门禁（第十四轮）：`npm run typecheck` 通过；`SITE_REPO=GameSet npm run build` 成功；`SITE_REPO=GameSet npm run smoke -- jade-rings --build` 桌面 / 竖屏 / 横屏三视口全部通过、0 报错；`npm run check:game -- jade-rings --gate G5 --local` 通过（G0–G5 全绿）；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check`（含 docs）0 失败、0 警告。
+- 发布与线上复验（第十四轮，提交 `b36430b`）：推送 `main` 后 `Deploy to GitHub Pages` 成功（run 50027001223，headSha `b36430b`）；线上 `https://sunzhao521131-collab.github.io/GameSet/games/jade-rings/` 用无头 Chrome 打开 0 报错（入口 JS `assets/games/jade-rings-reZgQ6SO.js`）：第 3 关显示 5×8 复刻盘面（已解 0 / 38 环、步数 0 · 最优 54）、气泡「银箍是通道、花形是轴：轴侧玉环不能转，先转通道侧玉环把缺口对到通道；两端都是通道就两边都能转！」，布局 / 配色 / 锁型与本地构建一致。本轮 WorkBuddy 免费额度在完成通道/轴引擎、渲染与第 3 关候选数据后出现 502 / 5 分钟无输出、切换账号不可用，按工作流 8.8「5 分钟无输出检查与降级」由 ZCode 直接完成第 3 关数据合并、文档与验收发布。
 
 ## 9. 非目标与风险
 
