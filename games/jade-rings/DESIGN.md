@@ -330,6 +330,7 @@
   - 修复：`games/jade-rings/levels.json` 仅给第 3 关 3 个 `pinStyle:"t"` 环（`#2/#30/#38`）增加 `"pinInner": 1`（其它字段、逻辑与旧 59 关不改）；`drawPin` 与 `hitRod`、R20 `rodCollidesAt`/R21 `prepareRingRotBars`/R22 `prepareRodOwnArc` 都统一按 `pinInner` 起算，所以 T 钉从环弧中心线（R）长出并与环弧融合成 G 形，碰撞/命中几何自动一致；钉轴仍与半径 R 处实心弧相交（`d0≤0.05R` 保留：可向外拖出、向内被挡、带钉时环不可转）。
   - 验证：`npm run typecheck`、`verify-r16.mjs`（60 关 par 0 失配、第 3 关 41 步清盘、其它 59 关一致）通过；本地无头 Chrome（1280×720 DPR2）新截图 `analysis/r24-initial-desktop.png`，同尺度对照 `analysis/r24-cmp-ring2.png` / `r24-cmp-ring30.png` / `r24-cmp-ring38.png`：三枚 T 钉环均呈单个 G 形圆环（环内无独立十字内杆），与 `r24-orig-box.png` 原版形态一致；R22 回归 `test-r22.mjs` 全过（环 `#1` 绿杆被挡/向外拖出、T 钉 `#2` 向内挡 0 位移/向外拖出 `removedPins[2]`、再转环 `#2` → `gaps[2]=3`/步数 1）；R21 回归 `test-r21b.mjs` 全过（绿环 `#5` 被杆挡 + toast、环 `#7` 轴侧提示、环 `#12` 转 1 步、环 `#2` 带 T 钉被挡、拖出钉后可转）；R20 回归 `test-r20-collide.mjs` 复跑全过（首次点击消除偶发未选中，重跑通过）；0 报错。
   - 门禁：`SITE_REPO=GameSet npm run smoke -- jade-rings --build` 三视口通过；`npm run check:game -- jade-rings --gate G5 --local` G0–G5 全绿；`SITE_REPO=GameSet npm run check:dist`、`npm run check`（0 失败 0 警告）通过。
+  - 发布与线上复验（第二十四轮，提交 `36075d8`）：推送 `main` 后 `Deploy to GitHub Pages` 成功（run 50264009746，headSha `36075d8`）；线上入口 JS `assets/games/jade-rings-BCLYaDJD.js`，无头 Chrome 线上 0 报错（第 3 关 40 环 / 最优 41）；线上截图 `analysis/online-r24-initial-desktop.png` 与环 `#2` 同尺度对照 `analysis/online-r24-ring2-compare.png` 确认 T 钉与环弧融合成原版 G 形；线上回归 `test-r24-online.mjs` 全过（环 `#1` 绿杆向内被挡不误删、消除 `#0` 后向外拖出 `removedPins[1]`；T 钉 `#2` 向内被挡 0 位移、向外 +45px → `removedPins[2]=true`；再转环 `#2` 90° → `gaps[2]=3`、步数 1、已解 1/40）；0 报错。
 
 ## 9. 非目标与风险
 
