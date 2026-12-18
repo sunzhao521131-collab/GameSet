@@ -159,6 +159,23 @@ interface DragState {
   moved: number;
   /** 第 3 关拖动时是否被杆件 / T 钉 / 游离弧杆挡住过 */
   blockedByBar?: boolean;
+  /** 第 3 关拖动时是否被通道锁突出部挡住过 */
+  blockedByChannel?: boolean;
+}
+
+/** 第 3 关 G 形环旋转时可能挡路的通道锁障碍（银箍盒 / 连接银条 / 花形轴圆） */
+interface RingRotLock {
+  a: number;
+  b: number;
+  /** 环 a 自身侧的锁参考点（用于缺口豁免） */
+  aRefX: number;
+  aRefY: number;
+  /** 环 b 自身侧的锁参考点 */
+  bRefX: number;
+  bRefY: number;
+  boxes: Array<{ x: number; y: number; o: number; hr: number; ht: number }>;
+  segs: Array<{ ax: number; ay: number; bx: number; by: number; halfW: number }>;
+  circles: Array<{ x: number; y: number; r: number }>;
 }
 
 interface RodDragState {
@@ -318,6 +335,8 @@ export class JadeRings implements GameModule {
   private rodDrag: RodDragState | null = null;
   private ringRotIndex = -1;
   private ringRotBars: Array<{ pts: Array<{ x: number; y: number }>; eff: number }> = [];
+  private ringRotLocks: RingRotLock[] = [];
+  private ringRotChannelBlocked = false;
   private removedPins: boolean[] = [];
   private removedLoose: boolean[] = [];
   private dragHintShown = false;
@@ -1006,6 +1025,7 @@ export class JadeRings implements GameModule {
     this.drag = null;
     this.rodDrag = null;
     this.ringRotBars = [];
+    this.ringRotLocks = [];
     this.ringRotIndex = -1;
     this.ctx.canvas.style.cursor = '';
     this.rotateAnim = null;
@@ -1442,6 +1462,7 @@ export class JadeRings implements GameModule {
     R: number,
     gap: number,
     halfGap: number,
+    posHalf = halfGap,
   ): number {
     const dx = px - cx;
     const dy = py - cy;
@@ -1449,11 +1470,15 @@ export class JadeRings implements GameModule {
     let da = Math.atan2(dy, dx) - gap;
     while (da <= -Math.PI) da += Math.PI * 2;
     while (da > Math.PI) da -= Math.PI * 2;
-    if (Math.abs(da) >= halfGap) return Math.abs(d - R);
+    if (posHalf === halfGap) {
+      if (Math.abs(da) >= halfGap) return Math.abs(d - R);
+    } else if (da < -halfGap || da > posHalf) {
+      return Math.abs(d - R);
+    }
     const e0x = cx + R * Math.cos(gap - halfGap);
     const e0y = cy + R * Math.sin(gap - halfGap);
-    const e1x = cx + R * Math.cos(gap + halfGap);
-    const e1y = cy + R * Math.sin(gap + halfGap);
+    const e1x = cx + R * Math.cos(gap + posHalf);
+    const e1y = cy + R * Math.sin(gap + posHalf);
     return Math.min(
       this.distPointSeg(px, py, e0x, e0y, e0x, e0y),
       this.distPointSeg(px, py, e1x, e1y, e1x, e1y),
@@ -1464,6 +1489,7 @@ export class JadeRings implements GameModule {
   private prepareRingRotBars(i: number): void {
     this.ringRotIndex = i;
     this.ringRotBars = [];
+    this.ringRotLocks = [];
     if (!this.prepared || !this.state || !this.renderer) return;
     const R = this.renderer.layout.R;
     const centers = this.renderer.layout.centers;
@@ -1544,6 +1570,91 @@ export class JadeRings implements GameModule {
       const limit = 0.17 * R + 0.17 * R;
       this.ringRotBars.push({ pts, eff: limit });
     }
+
+    if (this.prepared.lockMode === 'channelAxis') {
+      const adj = this.prepared.adj;
+      const state = this.state;
+      for (let a = 0; a < adj.length; a += 1) {
+        for (let k = 0; k < adj[a].length; k += 1) {
+          const edge = adj[a][k];
+          if (edge.j < 0) {
+            if (state.alive[a] && !state.released[a][k]) {
+              const ang = -Math.PI / 2 + (edge.dir * Math.PI) / 2;
+              const cx = centers[a].x + Math.cos(ang) * R;
+              const cy = centers[a].y + Math.sin(ang) * R;
+              this.ringRotLocks.push({
+                a,
+                b: -1,
+                aRefX: cx,
+                aRefY: cy,
+                bRefX: cx,
+                bRefY: cy,
+                boxes: [{ x: cx, y: cy, o: ang, hr: 0.24 * R, ht: 0.31 * R }],
+                segs: [],
+                circles: [],
+              });
+            }
+            continue;
+          }
+          if (edge.j <= a) continue;
+          const b = edge.j;
+          const kb = adj[b].findIndex((back) => back.j === a);
+          if (kb < 0) continue;
+          const A = centers[a];
+          const B = centers[b];
+          const dist = Math.hypot(B.x - A.x, B.y - A.y);
+          if (dist < 1) continue;
+          const angle = Math.atan2(B.y - A.y, B.x - A.x);
+          const midX = (A.x + B.x) / 2;
+          const midY = (A.y + B.y) / 2;
+          const rim = Math.max(0.20 * R, dist / 2 - R);
+          const ux = Math.cos(angle);
+          const uy = Math.sin(angle);
+          if (edge.kind === 'channelAxis') {
+            const active =
+              state.alive[a] && state.alive[b] && !state.released[a][k] && !state.released[b][kb];
+            if (!active) continue;
+            const chX = midX + (edge.isChannel ? -1 : 1) * rim * ux;
+            const chY = midY + (edge.isChannel ? -1 : 1) * rim * uy;
+            const axX = midX + (edge.isChannel ? 1 : -1) * rim * ux;
+            const axY = midY + (edge.isChannel ? 1 : -1) * rim * uy;
+            this.ringRotLocks.push({
+              a,
+              b,
+              aRefX: edge.isChannel ? chX : axX,
+              aRefY: edge.isChannel ? chY : axY,
+              bRefX: edge.isChannel ? axX : chX,
+              bRefY: edge.isChannel ? axY : chY,
+              boxes: [{ x: chX, y: chY, o: angle, hr: 0.24 * R, ht: 0.31 * R }],
+              segs: [{ ax: chX, ay: chY, bx: axX, by: axY, halfW: 0.065 * R }],
+              circles: [{ x: axX, y: axY, r: 0.264 * R }],
+            });
+          } else if (edge.kind === 'channelAxisChannel') {
+            const activeA = state.alive[a] && !state.released[a][k];
+            const activeB = state.alive[b] && !state.released[b][kb];
+            if (!activeA && !activeB) continue;
+            const aChX = midX - rim * ux;
+            const aChY = midY - rim * uy;
+            const bChX = midX + rim * ux;
+            const bChY = midY + rim * uy;
+            const boxes: RingRotLock['boxes'] = [];
+            if (activeA) boxes.push({ x: aChX, y: aChY, o: angle, hr: 0.24 * R, ht: 0.31 * R });
+            if (activeB) boxes.push({ x: bChX, y: bChY, o: angle, hr: 0.24 * R, ht: 0.31 * R });
+            this.ringRotLocks.push({
+              a,
+              b,
+              aRefX: activeA ? aChX : midX,
+              aRefY: activeA ? aChY : midY,
+              bRefX: activeB ? bChX : midX,
+              bRefY: activeB ? bChY : midY,
+              boxes,
+              segs: [],
+              circles: [{ x: midX, y: midY, r: 0.264 * R }],
+            });
+          }
+        }
+      }
+    }
   }
 
   private ringGapBase(i: number): number {
@@ -1551,29 +1662,141 @@ export class JadeRings implements GameModule {
     return -Math.PI / 2 + (this.viewGaps[i] * Math.PI) / 2 + (gapOffset * Math.PI) / 180;
   }
 
-  private ringCollidesAt(i: number, delta: number): boolean {
-    if (!this.prepared || !this.renderer || !this.prepared.rings[i]) return false;
-    if (this.prepared.rings[i].type === RING_MAIN) return false;
-    if (i !== this.ringRotIndex) return false;
+  /** 旋转碰撞原因：0 = 无，1 = 杆件，2 = 通道锁突出部 */
+  private ringCollisionReason(i: number, delta: number): 0 | 1 | 2 {
+    if (!this.prepared || !this.renderer || !this.prepared.rings[i]) return 0;
+    const ring = this.prepared.rings[i];
+    if (ring.type === RING_MAIN) return 0;
+    if (i !== this.ringRotIndex) return 0;
     const R = this.renderer.layout.R;
     const c = this.renderer.layout.centers[i];
     const gap = this.ringGapBase(i) + delta;
     const halfGap = (26 * Math.PI) / 180;
+    const isG = ring.shape === 'g';
+    const gOff = isG ? (((ring.pinTilt ?? 0) - (ring.gapOffset ?? 0)) * Math.PI) / 180 : halfGap;
+    const gAngle = gap + gOff;
+    const gx = Math.cos(gAngle);
+    const gy = Math.sin(gAngle);
+    const px = -gy;
+    const py = gx;
+    const len = (ring.pinLen ?? 1.25) * R;
+    const head = R * 0.44;
+    const stub = R * 0.28;
+    const stemAX = c.x + gx * R;
+    const stemAY = c.y + gy * R;
+    const stemBX = c.x + gx * (len + stub);
+    const stemBY = c.y + gy * (len + stub);
+    const headAX = c.x + gx * len - px * head;
+    const headAY = c.y + gy * len - py * head;
+    const headBX = c.x + gx * len + px * head;
+    const headBY = c.y + gy * len + py * head;
+    const distToG = (x: number, y: number): number =>
+      Math.min(
+        this.distPointSeg(x, y, stemAX, stemAY, stemBX, stemBY),
+        this.distPointSeg(x, y, headAX, headAY, headBX, headBY),
+      );
+
     for (const bar of this.ringRotBars) {
       for (const pt of bar.pts) {
         const dx = pt.x - c.x;
         const dy = pt.y - c.y;
         const d = Math.hypot(dx, dy);
-        if (Math.abs(d - R) >= bar.eff) continue;
-        if (this.distToRingArc(pt.x, pt.y, c.x, c.y, R, gap, halfGap) < bar.eff - 0.05) return true;
+        if (Math.abs(d - R) < bar.eff) {
+          if (this.distToRingArc(pt.x, pt.y, c.x, c.y, R, gap, halfGap, gOff) < bar.eff - 0.05) return 1;
+        }
+        if (isG && distToG(pt.x, pt.y) < bar.eff - 0.05) return 1;
       }
     }
-    return false;
+
+    if (!isG) return 0;
+    const gapStart = gap - halfGap;
+    const gapSpan = halfGap + gOff;
+    const TAU = Math.PI * 2;
+    const step = Math.max(0.5, R * 0.03);
+    const segs: Array<{ ax: number; ay: number; bx: number; by: number }> = [
+      { ax: stemAX, ay: stemAY, bx: stemBX, by: stemBY },
+      { ax: headAX, ay: headAY, bx: headBX, by: headBY },
+    ];
+    const distSegBox = (
+      seg: { ax: number; ay: number; bx: number; by: number },
+      box: { x: number; y: number; o: number; hr: number; ht: number },
+    ): number => {
+      const L = Math.hypot(seg.bx - seg.ax, seg.by - seg.ay);
+      const n = Math.max(1, Math.ceil(L / step));
+      const cos = Math.cos(box.o);
+      const sin = Math.sin(box.o);
+      let best = Infinity;
+      for (let s = 0; s <= n; s += 1) {
+        const t = s / n;
+        const wx = seg.ax + (seg.bx - seg.ax) * t - box.x;
+        const wy = seg.ay + (seg.by - seg.ay) * t - box.y;
+        const lr = wx * cos + wy * sin;
+        const lt = -wx * sin + wy * cos;
+        const d = Math.hypot(Math.max(0, Math.abs(lr) - box.hr), Math.max(0, Math.abs(lt) - box.ht));
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    const cross = (ux: number, uy: number, vx: number, vy: number): number => ux * vy - uy * vx;
+    const distSegSeg = (
+      a1x: number,
+      a1y: number,
+      a2x: number,
+      a2y: number,
+      b1x: number,
+      b1y: number,
+      b2x: number,
+      b2y: number,
+    ): number => {
+      const d1 = cross(b2x - b1x, b2y - b1y, a1x - b1x, a1y - b1y);
+      const d2 = cross(b2x - b1x, b2y - b1y, a2x - b1x, a2y - b1y);
+      const d3 = cross(a2x - a1x, a2y - a1y, b1x - a1x, b1y - a1y);
+      const d4 = cross(a2x - a1x, a2y - a1y, b2x - a1x, b2y - a1y);
+      if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+        return 0;
+      }
+      return Math.min(
+        this.distPointSeg(a1x, a1y, b1x, b1y, b2x, b2y),
+        this.distPointSeg(a2x, a2y, b1x, b1y, b2x, b2y),
+        this.distPointSeg(b1x, b1y, a1x, a1y, a2x, a2y),
+        this.distPointSeg(b2x, b2y, a1x, a1y, a2x, a2y),
+      );
+    };
+    for (const lock of this.ringRotLocks) {
+      if (i === lock.a || i === lock.b) {
+        const refX = i === lock.a ? lock.aRefX : lock.bRefX;
+        const refY = i === lock.a ? lock.aRefY : lock.bRefY;
+        const refAng = Math.atan2(refY - c.y, refX - c.x);
+        const rel = (((refAng - gapStart) % TAU) + TAU) % TAU;
+        if (rel <= gapSpan + 1e-6) continue;
+      }
+      for (const seg of segs) {
+        for (const box of lock.boxes) {
+          if (distSegBox(seg, box) < R * 0.17 - 0.05) return 2;
+        }
+        for (const ls of lock.segs) {
+          if (distSegSeg(seg.ax, seg.ay, seg.bx, seg.by, ls.ax, ls.ay, ls.bx, ls.by) < R * (0.17 + 0.065) - 0.05) {
+            return 2;
+          }
+        }
+        for (const circle of lock.circles) {
+          if (this.distPointSeg(circle.x, circle.y, seg.ax, seg.ay, seg.bx, seg.by) < R * (0.17 + 0.264) - 0.05) {
+            return 2;
+          }
+        }
+      }
+    }
+    return 0;
+  }
+
+  private ringCollidesAt(i: number, delta: number): boolean {
+    return this.ringCollisionReason(i, delta) !== 0;
   }
 
   private clampRingRotation(i: number, target: number): number {
+    this.ringRotChannelBlocked = false;
     if (!this.renderer) return target;
-    if (!this.ringRotBars.length) return target;
+    if (!this.ringRotBars.length && !this.ringRotLocks.length) return target;
     const cap = Math.PI * 1.5;
     const t = clamp(target, -cap, cap);
     if (t === 0) return 0;
@@ -1584,13 +1807,21 @@ export class JadeRings implements GameModule {
     while (Math.abs(a) < maxAbs) {
       const next = dir > 0 ? Math.min(t, a + step) : Math.max(t, a - step);
       if (this.ringCollidesAt(i, next)) {
+        const reason = this.ringCollisionReason(i, next);
         let lo = a;
         let hi = next;
+        let hiReason: 0 | 1 | 2 = reason;
         for (let k = 0; k < 10; k += 1) {
           const mid = (lo + hi) / 2;
-          if (this.ringCollidesAt(i, mid)) hi = mid;
-          else lo = mid;
+          const mr = this.ringCollisionReason(i, mid);
+          if (mr !== 0) {
+            hi = mid;
+            hiReason = mr;
+          } else {
+            lo = mid;
+          }
         }
+        if (hiReason === 2) this.ringRotChannelBlocked = true;
         return lo;
       }
       a = next;
@@ -1812,8 +2043,10 @@ export class JadeRings implements GameModule {
       startY: y,
       moved: 0,
       blockedByBar: false,
+      blockedByChannel: false,
     };
     this.ringRotBars = [];
+    this.ringRotLocks = [];
     this.ringRotIndex = -1;
     if (this.prepared.lockMode === 'channelAxis') this.prepareRingRotBars(idx);
     try {
@@ -1883,7 +2116,10 @@ export class JadeRings implements GameModule {
           const rawAccum = clamp(d.accum + delta, -limit, limit);
           if (this.prepared.lockMode === 'channelAxis') {
             const clamped = this.clampRingRotation(d.index, rawAccum);
-            if (Math.abs(clamped - rawAccum) > 0.002) d.blockedByBar = true;
+            if (Math.abs(clamped - rawAccum) > 0.002) {
+              if (this.ringRotChannelBlocked) d.blockedByChannel = true;
+              else d.blockedByBar = true;
+            }
             d.accum = clamped;
           } else {
             d.accum = rawAccum;
@@ -1944,6 +2180,7 @@ export class JadeRings implements GameModule {
     this.ctx.canvas.style.cursor = '';
     if (!this.state || !this.prepared) {
       this.ringRotBars = [];
+      this.ringRotLocks = [];
       this.ringRotIndex = -1;
       this.dirty = true;
       return;
@@ -1971,16 +2208,20 @@ export class JadeRings implements GameModule {
         this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
         this.playSound('tap');
       }
-      if (commit && d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+      if (commit && d.blockedByChannel && !d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+        this.toast('被通道挡住了——换个方向转动试试');
+      } else if (commit && d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被杆件挡住了——先沿通道把杆件滑开或拖出');
       }
       this.ringRotBars = [];
+      this.ringRotLocks = [];
       this.ringRotIndex = -1;
       this.dirty = true;
       return;
     }
     this.applyTurn(d.index, snapped, this.viewGaps[d.index] + d.accum / quarter);
     this.ringRotBars = [];
+    this.ringRotLocks = [];
     this.ringRotIndex = -1;
   }
 
