@@ -204,6 +204,8 @@ interface RodDragState {
   ownArcD0?: number;
   /** 本次拖拽目标是否被碰撞夹住（滑不到目标） */
   blocked?: boolean;
+  /** 本次拖拽最终被什么挡停：0 无 / 1 自身环弧 / 2 其它环（含游离弧） */
+  blockedKind: 0 | 1 | 2;
 }
 
 interface HintMark {
@@ -1293,8 +1295,8 @@ export class JadeRings implements GameModule {
   }
 
   /** 在 slide 处是否与其它存活环碰撞（初始穿透容忍：只禁止加深穿透或越过） */
-  private rodCollidesAt(rd: RodDragState, slide: number): boolean {
-    if (!this.prepared || !this.state || !this.renderer) return false;
+  private rodCollidesAt(rd: RodDragState, slide: number): 0 | 1 | 2 {
+    if (!this.prepared || !this.state || !this.renderer) return 0;
     const R = this.renderer.layout.R;
     const centers = this.renderer.layout.centers;
     const distPointSeg = (
@@ -1314,7 +1316,7 @@ export class JadeRings implements GameModule {
     };
     if (rd.kind === 'pin') {
       const ring = this.prepared.rings[rd.index];
-      if (!ring || ring.pin < 0) return false;
+      if (!ring || ring.pin < 0) return 0;
       const style = ring.pinStyle || 'l';
       const ang =
         -Math.PI / 2 +
@@ -1338,7 +1340,7 @@ export class JadeRings implements GameModule {
       if (rd.ownArcPts) {
         const d0 = rd.ownArcD0 ?? Infinity;
         if (d0 <= 0.05 * R) {
-          if (slide < -1e-4) return true;
+          if (slide < -1e-4) return 1;
         } else {
           const limit = 0.17 * R + 0.17 * R;
           const eff = Math.min(limit, d0);
@@ -1347,7 +1349,7 @@ export class JadeRings implements GameModule {
           for (const pt of rd.ownArcPts) {
             const px = c.x + pt.x + slide * rd.ux;
             const py = c.y + pt.y + slide * rd.uy;
-            if (this.distToRingArc(px, py, c.x, c.y, R, gap, halfGap) < eff - 0.05) return true;
+            if (this.distToRingArc(px, py, c.x, c.y, R, gap, halfGap) < eff - 0.05) return 1;
           }
         }
       }
@@ -1361,12 +1363,12 @@ export class JadeRings implements GameModule {
         const limit = this.rodBlockLimit(j);
         const d = distToPin(lx0 - slide, ly0);
         const d0 = distToPin(lx0, ly0);
-        if (d < Math.min(limit, d0) - 0.05) return true;
+        if (d < Math.min(limit, d0) - 0.05) return 2;
       }
-      return false;
+      return 0;
     }
     const rod = (this.prepared.looseRods || [])[rd.index];
-    if (!rod) return false;
+    if (!rod) return 0;
     const padX = Math.max(14, this.boardRect.w * 0.05);
     const padY = Math.max(14, this.boardRect.h * 0.04);
     const baseX = padX + rod.x * (this.boardRect.w - 2 * padX);
@@ -1401,9 +1403,9 @@ export class JadeRings implements GameModule {
       const d = distPointArc(c.x, c.y, rotOf(slide));
       const d0 = distPointArc(c.x, c.y, rotOf(0));
       const limit = this.rodBlockLimit(j);
-      if (d < Math.min(limit, d0) - 0.05) return true;
+      if (d < Math.min(limit, d0) - 0.05) return 2;
     }
-    return false;
+    return 0;
   }
 
   /** 第 3 关滑动自身 pin 前：采样自身 pin 中心线并记录初始到自身环弧的最小距离 */
@@ -1891,6 +1893,7 @@ export class JadeRings implements GameModule {
     const R = this.renderer.layout.R;
     const cap = R * 4;
     const t = clamp(target, -cap, cap);
+    rd.blockedKind = 0;
     if (t === 0) return 0;
     const dir = t > 0 ? 1 : -1;
     const maxAbs = Math.abs(t);
@@ -1898,14 +1901,22 @@ export class JadeRings implements GameModule {
     let s = 0;
     while (Math.abs(s) < maxAbs) {
       const next = dir > 0 ? Math.min(t, s + step) : Math.max(t, s - step);
-      if (this.rodCollidesAt(rd, next)) {
+      const hitKind = this.rodCollidesAt(rd, next);
+      if (hitKind !== 0) {
         let lo = s;
         let hi = next;
+        let kind: 0 | 1 | 2 = hitKind;
         for (let k = 0; k < 10; k += 1) {
           const mid = (lo + hi) / 2;
-          if (this.rodCollidesAt(rd, mid)) hi = mid;
-          else lo = mid;
+          const midKind = this.rodCollidesAt(rd, mid);
+          if (midKind !== 0) {
+            hi = mid;
+            kind = midKind;
+          } else {
+            lo = mid;
+          }
         }
+        rd.blockedKind = kind;
         return lo;
       }
       s = next;
@@ -1948,6 +1959,7 @@ export class JadeRings implements GameModule {
       slide: 0,
       rot: 0,
       blocked: false,
+      blockedKind: 0,
     };
     this.rodDrag = rd;
     if (hit.kind === 'pin') this.prepareRodOwnArc(rd);
@@ -1978,7 +1990,9 @@ export class JadeRings implements GameModule {
       return;
     }
     const threshold = Math.max(22, this.renderer.layout.R * 1.1);
-    if (commit && !d.blocked && d.moved >= threshold) {
+    const pulledOut =
+      d.moved >= threshold && (!d.blocked || (d.kind === 'pin' && d.blockedKind === 2));
+    if (commit && pulledOut) {
       this.applyRodRemove(d.kind, d.index, d.lastX, d.lastY);
     } else {
       this.dirty = true;
