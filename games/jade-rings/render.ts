@@ -558,6 +558,10 @@ export interface DrawFrame {
   pinDrag?: { i: number; dx: number; dy: number } | null;
   /** 正在拖动的游离装饰杆：绕弧心旋转 rot 弧度（dx/dy 可选平移），银箍固定原位 */
   looseDrag?: { i: number; dx?: number; dy?: number; rot?: number } | null;
+  /** pinOffsets[i]：未拖动时杆件 i 的持久滑动偏移（画布像素；银箍仍固定在原通道位） */
+  pinOffsets?: Array<{ dx: number; dy: number } | null>;
+  /** looseRots[k]：未拖动时游离弧杆 k 的持久旋转角（弧度） */
+  looseRots?: number[];
   /** 拖动预览：缺口正对着“松手就能转开”的锁扣 / 玉簪时高亮它 */
   preview?: PreviewView | null;
   /** 连锁飘字 */
@@ -1720,7 +1724,7 @@ export class BoardRenderer {
       const ld = frame.looseDrag && frame.looseDrag.i === k ? frame.looseDrag : null;
       const dragX = ld && typeof ld.dx === 'number' ? ld.dx : 0;
       const dragY = ld && typeof ld.dy === 'number' ? ld.dy : 0;
-      const dragRot = ld && typeof ld.rot === 'number' ? ld.rot : 0;
+      const dragRot = ld && typeof ld.rot === 'number' ? ld.rot : (frame.looseRots?.[k] ?? 0);
       const rad = (rod.radius ?? 0.94) * R;
       const a0 = ((rod.start ?? 200) * Math.PI) / 180;
       const a1 = ((rod.end ?? 350) * Math.PI) / 180;
@@ -1991,7 +1995,9 @@ export class BoardRenderer {
       if (frame.pinDrag && frame.pinDrag.i === i) {
         this.drawPin(i, c.x, c.y, R, alpha, frame.pinDrag.dx, frame.pinDrag.dy);
       } else {
-        this.drawPin(i, c.x, c.y, R, alpha);
+        const po = frame.pinOffsets?.[i];
+        if (po) this.drawPin(i, c.x, c.y, R, alpha, po.dx, po.dy);
+        else this.drawPin(i, c.x, c.y, R, alpha);
       }
     });
 

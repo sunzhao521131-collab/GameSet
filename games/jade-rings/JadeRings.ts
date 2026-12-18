@@ -97,6 +97,8 @@ interface HistoryEntry {
   cost: number;
   removedPins: boolean[];
   removedLoose: boolean[];
+  pinSlide: number[];
+  looseSlide: number[];
 }
 
 /** 本机保存的当前盘面（续玩用）：只保存纯规则状态，撤回记录与提示光圈不跨页面保留 */
@@ -111,6 +113,8 @@ interface SavedSession {
   boosterUsed: number;
   removedPins?: boolean[];
   removedLoose?: boolean[];
+  pinSlide?: number[];
+  looseSlide?: number[];
 }
 
 interface Particle {
@@ -196,6 +200,8 @@ interface RodDragState {
   uy: number;
   /** 拖动位移在通道方向上的投影（有符号） */
   slide: number;
+  /** 拖动开始时杆件已持久化的总位移（沿轴像素；pin 与 loose 统一用总位移坐标） */
+  startSlide: number;
   /** 游离弧杆绕弧心的旋转弧度 */
   rot: number;
   /** 自身 pin 中心线采样点（相对自身环心、slide=0；仅 pin 使用） */
@@ -344,6 +350,8 @@ export class JadeRings implements GameModule {
   private ringRotRingBlocked = false;
   private removedPins: boolean[] = [];
   private removedLoose: boolean[] = [];
+  private pinSlide: number[] = [];
+  private looseSlide: number[] = [];
   private dragHintShown = false;
   /** 被两处以上锁扣夹住的玉环白转了一次：用来控制“先解开旁边的玉环”提示的次数 */
   private blockedTipCount = 0;
@@ -641,7 +649,9 @@ export class JadeRings implements GameModule {
       (this.state.moves === 0 &&
         this.state.boosterUsed === 0 &&
         !this.removedPins.some(Boolean) &&
-        !this.removedLoose.some(Boolean)) ||
+        !this.removedLoose.some(Boolean) &&
+        !this.pinSlide.some((v) => Math.abs(v) > 1e-6) &&
+        !this.looseSlide.some((v) => Math.abs(v) > 1e-6)) ||
       isSolved(this.prepared, this.state)
     ) {
       this.clearSession();
@@ -658,6 +668,8 @@ export class JadeRings implements GameModule {
       boosterUsed: this.state.boosterUsed,
       removedPins: this.removedPins.slice(),
       removedLoose: this.removedLoose.slice(),
+      pinSlide: this.pinSlide.slice(),
+      looseSlide: this.looseSlide.slice(),
     };
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify(data));
@@ -681,7 +693,7 @@ export class JadeRings implements GameModule {
   private loadSession(
     prepared: Prepared,
     levelId: number,
-  ): { state: GameState; removedPins: boolean[]; removedLoose: boolean[] } | null {
+  ): { state: GameState; removedPins: boolean[]; removedLoose: boolean[]; pinSlide: number[]; looseSlide: number[] } | null {
     try {
       const raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return null;
@@ -697,6 +709,20 @@ export class JadeRings implements GameModule {
         Array.isArray(data.removedLoose) && data.removedLoose.length === looseCount
           ? data.removedLoose.map((v) => v === true)
           : new Array<boolean>(looseCount).fill(false);
+      const pinSlide =
+        Array.isArray(data.pinSlide) && data.pinSlide.length === n
+          ? data.pinSlide.map((v) => {
+              const num = Number(v);
+              return Number.isFinite(num) ? clamp(num, -4, 4) : 0;
+            })
+          : new Array<number>(n).fill(0);
+      const looseSlide =
+        Array.isArray(data.looseSlide) && data.looseSlide.length === looseCount
+          ? data.looseSlide.map((v) => {
+              const num = Number(v);
+              return Number.isFinite(num) ? clamp(num, -4, 4) : 0;
+            })
+          : new Array<number>(looseCount).fill(0);
       const { gaps, alive, released, pinReleased } = data;
       if (!Array.isArray(gaps) || gaps.length !== n) return null;
       if (!Array.isArray(alive) || alive.length !== n) return null;
@@ -730,7 +756,7 @@ export class JadeRings implements GameModule {
       if (!prepared.jadeIds.some((i) => state.alive[i])) return null;
       if (prepared.jadeIds.some((i) => state.alive[i] && isRingClear(prepared, state, i))) return null;
       if (!Number.isFinite(remainingCost(prepared, state))) return null;
-      return { state, removedPins, removedLoose };
+      return { state, removedPins, removedLoose, pinSlide, looseSlide };
     } catch {
       return null;
     }
@@ -874,6 +900,16 @@ export class JadeRings implements GameModule {
       t: clamp((now - p.born) / p.life, 0, 1),
     }));
 
+    const prepared = this.prepared;
+    if (!prepared) return;
+    const renderer = this.renderer;
+    const pinOffsets = prepared.rings.map((ring, i) => {
+      const s = (this.pinSlide[i] ?? 0) * renderer.layout.R;
+      if (Math.abs(s) < 1e-6) return null;
+      const ang = -Math.PI / 2 + (ring.pin * Math.PI) / 2 + ((ring.pinTilt ?? 0) * Math.PI) / 180;
+      return { dx: Math.cos(ang) * s, dy: Math.sin(ang) * s };
+    });
+    const looseRots = (prepared.looseRods || []).map((_, k) => this.looseRodRot(k));
     const frame: DrawFrame = {
       gaps: this.viewGaps,
       alive: this.viewAlive,
@@ -886,6 +922,8 @@ export class JadeRings implements GameModule {
       pinReleased: this.viewPinReleased,
       pinRemoved: this.removedPins,
       looseRemoved: this.removedLoose,
+      pinOffsets,
+      looseRots,
       pinDrag:
         this.rodDrag && this.rodDrag.kind === 'pin'
           ? { i: this.rodDrag.index, dx: this.rodDrag.dx, dy: this.rodDrag.dy }
@@ -1008,7 +1046,9 @@ export class JadeRings implements GameModule {
       (saved.state.moves > 0 ||
         saved.state.boosterUsed > 0 ||
         saved.removedPins.some(Boolean) ||
-        saved.removedLoose.some(Boolean));
+        saved.removedLoose.some(Boolean) ||
+        saved.pinSlide.some((v) => Math.abs(v) > 1e-6) ||
+        saved.looseSlide.some((v) => Math.abs(v) > 1e-6));
     const state = resumed && saved ? saved.state : createState(prepared);
     // 新开局 / 损坏或过期的存档：直接清掉，免得下次刷新再读一遍
     if (!resumed) this.clearSession();
@@ -1023,6 +1063,12 @@ export class JadeRings implements GameModule {
       resumed && saved
         ? saved.removedLoose.slice()
         : new Array<boolean>((prepared.looseRods || []).length).fill(false);
+    this.pinSlide =
+      resumed && saved ? saved.pinSlide.slice() : new Array<number>(prepared.rings.length).fill(0);
+    this.looseSlide =
+      resumed && saved
+        ? saved.looseSlide.slice()
+        : new Array<number>((prepared.looseRods || []).length).fill(0);
     this.history = [];
     this.particles = [];
     this.floatTexts = [];
@@ -1242,7 +1288,8 @@ export class JadeRings implements GameModule {
       const theta = -Math.PI / 2 + (ring.pin * Math.PI) / 2 + ((ring.pinTilt ?? 0) * Math.PI) / 180;
       const cos = Math.cos(theta);
       const sin = Math.sin(theta);
-      const lx = dx * cos + dy * sin;
+      const slide = this.pinSlidePx(i);
+      const lx = dx * cos + dy * sin - slide;
       const ly = -dx * sin + dy * cos;
       const x0 = (ring.pinInner ?? 0.72) * R;
       const len = (ring.pinLen ?? (style === 'lLong' ? 2.35 : 1.8)) * R;
@@ -1273,8 +1320,10 @@ export class JadeRings implements GameModule {
       const dist = Math.abs(Math.hypot(dx, dy) - rad);
       if (dist > hitW) continue;
       const ang = (((Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360;
-      const start = rod.start ?? 200;
-      const end = rod.end ?? 350;
+      const rot = this.looseRodRot(k);
+      const rotDeg = (rot * 180) / Math.PI;
+      const start = (rod.start ?? 200) + rotDeg;
+      const end = (rod.end ?? 350) + rotDeg;
       const span = (((end - start) % 360) + 360) % 360;
       const rel = (((ang - start) % 360) + 360) % 360;
       if (rel <= span && dist < bestDist) {
@@ -1362,7 +1411,7 @@ export class JadeRings implements GameModule {
         const ly0 = -wx * sin + wy * cos;
         const limit = this.rodBlockLimit(j);
         const d = distToPin(lx0 - slide, ly0);
-        const d0 = distToPin(lx0, ly0);
+        const d0 = distToPin(lx0 - rd.startSlide, ly0);
         if (d < Math.min(limit, d0) - 0.05) return 2;
       }
       return 0;
@@ -1401,11 +1450,34 @@ export class JadeRings implements GameModule {
       if (!this.state.alive[j]) continue;
       const c = centers[j];
       const d = distPointArc(c.x, c.y, rotOf(slide));
-      const d0 = distPointArc(c.x, c.y, rotOf(0));
+      const d0 = distPointArc(c.x, c.y, rotOf(rd.startSlide));
       const limit = this.rodBlockLimit(j);
       if (d < Math.min(limit, d0) - 0.05) return 2;
     }
     return 0;
+  }
+
+  /** pin i 的持久滑动位移（像素，沿 pin 轴向） */
+  private pinSlidePx(i: number): number {
+    return this.renderer ? (this.pinSlide[i] ?? 0) * this.renderer.layout.R : 0;
+  }
+
+  /** 粉弧 k 当前持久旋转角（弧度，已夹在弧段范围内） */
+  private looseRodRot(k: number): number {
+    if (!this.renderer) return 0;
+    const R = this.renderer.layout.R;
+    const rod = (this.prepared?.looseRods || [])[k];
+    if (!rod) return 0;
+    const rad = (rod.radius ?? 0.94) * R;
+    const slide = (this.looseSlide[k] ?? 0) * R;
+    const ca = ((rod.cuffAngle ?? 289) * Math.PI) / 180;
+    const a0 = ((rod.start ?? 200) * Math.PI) / 180;
+    const a1 = ((rod.end ?? 350) * Math.PI) / 180;
+    const margin = (6 * Math.PI) / 180;
+    const lo = ca - a1 + margin;
+    const hi = ca - a0 - margin;
+    const raw = rad > 0 ? slide / rad : 0;
+    return rad > 0 && lo <= hi ? clamp(raw, lo, hi) : raw;
   }
 
   /** 第 3 关滑动自身 pin 前：采样自身 pin 中心线并记录初始到自身环弧的最小距离 */
@@ -1442,8 +1514,17 @@ export class JadeRings implements GameModule {
     if (bend > 0) sampleSeg(len, 0, len, bend);
     if (head > 0) sampleSeg(len, -head, len, head);
     let d0 = Infinity;
+    const baseSlide = rd.startSlide;
     for (const pt of pts) {
-      const d = this.distToRingArc(c.x + pt.x, c.y + pt.y, c.x, c.y, R, gap, halfGap);
+      const d = this.distToRingArc(
+        c.x + pt.x + baseSlide * rd.ux,
+        c.y + pt.y + baseSlide * rd.uy,
+        c.x,
+        c.y,
+        R,
+        gap,
+        halfGap,
+      );
       if (d < d0) d0 = d;
     }
     rd.ownArcPts = pts;
@@ -1536,9 +1617,10 @@ export class JadeRings implements GameModule {
       if (bend > 0) sampleSeg(localPts, len, 0, len, bend);
       if (head > 0) sampleSeg(localPts, len, -head, len, head);
       const c = centers[k];
+      const slide = this.pinSlidePx(k);
       const pts = localPts.map((pt) => ({
-        x: c.x + pt.x * cos - pt.y * sin,
-        y: c.y + pt.x * sin + pt.y * cos,
+        x: c.x + pt.x * cos - pt.y * sin + slide * cos,
+        y: c.y + pt.x * sin + pt.y * cos + slide * sin,
       }));
       let d0 = Infinity;
       for (const pt of pts) {
@@ -1568,8 +1650,9 @@ export class JadeRings implements GameModule {
       const span = a1 - a0;
       const n = Math.max(1, Math.ceil(Math.abs(span) / stepDeg));
       const pts: Array<{ x: number; y: number }> = [];
+      const rot = this.looseRodRot(k);
       for (let s = 0; s <= n; s += 1) {
-        const a = a0 + (span * s) / n;
+        const a = a0 + rot + (span * s) / n;
         pts.push({ x: baseX + rad * Math.cos(a), y: baseY + rad * Math.sin(a) });
       }
       const limit = 0.17 * R + 0.17 * R;
@@ -1892,14 +1975,14 @@ export class JadeRings implements GameModule {
     if (!this.renderer) return target;
     const R = this.renderer.layout.R;
     const cap = R * 4;
+    const base = clamp(rd.startSlide, -cap, cap);
     const t = clamp(target, -cap, cap);
     rd.blockedKind = 0;
-    if (t === 0) return 0;
-    const dir = t > 0 ? 1 : -1;
-    const maxAbs = Math.abs(t);
+    if (Math.abs(t - base) <= 1e-6) return t;
+    const dir = t > base ? 1 : -1;
     const step = Math.max(1, R * 0.06);
-    let s = 0;
-    while (Math.abs(s) < maxAbs) {
+    let s = base;
+    while (dir > 0 ? s < t : s > t) {
       const next = dir > 0 ? Math.min(t, s + step) : Math.max(t, s - step);
       const hitKind = this.rodCollidesAt(rd, next);
       if (hitKind !== 0) {
@@ -1943,6 +2026,11 @@ export class JadeRings implements GameModule {
       ux = -Math.sin(ca);
       uy = Math.cos(ca);
     }
+    const R = this.renderer?.layout.R ?? 0;
+    const startSlide =
+      hit.kind === 'pin'
+        ? (this.pinSlide[hit.index] ?? 0) * R
+        : (this.looseSlide[hit.index] ?? 0) * R;
     const rd: RodDragState = {
       pointerId: event.pointerId,
       kind: hit.kind,
@@ -1951,13 +2039,14 @@ export class JadeRings implements GameModule {
       startY: y,
       lastX: x,
       lastY: y,
-      dx: 0,
-      dy: 0,
+      dx: hit.kind === 'pin' ? startSlide * ux : 0,
+      dy: hit.kind === 'pin' ? startSlide * uy : 0,
       moved: 0,
       ux,
       uy,
-      slide: 0,
-      rot: 0,
+      slide: startSlide,
+      startSlide,
+      rot: hit.kind === 'loose' ? this.looseRodRot(hit.index) : 0,
       blocked: false,
       blockedKind: 0,
     };
@@ -1990,10 +2079,43 @@ export class JadeRings implements GameModule {
       return;
     }
     const threshold = Math.max(22, this.renderer.layout.R * 1.1);
-    const pulledOut =
-      d.moved >= threshold && (!d.blocked || (d.kind === 'pin' && d.blockedKind === 2));
-    if (commit && pulledOut) {
+    if (commit && !d.blocked && d.moved >= threshold) {
       this.applyRodRemove(d.kind, d.index, d.lastX, d.lastY);
+    } else if (commit) {
+      const state = this.state;
+      if (!state) {
+        this.dirty = true;
+        return;
+      }
+      const R = this.renderer.layout.R;
+      const prevPin = this.pinSlide.slice();
+      const prevLoose = this.looseSlide.slice();
+      let changed = false;
+      if (d.kind === 'pin') {
+        const next = d.slide / R;
+        changed = Math.abs(next - (this.pinSlide[d.index] ?? 0)) > 1e-6;
+        this.pinSlide[d.index] = next;
+      } else {
+        const rod = (this.prepared.looseRods || [])[d.index];
+        const rad = (rod?.radius ?? 0.94) * R;
+        const next = rad > 0 ? (d.rot * rad) / R : 0;
+        changed = Math.abs(next - (this.looseSlide[d.index] ?? 0)) > 1e-6;
+        this.looseSlide[d.index] = next;
+      }
+      if (changed) {
+        this.history.push({
+          state: cloneState(state),
+          cost: 0,
+          removedPins: this.removedPins.slice(),
+          removedLoose: this.removedLoose.slice(),
+          pinSlide: prevPin,
+          looseSlide: prevLoose,
+        });
+        if (this.history.length > 80) this.history.shift();
+        this.saveSession();
+        this.syncHud();
+      }
+      this.dirty = true;
     } else {
       this.dirty = true;
     }
@@ -2011,9 +2133,12 @@ export class JadeRings implements GameModule {
     const before = cloneState(this.state);
     const bp = this.removedPins.slice();
     const bl = this.removedLoose.slice();
+    const bpPin = this.pinSlide.slice();
+    const bpLoose = this.looseSlide.slice();
     let waves: Wave[] | null = null;
     if (kind === 'pin') {
       this.removedPins[index] = true;
+      this.pinSlide[index] = 0;
       if (!this.state.pinReleased[index]) {
         this.state.pinReleased[index] = true;
         if (isRingClear(this.prepared, this.state, index)) {
@@ -2022,8 +2147,16 @@ export class JadeRings implements GameModule {
       }
     } else {
       this.removedLoose[index] = true;
+      this.looseSlide[index] = 0;
     }
-    this.history.push({ state: before, cost: 0, removedPins: bp, removedLoose: bl });
+    this.history.push({
+      state: before,
+      cost: 0,
+      removedPins: bp,
+      removedLoose: bl,
+      pinSlide: bpPin,
+      looseSlide: bpLoose,
+    });
     if (this.history.length > 80) this.history.shift();
     this.saveSession();
     this.syncHud();
@@ -2138,11 +2271,11 @@ export class JadeRings implements GameModule {
       const rawX = x - rd.startX;
       const rawY = y - rd.startY;
       const R = this.renderer.layout.R;
-      const rawTarget = clamp(rawX * rd.ux + rawY * rd.uy, -R * 4, R * 4);
+      const rawTarget = clamp(rd.startSlide + rawX * rd.ux + rawY * rd.uy, -R * 4, R * 4);
       const slide = this.clampRodSlide(rd, rawTarget);
       rd.blocked = Math.abs(slide - rawTarget) > 0.01;
       rd.slide = slide;
-      rd.moved = Math.abs(slide);
+      rd.moved = Math.abs(slide - rd.startSlide);
       rd.lastX = x;
       rd.lastY = y;
       if (rd.kind === 'pin') {
@@ -2340,6 +2473,8 @@ export class JadeRings implements GameModule {
       cost: 0,
       removedPins: this.removedPins.slice(),
       removedLoose: this.removedLoose.slice(),
+      pinSlide: this.pinSlide.slice(),
+      looseSlide: this.looseSlide.slice(),
     });
     if (this.history.length > 80) this.history.shift();
     this.saveSession();
@@ -2390,6 +2525,8 @@ export class JadeRings implements GameModule {
       cost: ELIMINATE_COST,
       removedPins: this.removedPins.slice(),
       removedLoose: this.removedLoose.slice(),
+      pinSlide: this.pinSlide.slice(),
+      looseSlide: this.looseSlide.slice(),
     });
     if (this.history.length > 80) this.history.shift();
     this.progress.coins -= ELIMINATE_COST;
@@ -2476,6 +2613,8 @@ export class JadeRings implements GameModule {
     this.state = prev.state;
     this.removedPins = prev.removedPins.slice();
     this.removedLoose = prev.removedLoose.slice();
+    this.pinSlide = prev.pinSlide.slice();
+    this.looseSlide = prev.looseSlide.slice();
     this.rodDrag = null;
     // 消除消耗的灵石随撤回返还；提示消耗不返还
     if (prev.cost) {
