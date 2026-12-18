@@ -991,7 +991,13 @@ export function getHint(prepared: Prepared, state: GameState): Hint | null {
         const score = selfFree + res.steps;
         const target = test.gaps[i];
         const bestScore = best ? best.selfFree + best.steps : Infinity;
-        if (!best || score < bestScore || (score === bestScore && i < best.index)) {
+        const isG = prepared.rings[i].shape === 'g' ? 1 : 0;
+        const bestIsG = best ? (prepared.rings[best.index].shape === 'g' ? 1 : 0) : 0;
+        if (
+          !best ||
+          score < bestScore ||
+          (score === bestScore && (isG < bestIsG || (isG === bestIsG && i < best.index)))
+        ) {
           best = { index: i, dir, steps: res.steps, target, selfFree };
         }
         break; // 同方向只保留最短的最优转动

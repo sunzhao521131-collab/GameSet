@@ -161,6 +161,8 @@ interface DragState {
   blockedByBar?: boolean;
   /** 第 3 关拖动时是否被通道锁突出部挡住过 */
   blockedByChannel?: boolean;
+  /** 第 3 关拖动时是否被其它圆环挡住过 */
+  blockedByRing?: boolean;
 }
 
 /** 第 3 关 G 形环旋转时可能挡路的通道锁障碍（银箍盒 / 连接银条 / 花形轴圆） */
@@ -337,6 +339,7 @@ export class JadeRings implements GameModule {
   private ringRotBars: Array<{ pts: Array<{ x: number; y: number }>; eff: number }> = [];
   private ringRotLocks: RingRotLock[] = [];
   private ringRotChannelBlocked = false;
+  private ringRotRingBlocked = false;
   private removedPins: boolean[] = [];
   private removedLoose: boolean[] = [];
   private dragHintShown = false;
@@ -1662,9 +1665,10 @@ export class JadeRings implements GameModule {
     return -Math.PI / 2 + (this.viewGaps[i] * Math.PI) / 2 + (gapOffset * Math.PI) / 180;
   }
 
-  /** 旋转碰撞原因：0 = 无，1 = 杆件，2 = 通道锁突出部 */
-  private ringCollisionReason(i: number, delta: number): 0 | 1 | 2 {
-    if (!this.prepared || !this.renderer || !this.prepared.rings[i]) return 0;
+  /** 旋转碰撞原因：0 = 无，1 = 杆件，2 = 通道锁突出部，3 = 其它圆环 */
+  private ringCollisionReason(i: number, delta: number): 0 | 1 | 2 | 3 {
+    if (!this.prepared || !this.renderer || !this.state || !this.prepared.rings[i]) return 0;
+    const state = this.state;
     const ring = this.prepared.rings[i];
     if (ring.type === RING_MAIN) return 0;
     if (i !== this.ringRotIndex) return 0;
@@ -1679,17 +1683,18 @@ export class JadeRings implements GameModule {
     const gy = Math.sin(gAngle);
     const px = -gy;
     const py = gx;
-    const len = (ring.pinLen ?? 1.25) * R;
-    const head = R * 0.44;
-    const stub = R * 0.28;
-    const stemAX = c.x + gx * R;
-    const stemAY = c.y + gy * R;
-    const stemBX = c.x + gx * (len + stub);
-    const stemBY = c.y + gy * (len + stub);
-    const headAX = c.x + gx * len - px * head;
-    const headAY = c.y + gy * len - py * head;
-    const headBX = c.x + gx * len + px * head;
-    const headBY = c.y + gy * len + py * head;
+    const gInner = R * 0.72;
+    const gOuter = R * 1.56;
+    const gHub = R * 1.0;
+    const gBar = R * 0.31;
+    const stemAX = c.x + gx * gInner;
+    const stemAY = c.y + gy * gInner;
+    const stemBX = c.x + gx * gOuter;
+    const stemBY = c.y + gy * gOuter;
+    const headAX = c.x + gx * gHub - px * gBar;
+    const headAY = c.y + gy * gHub - py * gBar;
+    const headBX = c.x + gx * gHub + px * gBar;
+    const headBY = c.y + gy * gHub + py * gBar;
     const distToG = (x: number, y: number): number =>
       Math.min(
         this.distPointSeg(x, y, stemAX, stemAY, stemBX, stemBY),
@@ -1786,6 +1791,55 @@ export class JadeRings implements GameModule {
         }
       }
     }
+    // 其它存活圆环的实心弧也会挡住 G 端头
+    const rings = this.prepared.rings;
+    const adjI = this.prepared.adj[i] || [];
+    const ringStep = Math.max(0.5, R * 0.04);
+    for (let j = 0; j < rings.length; j += 1) {
+      if (j === i || !state.alive[j]) continue;
+      const rj = rings[j];
+      // 菱形离 G 环 >8R，当前无交互
+      if (rj.shape === 'diamond') continue;
+      const cj = this.renderer.layout.centers[j];
+      const cd = Math.hypot(cj.x - c.x, cj.y - c.y);
+      if (cd > 3.0 * R) continue;
+      // 锁伴环缺口豁免：当前缺口正覆盖朝 j 的方向且 i/j 之间仍有生效的锁
+      if (cd > 1e-6) {
+        const dirJ = Math.atan2(cj.y - c.y, cj.x - c.x);
+        const relJ = (((dirJ - gapStart) % TAU) + TAU) % TAU;
+        if (relJ <= gapSpan + 1e-6) {
+          let exempt = false;
+          for (let k = 0; k < adjI.length; k += 1) {
+            if (adjI[k].j === j && !state.released[i][k]) {
+              exempt = true;
+              break;
+            }
+          }
+          if (exempt) continue;
+        }
+      }
+      const closedJ = rj.type === RING_MAIN || rj.gap < 0;
+      let gapJ = 0;
+      let posHalfJ = halfGap;
+      if (!closedJ) {
+        gapJ = this.ringGapBase(j);
+        posHalfJ = rj.shape === 'g' ? (((rj.pinTilt ?? 0) - (rj.gapOffset ?? 0)) * Math.PI) / 180 : halfGap;
+      }
+      const hitDist = R * (0.17 + 0.17) - 0.05;
+      for (const seg of segs) {
+        const L = Math.hypot(seg.bx - seg.ax, seg.by - seg.ay);
+        const n = Math.max(1, Math.ceil(L / ringStep));
+        for (let s = 0; s <= n; s += 1) {
+          const t = s / n;
+          const sx = seg.ax + (seg.bx - seg.ax) * t;
+          const sy = seg.ay + (seg.by - seg.ay) * t;
+          const dj = closedJ
+            ? Math.abs(Math.hypot(sx - cj.x, sy - cj.y) - R)
+            : this.distToRingArc(sx, sy, cj.x, cj.y, R, gapJ, halfGap, posHalfJ);
+          if (dj < hitDist) return 3;
+        }
+      }
+    }
     return 0;
   }
 
@@ -1795,8 +1849,9 @@ export class JadeRings implements GameModule {
 
   private clampRingRotation(i: number, target: number): number {
     this.ringRotChannelBlocked = false;
+    this.ringRotRingBlocked = false;
     if (!this.renderer) return target;
-    if (!this.ringRotBars.length && !this.ringRotLocks.length) return target;
+    if (!this.ringRotBars.length && !this.ringRotLocks.length && this.prepared?.rings[i]?.shape !== 'g') return target;
     const cap = Math.PI * 1.5;
     const t = clamp(target, -cap, cap);
     if (t === 0) return 0;
@@ -1810,7 +1865,7 @@ export class JadeRings implements GameModule {
         const reason = this.ringCollisionReason(i, next);
         let lo = a;
         let hi = next;
-        let hiReason: 0 | 1 | 2 = reason;
+        let hiReason: 0 | 1 | 2 | 3 = reason;
         for (let k = 0; k < 10; k += 1) {
           const mid = (lo + hi) / 2;
           const mr = this.ringCollisionReason(i, mid);
@@ -1822,6 +1877,7 @@ export class JadeRings implements GameModule {
           }
         }
         if (hiReason === 2) this.ringRotChannelBlocked = true;
+        else if (hiReason === 3) this.ringRotRingBlocked = true;
         return lo;
       }
       a = next;
@@ -2044,6 +2100,7 @@ export class JadeRings implements GameModule {
       moved: 0,
       blockedByBar: false,
       blockedByChannel: false,
+      blockedByRing: false,
     };
     this.ringRotBars = [];
     this.ringRotLocks = [];
@@ -2117,7 +2174,8 @@ export class JadeRings implements GameModule {
           if (this.prepared.lockMode === 'channelAxis') {
             const clamped = this.clampRingRotation(d.index, rawAccum);
             if (Math.abs(clamped - rawAccum) > 0.002) {
-              if (this.ringRotChannelBlocked) d.blockedByChannel = true;
+              if (this.ringRotRingBlocked) d.blockedByRing = true;
+              else if (this.ringRotChannelBlocked) d.blockedByChannel = true;
               else d.blockedByBar = true;
             }
             d.accum = clamped;
@@ -2208,7 +2266,9 @@ export class JadeRings implements GameModule {
         this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
         this.playSound('tap');
       }
-      if (commit && d.blockedByChannel && !d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+      if (commit && d.blockedByRing && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+        this.toast('被其他玉环挡住了——先把挡路的玉环转开');
+      } else if (commit && d.blockedByChannel && !d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被通道挡住了——换个方向转动试试');
       } else if (commit && d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被杆件挡住了——先沿通道把杆件滑开或拖出');

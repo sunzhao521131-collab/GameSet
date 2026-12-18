@@ -640,8 +640,8 @@ export class BoardRenderer {
       const dx = x - centers[i].x;
       const dy = y - centers[i].y;
       const isG = rings[i]?.shape === 'g';
-      const rx = isG ? R * 1.72 : reachX;
-      const ry = isG ? R * 1.72 : reachY;
+      const rx = isG ? R * 1.78 : reachX;
+      const ry = isG ? R * 1.78 : reachY;
       if (Math.abs(dx) > rx || Math.abs(dy) > ry) continue;
       const d = dx * dx + dy * dy;
       if (d < bestDist) {
@@ -782,7 +782,7 @@ export class BoardRenderer {
     ctx.restore();
   }
 
-  drawJadeRing(cx: number, cy: number, R: number, gapAngle: number, colorIndex: number, alpha: number, scale: number, isMain: boolean, modern = false, gTerm?: { angle: number; len: number; head: number; stub: number }): void {
+  drawJadeRing(cx: number, cy: number, R: number, gapAngle: number, colorIndex: number, alpha: number, scale: number, isMain: boolean, modern = false, gTerm?: { angle: number; hub: number; inner: number; outer: number; bar: number }): void {
     const { ctx } = this;
     const pal = (this.modern ? MODERN_JADE[colorIndex] : JADE[colorIndex]) || JADE[1];
     const w = R * (modern ? 0.34 : isMain ? 0.40 : 0.38);
@@ -795,16 +795,18 @@ export class BoardRenderer {
     const gy = g ? Math.sin(g.angle) : 0;
     const gpx = -gy;
     const gpy = gx;
-    const stemEnd = g ? g.len + g.stub : 0;
     const traceRing = (rad: number, a0: number, a1: number): void => {
       ctx.beginPath();
       if (g) {
         const k = rad / R;
-        ctx.moveTo(gx * stemEnd * k, gy * stemEnd * k);
-        ctx.lineTo(gx * rad, gy * rad);
+        ctx.moveTo(gx * g.inner * k, gy * g.inner * k);
+        ctx.lineTo(gx * g.outer * k, gy * g.outer * k);
+        const hx = gx * g.hub * k;
+        const hy = gy * g.hub * k;
+        ctx.moveTo(hx - gpx * g.bar * k, hy - gpy * g.bar * k);
+        ctx.lineTo(hx + gpx * g.bar * k, hy + gpy * g.bar * k);
+        ctx.moveTo(gx * rad, gy * rad);
         ctx.arc(0, 0, rad, g.angle, end);
-        ctx.moveTo((gx * g.len - gpx * g.head) * k, (gy * g.len - gpy * g.head) * k);
-        ctx.lineTo((gx * g.len + gpx * g.head) * k, (gy * g.len + gpy * g.head) * k);
       } else {
         ctx.arc(0, 0, rad, a0, a1);
       }
@@ -858,13 +860,23 @@ export class BoardRenderer {
     ctx.stroke();
 
     if (g) {
-      // G 形主杆细白高光
+      const offX = -gpx * w * 0.10;
+      const offY = -gpy * w * 0.10;
+      // 径向臂细白高光
       ctx.strokeStyle = 'rgba(255,255,255,0.36)';
       ctx.lineWidth = Math.max(1, w * 0.14);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(gx * R * 1.05, gy * R * 1.05);
-      ctx.lineTo(gx * (g.len + g.stub * 0.55), gy * (g.len + g.stub * 0.55));
+      ctx.moveTo(gx * (g.inner + w * 0.35) + offX, gy * (g.inner + w * 0.35) + offY);
+      ctx.lineTo(gx * (g.outer - w * 0.35) + offX, gy * (g.outer - w * 0.35) + offY);
+      ctx.stroke();
+      // 横杆细高光
+      const hx = gx * g.hub;
+      const hy = gy * g.hub;
+      ctx.strokeStyle = 'rgba(255,255,255,0.30)';
+      ctx.beginPath();
+      ctx.moveTo(hx - gpx * g.bar * 0.62 + offX, hy - gpy * g.bar * 0.62 + offY);
+      ctx.lineTo(hx + gpx * g.bar * 0.62 + offX, hy + gpy * g.bar * 0.62 + offY);
       ctx.stroke();
     }
 
@@ -903,9 +915,10 @@ export class BoardRenderer {
       };
       if (g) {
         drawCap(Math.cos(end) * R, Math.sin(end) * R);
-        drawCap(gx * g.len - gpx * g.head, gy * g.len - gpy * g.head);
-        drawCap(gx * g.len + gpx * g.head, gy * g.len + gpy * g.head);
-        drawCap(gx * stemEnd, gy * stemEnd);
+        drawCap(gx * g.inner, gy * g.inner);
+        drawCap(gx * g.outer, gy * g.outer);
+        drawCap(gx * g.hub - gpx * g.bar, gy * g.hub - gpy * g.bar);
+        drawCap(gx * g.hub + gpx * g.bar, gy * g.hub + gpy * g.bar);
       } else {
         [start, end].forEach((ang) => {
           drawCap(Math.cos(ang) * R, Math.sin(ang) * R);
@@ -1828,9 +1841,10 @@ export class BoardRenderer {
           this.modern && ring.shape === 'g'
             ? {
                 angle: gapAngle + (((ring.pinTilt ?? 0) - (ring.gapOffset ?? 0)) * Math.PI) / 180,
-                len: (ring.pinLen ?? 1.25) * R,
-                head: R * 0.44,
-                stub: R * 0.28,
+                hub: R * 1.0,
+                inner: R * 0.72,
+                outer: R * 1.56,
+                bar: R * 0.31,
               }
             : undefined;
         this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, 1, held ? 1.05 : 1, isMain, this.modern, gTerm);
@@ -1863,9 +1877,10 @@ export class BoardRenderer {
           this.modern && ring.shape === 'g'
             ? {
                 angle: gapAngle + (((ring.pinTilt ?? 0) - (ring.gapOffset ?? 0)) * Math.PI) / 180,
-                len: (ring.pinLen ?? 1.25) * R,
-                head: R * 0.44,
-                stub: R * 0.28,
+                hub: R * 1.0,
+                inner: R * 0.72,
+                outer: R * 1.56,
+                bar: R * 0.31,
               }
             : undefined;
         this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1, this.modern, gTerm);
