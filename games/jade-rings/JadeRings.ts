@@ -1249,6 +1249,139 @@ export class JadeRings implements GameModule {
     return bestKind !== null ? { kind: bestKind, index: bestIndex } : null;
   }
 
+  /** 第 j 个环对滑动物体的阻挡半径（环外沿 + 杆半厚余量） */
+  private rodBlockLimit(j: number): number {
+    const R = this.renderer ? this.renderer.layout.R : 0;
+    const ring = this.prepared ? this.prepared.rings[j] : null;
+    const outer = ring && ring.shape === 'diamond' ? 1.40 : 1.23;
+    return (outer + 0.20) * R;
+  }
+
+  /** 在 slide 处是否与其它存活环碰撞（初始穿透容忍：只禁止加深穿透或越过） */
+  private rodCollidesAt(rd: RodDragState, slide: number): boolean {
+    if (!this.prepared || !this.state || !this.renderer) return false;
+    const R = this.renderer.layout.R;
+    const centers = this.renderer.layout.centers;
+    const distPointSeg = (
+      px: number,
+      py: number,
+      ax: number,
+      ay: number,
+      bx: number,
+      by: number,
+    ): number => {
+      const vx = bx - ax;
+      const vy = by - ay;
+      const len2 = vx * vx + vy * vy;
+      if (len2 <= 1e-6) return Math.hypot(px - ax, py - ay);
+      const t = clamp(((px - ax) * vx + (py - ay) * vy) / len2, 0, 1);
+      return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+    };
+    if (rd.kind === 'pin') {
+      const ring = this.prepared.rings[rd.index];
+      if (!ring || ring.pin < 0) return false;
+      const style = ring.pinStyle || 'l';
+      const ang =
+        -Math.PI / 2 +
+        (ring.pin * Math.PI) / 2 +
+        ((ring.pinTilt ?? 0) * Math.PI) / 180;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const x0 = (ring.pinInner ?? 0.72) * R;
+      const len = (ring.pinLen ?? (style === 'lLong' ? 2.35 : 1.8)) * R;
+      const bent = style === 'l' || style === 'lLong';
+      const bend = (ring.pinBend ?? (bent ? (style === 'lLong' ? 0.95 : 0.72) : 0)) * R;
+      const head = style === 't' || style === 'redT' ? R * (style === 't' ? 0.5 : 0.42) : 0;
+      const distToPin = (lx: number, ly: number): number => {
+        let d = distPointSeg(lx, ly, x0, 0, len, 0);
+        if (bend > 0) d = Math.min(d, distPointSeg(lx, ly, len, 0, len, bend));
+        if (head > 0) d = Math.min(d, distPointSeg(lx, ly, len, -head, len, head));
+        return d;
+      };
+      const c = centers[rd.index];
+      for (let j = 0; j < this.prepared.rings.length; j += 1) {
+        if (j === rd.index || !this.state.alive[j]) continue;
+        const o = centers[j];
+        const wx = o.x - c.x;
+        const wy = o.y - c.y;
+        const lx0 = wx * cos + wy * sin;
+        const ly0 = -wx * sin + wy * cos;
+        const limit = this.rodBlockLimit(j);
+        const d = distToPin(lx0 - slide, ly0);
+        const d0 = distToPin(lx0, ly0);
+        if (d < Math.min(limit, d0) - 0.05) return true;
+      }
+      return false;
+    }
+    const rod = (this.prepared.looseRods || [])[rd.index];
+    if (!rod) return false;
+    const padX = Math.max(14, this.boardRect.w * 0.05);
+    const padY = Math.max(14, this.boardRect.h * 0.04);
+    const baseX = padX + rod.x * (this.boardRect.w - 2 * padX);
+    const baseY = padY + rod.y * (this.boardRect.h - 2 * padY);
+    const rad = (rod.radius ?? 0.94) * R;
+    const a0 = ((rod.start ?? 200) * Math.PI) / 180;
+    const a1 = ((rod.end ?? 350) * Math.PI) / 180;
+    const ca = ((rod.cuffAngle ?? 289) * Math.PI) / 180;
+    const margin = (6 * Math.PI) / 180;
+    const lo = ca - a1 + margin;
+    const hi = ca - a0 - margin;
+    const rotOf = (s: number): number =>
+      rad > 0 && lo <= hi ? clamp(s / rad, lo, hi) : rad > 0 ? s / rad : 0;
+    const distPointArc = (px: number, py: number, rot: number): number => {
+      const dx = px - baseX;
+      const dy = py - baseY;
+      const dist = Math.hypot(dx, dy);
+      const ang = (((Math.atan2(dy, dx) + Math.PI * 2) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const start = a0 + rot;
+      const span = a1 - a0;
+      const rel = (((ang - start) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      if (rel <= span) return Math.abs(dist - rad);
+      const e0x = baseX + rad * Math.cos(start);
+      const e0y = baseY + rad * Math.sin(start);
+      const e1x = baseX + rad * Math.cos(start + span);
+      const e1y = baseY + rad * Math.sin(start + span);
+      return Math.min(Math.hypot(px - e0x, py - e0y), Math.hypot(px - e1x, py - e1y));
+    };
+    for (let j = 0; j < this.prepared.rings.length; j += 1) {
+      if (!this.state.alive[j]) continue;
+      const c = centers[j];
+      const d = distPointArc(c.x, c.y, rotOf(slide));
+      const d0 = distPointArc(c.x, c.y, rotOf(0));
+      const limit = this.rodBlockLimit(j);
+      if (d < Math.min(limit, d0) - 0.05) return true;
+    }
+    return false;
+  }
+
+  /** 把目标 slide 限制到路径上第一个碰撞点之前 */
+  private clampRodSlide(rd: RodDragState, target: number): number {
+    if (!this.renderer) return target;
+    const R = this.renderer.layout.R;
+    const cap = R * 4;
+    const t = clamp(target, -cap, cap);
+    if (t === 0) return 0;
+    const dir = t > 0 ? 1 : -1;
+    const maxAbs = Math.abs(t);
+    const step = Math.max(1, R * 0.06);
+    let s = 0;
+    while (Math.abs(s) < maxAbs) {
+      const next = dir > 0 ? Math.min(t, s + step) : Math.max(t, s - step);
+      if (this.rodCollidesAt(rd, next)) {
+        let lo = s;
+        let hi = next;
+        for (let k = 0; k < 10; k += 1) {
+          const mid = (lo + hi) / 2;
+          if (this.rodCollidesAt(rd, mid)) hi = mid;
+          else lo = mid;
+        }
+        return lo;
+      }
+      s = next;
+    }
+    return t;
+  }
+
   private startRodDrag(
     event: PointerEvent,
     hit: { kind: 'pin' | 'loose'; index: number },
@@ -1449,7 +1582,9 @@ export class JadeRings implements GameModule {
       const { x, y } = this.canvasPoint(event);
       const rawX = x - rd.startX;
       const rawY = y - rd.startY;
-      const slide = rawX * rd.ux + rawY * rd.uy;
+      const R = this.renderer.layout.R;
+      const rawTarget = clamp(rawX * rd.ux + rawY * rd.uy, -R * 4, R * 4);
+      const slide = this.clampRodSlide(rd, rawTarget);
       rd.slide = slide;
       rd.moved = Math.abs(slide);
       rd.lastX = x;
@@ -1460,7 +1595,6 @@ export class JadeRings implements GameModule {
         rd.rot = 0;
       } else {
         const rod = (this.prepared.looseRods || [])[rd.index];
-        const R = this.renderer.layout.R;
         const rad = (rod?.radius ?? 0.94) * R;
         const ca = ((rod?.cuffAngle ?? 289) * Math.PI) / 180;
         const a0 = ((rod?.start ?? 200) * Math.PI) / 180;
