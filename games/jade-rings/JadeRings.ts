@@ -157,6 +157,8 @@ interface DragState {
   startX: number;
   startY: number;
   moved: number;
+  /** 第 3 关拖动时是否被杆件 / T 钉 / 游离弧杆挡住过 */
+  blockedByBar?: boolean;
 }
 
 interface RodDragState {
@@ -308,6 +310,8 @@ export class JadeRings implements GameModule {
   private rotateAnim: RotateAnim | null = null;
   private drag: DragState | null = null;
   private rodDrag: RodDragState | null = null;
+  private ringRotIndex = -1;
+  private ringRotBars: Array<{ pts: Array<{ x: number; y: number }>; eff: number }> = [];
   private removedPins: boolean[] = [];
   private removedLoose: boolean[] = [];
   private dragHintShown = false;
@@ -995,6 +999,8 @@ export class JadeRings implements GameModule {
     this.deathAnims = [];
     this.drag = null;
     this.rodDrag = null;
+    this.ringRotBars = [];
+    this.ringRotIndex = -1;
     this.ctx.canvas.style.cursor = '';
     this.rotateAnim = null;
     this.pendingWaves = null;
@@ -1354,6 +1360,179 @@ export class JadeRings implements GameModule {
     return false;
   }
 
+  private distPointSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+    const vx = bx - ax;
+    const vy = by - ay;
+    const len2 = vx * vx + vy * vy;
+    if (len2 <= 1e-6) return Math.hypot(px - ax, py - ay);
+    const t = clamp(((px - ax) * vx + (py - ay) * vy) / len2, 0, 1);
+    return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+  }
+
+  private distToRingArc(
+    px: number,
+    py: number,
+    cx: number,
+    cy: number,
+    R: number,
+    gap: number,
+    halfGap: number,
+  ): number {
+    const dx = px - cx;
+    const dy = py - cy;
+    const d = Math.hypot(dx, dy);
+    let da = Math.atan2(dy, dx) - gap;
+    while (da <= -Math.PI) da += Math.PI * 2;
+    while (da > Math.PI) da -= Math.PI * 2;
+    if (Math.abs(da) >= halfGap) return Math.abs(d - R);
+    const e0x = cx + R * Math.cos(gap - halfGap);
+    const e0y = cy + R * Math.sin(gap - halfGap);
+    const e1x = cx + R * Math.cos(gap + halfGap);
+    const e1y = cy + R * Math.sin(gap + halfGap);
+    return Math.min(
+      this.distPointSeg(px, py, e0x, e0y, e0x, e0y),
+      this.distPointSeg(px, py, e1x, e1y, e1x, e1y),
+    );
+  }
+
+  /** 第 3 关开始拖动玉环前：采样盘上的长条杆件 / T 钉 / 游离弧杆，供旋转碰撞检测 */
+  private prepareRingRotBars(i: number): void {
+    this.ringRotIndex = i;
+    this.ringRotBars = [];
+    if (!this.prepared || !this.state || !this.renderer) return;
+    const R = this.renderer.layout.R;
+    const centers = this.renderer.layout.centers;
+    const step = Math.max(2, R * 0.12);
+    const halfGap = (24 * Math.PI) / 180;
+
+    const sampleSeg = (
+      pts: Array<{ x: number; y: number }>,
+      ax: number,
+      ay: number,
+      bx: number,
+      by: number,
+    ): void => {
+      const L = Math.hypot(bx - ax, by - ay);
+      const n = Math.max(1, Math.ceil(L / step));
+      for (let s = 0; s <= n; s += 1) {
+        const t = s / n;
+        pts.push({ x: ax + (bx - ax) * t, y: ay + (by - ay) * t });
+      }
+    };
+
+    for (let k = 0; k < this.prepared.rings.length; k += 1) {
+      const ring = this.prepared.rings[k];
+      if (ring.pin < 0 || !this.state.alive[k] || this.removedPins[k]) continue;
+      const style = ring.pinStyle || 'l';
+      const isT = style === 't' || style === 'redT';
+      const isOwn = k === i;
+      if (isT && !isOwn) continue;
+      const ang = -Math.PI / 2 + (ring.pin * Math.PI) / 2 + ((ring.pinTilt ?? 0) * Math.PI) / 180;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const x0 = (ring.pinInner ?? 0.72) * R;
+      const len = (ring.pinLen ?? (style === 'lLong' ? 2.35 : 1.8)) * R;
+      const bent = style === 'l' || style === 'lLong';
+      const bend = (ring.pinBend ?? (bent ? (style === 'lLong' ? 0.95 : 0.72) : 0)) * R;
+      const head = style === 't' || style === 'redT' ? R * (style === 't' ? 0.5 : 0.42) : 0;
+      const localPts: Array<{ x: number; y: number }> = [];
+      sampleSeg(localPts, x0, 0, len, 0);
+      if (bend > 0) sampleSeg(localPts, len, 0, len, bend);
+      if (head > 0) sampleSeg(localPts, len, -head, len, head);
+      const c = centers[k];
+      const pts = localPts.map((pt) => ({
+        x: c.x + pt.x * cos - pt.y * sin,
+        y: c.y + pt.x * sin + pt.y * cos,
+      }));
+      let d0 = Infinity;
+      for (const pt of pts) {
+        const d = this.distToRingArc(pt.x, pt.y, centers[i].x, centers[i].y, R, this.ringGapBase(i), halfGap);
+        if (d < d0) d0 = d;
+      }
+      const limit = 0.23 * R + 0.2 * R;
+      let eff: number;
+      if (!isOwn) eff = limit;                 // 其它杆件：只要接触/重叠就挡（如橙杆 #5 挡橙环 #7）
+      else if (d0 <= 0.05 * R) eff = limit;    // 自己的杆穿过实心环身（d0≈0）：立即严格阻挡
+      else eff = Math.min(limit, d0);          // 自己的杆在缺口内：容忍初始贴靠，但旋转加深穿透即挡
+      this.ringRotBars.push({ pts, eff });
+    }
+
+    const rods = this.prepared.looseRods || [];
+    const padX = Math.max(14, this.boardRect.w * 0.05);
+    const padY = Math.max(14, this.boardRect.h * 0.04);
+    const stepDeg = (5 * Math.PI) / 180;
+    for (let k = 0; k < rods.length; k += 1) {
+      if (this.removedLoose[k]) continue;
+      const rod = rods[k];
+      const baseX = padX + rod.x * (this.boardRect.w - 2 * padX);
+      const baseY = padY + rod.y * (this.boardRect.h - 2 * padY);
+      const rad = (rod.radius ?? 0.94) * R;
+      const a0 = ((rod.start ?? 200) * Math.PI) / 180;
+      const a1 = ((rod.end ?? 350) * Math.PI) / 180;
+      const span = a1 - a0;
+      const n = Math.max(1, Math.ceil(Math.abs(span) / stepDeg));
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let s = 0; s <= n; s += 1) {
+        const a = a0 + (span * s) / n;
+        pts.push({ x: baseX + rad * Math.cos(a), y: baseY + rad * Math.sin(a) });
+      }
+      const limit = 0.23 * R + 0.19 * R;
+      this.ringRotBars.push({ pts, eff: limit });
+    }
+  }
+
+  private ringGapBase(i: number): number {
+    const gapOffset = this.prepared ? (this.prepared.rings[i].gapOffset ?? 0) : 0;
+    return -Math.PI / 2 + (this.viewGaps[i] * Math.PI) / 2 + (gapOffset * Math.PI) / 180;
+  }
+
+  private ringCollidesAt(i: number, delta: number): boolean {
+    if (!this.prepared || !this.renderer || !this.prepared.rings[i]) return false;
+    if (this.prepared.rings[i].type === RING_MAIN) return false;
+    if (i !== this.ringRotIndex) return false;
+    const R = this.renderer.layout.R;
+    const c = this.renderer.layout.centers[i];
+    const gap = this.ringGapBase(i) + delta;
+    const halfGap = (24 * Math.PI) / 180;
+    for (const bar of this.ringRotBars) {
+      for (const pt of bar.pts) {
+        const dx = pt.x - c.x;
+        const dy = pt.y - c.y;
+        const d = Math.hypot(dx, dy);
+        if (Math.abs(d - R) >= bar.eff) continue;
+        if (this.distToRingArc(pt.x, pt.y, c.x, c.y, R, gap, halfGap) < bar.eff - 0.05) return true;
+      }
+    }
+    return false;
+  }
+
+  private clampRingRotation(i: number, target: number): number {
+    if (!this.renderer) return target;
+    if (!this.ringRotBars.length) return target;
+    const cap = Math.PI * 1.5;
+    const t = clamp(target, -cap, cap);
+    if (t === 0) return 0;
+    const dir = t > 0 ? 1 : -1;
+    const maxAbs = Math.abs(t);
+    const step = (3 * Math.PI) / 180;
+    let a = 0;
+    while (Math.abs(a) < maxAbs) {
+      const next = dir > 0 ? Math.min(t, a + step) : Math.max(t, a - step);
+      if (this.ringCollidesAt(i, next)) {
+        let lo = a;
+        let hi = next;
+        for (let k = 0; k < 10; k += 1) {
+          const mid = (lo + hi) / 2;
+          if (this.ringCollidesAt(i, mid)) hi = mid;
+          else lo = mid;
+        }
+        return lo;
+      }
+      a = next;
+    }
+    return t;
+  }
+
   /** 把目标 slide 限制到路径上第一个碰撞点之前 */
   private clampRodSlide(rd: RodDragState, target: number): number {
     if (!this.renderer) return target;
@@ -1443,7 +1622,7 @@ export class JadeRings implements GameModule {
       this.dirty = true;
       return;
     }
-    const threshold = Math.max(24, this.renderer.layout.R * 1.1);
+    const threshold = Math.max(22, this.renderer.layout.R * 1.1);
     if (commit && d.moved >= threshold) {
       this.applyRodRemove(d.kind, d.index, d.lastX, d.lastY);
     } else {
@@ -1564,7 +1743,11 @@ export class JadeRings implements GameModule {
       startX: x,
       startY: y,
       moved: 0,
+      blockedByBar: false,
     };
+    this.ringRotBars = [];
+    this.ringRotIndex = -1;
+    if (this.prepared.lockMode === 'channelAxis') this.prepareRingRotBars(idx);
     try {
       this.ctx.canvas.setPointerCapture(event.pointerId);
     } catch {
@@ -1628,7 +1811,14 @@ export class JadeRings implements GameModule {
           while (delta > Math.PI) delta -= Math.PI * 2;
           while (delta < -Math.PI) delta += Math.PI * 2;
           const limit = Math.PI * 1.5; // 一次拖动最多累计 3 格（540° → 3 格）
-          d.accum = clamp(d.accum + delta, -limit, limit);
+          const rawAccum = clamp(d.accum + delta, -limit, limit);
+          if (this.prepared.lockMode === 'channelAxis') {
+            const clamped = this.clampRingRotation(d.index, rawAccum);
+            if (Math.abs(clamped - rawAccum) > 0.002) d.blockedByBar = true;
+            d.accum = clamped;
+          } else {
+            d.accum = rawAccum;
+          }
         }
         d.lastAngle = angle;
       }
@@ -1684,11 +1874,18 @@ export class JadeRings implements GameModule {
     }
     this.ctx.canvas.style.cursor = '';
     if (!this.state || !this.prepared) {
+      this.ringRotBars = [];
+      this.ringRotIndex = -1;
       this.dirty = true;
       return;
     }
     const quarter = Math.PI / 2;
-    const snapped = commit ? clamp(Math.round(d.accum / quarter), -3, 3) : 0;
+    let snapped = commit ? clamp(Math.round(d.accum / quarter), -3, 3) : 0;
+    if (snapped !== 0 && this.prepared.lockMode === 'channelAxis') {
+      const targetA = snapped * quarter;
+      const clear = this.clampRingRotation(d.index, targetA);
+      if (Math.abs(clear - targetA) > 1e-4) snapped = 0;
+    }
     if (snapped === 0) {
       // 没转满半格（或拖动被取消）：回弹，不计步数
       if (Math.abs(d.accum) > 1e-4) {
@@ -1705,10 +1902,17 @@ export class JadeRings implements GameModule {
         this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
         this.playSound('tap');
       }
+      if (commit && d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+        this.toast('被杆件挡住了——先沿通道把杆件滑开或拖出');
+      }
+      this.ringRotBars = [];
+      this.ringRotIndex = -1;
       this.dirty = true;
       return;
     }
     this.applyTurn(d.index, snapped, this.viewGaps[d.index] + d.accum / quarter);
+    this.ringRotBars = [];
+    this.ringRotIndex = -1;
   }
 
   /** 提交一次拖动：按松手时吸附的格数转动玉环（正为顺时针、负为逆时针） */
