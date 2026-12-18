@@ -310,6 +310,7 @@
   - `JadeRings.ts`（R21-A/B）：`DragState` 增加 `blockedByBar`；`prepareRingRotBars(i)` 采样全部存活未移除 pin（含自身 pin；非自身的 T 钉豁免）线段点与未移除 looseRod 弧段点；`distToRingArc` 计算点到 C 弧（R、半宽 0.23R、缺口半角 24°）距离；自身杆 `d0 ≤ 0.05R`（T 钉穿过环身）严格 `eff=limit`，其余自身杆 `eff=min(limit,d0)`（容忍初始贴靠、不允加深穿透），其它杆件严格 `eff=limit=0.23R+杆半厚`；`clampRingRotation` 从 0 按 3° 步进 + 10 次二分求首次接触角；`onPointerMove` 对 `accum` 夹紧并标 `blockedByBar`；`finishDrag` 对松手 90° 目标做整路径校验，未通过则 `snapped=0` 回弹并 toast「被杆件挡住了——先沿通道把杆件滑开或拖出」；`finishRodDrag` 阈值 `max(24, 1.1R)`→`max(22, 1.1R)`。
   - 验证：`npm run typecheck`、`verify-r16.mjs`（60 关 par 0 失配、第 3 关 41 步清盘、其它 59 关一致）通过；本地无头 Chrome（1280×720）：拖绿环 `#5` 逆时针 90° → 被橙杆 `#5` 挡住、停在原地、步数 0、toast（`analysis/r21-green-blocked.png`）；无杆环 `#12` 顺转 90° → 步数 1（`r21b-green5-blocked.png` 对照）；绿钉 `#2` 环带 T 钉拖动 → 被挡 + toast、步数不变（`r21b-ring2-with-pin-mid.png`）；沿杆轴拖出 T 钉 `#2`（`removedPins[2]=true`）后再转绿环 `#2` → 顺转 1 步、已解 1/40（`r21b-ring2-after-pin.png`）；0 报错。说明：全 41 步实机通关与所有钉的联锁顺序仍未逐一在 UI 重放，真机触控待测。
   - 门禁：`SITE_REPO=GameSet npm run smoke -- jade-rings --build` 三视口通过；`npm run check:game -- jade-rings --gate G5 --local` G0–G5 全绿；`SITE_REPO=GameSet npm run check:dist`、`npm run check`（0 失败 0 警告）通过。
+  - 发布与线上复验（第二十一轮，提交 `f6dde28`）：推送 `main` 后 `Deploy to GitHub Pages` 成功（run 50244429191，headSha `f6dde28`）；线上入口 JS `assets/games/jade-rings-a0a7vvkq.js`，无头 Chrome 线上 0 报错（第 3 关 40 环 / 最优 41）；线上实测绿环 `#2` 带自身 T 钉逆时针拖 90° → 被挡并 toast「被杆件挡住了——先沿通道把杆件滑开或拖出」、`gaps[2]` 不变、步数 0；沿杆轴拖出 T 钉 `#2` 32px → `removedPins[2]=true`、步数 0；再转绿环 `#2` 90° → `gaps[2]=3`、步数 1、已解 1/40；0 报错。
 
 ## 9. 非目标与风险
 
