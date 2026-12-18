@@ -1168,7 +1168,7 @@ export class BoardRenderer {
     ctx.restore();
   }
 
-  drawPin(ringIndex: number, cx: number, cy: number, R: number, alpha: number): void {
+  drawPin(ringIndex: number, cx: number, cy: number, R: number, alpha: number, dragDx = 0, dragDy = 0): void {
     const { ctx, prepared } = this;
     const ring = prepared.rings[ringIndex];
     if (ring.pin < 0) return;
@@ -1186,9 +1186,14 @@ export class BoardRenderer {
     const ang = -Math.PI / 2 + (dir * Math.PI) / 2; // 0 -> 北, 1 -> 东...
     const tilt = typeof ring.pinTilt === 'number' ? (ring.pinTilt * Math.PI) / 180 : 0;
     ctx.save();
-    ctx.translate(cx, cy);
+    ctx.translate(cx + dragDx, cy + dragDy);
     ctx.rotate(ang + tilt); // 本地 +x 指向玉簪方向
     ctx.globalAlpha *= alpha;
+    // 银箍留在世界原位：把世界位移换算到旋转后的局部坐标
+    const ct = Math.cos(ang + tilt);
+    const st = Math.sin(ang + tilt);
+    const dlx = dragDx * ct + dragDy * st;
+    const dly = -dragDx * st + dragDy * ct;
 
     const thick = Math.max(5.4, R * (this.modern ? 0.38 : 0.26));
     const x0 = typeof ring.pinInner === 'number' ? R * ring.pinInner : R * 0.72;
@@ -1291,12 +1296,14 @@ export class BoardRenderer {
       const fw = this.modern ? R * 0.56 : 6.6 * s + 1.8;
       const fh = this.modern ? R * 0.57 : thick + 4.4;
       const fx = typeof ring.pinCollar === 'number' ? R * ring.pinCollar : isArc ? R * 0.92 : R * 1.04;
+      const cuffX = fx - dlx;
+      const cuffY = -dly;
       ctx.save();
       ctx.shadowColor = 'rgba(20, 58, 52, 0.3)';
       ctx.shadowBlur = 3;
       ctx.shadowOffsetY = 1;
-      rr(ctx, fx - fw / 2, -fh / 2, fw, fh, 2.4);
-      const fgrad = ctx.createLinearGradient(fx - fw / 2, 0, fx + fw / 2, 0);
+      rr(ctx, cuffX - fw / 2, cuffY - fh / 2, fw, fh, 2.4);
+      const fgrad = ctx.createLinearGradient(cuffX - fw / 2, cuffY, cuffX + fw / 2, cuffY);
       fgrad.addColorStop(0, '#f8fafc');
       fgrad.addColorStop(0.45, '#cfd7e1');
       fgrad.addColorStop(1, '#8f9cae');
@@ -1305,10 +1312,10 @@ export class BoardRenderer {
       ctx.restore();
       ctx.strokeStyle = 'rgba(74, 88, 108, 0.6)';
       ctx.lineWidth = 0.9;
-      rr(ctx, fx - fw / 2, -fh / 2, fw, fh, 2.4);
+      rr(ctx, cuffX - fw / 2, cuffY - fh / 2, fw, fh, 2.4);
       ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.fillRect(fx - fw / 2 + 1.2, -fh / 2 + 1.4, fw * 0.25, fh - 2.8);
+      ctx.fillRect(cuffX - fw / 2 + 1.2, cuffY - fh / 2 + 1.4, fw * 0.25, fh - 2.8);
     }
 
     // 短簪：末端小玉珠（旧关卡默认短簪造型）
@@ -1648,12 +1655,12 @@ export class BoardRenderer {
       if (frame.looseRemoved && frame.looseRemoved[k]) return;
       const style = rod.style ?? 'arc';
       if (style !== 'arc') return;
-      let cx = padX + rod.x * (W - padX * 2);
-      let cy = padY + rod.y * (H - padY * 2);
-      if (frame.looseDrag && frame.looseDrag.i === k) {
-        cx += frame.looseDrag.dx;
-        cy += frame.looseDrag.dy;
-      }
+      const baseX = padX + rod.x * (W - padX * 2);
+      const baseY = padY + rod.y * (H - padY * 2);
+      const dragX = frame.looseDrag && frame.looseDrag.i === k ? frame.looseDrag.dx : 0;
+      const dragY = frame.looseDrag && frame.looseDrag.i === k ? frame.looseDrag.dy : 0;
+      const cx = baseX + dragX;
+      const cy = baseY + dragY;
       const rad = (rod.radius ?? 0.94) * R;
       const a0 = ((rod.start ?? 200) * Math.PI) / 180;
       const a1 = ((rod.end ?? 350) * Math.PI) / 180;
@@ -1694,7 +1701,7 @@ export class BoardRenderer {
       // 银箍（沿弧切线方向）
       const ca = ((rod.cuffAngle ?? 289) * Math.PI) / 180;
       ctx.save();
-      ctx.translate(Math.cos(ca) * rad, Math.sin(ca) * rad);
+      ctx.translate(Math.cos(ca) * rad - dragX, Math.sin(ca) * rad - dragY);
       ctx.rotate(ca + Math.PI / 2);
       this.drawCollar(0, 0, R * (this.modern ? 0.26 : 0.2), R * (this.modern ? 0.33 : 0.34), 1);
       ctx.restore();
@@ -1899,7 +1906,7 @@ export class BoardRenderer {
         ctx.restore();
       }
       if (frame.pinDrag && frame.pinDrag.i === i) {
-        this.drawPin(i, c.x + frame.pinDrag.dx, c.y + frame.pinDrag.dy, R, alpha);
+        this.drawPin(i, c.x, c.y, R, alpha, frame.pinDrag.dx, frame.pinDrag.dy);
       } else {
         this.drawPin(i, c.x, c.y, R, alpha);
       }
