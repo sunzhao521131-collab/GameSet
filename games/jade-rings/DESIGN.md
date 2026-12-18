@@ -292,6 +292,7 @@
   - `render.ts`（R18-A，仅 1 文件）：`drawPin` 新增 `dragDx/dragDy`，上下文平移到 `(cx+dragDx, cy+dragDy)` 让杆身 / 弯臂 / T 头随指针移动；旋转后按 `dlx = dragDx·cosθ + dragDy·sinθ`、`dly = -dragDx·sinθ + dragDy·cosθ` 求局部反向位移，银箍画在 `(fx-dlx, -dly)` 固定在原环位；`draw()` 改为把偏移传给 `drawPin`；`drawLooseRods` 弧杆中心加 `dragX/dragY`，银箍画在 `(cos ca·rad-dragX, sin ca·rad-dragY)` 留在原弧位置；`drag=0` 时输出与原先一致，旧 59 关不变。松手达到阈值后杆与银箍一并移除（沿用 `removedPins/removedLoose`、撤回、续玩）。
   - 验证：`npm run typecheck` 通过；`verify-r16.mjs` 60 关 par 0 失配、第 3 关 `getHint` 41 步清盘、其它 59 关与 HEAD 一致；本地无头 Chrome（1280×720，DPR 2）：按住绿杆拖到中段（12×9px < 阈值）截图 `analysis/r18-mid-green.png` —— 绿杆随指针偏离而银箍留在原位；松手未达阈值回弹；再拖 48×30px 松手 → 绿杆连同银箍消除、`removedPins[1]=true`、步数 0、撤回可用；粉弧中段拖动截图 `analysis/r18-mid-pink.png` —— 粉弧偏移而银箍留在原弧顶，松手回弹；拖 42×36px 松手 → `removedLoose[0]=true`；撤回一次粉弧恢复（`removedLoose=false`、绿杆保持已移除，`analysis/r18-after.png`）；0 报错；
   - 门禁：`SITE_REPO=GameSet npm run smoke -- jade-rings --build` 三视口通过；`npm run check:game -- jade-rings --gate G5 --local` G0–G5 全绿；`SITE_REPO=GameSet npm run check:dist`、`npm run check`（0 失败 0 警告）通过。
+  - 发布与线上复验（第十八轮，提交 `0b8d88c`）：推送 `main` 后 `Deploy to GitHub Pages` 成功（run 50206695284，headSha `0b8d88c`）；线上入口 JS `assets/games/jade-rings-DYrD1s7E.js`，无头 Chrome 复验 0 报错（第 3 关 40 环 / 最优 41）；线上 DPR2 中段拖动绿杆截图 `analysis/online-r18-mid-green.png` 确认：绿杆随指针偏移，银箍留在原位置不动，松手未达阈值回弹（session 未写入）。
 
 ## 9. 非目标与风险
 
