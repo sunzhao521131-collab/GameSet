@@ -170,6 +170,13 @@ interface RodDragState {
   dx: number;
   dy: number;
   moved: number;
+  /** 通道单位向量：杆件沿杆轴、游离弧杆沿银箍处弧切向 */
+  ux: number;
+  uy: number;
+  /** 拖动位移在通道方向上的投影（有符号） */
+  slide: number;
+  /** 游离弧杆绕弧心的旋转弧度 */
+  rot: number;
 }
 
 interface HintMark {
@@ -851,7 +858,7 @@ export class JadeRings implements GameModule {
           : null,
       looseDrag:
         this.rodDrag && this.rodDrag.kind === 'loose'
-          ? { i: this.rodDrag.index, dx: this.rodDrag.dx, dy: this.rodDrag.dy }
+          ? { i: this.rodDrag.index, rot: this.rodDrag.rot }
           : null,
       preview,
       now,
@@ -1248,6 +1255,19 @@ export class JadeRings implements GameModule {
     x: number,
     y: number,
   ): void {
+    let ux = 1;
+    let uy = 0;
+    if (hit.kind === 'pin') {
+      const ring = this.prepared!.rings[hit.index];
+      const ang = -Math.PI / 2 + (ring.pin * Math.PI) / 2 + ((ring.pinTilt ?? 0) * Math.PI) / 180;
+      ux = Math.cos(ang);
+      uy = Math.sin(ang);
+    } else {
+      const rod = (this.prepared!.looseRods || [])[hit.index];
+      const ca = ((rod?.cuffAngle ?? 289) * Math.PI) / 180;
+      ux = -Math.sin(ca);
+      uy = Math.cos(ca);
+    }
     this.rodDrag = {
       pointerId: event.pointerId,
       kind: hit.kind,
@@ -1259,6 +1279,10 @@ export class JadeRings implements GameModule {
       dx: 0,
       dy: 0,
       moved: 0,
+      ux,
+      uy,
+      slide: 0,
+      rot: 0,
     };
     try {
       this.ctx.canvas.setPointerCapture(event.pointerId);
@@ -1423,11 +1447,32 @@ export class JadeRings implements GameModule {
       const rd = this.rodDrag;
       if (event.pointerId !== rd.pointerId) return;
       const { x, y } = this.canvasPoint(event);
+      const rawX = x - rd.startX;
+      const rawY = y - rd.startY;
+      const slide = rawX * rd.ux + rawY * rd.uy;
+      rd.slide = slide;
+      rd.moved = Math.abs(slide);
       rd.lastX = x;
       rd.lastY = y;
-      rd.dx = x - rd.startX;
-      rd.dy = y - rd.startY;
-      rd.moved = Math.hypot(rd.dx, rd.dy);
+      if (rd.kind === 'pin') {
+        rd.dx = slide * rd.ux;
+        rd.dy = slide * rd.uy;
+        rd.rot = 0;
+      } else {
+        const rod = (this.prepared.looseRods || [])[rd.index];
+        const R = this.renderer.layout.R;
+        const rad = (rod?.radius ?? 0.94) * R;
+        const ca = ((rod?.cuffAngle ?? 289) * Math.PI) / 180;
+        const a0 = ((rod?.start ?? 200) * Math.PI) / 180;
+        const a1 = ((rod?.end ?? 350) * Math.PI) / 180;
+        const margin = (6 * Math.PI) / 180;
+        const lo = ca - a1 + margin;
+        const hi = ca - a0 - margin;
+        const rawRot = rad > 0 ? slide / rad : 0;
+        rd.rot = lo <= hi ? clamp(rawRot, lo, hi) : rawRot;
+        rd.dx = 0;
+        rd.dy = 0;
+      }
       this.dirty = true;
       return;
     }

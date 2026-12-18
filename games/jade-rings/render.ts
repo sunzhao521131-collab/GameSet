@@ -556,8 +556,8 @@ export interface DrawFrame {
   looseRemoved?: boolean[];
   /** 正在拖动的杆件/钉：按 dx/dy 画布像素平移绘制 */
   pinDrag?: { i: number; dx: number; dy: number } | null;
-  /** 正在拖动的游离装饰杆：按 dx/dy 画布像素平移绘制 */
-  looseDrag?: { i: number; dx: number; dy: number } | null;
+  /** 正在拖动的游离装饰杆：绕弧心旋转 rot 弧度（dx/dy 可选平移），银箍固定原位 */
+  looseDrag?: { i: number; dx?: number; dy?: number; rot?: number } | null;
   /** 拖动预览：缺口正对着“松手就能转开”的锁扣 / 玉簪时高亮它 */
   preview?: PreviewView | null;
   /** 连锁飘字 */
@@ -1657,10 +1657,10 @@ export class BoardRenderer {
       if (style !== 'arc') return;
       const baseX = padX + rod.x * (W - padX * 2);
       const baseY = padY + rod.y * (H - padY * 2);
-      const dragX = frame.looseDrag && frame.looseDrag.i === k ? frame.looseDrag.dx : 0;
-      const dragY = frame.looseDrag && frame.looseDrag.i === k ? frame.looseDrag.dy : 0;
-      const cx = baseX + dragX;
-      const cy = baseY + dragY;
+      const ld = frame.looseDrag && frame.looseDrag.i === k ? frame.looseDrag : null;
+      const dragX = ld && typeof ld.dx === 'number' ? ld.dx : 0;
+      const dragY = ld && typeof ld.dy === 'number' ? ld.dy : 0;
+      const dragRot = ld && typeof ld.rot === 'number' ? ld.rot : 0;
       const rad = (rod.radius ?? 0.94) * R;
       const a0 = ((rod.start ?? 200) * Math.PI) / 180;
       const a1 = ((rod.end ?? 350) * Math.PI) / 180;
@@ -1668,8 +1668,10 @@ export class BoardRenderer {
       const colorIdx = ((rawIdx % PIN_COLORS.length) + PIN_COLORS.length) % PIN_COLORS.length;
       const pc = PIN_COLORS[colorIdx] || PIN_COLORS[3];
       const thick = Math.max(4.8, R * (this.modern ? 0.36 : 0.28));
+      // 弧身：可旋转 / 平移
       ctx.save();
-      ctx.translate(cx, cy);
+      ctx.translate(baseX + dragX, baseY + dragY);
+      ctx.rotate(dragRot);
       ctx.lineCap = 'round';
       // 深色底 + 投影
       ctx.save();
@@ -1698,13 +1700,14 @@ export class BoardRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, Math.max(1, rad - thick * 0.22), a0 + 0.04, a1 - 0.04);
       ctx.stroke();
-      // 银箍（沿弧切线方向）
+      ctx.restore();
+      // 银箍（沿弧切线方向），永远固定在原弧位
       const ca = ((rod.cuffAngle ?? 289) * Math.PI) / 180;
       ctx.save();
-      ctx.translate(Math.cos(ca) * rad - dragX, Math.sin(ca) * rad - dragY);
+      ctx.translate(baseX, baseY);
+      ctx.translate(Math.cos(ca) * rad, Math.sin(ca) * rad);
       ctx.rotate(ca + Math.PI / 2);
       this.drawCollar(0, 0, R * (this.modern ? 0.26 : 0.2), R * (this.modern ? 0.33 : 0.34), 1);
-      ctx.restore();
       ctx.restore();
     });
   }
