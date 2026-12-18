@@ -304,6 +304,7 @@
   - `JadeRings.ts`（R20-A，仅 1 文件）：新增 `rodBlockLimit(j)`（普通环 `(1.23+0.20)R`、菱形 `(1.40+0.20)R`）、`rodCollidesAt(rd, slide)`（pin 将障碍环心逆旋转到杆局部并减去 slide，求到主杆 / L 弯臂 / T 头线段组的距离；粉弧求到旋转后弧段的距离；跳过已脱落环与 pin 自己的环；`eff = min(limit, d0)` 容忍初始贴靠，`d < eff - 0.05` 判碰）、`clampRodSlide(rd, target)`（从 0 按 `max(1, 0.06R)` 步进，首次碰撞后二分 10 次取接触前位置）；`onPointerMove` 投影后先 `clampRodSlide` 再写 `slide/moved/dx/dy/rot`，因此撞环停在接触处，不会跳过或穿透；挡路环消除后可继续拖出；撤回/存档/文案/旧 59 关不变。
   - 验证：`npm run typecheck`、`verify-r16.mjs`（60 关 par 0 失配、第 3 关 41 步清盘、其它 59 关一致）通过；本地无头 Chrome DPR2（1280×720）：初始拖绿杆向右 60px → 被顶部橙环 `#0` 挡在接触处，松手未消除（session null，截图 `analysis/r20-green-blocked.png`）；用「消除」拿走 `#0` 后（已解 1/40、灵石 70、步数 0 · 已用消除），再拖绿杆向右 40px → 拖出成功 `removedPins[1]=true`（`analysis/r20-green-out.png`）；粉弧沿切向拖 40px → 被邻近环挡住未消除（`analysis/r20-pink-blocked.png`）；0 报错。
   - 门禁：`SITE_REPO=GameSet npm run smoke -- jade-rings --build` 三视口通过；`npm run check:game -- jade-rings --gate G5 --local` G0–G5 全绿；`SITE_REPO=GameSet npm run check:dist`、`npm run check`（0 失败 0 警告）通过。
+  - 发布与线上复验（第二十轮，提交 `28696be`）：推送 `main` 后 `Deploy to GitHub Pages` 成功（run 50224902458，headSha `28696be`）；线上入口 JS `assets/games/jade-rings-Ct-ghMiT.js`，无头 Chrome 复验 0 报错（第 3 关 40 环 / 最优 41）；线上实测拖绿杆向右 60px → 被橙环 `#0` 挡住未消除（session null）；用「消除」拿走 `#0` 后向右拖 40px → `removedPins[1]=true`、步数 0、已用消除；0 报错。
 
 ## 9. 非目标与风险
 
