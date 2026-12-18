@@ -1289,8 +1289,9 @@ export class JadeRings implements GameModule {
       const cos = Math.cos(theta);
       const sin = Math.sin(theta);
       const slide = this.pinSlidePx(i);
+      const oy = (ring.pinOffset ?? 0) * R;
       const lx = dx * cos + dy * sin - slide;
-      const ly = -dx * sin + dy * cos;
+      const ly = -dx * sin + dy * cos - oy;
       const x0 = (ring.pinInner ?? 0.72) * R;
       const len = (ring.pinLen ?? (style === 'lLong' ? 2.35 : 1.8)) * R;
       const bend = (ring.pinBend ?? (style === 'lLong' ? 0.95 : style === 'l' ? 0.72 : 0)) * R;
@@ -1378,6 +1379,7 @@ export class JadeRings implements GameModule {
       const bent = style === 'l' || style === 'lLong';
       const bend = (ring.pinBend ?? (bent ? (style === 'lLong' ? 0.95 : 0.72) : 0)) * R;
       const head = style === 't' || style === 'redT' ? R * (style === 't' ? 0.5 : 0.42) : 0;
+      const oy = (ring.pinOffset ?? 0) * R;
       const distToPin = (lx: number, ly: number): number => {
         let d = distPointSeg(lx, ly, x0, 0, len, 0);
         if (bend > 0) d = Math.min(d, distPointSeg(lx, ly, len, 0, len, bend));
@@ -1410,8 +1412,8 @@ export class JadeRings implements GameModule {
         const lx0 = wx * cos + wy * sin;
         const ly0 = -wx * sin + wy * cos;
         const limit = this.rodBlockLimit(j);
-        const d = distToPin(lx0 - slide, ly0);
-        const d0 = distToPin(lx0 - rd.startSlide, ly0);
+        const d = distToPin(lx0 - slide, ly0 - oy);
+        const d0 = distToPin(lx0 - rd.startSlide, ly0 - oy);
         if (d < Math.min(limit, d0) - 0.05) return 2;
       }
       return 0;
@@ -1498,6 +1500,7 @@ export class JadeRings implements GameModule {
     const bent = style === 'l' || style === 'lLong';
     const bend = (ring.pinBend ?? (bent ? (style === 'lLong' ? 0.95 : 0.72) : 0)) * R;
     const head = style === 't' || style === 'redT' ? R * (style === 't' ? 0.50 : 0.42) : 0;
+    const oy = (ring.pinOffset ?? 0) * R;
     const step = Math.max(1, R * 0.04);
     const pts: Array<{ x: number; y: number }> = [];
     const sampleSeg = (ax: number, ay: number, bx: number, by: number): void => {
@@ -1507,7 +1510,7 @@ export class JadeRings implements GameModule {
         const t = s / n;
         const lx = ax + (bx - ax) * t;
         const ly = ay + (by - ay) * t;
-        pts.push({ x: lx * cos - ly * sin, y: lx * sin + ly * cos });
+        pts.push({ x: lx * cos - (ly + oy) * sin, y: lx * sin + (ly + oy) * cos });
       }
     };
     sampleSeg(x0, 0, len, 0);
@@ -1612,16 +1615,20 @@ export class JadeRings implements GameModule {
       const bent = style === 'l' || style === 'lLong';
       const bend = (ring.pinBend ?? (bent ? (style === 'lLong' ? 0.95 : 0.72) : 0)) * R;
       const head = style === 't' || style === 'redT' ? R * (style === 't' ? 0.5 : 0.42) : 0;
+      const oy = (ring.pinOffset ?? 0) * R;
       const localPts: Array<{ x: number; y: number }> = [];
       sampleSeg(localPts, x0, 0, len, 0);
       if (bend > 0) sampleSeg(localPts, len, 0, len, bend);
       if (head > 0) sampleSeg(localPts, len, -head, len, head);
       const c = centers[k];
       const slide = this.pinSlidePx(k);
-      const pts = localPts.map((pt) => ({
-        x: c.x + pt.x * cos - pt.y * sin + slide * cos,
-        y: c.y + pt.x * sin + pt.y * cos + slide * sin,
-      }));
+      const pts = localPts.map((pt) => {
+        const py = pt.y + oy;
+        return {
+          x: c.x + pt.x * cos - py * sin + slide * cos,
+          y: c.y + pt.x * sin + py * cos + slide * sin,
+        };
+      });
       let d0 = Infinity;
       for (const pt of pts) {
         const d = this.distToRingArc(pt.x, pt.y, centers[i].x, centers[i].y, R, this.ringGapBase(i), halfGap);

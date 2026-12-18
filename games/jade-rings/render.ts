@@ -1252,6 +1252,8 @@ export class BoardRenderer {
     ctx.save();
     ctx.translate(cx + dragDx, cy + dragDy);
     ctx.rotate(ang + tilt); // 本地 +x 指向玉簪方向
+    const pinOffset = typeof ring.pinOffset === 'number' ? ring.pinOffset * R : 0;
+    if (pinOffset !== 0) ctx.translate(0, pinOffset);
     ctx.globalAlpha *= alpha;
     // 银箍留在世界原位：把世界位移换算到旋转后的局部坐标
     const ct = Math.cos(ang + tilt);
@@ -1979,11 +1981,15 @@ export class BoardRenderer {
       if (preview && preview.i === i && preview.k < 0 && alpha > 0.5) {
         const tilt = typeof ring.pinTilt === 'number' ? (ring.pinTilt * Math.PI) / 180 : 0;
         const ang = -Math.PI / 2 + (ring.pin * Math.PI) / 2 + tilt;
-        this.drawAimGlow(c.x + Math.cos(ang) * R * 1.04, c.y + Math.sin(ang) * R * 1.04, R * 0.95);
+        const pinOffset = (ring.pinOffset ?? 0) * R;
+        const glowX = Math.cos(ang) * R * 1.04 - Math.sin(ang) * pinOffset;
+        const glowY = Math.sin(ang) * R * 1.04 + Math.cos(ang) * pinOffset;
+        this.drawAimGlow(c.x + glowX, c.y + glowY, R * 0.95);
         // 玉簪根部的银箍描金边
         ctx.save();
         ctx.translate(c.x, c.y);
         ctx.rotate(ang);
+        if (pinOffset !== 0) ctx.translate(0, pinOffset);
         ctx.shadowColor = 'rgba(255, 196, 92, 0.9)';
         ctx.shadowBlur = R * 0.3;
         ctx.strokeStyle = '#ffd27a';

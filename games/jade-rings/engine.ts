@@ -51,6 +51,8 @@ export interface LevelRing {
   y?: number;
   /** 缺口视觉偏移（度，顺时针为正，叠加在逻辑缺口方向 gap 上） */
   gapOffset?: number;
+  /** 杆件沿本地 +y 的垂直偏移（单位：环半径 R 的倍数，正为本地 +y 方向）；缺省 0 */
+  pinOffset?: number;
   /** 杆件外端长度（单位：环半径 R 的倍数） */
   pinLen?: number;
   /** 杆件内端起点（R 倍数） */
@@ -140,6 +142,7 @@ export interface PreparedRing {
   x?: number;
   y?: number;
   gapOffset?: number;
+  pinOffset?: number;
   pinLen?: number;
   pinInner?: number;
   pinCollar?: number;
@@ -284,6 +287,7 @@ export function prepare(level: LevelDef): Prepared {
     x: typeof ring.x === 'number' ? ring.x : undefined,
     y: typeof ring.y === 'number' ? ring.y : undefined,
     gapOffset: typeof ring.gapOffset === 'number' ? ring.gapOffset : undefined,
+    pinOffset: typeof ring.pinOffset === 'number' ? ring.pinOffset : undefined,
     pinLen: typeof ring.pinLen === 'number' ? ring.pinLen : undefined,
     pinInner: typeof ring.pinInner === 'number' ? ring.pinInner : undefined,
     pinCollar: typeof ring.pinCollar === 'number' ? ring.pinCollar : undefined,
