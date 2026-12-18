@@ -2246,9 +2246,17 @@ export class JadeRings implements GameModule {
     const quarter = Math.PI / 2;
     let snapped = commit ? clamp(Math.round(d.accum / quarter), -3, 3) : 0;
     if (snapped !== 0 && this.prepared.lockMode === 'channelAxis') {
-      const targetA = snapped * quarter;
-      const clear = this.clampRingRotation(d.index, targetA);
-      if (Math.abs(clear - targetA) > 1e-4) snapped = 0;
+      const stepDir = snapped > 0 ? 1 : -1;
+      let allowed = 0;
+      for (let k = Math.abs(snapped); k >= 1; k -= 1) {
+        const targetA = stepDir * k * quarter;
+        const clear = this.clampRingRotation(d.index, targetA);
+        if (Math.abs(clear - targetA) <= 1e-4) {
+          allowed = stepDir * k;
+          break;
+        }
+      }
+      snapped = allowed;
     }
     if (snapped === 0) {
       // 没转满半格（或拖动被取消）：回弹，不计步数
