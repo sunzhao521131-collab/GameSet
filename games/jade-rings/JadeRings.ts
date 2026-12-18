@@ -1265,8 +1265,8 @@ export class JadeRings implements GameModule {
   private rodBlockLimit(j: number): number {
     const R = this.renderer ? this.renderer.layout.R : 0;
     const ring = this.prepared ? this.prepared.rings[j] : null;
-    const outer = ring && ring.shape === 'diamond' ? 1.40 : 1.23;
-    return (outer + 0.20) * R;
+    const outer = ring && ring.shape === 'diamond' ? 1.40 : 1.17;
+    return (outer + 0.17) * R;
   }
 
   /** 在 slide 处是否与其它存活环碰撞（初始穿透容忍：只禁止加深穿透或越过） */
@@ -1317,10 +1317,10 @@ export class JadeRings implements GameModule {
         if (d0 <= 0.05 * R) {
           if (slide < -1e-4) return true;
         } else {
-          const limit = 0.23 * R + 0.20 * R;
+          const limit = 0.17 * R + 0.17 * R;
           const eff = Math.min(limit, d0);
           const gap = this.ringGapBase(rd.index);
-          const halfGap = (24 * Math.PI) / 180;
+          const halfGap = (26 * Math.PI) / 180;
           for (const pt of rd.ownArcPts) {
             const px = c.x + pt.x + slide * rd.ux;
             const py = c.y + pt.y + slide * rd.uy;
@@ -1391,7 +1391,7 @@ export class JadeRings implements GameModule {
     const R = this.renderer.layout.R;
     const c = this.renderer.layout.centers[rd.index];
     const gap = this.ringGapBase(rd.index);
-    const halfGap = (24 * Math.PI) / 180;
+    const halfGap = (26 * Math.PI) / 180;
     const style = ring.pinStyle || 'l';
     const ang = -Math.PI / 2 + (ring.pin * Math.PI) / 2 + ((ring.pinTilt ?? 0) * Math.PI) / 180;
     const cos = Math.cos(ang);
@@ -1468,7 +1468,7 @@ export class JadeRings implements GameModule {
     const R = this.renderer.layout.R;
     const centers = this.renderer.layout.centers;
     const step = Math.max(2, R * 0.12);
-    const halfGap = (24 * Math.PI) / 180;
+    const halfGap = (26 * Math.PI) / 180;
 
     const sampleSeg = (
       pts: Array<{ x: number; y: number }>,
@@ -1514,7 +1514,7 @@ export class JadeRings implements GameModule {
         const d = this.distToRingArc(pt.x, pt.y, centers[i].x, centers[i].y, R, this.ringGapBase(i), halfGap);
         if (d < d0) d0 = d;
       }
-      const limit = 0.23 * R + 0.2 * R;
+      const limit = 0.17 * R + 0.17 * R;
       let eff: number;
       if (!isOwn) eff = limit;                 // 其它杆件：只要接触/重叠就挡（如橙杆 #5 挡橙环 #7）
       else if (d0 <= 0.05 * R) eff = limit;    // 自己的杆穿过实心环身（d0≈0）：立即严格阻挡
@@ -1541,7 +1541,7 @@ export class JadeRings implements GameModule {
         const a = a0 + (span * s) / n;
         pts.push({ x: baseX + rad * Math.cos(a), y: baseY + rad * Math.sin(a) });
       }
-      const limit = 0.23 * R + 0.19 * R;
+      const limit = 0.17 * R + 0.17 * R;
       this.ringRotBars.push({ pts, eff: limit });
     }
   }
@@ -1558,7 +1558,7 @@ export class JadeRings implements GameModule {
     const R = this.renderer.layout.R;
     const c = this.renderer.layout.centers[i];
     const gap = this.ringGapBase(i) + delta;
-    const halfGap = (24 * Math.PI) / 180;
+    const halfGap = (26 * Math.PI) / 180;
     for (const bar of this.ringRotBars) {
       for (const pt of bar.pts) {
         const dx = pt.x - c.x;

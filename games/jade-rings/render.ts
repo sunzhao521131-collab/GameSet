@@ -603,7 +603,7 @@ export class BoardRenderer {
     const cellW = innerW / cols;
     const cellH = innerH / rows;
     // 玉环画得接近原版比例：相邻玉环的环身几乎相碰，锁扣才有“夹在两枚环身上”的样子
-    const R = clamp(Math.min(cellW, cellH) * (free ? 0.34 : 0.42), 12, 64);
+    const R = clamp(Math.min(cellW, cellH) * (free ? 0.313 : 0.42), 12, 64);
     const centers = free
       ? prepared.rings.map((ring) => ({
           x: padX + (typeof ring.x === 'number' ? ring.x : 0.5) * innerW,
@@ -781,8 +781,8 @@ export class BoardRenderer {
   drawJadeRing(cx: number, cy: number, R: number, gapAngle: number, colorIndex: number, alpha: number, scale: number, isMain: boolean, modern = false): void {
     const { ctx } = this;
     const pal = (this.modern ? MODERN_JADE[colorIndex] : JADE[colorIndex]) || JADE[1];
-    const w = R * (modern ? 0.46 : isMain ? 0.4 : 0.38);
-    const halfGap = (isMain ? 0 : modern ? 24 : 39) * (Math.PI / 180);
+    const w = R * (modern ? 0.34 : isMain ? 0.40 : 0.38);
+    const halfGap = (isMain ? 0 : modern ? 26 : 39) * (Math.PI / 180);
     const start = gapAngle + halfGap;
     const end = gapAngle + Math.PI * 2 - halfGap;
     ctx.save();
@@ -1195,7 +1195,7 @@ export class BoardRenderer {
     const dlx = dragDx * ct + dragDy * st;
     const dly = -dragDx * st + dragDy * ct;
 
-    const thick = Math.max(5.4, R * (this.modern ? 0.38 : 0.26));
+    const thick = this.modern ? Math.max(4.8, R * 0.32) : Math.max(5.4, R * 0.26);
     const x0 = typeof ring.pinInner === 'number' ? R * ring.pinInner : R * 0.72;
     const bend =
       typeof ring.pinBend === 'number'
@@ -1261,7 +1261,7 @@ export class BoardRenderer {
     if (style === 't' || style === 'redT') {
       const head =
         style === 't'
-          ? Math.max(R * (this.modern ? 0.50 : 0.44), 8 * s)
+          ? Math.max(R * 0.44, 8 * s)
           : Math.max(R * 0.42, 8 * s);
       const drawHead = (width: number, color: string | CanvasGradient): void => {
         ctx.strokeStyle = color;
@@ -1667,7 +1667,7 @@ export class BoardRenderer {
       const rawIdx = rod.color ?? 3;
       const colorIdx = ((rawIdx % PIN_COLORS.length) + PIN_COLORS.length) % PIN_COLORS.length;
       const pc = PIN_COLORS[colorIdx] || PIN_COLORS[3];
-      const thick = Math.max(4.8, R * (this.modern ? 0.36 : 0.28));
+      const thick = Math.max(4.8, R * (this.modern ? 0.32 : 0.28));
       // 弧身：可旋转 / 平移
       ctx.save();
       ctx.translate(baseX + dragX, baseY + dragY);
@@ -1781,7 +1781,7 @@ export class BoardRenderer {
       }
       // 被按住的玉环：外沿一圈淡金描边，提示“正在转的是这一枚”
       if (held) {
-        const w = R * 0.38;
+        const w = R * 0.34;
         ctx.save();
         ctx.strokeStyle = 'rgba(255, 236, 170, 0.72)';
         ctx.lineWidth = Math.max(1.5, R * 0.08);
