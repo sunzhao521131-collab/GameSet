@@ -635,10 +635,14 @@ export class BoardRenderer {
     // 命中框至少覆盖整格（宽/高取格半宽与环外扩的较大值），随 R 同步放大
     const reachX = free ? R * 1.35 : Math.max(R * 1.22, cellW * 0.5);
     const reachY = free ? R * 1.35 : Math.max(R * 1.22, cellH * 0.5);
+    const rings = this.prepared.rings;
     for (let i = 0; i < centers.length; i += 1) {
       const dx = x - centers[i].x;
       const dy = y - centers[i].y;
-      if (Math.abs(dx) > reachX || Math.abs(dy) > reachY) continue;
+      const isG = rings[i]?.shape === 'g';
+      const rx = isG ? R * 1.72 : reachX;
+      const ry = isG ? R * 1.72 : reachY;
+      if (Math.abs(dx) > rx || Math.abs(dy) > ry) continue;
       const d = dx * dx + dy * dy;
       if (d < bestDist) {
         best = i;
@@ -778,18 +782,39 @@ export class BoardRenderer {
     ctx.restore();
   }
 
-  drawJadeRing(cx: number, cy: number, R: number, gapAngle: number, colorIndex: number, alpha: number, scale: number, isMain: boolean, modern = false): void {
+  drawJadeRing(cx: number, cy: number, R: number, gapAngle: number, colorIndex: number, alpha: number, scale: number, isMain: boolean, modern = false, gTerm?: { angle: number; len: number; head: number; stub: number }): void {
     const { ctx } = this;
     const pal = (this.modern ? MODERN_JADE[colorIndex] : JADE[colorIndex]) || JADE[1];
     const w = R * (modern ? 0.34 : isMain ? 0.40 : 0.38);
     const halfGap = (isMain ? 0 : modern ? 26 : 39) * (Math.PI / 180);
-    const start = gapAngle + halfGap;
-    const end = gapAngle + Math.PI * 2 - halfGap;
+    const g = modern && gTerm ? gTerm : null;
+    const start = g ? g.angle : gapAngle + halfGap;
+    let end = gapAngle + Math.PI * 2 - halfGap;
+    if (g && end <= start) end += Math.PI * 2;
+    const gx = g ? Math.cos(g.angle) : 0;
+    const gy = g ? Math.sin(g.angle) : 0;
+    const gpx = -gy;
+    const gpy = gx;
+    const stemEnd = g ? g.len + g.stub : 0;
+    const traceRing = (rad: number, a0: number, a1: number): void => {
+      ctx.beginPath();
+      if (g) {
+        const k = rad / R;
+        ctx.moveTo(gx * stemEnd * k, gy * stemEnd * k);
+        ctx.lineTo(gx * rad, gy * rad);
+        ctx.arc(0, 0, rad, g.angle, end);
+        ctx.moveTo((gx * g.len - gpx * g.head) * k, (gy * g.len - gpy * g.head) * k);
+        ctx.lineTo((gx * g.len + gpx * g.head) * k, (gy * g.len + gpy * g.head) * k);
+      } else {
+        ctx.arc(0, 0, rad, a0, a1);
+      }
+    };
     ctx.save();
     ctx.translate(cx, cy);
     if (scale !== 1) ctx.scale(scale, scale);
     ctx.globalAlpha *= alpha;
     ctx.lineCap = 'round';
+    if (g) ctx.lineJoin = 'round';
 
     // 0. 闭合环（type 1）内部的淡色玉石内芯；diamond 由独立绘制函数处理，开口环不加
     if (isMain && !modern) {
@@ -811,8 +836,7 @@ export class BoardRenderer {
     ctx.shadowOffsetY = R * 0.085;
     ctx.strokeStyle = pal.dark;
     ctx.lineWidth = w;
-    ctx.beginPath();
-    ctx.arc(0, 0, R, start, end);
+    traceRing(R, start, end);
     ctx.stroke();
     ctx.restore();
 
@@ -823,8 +847,7 @@ export class BoardRenderer {
     grad.addColorStop(1, pal.dark);
     ctx.strokeStyle = grad;
     ctx.lineWidth = w - 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, R, start, end);
+    traceRing(R, start, end);
     ctx.stroke();
 
     // 3. 内圈高光（玉的润泽感）
@@ -834,12 +857,28 @@ export class BoardRenderer {
     ctx.arc(0, 0, R - w * 0.2, start + 0.16, end - 0.42);
     ctx.stroke();
 
+    if (g) {
+      // G 形主杆细白高光
+      ctx.strokeStyle = 'rgba(255,255,255,0.36)';
+      ctx.lineWidth = Math.max(1, w * 0.14);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(gx * R * 1.05, gy * R * 1.05);
+      ctx.lineTo(gx * (g.len + g.stub * 0.55), gy * (g.len + g.stub * 0.55));
+      ctx.stroke();
+    }
+
     // 4. 外圈微暗边
     ctx.strokeStyle = modern ? 'rgba(10, 40, 34, 0.28)' : 'rgba(10, 40, 34, 0.14)';
     ctx.lineWidth = modern ? Math.max(1.1, w * 0.11) : Math.max(1, w * 0.09);
-    ctx.beginPath();
-    ctx.arc(0, 0, R + w * 0.42, start + 0.04, end - 0.04);
-    ctx.stroke();
+    if (g) {
+      ctx.beginPath();
+      ctx.arc(0, 0, R + w * 0.42, start + 0.04, end - 0.04);
+      ctx.stroke();
+    } else {
+      traceRing(R + w * 0.42, start + 0.04, end - 0.04);
+      ctx.stroke();
+    }
 
     // 5. 左上方镜面光斑
     ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
@@ -852,9 +891,7 @@ export class BoardRenderer {
 
     // 6. 缺口两端的圆头（额外打一点亮）
     if (!isMain) {
-      [start, end].forEach((ang) => {
-        const px = Math.cos(ang) * R;
-        const py = Math.sin(ang) * R;
+      const drawCap = (px: number, py: number): void => {
         const capGrad = ctx.createRadialGradient(px - w * 0.12, py - w * 0.12, 0.5, px, py, w * 0.55);
         capGrad.addColorStop(0, 'rgba(255, 255, 255, 0.68)');
         capGrad.addColorStop(0.55, hexToRgba(pal.light, 0.32));
@@ -863,7 +900,17 @@ export class BoardRenderer {
         ctx.beginPath();
         ctx.arc(px, py, w * 0.56, 0, Math.PI * 2);
         ctx.fill();
-      });
+      };
+      if (g) {
+        drawCap(Math.cos(end) * R, Math.sin(end) * R);
+        drawCap(gx * g.len - gpx * g.head, gy * g.len - gpy * g.head);
+        drawCap(gx * g.len + gpx * g.head, gy * g.len + gpy * g.head);
+        drawCap(gx * stemEnd, gy * stemEnd);
+      } else {
+        [start, end].forEach((ang) => {
+          drawCap(Math.cos(ang) * R, Math.sin(ang) * R);
+        });
+      }
     } else if (!modern) {
       // 主环：四枚小金钉点缀
       for (let k = 0; k < 4; k += 1) {
@@ -1777,7 +1824,16 @@ export class BoardRenderer {
       if (ring.shape === 'diamond') {
         this.drawDiamondFrame(c.x, c.y, R, ring.color, 1, held ? 1.05 : 1);
       } else {
-        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, 1, held ? 1.05 : 1, isMain, this.modern);
+        const gTerm =
+          this.modern && ring.shape === 'g'
+            ? {
+                angle: gapAngle + (((ring.pinTilt ?? 0) - (ring.gapOffset ?? 0)) * Math.PI) / 180,
+                len: (ring.pinLen ?? 1.25) * R,
+                head: R * 0.44,
+                stub: R * 0.28,
+              }
+            : undefined;
+        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, 1, held ? 1.05 : 1, isMain, this.modern, gTerm);
       }
       // 被按住的玉环：外沿一圈淡金描边，提示“正在转的是这一枚”
       if (held) {
@@ -1803,7 +1859,16 @@ export class BoardRenderer {
       if (ring.shape === 'diamond') {
         this.drawDiamondFrame(c.x, c.y, R, ring.color, alpha, sc);
       } else {
-        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1, this.modern);
+        const gTerm =
+          this.modern && ring.shape === 'g'
+            ? {
+                angle: gapAngle + (((ring.pinTilt ?? 0) - (ring.gapOffset ?? 0)) * Math.PI) / 180,
+                len: (ring.pinLen ?? 1.25) * R,
+                head: R * 0.44,
+                stub: R * 0.28,
+              }
+            : undefined;
+        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1, this.modern, gTerm);
       }
     });
 
