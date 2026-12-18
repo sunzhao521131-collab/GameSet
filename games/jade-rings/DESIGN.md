@@ -337,6 +337,7 @@
   - 修复：`levels.json` 第 3 关 `#2/#30/#38` 去掉独立 pin 字段改 `shape:"g"`（保留 `pinTilt/pinLen` 仅作 G 头部造型，pin 缺省 -1）；`render.ts` `drawJadeRing` 新增可选 `gTerm`，用连续路径画 G 弧+主杆+横杆（同环色/渐变/描边/高光/圆头亮点，外圈暗边仅沿环弧避免十字接缝），存活/脱落两处按 `gapAngle` 传 gTerm，`hitTest` 对 `shape:"g"` 放宽到 1.72R；`JadeRings.ts` 气泡/玩法说明与 `game.json` controls 去掉 T 钉可拖出；8 根独立长杆件、粉弧与 R19-R22 碰撞规则、旧 59 关不变。
   - 验证：`npm run typecheck`；`verify-r16.mjs`（60 关 par 0 失配、第 3 关 41 步清盘、其它 59 关一致、pins 8）；本地无头 Chrome（1280×720 DPR2）新截图 `analysis/r25b-initial-desktop.png` 与同尺度对照 `analysis/r25b-cmp-ring2.png`：G 环为单一连续造型无接缝；实拖 G 头顺时针 90° → `gaps[2]=1`、步数 1，十字头随环整体转到右下（`analysis/r25-reg-ring2-init.png` / `r25-reg-ring2-rot.png`）；从旧 T 钉位置径向拖 45px 无效（无位移/不删除/不旋转，session 未写入）；环 `#5` 被自身橙杆挡住 + toast、环 `#12` 转 1 步；粉弧切向拖 40px 被邻环挡住不消失；环 `#1` 绿杆向内 -120px 被自身弧挡停不误删、消除橙环 `#0` 后向外 40px → `removedPins[1]=true`；0 报错。
   - 门禁：`SITE_REPO=GameSet npm run smoke -- jade-rings --build` 三视口通过；`npm run check:game -- jade-rings --gate G5 --local` G0–G5 全绿；`SITE_REPO=GameSet npm run check:dist`、`npm run check`（0 失败 0 警告）通过。
+  - 发布与线上复验（第二十五轮，提交 `b0b0b01`）：推送 `main` 后 `Deploy to GitHub Pages` 成功（run 50269980044，headSha `b0b0b01`）；线上入口 JS `assets/games/jade-rings-CYVaq_Nn.js`，无头 Chrome 线上 0 报错（第 3 关 40 环 / 最优 41）；线上截图 `analysis/online-r25-initial-desktop.png` 与环 `#2` 同尺度对照 `analysis/online-r25-ring2-compare.png` 确认 G 环为单一连续造型；线上回归 `test-r25-online.mjs` 全过（按住 G 头顺时针拖 90° → `gaps[2]=1`、步数 1、G 头随环整体转到右下；旧 T 钉位置径向拖 45px 无效；环 `#5` 被自身橙杆挡住 + toast、环 `#12` 转 1 步；粉弧切向被邻环挡住；环 `#1` 绿杆向内被挡不误删、消除橙环 `#0` 后向外 40px → `removedPins[1]=true`）；0 报错。
 
 ## 9. 非目标与风险
 
