@@ -50,7 +50,6 @@ const HINT_COST = 15;
 const ELIMINATE_COST = 50;
 const REWARDS = [0, 30, 40, 50];
 const STAR_SLOTS = [1, 2, 3];
-const ROTATE_MS = 155;
 const WAVE_GAP_MS = 92;
 const WIN_DELAY_MS = 430;
 /** 拖动预览：缺口离“松手就能转开的锁扣 / 玉簪”不超过这个角度（90° 一格里的一半多）时高亮 */
@@ -99,6 +98,7 @@ interface HistoryEntry {
   removedLoose: boolean[];
   pinSlide: number[];
   looseSlide: number[];
+  viewGaps?: number[];
 }
 
 /** 本机保存的当前盘面（续玩用）：只保存纯规则状态，撤回记录与提示光圈不跨页面保留 */
@@ -115,6 +115,7 @@ interface SavedSession {
   removedLoose?: boolean[];
   pinSlide?: number[];
   looseSlide?: number[];
+  viewGaps?: number[];
 }
 
 interface Particle {
@@ -542,7 +543,7 @@ export class JadeRings implements GameModule {
       if (now - this.rotateAnim.start >= this.rotateAnim.dur) {
         const ra = this.rotateAnim;
         this.rotateAnim = null;
-        this.viewGaps[ra.i] = ((Math.round(ra.to) % 4) + 4) % 4;
+        this.viewGaps[ra.i] = ra.snapBack ? ra.to : ((Math.round(ra.to) % 4) + 4) % 4;
         if (ra.snapBack) {
           this.dirty = true;
         } else {
@@ -675,6 +676,7 @@ export class JadeRings implements GameModule {
       removedLoose: this.removedLoose.slice(),
       pinSlide: this.pinSlide.slice(),
       looseSlide: this.looseSlide.slice(),
+      viewGaps: this.viewGaps.slice(),
     };
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify(data));
@@ -698,7 +700,14 @@ export class JadeRings implements GameModule {
   private loadSession(
     prepared: Prepared,
     levelId: number,
-  ): { state: GameState; removedPins: boolean[]; removedLoose: boolean[]; pinSlide: number[]; looseSlide: number[] } | null {
+  ): {
+    state: GameState;
+    removedPins: boolean[];
+    removedLoose: boolean[];
+    pinSlide: number[];
+    looseSlide: number[];
+    viewGaps?: number[];
+  } | null {
     try {
       const raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return null;
@@ -756,12 +765,27 @@ export class JadeRings implements GameModule {
           state.gaps[i] = gap;
         }
       }
+      let viewGaps: number[] | undefined;
+      if (Array.isArray(data.viewGaps) && data.viewGaps.length === n) {
+        viewGaps = new Array<number>(n);
+        for (let i = 0; i < n; i += 1) {
+          const ring = prepared.rings[i];
+          const num = Number(data.viewGaps[i]);
+          if (ring.type === RING_MAIN || !Number.isFinite(num)) {
+            viewGaps[i] = state.gaps[i];
+          } else if (Math.abs(num - state.gaps[i]) <= 0.51) {
+            viewGaps[i] = num;
+          } else {
+            viewGaps[i] = state.gaps[i];
+          }
+        }
+      }
       if (isSolved(prepared, state)) return null;
       // 至少还要有一枚普通玉环可操作；正常存档写入前已经结算过脱落，不该有“满足脱落条件却还活着”的玉环
       if (!prepared.jadeIds.some((i) => state.alive[i])) return null;
       if (prepared.jadeIds.some((i) => state.alive[i] && isRingClear(prepared, state, i))) return null;
       if (!Number.isFinite(remainingCost(prepared, state))) return null;
-      return { state, removedPins, removedLoose, pinSlide, looseSlide };
+      return { state, removedPins, removedLoose, pinSlide, looseSlide, viewGaps };
     } catch {
       return null;
     }
@@ -960,7 +984,7 @@ export class JadeRings implements GameModule {
     const ring = this.prepared.rings[i];
     if (isRingBlocked(this.prepared, this.state, i)) return null;
     const quarter = Math.PI / 2;
-    const unwrapped = this.state.gaps[i] + d.accum / quarter;
+    const unwrapped = this.viewGaps[i] + d.accum / quarter;
     const nearest = Math.round(unwrapped);
     if (Math.abs(unwrapped - nearest) * 90 > PREVIEW_DEG) return null;
     const dir = ((nearest % 4) + 4) % 4;
@@ -1115,7 +1139,7 @@ export class JadeRings implements GameModule {
     this.modal = '';
     this.par = parMoves(prepared);
     this.viewAlive = state.alive.slice();
-    this.viewGaps = state.gaps.slice();
+    this.viewGaps = resumed && saved?.viewGaps ? saved.viewGaps.slice() : state.gaps.slice();
     this.syncReleasedView();
 
     this.progress.currentLevel = id;
@@ -1162,7 +1186,6 @@ export class JadeRings implements GameModule {
   private syncViewFromState(): void {
     if (!this.state) return;
     this.viewAlive = this.state.alive.slice();
-    this.viewGaps = this.state.gaps.slice();
     this.syncReleasedView();
   }
 
@@ -2313,6 +2336,7 @@ export class JadeRings implements GameModule {
           removedLoose: this.removedLoose.slice(),
           pinSlide: prevPin,
           looseSlide: prevLoose,
+          viewGaps: this.viewGaps.slice(),
         });
         if (this.history.length > 80) this.history.shift();
         this.saveSession();
@@ -2359,6 +2383,7 @@ export class JadeRings implements GameModule {
       removedLoose: bl,
       pinSlide: bpPin,
       looseSlide: bpLoose,
+      viewGaps: this.viewGaps.slice(),
     });
     if (this.history.length > 80) this.history.shift();
     this.saveSession();
@@ -2617,12 +2642,16 @@ export class JadeRings implements GameModule {
       return;
     }
     const quarter = Math.PI / 2;
-    let snapped = commit ? clamp(Math.round(d.accum / quarter), -3, 3) : 0;
+    const startVisual = this.viewGaps[d.index];
+    const visualGap = startVisual + d.accum / quarter;
+    const baseGap = this.state.gaps[d.index];
+    let steps = commit ? clamp(Math.round(visualGap) - baseGap, -3, 3) : 0;
+    let snapToGrid = false;
     // 直线/斜向挥动兜底：指尖贴着环身向外划时离圆心越来越远，绕圆心累计角度可能始终不到半格
     // （例如按在 #38 左上方环身向左水平划，累计角度上限只有 45°，永远吸附不上），松手会白白回弹。
     // 未经过圆心死区、起手在环身上、净位移足够且方向明确是绕环切向时，补成该方向 1 格；
     // 径向拉拽（叉积占比小）或与累计角度反向时不触发，仍按原逻辑回弹。
-    if (snapped === 0 && commit && !d.grazedCenter && this.renderer) {
+    if (steps === 0 && commit && !d.grazedCenter && this.renderer) {
       const R = this.renderer.layout.R;
       const sdx = d.lastX - d.startX;
       const sdy = d.lastY - d.startY;
@@ -2633,16 +2662,17 @@ export class JadeRings implements GameModule {
       const cross = r0x * sdy - r0y * sdx;
       const tangential = r0 > 1e-3 && swipe > 1e-3 && Math.abs(cross) >= r0 * swipe * 0.55;
       if (tangential && r0 >= R * 0.5 && swipe >= R * 0.9 && d.accum * cross >= 0) {
-        snapped = cross > 0 ? 1 : -1;
+        steps = cross > 0 ? 1 : -1;
+        snapToGrid = true;
       }
     }
-    if (snapped !== 0 && this.prepared.lockMode === 'channelAxis') {
-      const stepDir = snapped > 0 ? 1 : -1;
+    if (steps !== 0 && this.prepared.lockMode === 'channelAxis') {
+      const stepDir = steps > 0 ? 1 : -1;
       let allowed = 0;
-      for (let k = Math.abs(snapped); k >= 1; k -= 1) {
-        const targetA = stepDir * k * quarter;
-        const clear = this.clampRingRotation(d.index, targetA);
-        if (Math.abs(clear - targetA) <= 1e-4) {
+      for (let k = Math.abs(steps); k >= 1; k -= 1) {
+        const targetDelta = (baseGap + stepDir * k - startVisual) * quarter;
+        const clear = this.clampRingRotation(d.index, targetDelta);
+        if (Math.abs(clear - targetDelta) <= 1e-4) {
           allowed = stepDir * k;
           break;
         }
@@ -2652,22 +2682,31 @@ export class JadeRings implements GameModule {
         else if (this.ringRotChannelBlocked) d.blockedByChannel = true;
         else d.blockedByBar = true;
       }
-      snapped = allowed;
+      steps = allowed;
     }
-    if (snapped === 0) {
-      // 没转满半格（或拖动被取消）：回弹，不计步数
-      if (Math.abs(d.accum) > 1e-4) {
-        this.rotateAnim = {
-          i: d.index,
-          from: this.viewGaps[d.index] + d.accum / quarter,
-          to: this.viewGaps[d.index],
-          start: this.clockMs,
-          dur: 140,
-          snapBack: true,
-        };
-      } else if (d.moved < 8 && !this.dragHintShown && this.modal === '' && !this.eliminating) {
-        this.dragHintShown = true;
-        this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
+    if (steps === 0) {
+      if (!commit) {
+        // 拖动被取消：回弹到起拖时的画面角度，不计步数
+        if (Math.abs(d.accum) > 1e-4) {
+          this.rotateAnim = {
+            i: d.index,
+            from: visualGap,
+            to: startVisual,
+            start: this.clockMs,
+            dur: 140,
+            snapBack: true,
+          };
+        } else if (d.moved < 8 && !this.dragHintShown && this.modal === '' && !this.eliminating) {
+          this.dragHintShown = true;
+          this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
+        }
+      } else {
+        // 松手时画面就停在松手处：不启动吸附 / 回弹动画，保留浮点画面角度
+        this.viewGaps[d.index] = visualGap;
+        if (Math.abs(d.accum) <= 1e-4 && d.moved < 8 && !this.dragHintShown && this.modal === '' && !this.eliminating) {
+          this.dragHintShown = true;
+          this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
+        }
       }
       if (commit && d.blockedByRing && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被其他玉环挡住了——先把挡路的玉环转开');
@@ -2682,19 +2721,21 @@ export class JadeRings implements GameModule {
       this.dirty = true;
       return;
     }
-    this.applyTurn(d.index, snapped, this.viewGaps[d.index] + d.accum / quarter);
+    this.applyTurn(d.index, steps, visualGap, snapToGrid);
     this.ringRotBars = [];
     this.ringRotLocks = [];
     this.ringRotIndex = -1;
   }
 
   /** 提交一次拖动：按松手时吸附的格数转动玉环（正为顺时针、负为逆时针） */
-  private applyTurn(index: number, steps: number, fromUnwrapped: number): void {
+  private applyTurn(index: number, steps: number, fromUnwrapped: number, snapToGrid = false): void {
     if (this.busy || !this.state || !this.prepared) return;
-    const oldGap = this.viewGaps[index];
+    const beforeViewGaps = this.viewGaps.slice();
+    const oldVisual = this.viewGaps[index];
     const before = cloneState(this.state);
     const res = turn(this.prepared, this.state, index, steps);
     if (!res.ok || res.steps === 0) {
+      this.viewGaps[index] = oldVisual;
       if (!res.ok && res.reason === 'blocked') {
         this.toast('这枚玉环被轴固定住了——先把通道侧玉环的缺口转到锁扣');
         this.playSound('error');
@@ -2702,7 +2743,7 @@ export class JadeRings implements GameModule {
       this.rotateAnim = {
         i: index,
         from: fromUnwrapped,
-        to: oldGap,
+        to: oldVisual,
         start: this.clockMs,
         dur: 140,
         snapBack: true,
@@ -2723,20 +2764,19 @@ export class JadeRings implements GameModule {
       removedLoose: this.removedLoose.slice(),
       pinSlide: this.pinSlide.slice(),
       looseSlide: this.looseSlide.slice(),
+      viewGaps: beforeViewGaps,
     });
     if (this.history.length > 80) this.history.shift();
+    // 松手后画面角度保持不动：取与逻辑落点相隔整圈（4 格）的等价浮点角度，保证与 state.gaps 对齐可保存
+    this.viewGaps[index] = snapToGrid
+      ? res.to
+      : fromUnwrapped - 4 * Math.round((fromUnwrapped - res.to) / 4);
     this.saveSession();
     // 拖的是提示的那枚玉环时保留光圈，拖了别的环才收掉提示
     if (this.hint && this.hint.i !== index) this.hint = null;
     this.busy = true;
-    this.rotateAnim = {
-      i: index,
-      from: fromUnwrapped,
-      to: oldGap + res.dir * res.steps,
-      start: this.clockMs,
-      dur: ROTATE_MS,
-    };
-    this.pendingWaves = res.waves;
+    this.syncReleasedView();
+    this.beginCascade(this.clockMs, res.waves || []);
     this.syncHud();
     this.playSound('rotate');
     this.dirty = true;
@@ -2775,6 +2815,7 @@ export class JadeRings implements GameModule {
       removedLoose: this.removedLoose.slice(),
       pinSlide: this.pinSlide.slice(),
       looseSlide: this.looseSlide.slice(),
+      viewGaps: this.viewGaps.slice(),
     });
     if (this.history.length > 80) this.history.shift();
     this.progress.coins -= ELIMINATE_COST;
@@ -2871,6 +2912,7 @@ export class JadeRings implements GameModule {
     }
     this.saveSession();
     this.syncViewFromState();
+    this.viewGaps = prev.viewGaps ? prev.viewGaps.slice() : this.state.gaps.slice();
     this.rotateAnim = null;
     this.pendingWaves = null;
     this.cascadeWaves = null;
