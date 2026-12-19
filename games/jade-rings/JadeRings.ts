@@ -1299,7 +1299,6 @@ export class JadeRings implements GameModule {
       const c = centers[i];
       const dx = x - c.x;
       const dy = y - c.y;
-      if (Math.hypot(dx, dy) < R * 0.85) continue;
       const style = ring.pinStyle || 'l';
       const theta = -Math.PI / 2 + (ring.pin * Math.PI) / 2 + ((ring.pinTilt ?? 0) * Math.PI) / 180;
       const cos = Math.cos(theta);
@@ -2408,7 +2407,10 @@ export class JadeRings implements GameModule {
           const c = this.renderer.layout.centers[idx];
           const halfGap = (26 * Math.PI) / 180;
           const arcDist = this.distToRingArc(x, y, c.x, c.y, R, this.ringGapBase(idx), halfGap);
-          if (arcDist <= hit.dist + R * 0.02) takeRod = false;
+          // 指针必须真正贴近杆身实体（而非仅落在 0.7R 宽的杆件命中区内）才允许杆件抢在玉环前面：
+          // 杆件滑进环心后仍可按住杆身任意位置拖出；点在环心空白 / 环身时仍优先转环。
+          const onRodStroke = hit.dist <= R * 0.24;
+          if (!onRodStroke || arcDist <= hit.dist + R * 0.02) takeRod = false;
         }
         if (takeRod) {
           event.preventDefault();
