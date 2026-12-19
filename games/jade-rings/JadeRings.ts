@@ -1041,6 +1041,21 @@ export class JadeRings implements GameModule {
     if (!def) return;
     const prepared = prepare(def);
     const saved = restore ? this.loadSession(prepared, id) : null;
+    let migratedPins = false;
+    if (saved) {
+      // 旧版本存档迁移：R30/R32 中被其它环挡停而留在原地的杆件若已滑出 pinSlide >= 1.84R
+      // （高于任意视口下的拖出阈值 max(22, 1.1R)），恢复时按已消除处理，避免刷新后仍悬空。
+      for (let i = 0; i < prepared.rings.length; i += 1) {
+        const ring = prepared.rings[i];
+        if (ring.pin < 0 || saved.removedPins[i] || saved.pinSlide[i] < 1.84) continue;
+        if (!saved.state.alive[i]) continue;
+        saved.removedPins[i] = true;
+        saved.pinSlide[i] = 0;
+        if (!saved.state.pinReleased[i]) saved.state.pinReleased[i] = true;
+        migratedPins = true;
+      }
+      if (migratedPins) resolve(prepared, saved.state);
+    }
     const resumed =
       !!saved &&
       (saved.state.moves > 0 ||
@@ -1069,6 +1084,7 @@ export class JadeRings implements GameModule {
       resumed && saved
         ? saved.looseSlide.slice()
         : new Array<number>((prepared.looseRods || []).length).fill(0);
+    if (migratedPins) this.saveSession();
     this.history = [];
     this.particles = [];
     this.floatTexts = [];
@@ -2086,7 +2102,12 @@ export class JadeRings implements GameModule {
       return;
     }
     const threshold = Math.max(22, this.renderer.layout.R * 1.1);
-    if (commit && !d.blocked && d.moved >= threshold) {
+    // 玉簪/长杆按沿轴实际向外滑出的距离判定：已拉出足够远时，即使被其它环挡停（blockedKind===2）
+    // 也按拖出消除；只挡在很短距离（<threshold）或自身环弧挡停（blockedKind===1）则留在原地不回弹。
+    const pinPulledOut =
+      d.kind === 'pin' && d.slide >= threshold && (!d.blocked || d.blockedKind === 2);
+    const loosePulledOut = d.kind === 'loose' && !d.blocked && d.moved >= threshold;
+    if (commit && (pinPulledOut || loosePulledOut)) {
       this.applyRodRemove(d.kind, d.index, d.lastX, d.lastY);
     } else if (commit) {
       const state = this.state;
