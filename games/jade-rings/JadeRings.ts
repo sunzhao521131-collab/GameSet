@@ -1277,7 +1277,7 @@ export class JadeRings implements GameModule {
   }
 
   /** 第 3 关：命中测试长条杆件 / T 钉 / 粉色游离弧杆（返回离指针最近的杆件） */
-  private hitRod(x: number, y: number): { kind: 'pin' | 'loose'; index: number } | null {
+  private hitRod(x: number, y: number): { kind: 'pin' | 'loose'; index: number; dist: number } | null {
     if (!this.prepared || !this.state || !this.renderer || this.prepared.lockMode !== 'channelAxis') return null;
     const R = this.renderer.layout.R;
     const centers = this.renderer.layout.centers;
@@ -1349,7 +1349,7 @@ export class JadeRings implements GameModule {
         bestIndex = k;
       }
     }
-    return bestKind !== null ? { kind: bestKind, index: bestIndex } : null;
+    return bestKind !== null ? { kind: bestKind, index: bestIndex, dist: bestDist } : null;
   }
 
   /** 第 j 个环对滑动物体的阻挡半径（环外沿 + 杆半厚余量） */
@@ -2224,15 +2224,28 @@ export class JadeRings implements GameModule {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (this.drag || this.rodDrag) return;
     const { x, y } = this.canvasPoint(event);
+    const idx = this.renderer.hitTest(x, y);
     if (!this.eliminating && this.prepared.lockMode === 'channelAxis') {
       const hit = this.hitRod(x, y);
       if (hit) {
-        event.preventDefault();
-        this.startRodDrag(event, hit, x, y);
-        return;
+        // 杆件命中区比杆身粗得多，可能盖住相邻玉环的环身（如 #27 绿 L 杆贴着 #37 黄环顶部）。
+        // 指针实际更靠近玉环实体弧时优先转环，只有更贴近杆件时才拖杆。
+        let takeRod = true;
+        const ring = idx >= 0 ? this.prepared.rings[idx] : null;
+        if (ring && this.state.alive[idx]) {
+          const R = this.renderer.layout.R;
+          const c = this.renderer.layout.centers[idx];
+          const halfGap = (26 * Math.PI) / 180;
+          const arcDist = this.distToRingArc(x, y, c.x, c.y, R, this.ringGapBase(idx), halfGap);
+          if (arcDist <= hit.dist + R * 0.02) takeRod = false;
+        }
+        if (takeRod) {
+          event.preventDefault();
+          this.startRodDrag(event, hit, x, y);
+          return;
+        }
       }
     }
-    const idx = this.renderer.hitTest(x, y);
     if (idx < 0) return;
 
     if (this.eliminating) {
