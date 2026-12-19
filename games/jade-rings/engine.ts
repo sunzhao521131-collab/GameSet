@@ -580,8 +580,8 @@ export function resolve(prepared: Prepared, state: GameState): Wave[] {
 
 /**
  * 转动第 i 枚玉环若干格（steps 正数为顺时针、负数为逆时针，最多实际转 3 格）：
- * 每转 90° 结算一次缺口对准（最后一处锁扣转开 / 松开玉簪），本环所有锁扣与玉簪都松开后
- * 不再多转，最后统一结算脱落波次（含连锁）。拖动一格就是 steps = ±1。
+ * 一次拖动只在最终落点结算一次缺口对准（最后一处锁扣转开 / 松开玉簪，中间经过的 90° 不结算）；
+ * 本环满足脱落条件时由 resolve 结算脱落波次（含连锁）。拖动一格就是 steps = ±1。
  */
 export function turn(prepared: Prepared, state: GameState, i: number, steps: number): TurnResult {
   const ring = prepared.rings[i];
@@ -600,9 +600,8 @@ export function turn(prepared: Prepared, state: GameState, i: number, steps: num
     state.gaps[i] = pos;
     state.moves += 1;
     actual += 1;
-    unlockAtGap(prepared, state, i);
-    if (isRingClear(prepared, state, i)) break;
   }
+  if (actual > 0) unlockAtGap(prepared, state, i);
   const waves = actual > 0 ? resolve(prepared, state) : [];
   return { ok: true, index: i, from, to: pos, steps: actual, dir, waves };
 }
