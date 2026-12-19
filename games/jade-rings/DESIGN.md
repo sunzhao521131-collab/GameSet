@@ -411,6 +411,13 @@
   - 发布与线上复验（第三十二轮，提交 `2ae80f1`）：推送 `main` 成功，`Deploy to GitHub Pages` run 50355305080 成功；线上入口 JS `assets/games/jade-rings-BKNRigSB.js`（与本地构建一致），0 报错（初始截图 `analysis/online-r32-initial-desktop.png`）；线上 `test-r32-online.mjs` 全过——初始 HUD「最优 42」；#12 轴侧 toast「这枚玉环被轴固定住了——先把通道侧玉环的缺口转到锁扣」、无步数/无存档；#29 顺 90° → `gaps[29]=3`/步数1/alive40；#37 顺 90° → `gaps[37]=3`/步数1/alive39/已解1/40；#15（双通道 `11-15`）顺 90° → `gaps[15]=3`/步数1/alive40；#39 外拖 80px 停在 `pinSlide39=2.263`、#9 外拖 80px 停 `pinSlide9=0.215`、#27 外拖 80px 停 `pinSlide27=0.190`，均不消除。
   - 未验证：真机触控 / Safari/iOS 音频策略 / 低端机帧率；完整 42 步物理通关未在 UI 逐条重放（60 关逻辑与第 3 关 42 步 hint 清盘通过；4 根改形杆件的挡停/命中/停留/消除/撤回/续玩与锁/双通道行为已在本地与线上 UI 实测）。测试说明：后台标签 rAF 降频（约 4fps）时掉落动画 busy 清除较慢，连续操作需等提示气泡变为「再解开 n 环」后再拖下一步（非产品缺陷）。
 
+- 第三十三轮（2026-12-19，用户反馈「这个长形环被拖出后应该消失，但却没有」+ #25 悬空红杆截图）：
+  - 复现：初始 #25 红杆外拖 80px 被 #29 挡在 `pinSlide25=2.228R`（≈35.7 CSS px），松手后杆身已完全离开环与银箍仍停在原地不消失（`analysis/r33-pin25-out80-settled.png`）；#39 外拖 80px 同样停在 `2.263R`。
+  - 根因：R30 `finishRodDrag` 只在 `commit && !d.blocked && d.moved >= threshold` 时消除，被其它环挡停的杆件即便已拖出很远也保留；且用指针行程 `d.moved` 而非沿轴实际滑出量，无法区分 #9/#27 被挡在约 0.2R 与 #25/#39 已拖出 2R+。
+  - 修复（`JadeRings.ts`）：`finishRodDrag` 对 pin 按沿轴实际滑出量 `d.slide >= max(22,1.1R)` 判定，满足且不是被自身环弧挡停（`!d.blocked || d.blockedKind===2`）即松手消除；被挡在短距离（<阈值）或自身弧挡停（`blockedKind=1`）仍在挡停处持久停留、不回弹（保留 R30 无回弹）；粉色游离弧维持 `!blocked && moved>=threshold`，被挡仍停留。`loadLevel` 增加旧存档迁移：恢复时未消除 pin 的 `pinSlide >= 1.84R`（高于任意视口阈值）自动按已消除处理、`pinSlide=0`、补 `pinReleased` 并 `resolve` 解锁后保存 session，刷新即可清掉旧版留下的悬空杆。
+  - 验证：`npm run typecheck`；`verify-r16.mjs`（60 关 par 0 失配、第 3 关 42 步清盘、locks 36 ca=31 cac=5、其它 59 关一致）；干净提交 worktree 构建 `assets/games/jade-rings-M75IMmfV.js` + CDP 1280×720 DPR2（`test-r33.mjs`）：#25 外 80px 松手 `removedPins[25]=true`（`analysis/r33-fixed-pin25-out80-settled.png` 蓝环旁红杆消失）；#39 外 80px `removedPins[39]=true`；#9/#27 外 80px 仍停 `0.215/0.190R` 不消除；#25 外 12px 停 `0.75R`；#39 外 10px 停 `0.625R` 再拖 23px 消除；绿杆内拖停 `-1.383R`、粉弧停 `0.921R` 不消除；旧存档 `pinSlide25=2.228R` 刷新自动迁移 `removedPins[25]=true`/`pinSlide25=0`（`r33-fixed-migrated-session.png`）；#12 轴侧 toast、#29 顺90° `gaps29=3`、#15 单独顺90° `gaps15=3`，0 报错；门禁 smoke --build 三视口 / G5 --local / check:dist / check 全过（干净 worktree）。
+  - 发布与线上复验（提交 `19e997c`；随后 main `80d8e16` 部署包含本提交）：Pages 部署 run 50462906724 成功；线上入口 JS `assets/games/jade-rings-DNAp2NWu.js` 0 报错；线上 `test-r33-online.mjs` 全过——#25 外 80px `removedPins[25]=true`、#39 外 80px `removedPins[39]=true`；#9/#27 停 `0.215/0.190R` 不消除；#25 外 12px 停 `0.75R`；#39 外 10px 停 `0.625R` 再拖 23px 消除；绿杆 `-1.383R`/粉弧 `0.921R` 不消除；旧存档刷新迁移 `removedPins[25]=true`/`pinSlide25=0`（`online-r33-fixed-migrated-session.png`）；#12 轴侧 toast、#29 顺90° `gaps29=3`、#15 顺90° `gaps15=3`（步数 2）。
+  - 未验证：真机触控 / Safari/iOS 音频策略 / 低端机帧率；完整 42 步物理通关未在 UI 逐条重放。
 ## 9. 非目标与风险
 
 - 非目标：见第 2 节。
