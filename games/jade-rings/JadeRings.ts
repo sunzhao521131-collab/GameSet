@@ -1432,6 +1432,54 @@ export class JadeRings implements GameModule {
         const d0 = distToPin(lx0 - rd.startSlide, ly0 - oy);
         if (d < Math.min(limit, d0) - 0.05) return 2;
       }
+      // 其它长杆件（主杆 / L 弯臂 / T 头，按各自当前滑动位置与 pinOffset）
+      const pinLimit = 0.17 * R + 0.17 * R;
+      const segsNow = this.pinWorldSegs(rd.index, slide);
+      const segsStart = slide === rd.startSlide ? segsNow : this.pinWorldSegs(rd.index, rd.startSlide);
+      for (let j = 0; j < this.prepared.rings.length; j += 1) {
+        if (j === rd.index) continue;
+        const rj = this.prepared.rings[j];
+        if (rj.pin < 0 || !this.state.alive[j] || this.removedPins[j]) continue;
+        const other = this.pinWorldSegs(j, this.pinSlidePx(j));
+        let d = Infinity;
+        for (const a of segsNow) {
+          for (const b of other) {
+            const v = this.segSegDist(a.ax, a.ay, a.bx, a.by, b.ax, b.ay, b.bx, b.by);
+            if (v < d) d = v;
+          }
+        }
+        if (d >= pinLimit) continue;
+        let d0 = Infinity;
+        for (const a of segsStart) {
+          for (const b of other) {
+            const v = this.segSegDist(a.ax, a.ay, a.bx, a.by, b.ax, b.ay, b.bx, b.by);
+            if (v < d0) d0 = v;
+          }
+        }
+        if (d < Math.min(pinLimit, d0) - 0.05) return 2;
+      }
+      // 粉色游离弧杆（当前旋转位置）
+      const looseRods = this.prepared.looseRods || [];
+      for (let k = 0; k < looseRods.length; k += 1) {
+        if (this.removedLoose[k]) continue;
+        const pts = this.looseArcPts(k);
+        let d = Infinity;
+        for (const pt of pts) {
+          for (const a of segsNow) {
+            const v = this.distPointSeg(pt.x, pt.y, a.ax, a.ay, a.bx, a.by);
+            if (v < d) d = v;
+          }
+        }
+        if (d >= pinLimit) continue;
+        let d0 = Infinity;
+        for (const pt of pts) {
+          for (const a of segsStart) {
+            const v = this.distPointSeg(pt.x, pt.y, a.ax, a.ay, a.bx, a.by);
+            if (v < d0) d0 = v;
+          }
+        }
+        if (d < Math.min(pinLimit, d0) - 0.05) return 2;
+      }
       return 0;
     }
     const rod = (this.prepared.looseRods || [])[rd.index];
@@ -1471,6 +1519,41 @@ export class JadeRings implements GameModule {
       const d0 = distPointArc(c.x, c.y, rotOf(rd.startSlide));
       const limit = this.rodBlockLimit(j);
       if (d < Math.min(limit, d0) - 0.05) return 2;
+    }
+    // 其它存活长杆件（按各自当前滑动位置与 pinOffset）
+    const pinLimit = 0.17 * R + 0.17 * R;
+    const sampleArc = (rt: number): Array<{ x: number; y: number }> => {
+      const stepDeg = (5 * Math.PI) / 180;
+      const n = Math.max(1, Math.ceil(Math.abs(a1 - a0) / stepDeg));
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let k = 0; k <= n; k += 1) {
+        const a = a0 + rt + ((a1 - a0) * k) / n;
+        pts.push({ x: baseX + rad * Math.cos(a), y: baseY + rad * Math.sin(a) });
+      }
+      return pts;
+    };
+    const arcNow = sampleArc(rotOf(slide));
+    const arcStart = sampleArc(rotOf(rd.startSlide));
+    for (let j = 0; j < this.prepared.rings.length; j += 1) {
+      const rj = this.prepared.rings[j];
+      if (rj.pin < 0 || !this.state.alive[j] || this.removedPins[j]) continue;
+      const segs = this.pinWorldSegs(j, this.pinSlidePx(j));
+      let d = Infinity;
+      for (const pt of arcNow) {
+        for (const s of segs) {
+          const v = this.distPointSeg(pt.x, pt.y, s.ax, s.ay, s.bx, s.by);
+          if (v < d) d = v;
+        }
+      }
+      if (d >= pinLimit) continue;
+      let d0 = Infinity;
+      for (const pt of arcStart) {
+        for (const s of segs) {
+          const v = this.distPointSeg(pt.x, pt.y, s.ax, s.ay, s.bx, s.by);
+          if (v < d0) d0 = v;
+        }
+      }
+      if (d < Math.min(pinLimit, d0) - 0.05) return 2;
     }
     return 0;
   }
@@ -1557,6 +1640,94 @@ export class JadeRings implements GameModule {
     if (len2 <= 1e-6) return Math.hypot(px - ax, py - ay);
     const t = clamp(((px - ax) * vx + (py - ay) * vy) / len2, 0, 1);
     return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+  }
+
+  /** pin i 在给定沿轴位移（像素）下的世界坐标线段：主杆 / L 弯臂 / T 头 */
+  private pinWorldSegs(
+    i: number,
+    slidePx: number,
+  ): Array<{ ax: number; ay: number; bx: number; by: number }> {
+    if (!this.prepared || !this.renderer) return [];
+    const ring = this.prepared.rings[i];
+    if (!ring || ring.pin < 0) return [];
+    const R = this.renderer.layout.R;
+    const c = this.renderer.layout.centers[i];
+    const style = ring.pinStyle || 'l';
+    const ang = -Math.PI / 2 + (ring.pin * Math.PI) / 2 + ((ring.pinTilt ?? 0) * Math.PI) / 180;
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    const x0 = (ring.pinInner ?? 0.72) * R;
+    const len = (ring.pinLen ?? (style === 'lLong' ? 2.35 : 1.8)) * R;
+    const bent = style === 'l' || style === 'lLong';
+    const bend = (ring.pinBend ?? (bent ? (style === 'lLong' ? 0.95 : 0.72) : 0)) * R;
+    const head = style === 't' || style === 'redT' ? R * (style === 't' ? 0.5 : 0.42) : 0;
+    const oy = (ring.pinOffset ?? 0) * R;
+    const at = (lx: number, ly: number): { x: number; y: number } => {
+      const lx2 = lx + slidePx;
+      const ly2 = ly + oy;
+      return { x: c.x + lx2 * cos - ly2 * sin, y: c.y + lx2 * sin + ly2 * cos };
+    };
+    const segs: Array<{ ax: number; ay: number; bx: number; by: number }> = [];
+    const add = (ax: number, ay: number, bx: number, by: number): void => {
+      const a = at(ax, ay);
+      const b = at(bx, by);
+      segs.push({ ax: a.x, ay: a.y, bx: b.x, by: b.y });
+    };
+    add(x0, 0, len, 0);
+    if (bend > 0) add(len, 0, len, bend);
+    if (head > 0) add(len, -head, len, head);
+    return segs;
+  }
+
+  /** 游离弧杆 k 当前旋转位置（含持久位移）下的世界采样点 */
+  private looseArcPts(k: number): Array<{ x: number; y: number }> {
+    if (!this.prepared || !this.renderer) return [];
+    const rod = (this.prepared.looseRods || [])[k];
+    if (!rod) return [];
+    const R = this.renderer.layout.R;
+    const padX = Math.max(14, this.boardRect.w * 0.05);
+    const padY = Math.max(14, this.boardRect.h * 0.04);
+    const baseX = padX + rod.x * (this.boardRect.w - 2 * padX);
+    const baseY = padY + rod.y * (this.boardRect.h - 2 * padY);
+    const rad = (rod.radius ?? 0.94) * R;
+    const a0 = ((rod.start ?? 200) * Math.PI) / 180;
+    const a1 = ((rod.end ?? 350) * Math.PI) / 180;
+    const rot = this.looseRodRot(k);
+    const stepDeg = (5 * Math.PI) / 180;
+    const n = Math.max(1, Math.ceil(Math.abs(a1 - a0) / stepDeg));
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let s = 0; s <= n; s += 1) {
+      const a = a0 + rot + ((a1 - a0) * s) / n;
+      pts.push({ x: baseX + rad * Math.cos(a), y: baseY + rad * Math.sin(a) });
+    }
+    return pts;
+  }
+
+  /** 两条线段之间的最短距离 */
+  private segSegDist(
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    cx: number,
+    cy: number,
+    dx: number,
+    dy: number,
+  ): number {
+    const cross = (ux: number, uy: number, vx: number, vy: number): number => ux * vy - uy * vx;
+    const d1 = cross(dx - cx, dy - cy, ax - cx, ay - cy);
+    const d2 = cross(dx - cx, dy - cy, bx - cx, by - cy);
+    const d3 = cross(bx - ax, by - ay, cx - ax, cy - ay);
+    const d4 = cross(bx - ax, by - ay, dx - ax, dy - ay);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+      return 0;
+    }
+    return Math.min(
+      this.distPointSeg(ax, ay, cx, cy, dx, dy),
+      this.distPointSeg(bx, by, cx, cy, dx, dy),
+      this.distPointSeg(cx, cy, ax, ay, bx, by),
+      this.distPointSeg(dx, dy, ax, ay, bx, by),
+    );
   }
 
   private distToRingArc(
