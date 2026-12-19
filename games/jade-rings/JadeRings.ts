@@ -160,7 +160,12 @@ interface DragState {
   accum: number;
   startX: number;
   startY: number;
+  /** 最近一次指针位置（板内局部坐标） */
+  lastX: number;
+  lastY: number;
   moved: number;
+  /** 拖动中是否进入过圆心附近死区（进入后角度重新锚定，释放时不再用直线挥动兜底） */
+  grazedCenter: boolean;
   /** 第 3 关拖动时是否被杆件 / T 钉 / 游离弧杆挡住过 */
   blockedByBar?: boolean;
   /** 第 3 关拖动时是否被通道锁突出部挡住过 */
@@ -2459,7 +2464,10 @@ export class JadeRings implements GameModule {
       accum: 0,
       startX: x,
       startY: y,
+      lastX: x,
+      lastY: y,
       moved: 0,
+      grazedCenter: r < R * 0.28,
       blockedByBar: false,
       blockedByChannel: false,
       blockedByRing: false,
@@ -2518,12 +2526,15 @@ export class JadeRings implements GameModule {
       const d = this.drag;
       if (event.pointerId !== d.pointerId) return;
       const { x, y } = this.canvasPoint(event);
+      d.lastX = x;
+      d.lastY = y;
       d.moved = Math.max(d.moved, Math.hypot(x - d.startX, y - d.startY));
       const dx = x - d.centerX;
       const dy = y - d.centerY;
       const r = Math.hypot(dx, dy);
       if (r < d.minR) {
         // 手指太靠近圆心时角度跳变不可靠，等移出圆心附近再重新锚定
+        d.grazedCenter = true;
         d.lastAngle = null;
       } else {
         const angle = Math.atan2(dy, dx);
@@ -2607,6 +2618,24 @@ export class JadeRings implements GameModule {
     }
     const quarter = Math.PI / 2;
     let snapped = commit ? clamp(Math.round(d.accum / quarter), -3, 3) : 0;
+    // 直线/斜向挥动兜底：指尖贴着环身向外划时离圆心越来越远，绕圆心累计角度可能始终不到半格
+    // （例如按在 #38 左上方环身向左水平划，累计角度上限只有 45°，永远吸附不上），松手会白白回弹。
+    // 未经过圆心死区、起手在环身上、净位移足够且方向明确是绕环切向时，补成该方向 1 格；
+    // 径向拉拽（叉积占比小）或与累计角度反向时不触发，仍按原逻辑回弹。
+    if (snapped === 0 && commit && !d.grazedCenter && this.renderer) {
+      const R = this.renderer.layout.R;
+      const sdx = d.lastX - d.startX;
+      const sdy = d.lastY - d.startY;
+      const swipe = Math.hypot(sdx, sdy);
+      const r0x = d.startX - d.centerX;
+      const r0y = d.startY - d.centerY;
+      const r0 = Math.hypot(r0x, r0y);
+      const cross = r0x * sdy - r0y * sdx;
+      const tangential = r0 > 1e-3 && swipe > 1e-3 && Math.abs(cross) >= r0 * swipe * 0.55;
+      if (tangential && r0 >= R * 0.5 && swipe >= R * 0.9 && d.accum * cross >= 0) {
+        snapped = cross > 0 ? 1 : -1;
+      }
+    }
     if (snapped !== 0 && this.prepared.lockMode === 'channelAxis') {
       const stepDir = snapped > 0 ? 1 : -1;
       let allowed = 0;
@@ -2617,6 +2646,11 @@ export class JadeRings implements GameModule {
           allowed = stepDir * k;
           break;
         }
+      }
+      if (allowed === 0) {
+        if (this.ringRotRingBlocked) d.blockedByRing = true;
+        else if (this.ringRotChannelBlocked) d.blockedByChannel = true;
+        else d.blockedByBar = true;
       }
       snapped = allowed;
     }
