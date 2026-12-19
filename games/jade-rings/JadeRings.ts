@@ -2441,6 +2441,7 @@ export class JadeRings implements GameModule {
       return;
     }
     event.preventDefault();
+    this.playSound('tap');
     if (this.rotateAnim && this.rotateAnim.snapBack) this.rotateAnim = null;
 
     const c = this.renderer.layout.centers[idx];
@@ -2633,7 +2634,6 @@ export class JadeRings implements GameModule {
       } else if (d.moved < 8 && !this.dragHintShown && this.modal === '' && !this.eliminating) {
         this.dragHintShown = true;
         this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
-        this.playSound('tap');
       }
       if (commit && d.blockedByRing && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被其他玉环挡住了——先把挡路的玉环转开');

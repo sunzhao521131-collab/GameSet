@@ -1839,9 +1839,8 @@ export class BoardRenderer {
       }
       const gapAngle = -Math.PI / 2 + (gapValue * Math.PI) / 2 + (typeof ring.gapOffset === 'number' ? ring.gapOffset : 0) * Math.PI / 180;
       const isMain = ring.type === 1;
-      const held = !!(frame.rotate && frame.rotate.i === i && frame.rotate.held);
       if (ring.shape === 'diamond') {
-        this.drawDiamondFrame(c.x, c.y, R, ring.color, 1, held ? 1.05 : 1);
+        this.drawDiamondFrame(c.x, c.y, R, ring.color, 1, 1);
       } else {
         const gTerm =
           this.modern && ring.shape === 'g'
@@ -1853,18 +1852,7 @@ export class BoardRenderer {
                 bar: R * 0.31,
               }
             : undefined;
-        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, 1, held ? 1.05 : 1, isMain, this.modern, gTerm);
-      }
-      // 被按住的玉环：外沿一圈淡金描边，提示“正在转的是这一枚”
-      if (held) {
-        const w = R * 0.34;
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255, 236, 170, 0.72)';
-        ctx.lineWidth = Math.max(1.5, R * 0.08);
-        ctx.beginPath();
-        ctx.arc(c.x, c.y, R * 1.05 + w * 0.72, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
+        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, 1, 1, isMain, this.modern, gTerm);
       }
     });
 
