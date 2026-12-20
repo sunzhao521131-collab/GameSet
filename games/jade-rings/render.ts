@@ -1636,25 +1636,16 @@ export class BoardRenderer {
           const cIdx = channelIsI ? i : j;
           const aIdx = channelIsI ? j : i;
           const kC = channelIsI ? k : kj;
-          const kA = channelIsI ? kj : k;
-          const active =
+          // 通道+轴锁扣留在轴侧环上：通道侧脱离只松开通道端并解锁轴侧环，锁扣随轴侧环离开盘面淡出
+          if (!isVis(aIdx)) return;
+          const alphaA = fadeOf(aIdx);
+          const aimChannel =
+            !!preview &&
+            preview.i === cIdx &&
+            preview.k === kC &&
             !!frame.alive[cIdx] &&
             !!frame.alive[aIdx] &&
-            !(released[cIdx] && released[cIdx][kC]) &&
-            !(released[aIdx] && released[aIdx][kA]);
-          let open = 1;
-          if (!active) {
-            open = openFade(key, visI, visJ, dying[i], dying[j]);
-            if (open <= 0) return;
-          } else {
-            this.lockOpenAt.delete(key);
-          }
-          const showC = isVis(cIdx);
-          const showA = isVis(aIdx);
-          const alphaC = fadeOf(cIdx) * open;
-          const alphaA = fadeOf(aIdx) * open;
-          const aimChannel =
-            !!preview && preview.i === cIdx && preview.k === kC && active && !(released[cIdx] && released[cIdx][kC]);
+            !(released[cIdx] && released[cIdx][kC]);
           if (aimChannel) {
             const ch = centers[cIdx];
             const other = centers[aIdx];
@@ -1662,7 +1653,7 @@ export class BoardRenderer {
             const uy = (other.y - ch.y) / dist;
             this.drawAimGlow(ch.x + ux * R, ch.y + uy * R, R * 1.15);
           }
-          this.drawChannelAxisLock(a, b, channelIsI, showC, showA, alphaC, alphaA, aimChannel);
+          this.drawChannelAxisLock(a, b, channelIsI, true, true, alphaA, alphaA, aimChannel);
           return;
         }
 
