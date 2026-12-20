@@ -594,6 +594,19 @@ export class BoardRenderer {
     this.layout = this.computeLayout();
   }
 
+  /**
+   * 是否还有“不再夹环、正在 220ms 淡出窗口内（含结束帧余量）”的锁扣，用于驱动重绘。
+   * 只做只读扫描：不删除 lockOpenAt 条目——删了会让重绘时 openFade 误以为刚开始淡出而从 1 重新画，锁扣鬼影反而重现。
+   * 超过 LOCK_OPEN_MS + 40 后返回 false，避免盘面静止时永久重绘（最后一帧 open<=0，draw 已跳过锁扣）。
+   */
+  hasPendingLockFade(now: number): boolean {
+    for (const since of this.lockOpenAt.values()) {
+      const d = now - since;
+      if (d >= 0 && d <= LOCK_OPEN_MS + 40) return true;
+    }
+    return false;
+  }
+
   computeLayout(): BoardLayout {
     const { W, H, prepared } = this;
     const rows = prepared.rows;

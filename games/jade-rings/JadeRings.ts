@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import type { GameContext, GameModule } from '@/mountGame';
 import rawLevels from './levels.json';
 import {
+  RING_JADE,
   RING_MAIN,
   aliveCount,
+  channelAxisBlockedByDoubleChannel,
   cloneState,
   computeStars,
   createState,
@@ -12,6 +14,7 @@ import {
   isRingBlocked,
   isRingClear,
   isSolved,
+  normalizeChannelState,
   openClipCount,
   parMoves,
   prepare,
@@ -611,6 +614,10 @@ export class JadeRings implements GameModule {
       animating = true;
     }
 
+    // 锁扣短淡出：不再夹环的锁扣在 220ms 淡出窗口内需逐帧重绘。没有波次/死亡动画/提示、
+    // 盘面静止或旧档归一后也要把淡出画完，否则会留下半透明鬼影；窗口过后 false 自动停止重绘。
+    if (this.renderer && this.renderer.hasPendingLockFade(now)) animating = true;
+
     if (animating) this.dirty = true;
     if (this.dirty) {
       this.paint();
@@ -711,6 +718,8 @@ export class JadeRings implements GameModule {
   /**
    * 读取并校验当前关卡的盘面存档：结构对不上、已经通关或剩余局面无解（关卡数据更新、存档损坏）
    * 一律丢弃，回到新开局。
+   * 通道/轴旧档（R43–R46）先按 CAC 一端死亡 latch 迁移，再经 normalizeChannelState 做 A2 顺序归一
+   * （下锁提前松开的重置为未松、按当前缺口重算 latch / 脱落），归一结果由调用方回写存档。
    */
   private loadSession(
     prepared: Prepared,
@@ -722,6 +731,8 @@ export class JadeRings implements GameModule {
     pinSlide: number[];
     looseSlide: number[];
     viewGaps?: number[];
+    /** 旧档是否经过 A2 顺序归一（需要回写存档，避免每次刷新重复迁移） */
+    normalized: boolean;
   } | null {
     try {
       const raw = localStorage.getItem(SESSION_KEY);
@@ -798,6 +809,8 @@ export class JadeRings implements GameModule {
           state.released[j][back] = bothAligned;
         }
       }
+      // A2 顺序归一：把旧档里提前松开的下锁恢复为未松，再按当前缺口重算 latch / 脱落
+      const normalized = normalizeChannelState(prepared, state);
       let viewGaps: number[] | undefined;
       if (Array.isArray(data.viewGaps) && data.viewGaps.length === n) {
         viewGaps = new Array<number>(n);
@@ -818,7 +831,7 @@ export class JadeRings implements GameModule {
       if (!prepared.jadeIds.some((i) => state.alive[i])) return null;
       if (prepared.jadeIds.some((i) => state.alive[i] && isRingClear(prepared, state, i))) return null;
       if (!Number.isFinite(remainingCost(prepared, state))) return null;
-      return { state, removedPins, removedLoose, pinSlide, looseSlide, viewGaps };
+      return { state, removedPins, removedLoose, pinSlide, looseSlide, viewGaps, normalized };
     } catch {
       return null;
     }
@@ -1011,6 +1024,7 @@ export class JadeRings implements GameModule {
    * 通道/轴关卡：按画面缺口角找当前环最近的可对准目标（未松开的通道锁或尚未松开的玉簪）。
    * 目标角按盘面实际绘制方向：通道+轴 / 双通道锁取到另一环环心的连线方向，单通道锁取 edge.dir 方向，
    * 玉簪取 pin 方向加 pinTilt；返回与画面缺口中心夹角最小的候选（diffDeg 不超过 maxDiffDeg）。
+   * A2 顺序：本环仍有未松的双通道锁端时，通道+轴的通道侧先不作为候选（要先双通道、后通道+轴）。
    */
   private channelAimCandidate(
     index: number,
@@ -1045,6 +1059,11 @@ export class JadeRings implements GameModule {
     for (let k = 0; k < list.length; k += 1) {
       const edge = list[k];
       if (!edge.isChannel || this.state.released[index][k]) continue;
+      // A2 顺序：本环还有未松的双通道锁端时，「通道+轴」通道侧还不能对准 / 吸附（下锁须等上锁先松），
+      // 不作为瞄准候选，避免拖过南向时错误高亮、吸附或实时解锁。单通道锁、双通道锁、玉簪不受影响。
+      if (edge.kind === 'channelAxis' && channelAxisBlockedByDoubleChannel(this.prepared, this.state, index)) {
+        continue;
+      }
       if (edge.kind === 'channel' || edge.j < 0) {
         consider('edge', k, edge.dir, -Math.PI / 2 + (edge.dir * Math.PI) / 2);
         continue;
@@ -1105,15 +1124,26 @@ export class JadeRings implements GameModule {
         const back = j >= 0 ? this.prepared.adj[j].findIndex((e) => e.j === i) : -1;
         const otherAligned =
           j >= 0 && back >= 0 && this.state.alive[j] && this.state.gaps[j] === this.prepared.adj[j][back].dir;
-        if (!otherAligned) {
-          // 另一端未对准：只有本环其余锁端与玉簪都已松开（本环只剩这一处）才允许单侧对准预览并脱离；
-          // 否则单侧对准不改变锁状态，不提前预览（保持锁外观不变）
+        // 与 engine.ts unlockAtGap 的 CAC 单侧规则同步：另一端存活且是开口普通环（partnerCanAlign）
+        // 时，单侧对准须等本环其余锁端/玉簪全松开才 latch；另一端已死亡/闭合/主环/无效时
+        // !partnerCanAlign，本端对准即 latch（不受本环其它锁/玉簪限制），预览须放行。
+        const partnerCanAlign =
+          j >= 0 &&
+          back >= 0 &&
+          this.state.alive[j] &&
+          this.prepared.adj[j][back].kind === 'channelAxisChannel' &&
+          this.prepared.rings[j].type === RING_JADE &&
+          this.prepared.rings[j].gap >= 0;
+        if (!otherAligned && partnerCanAlign) {
+          // 仅本端对准、另一端仍可参与双端对准：本环还剩别的锁端或玉簪未松开时单侧对准不改变锁状态，
+          // 不提前预览（保持锁外观不变）；与 engine 的 othersClear 条件一致。
           if (ring.pin >= 0 && !this.state.pinReleased[i]) return null;
           const list = this.prepared.adj[i];
           for (let t = 0; t < list.length; t += 1) {
             if (t !== cand.k && !this.state.released[i][t]) return null;
           }
         }
+        // otherAligned（两端同时对准）或 !partnerCanAlign（单侧 latch）都直接返回预览。
       }
       return { i, k: cand.k };
     }
@@ -1264,6 +1294,8 @@ export class JadeRings implements GameModule {
     this.viewAlive = state.alive.slice();
     this.viewGaps = resumed && saved?.viewGaps ? saved.viewGaps.slice() : state.gaps.slice();
     this.syncReleasedView();
+    // 旧档 A2 归一后立刻回写，避免每次刷新重复迁移（state / viewGaps / released 视图均已就绪）
+    if (resumed && saved?.normalized) this.saveSession();
 
     this.progress.currentLevel = id;
     this.saveProgress();

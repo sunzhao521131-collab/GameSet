@@ -443,6 +443,19 @@ export function openClipCount(prepared: Prepared, state: GameState, i: number): 
 }
 
 /**
+ * A2 顺序规则：第 i 枚玉环若仍有未松开的「通道+轴+通道」锁端，本环的「通道+轴」通道侧锁
+ * 就不能先松开（必须先松开双通道锁、再松开通道+轴锁，否则下锁先松会让环提前脱落）。
+ * 供 unlockAtGap 与 JadeRings 的瞄准 / 吸附候选共用。
+ */
+export function channelAxisBlockedByDoubleChannel(prepared: Prepared, state: GameState, i: number): boolean {
+  const list = prepared.adj[i];
+  for (let t = 0; t < list.length; t += 1) {
+    if (list[t].kind === 'channelAxisChannel' && !state.released[i][t]) return true;
+  }
+  return false;
+}
+
+/**
  * 结算第 i 枚玉环的缺口：玉环只有在身上只剩最后一处未松开的锁扣时，缺口转到它的方向才能把这一处转开
  * （被两处以上锁扣夹住的玉环怎么转都松不开）；玉簪在缺口转到簪头方向时松开。
  */
@@ -454,6 +467,8 @@ function unlockAtGap(prepared: Prepared, state: GameState, i: number): void {
   if (prepared.lockMode === 'channelAxis') {
     // 通道/轴：通道端缺口转到锁扣方向即从这处锁扣脱离；
     // 通道+轴的通道侧脱离后，轴侧同时解锁（不再夹着轴侧玉环）。
+    //   A2 顺序：本环还有未松开的双通道锁端时，通道侧不能先松（要先上后下，否则环提前脱落）；
+    //   双通道锁未松时通道侧缺口对准不改变任何状态（不置位、不解锁轴侧、不递归、不锁存）。
     // 通道+轴+通道（双通道）：两端是各自独立的通道箍——
     //   两环缺口同时对着锁扣（各自方向）时两端一起松开并递归结算另一端；
     //   仅本端对准时：若另一端仍存活且是可对准的开口普通环，本环须等其余锁端与玉簪都已松开（本环只剩这一处）才让本端脱离，
@@ -498,6 +513,9 @@ function unlockAtGap(prepared: Prepared, state: GameState, i: number): void {
         if (othersClear || !partnerCanAlign) state.released[i][k] = true;
         continue;
       }
+      // A2：本环仍有未松的双通道锁端时，「通道+轴」通道侧缺口对准也不松（下锁须等上锁先松）；
+      // 单通道锁（channel）不受此限制，照旧无条件释放。
+      if (edge.kind === 'channelAxis' && channelAxisBlockedByDoubleChannel(prepared, state, i)) continue;
       state.released[i][k] = true;
       if (edge.kind === 'channelAxis' && edge.j >= 0) {
         const back = backIndex(prepared, edge.j, i);
@@ -624,6 +642,61 @@ export function resolve(prepared: Prepared, state: GameState): Wave[] {
 }
 
 /**
+ * 旧档归一（仅 channelAxis）：把 R43–R46 旧档里「通道+轴通道侧先松、双通道锁未松」的提前状态
+ * 恢复成 A2 顺序，再按当前缺口重跑一次结算。返回是否发生了任何状态改变（供调用方回写存档）。
+ * 1. 本环仍有未松双通道锁端时，把已提前松开的「通道+轴」通道侧两端一起重置为未松
+ *    （轴侧重新被夹住，等待玩家先松上锁、后松下锁）；对端已死 / back 无效的不改，避免锁消失或索引错误。
+ * 2. 对所有存活普通环按当前缺口重跑 unlockAtGap（最多两轮，兼容递归副作用）并 resolve 结算脱落；
+ *    不改 moves / boosterUsed，released 行结构不变。
+ */
+export function normalizeChannelState(prepared: Prepared, state: GameState): boolean {
+  if (prepared.lockMode !== 'channelAxis') return false;
+  let changed = false;
+  // 1. A2 顺序迁移：撤销提前松开的通道+轴通道侧
+  for (const i of prepared.jadeIds) {
+    if (!state.alive[i]) continue;
+    const list = prepared.adj[i];
+    let hasUnreleasedCac = false;
+    for (let t = 0; t < list.length; t += 1) {
+      if (list[t].kind === 'channelAxisChannel' && !state.released[i][t]) {
+        hasUnreleasedCac = true;
+        break;
+      }
+    }
+    if (!hasUnreleasedCac) continue;
+    for (let k = 0; k < list.length; k += 1) {
+      const edge = list[k];
+      if (edge.kind !== 'channelAxis' || !edge.isChannel || !state.released[i][k]) continue;
+      const j = edge.j;
+      const back = j >= 0 ? backIndex(prepared, j, i) : -1;
+      if (j >= 0 && back >= 0 && state.alive[j] && state.released[j][back]) {
+        state.released[i][k] = false;
+        state.released[j][back] = false;
+        changed = true;
+      }
+    }
+  }
+  // 2. 按当前缺口重新归一（最多两轮）
+  for (let round = 0; round < 2; round += 1) {
+    let roundChanged = false;
+    for (const i of prepared.jadeIds) {
+      if (!state.alive[i]) continue;
+      const before = state.released[i].slice();
+      const beforePin = state.pinReleased[i];
+      unlockAtGap(prepared, state, i);
+      if (beforePin !== state.pinReleased[i] || before.some((v, k) => v !== state.released[i][k])) {
+        roundChanged = true;
+      }
+    }
+    if (!roundChanged) break;
+    changed = true;
+  }
+  // 3. 结算已满足脱落条件的环
+  if (resolve(prepared, state).length) changed = true;
+  return changed;
+}
+
+/**
  * 转动第 i 枚玉环若干格（steps 正数为顺时针、负数为逆时针，最多实际转 3 格）：
  * 一次拖动只在最终落点结算一次缺口对准（最后一处锁扣转开 / 松开玉簪，中间经过的 90° 不结算）；
  * 本环满足脱落条件时由 resolve 结算脱落波次（含连锁）。拖动一格就是 steps = ±1。
@@ -715,6 +788,55 @@ function minRoute(list: RingRoute[], mask: number): RingRoute | null {
   return null;
 }
 
+interface OrderedNode {
+  pos: number;
+  c: number;
+  l: number;
+  p: number;
+  mask: number;
+  moves: number[];
+}
+
+/**
+ * A2 有序最短路线：先访问全部未松的双通道锁（C）方向，再访问未松的「通道+轴」通道侧（L）方向；
+ * 玉簪 / 单通道锁（P）方向可在任意时刻覆盖。普通 minRoute（≤3 步）把 C、L 一视同仁，
+ * 在 A2 下不再保证可行（需要先上后下、最坏 >3 步），故在 4 向环上做 BFS（最多 8 步）。
+ */
+function orderedChannelRoute(start: number, cMask: number, lMask: number, pMask: number): RingRoute | null {
+  const key = (pos: number, c: number, l: number, p: number): string => `${pos},${c},${l},${p}`;
+  const initial: OrderedNode = {
+    pos: start,
+    c: cMask & (1 << start),
+    l: cMask === 0 ? lMask & (1 << start) : 0,
+    p: pMask & (1 << start),
+    mask: 1 << start,
+    moves: [],
+  };
+  const seen = new Set<string>([key(initial.pos, initial.c, initial.l, initial.p)]);
+  const queue: OrderedNode[] = [initial];
+  let guard = 0;
+  while (queue.length && guard < 4096) {
+    guard += 1;
+    const cur = queue.shift() as OrderedNode;
+    if (cur.c === cMask && cur.l === lMask && cur.p === pMask) {
+      return { mask: cur.mask, cost: cur.moves.length, endGap: cur.pos, moves: cur.moves.slice() };
+    }
+    if (cur.moves.length >= 8) continue;
+    for (const d of [1, -1]) {
+      const pos = (cur.pos + d + 4) % 4;
+      const c = cur.c | (cMask & (1 << pos));
+      const p = cur.p | (pMask & (1 << pos));
+      // 只有本环双通道锁全部访问到之后，才允许释放并计入通道+轴的通道侧方向
+      const l = c === cMask ? cur.l | (lMask & (1 << pos)) : cur.l;
+      const k = key(pos, c, l, p);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      queue.push({ pos, c, l, p, mask: cur.mask | (1 << pos), moves: [...cur.moves, d] });
+    }
+  }
+  return null;
+}
+
 /**
  * 通道/轴模式的最优方案：
  * - 轴侧玉环被仍生效的「通道+轴」锁扣固定，不能转，但轴端本身不要求缺口对准；
@@ -726,6 +848,9 @@ function minRoute(list: RingRoute[], mask: number): RingRoute | null {
  *   本端缺口对准即松开本端（锁存，本环仍可能被其它锁夹住），求解器把该方向作为普通过需覆盖方向即可，不再视为无解。
  * - 玉簪 / 杆件照旧要求对应玉环把缺口转到簪头方向。
  * - 每个开口玉环的代价 = 从当前缺口出发覆盖上述必须方向的最少步路线（4 方向 4 位掩码，最多 3 步）。
+ * - A2 顺序：同一环同时有未松的双通道锁（C）与「通道+轴」通道侧锁（L）时，必须先覆盖全部 C 方向、
+ *   再覆盖 L 方向（下锁不能先于上锁松开，否则环提前脱落）；这类环改用有序 BFS 路线（最多 8 步），
+ *   其余环继续走 minRoute（≤3 步）不变。
  */
 function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
   const rings = prepared.rings;
@@ -738,10 +863,16 @@ function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
   const fail = (): Plan => ({ ok: false, cost: Infinity, taps, targets, order: [], routes });
 
   const baseMask = new Array<number>(n).fill(0);
+  const cMasks = new Array<number>(n).fill(0);
+  const lMasks = new Array<number>(n).fill(0);
+  const freeMasks = new Array<number>(n).fill(0);
   const costTables: RingRoute[][] = rings.map(() => []);
   for (const i of aliveJade) {
     const ring = rings[i];
-    if (ring.pin >= 0 && !state.pinReleased[i]) baseMask[i] |= 1 << ring.pin;
+    if (ring.pin >= 0 && !state.pinReleased[i]) {
+      baseMask[i] |= 1 << ring.pin;
+      freeMasks[i] |= 1 << ring.pin;
+    }
     costTables[i] = ringOptions(state.gaps[i]);
   }
   for (const i of prepared.mainIds) {
@@ -763,11 +894,16 @@ function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
       if (state.released[i][k]) continue;
       const edge = list[k];
       if (edge.kind === 'channelAxis') {
-        if (edge.isChannel) baseMask[i] |= 1 << edge.dir;
+        if (edge.isChannel) {
+          baseMask[i] |= 1 << edge.dir;
+          lMasks[i] |= 1 << edge.dir;
+        }
       } else if (edge.kind === 'channel') {
         baseMask[i] |= 1 << edge.dir;
+        freeMasks[i] |= 1 << edge.dir;
       } else if (edge.kind === 'channelAxisChannel') {
         baseMask[i] |= 1 << edge.dir;
+        cMasks[i] |= 1 << edge.dir;
       }
     }
   }
@@ -775,7 +911,10 @@ function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
   let total = 0;
   const chosen: Array<RingRoute | null> = new Array<RingRoute | null>(n).fill(null);
   for (const i of aliveJade) {
-    const route = minRoute(costTables[i], baseMask[i]);
+    const route =
+      cMasks[i] && lMasks[i]
+        ? orderedChannelRoute(state.gaps[i], cMasks[i], lMasks[i], freeMasks[i])
+        : minRoute(costTables[i], baseMask[i]);
     if (!route) return fail();
     total += route.cost;
     chosen[i] = route;
