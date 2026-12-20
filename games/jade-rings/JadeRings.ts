@@ -214,6 +214,8 @@ interface RodDragState {
   ownArcPts?: Array<{ x: number; y: number }>;
   /** 初始位置自身 pin 到自身环弧的最小距离 */
   ownArcD0?: number;
+  /** 起拖时各其它存活环到杆中心线的最近距离（实际弧/缺口/G/菱形几何；pin 专用，懒计算） */
+  ringStartDist?: number[];
   /** 本次拖拽目标是否被碰撞夹住（滑不到目标） */
   blocked?: boolean;
   /** 本次拖拽最终被什么挡停：0 无 / 1 自身环弧 / 2 其它环（含游离弧） */
@@ -1387,48 +1389,87 @@ export class JadeRings implements GameModule {
     return (outer + 0.17) * R;
   }
 
+  /** 采样杆件中心线线段（含端点），步长与 prepareRodOwnArc 一致 */
+  private rodSegSamples(
+    segs: Array<{ ax: number; ay: number; bx: number; by: number }>,
+  ): Array<{ x: number; y: number }> {
+    if (segs.length === 0) return [];
+    const R = this.renderer?.layout.R ?? 0;
+    const step = Math.max(1, R * 0.04);
+    const pts: Array<{ x: number; y: number }> = [];
+    for (const s of segs) {
+      const L = Math.hypot(s.bx - s.ax, s.by - s.ay);
+      const n = Math.max(1, Math.ceil(L / step));
+      for (let k = 0; k <= n; k += 1) {
+        const t = k / n;
+        pts.push({ x: s.ax + (s.bx - s.ax) * t, y: s.ay + (s.by - s.ay) * t });
+      }
+    }
+    return pts;
+  }
+
+  /** 点 (px,py) 到第 j 枚环实体中心线几何（弧+缺口 / G 凸起 / 菱形框）的最近距离 */
+  private ringSolidDist(px: number, py: number, j: number): number {
+    if (!this.prepared || !this.renderer) return Infinity;
+    const R = this.renderer.layout.R;
+    const ring = this.prepared.rings[j];
+    const c = this.renderer.layout.centers[j];
+    if (!ring || !c) return Infinity;
+    if (ring.shape === 'diamond') {
+      const rad = R * 1.16;
+      const verts: Array<{ x: number; y: number }> = [
+        { x: c.x, y: c.y - rad },
+        { x: c.x + rad, y: c.y },
+        { x: c.x, y: c.y + rad },
+        { x: c.x - rad, y: c.y },
+      ];
+      let best = Infinity;
+      for (let k = 0; k < 4; k += 1) {
+        const a = verts[k];
+        const b = verts[(k + 1) % 4];
+        const d = this.distPointSeg(px, py, a.x, a.y, b.x, b.y);
+        if (d < best) best = d;
+      }
+      return best;
+    }
+    if (ring.type === RING_MAIN || ring.gap < 0) {
+      return Math.abs(Math.hypot(px - c.x, py - c.y) - R);
+    }
+    const gap = this.ringGapBase(j);
+    const halfGap = (26 * Math.PI) / 180;
+    const isG = ring.shape === 'g';
+    const gOff = isG ? (((ring.pinTilt ?? 0) - (ring.gapOffset ?? 0)) * Math.PI) / 180 : halfGap;
+    let best = this.distToRingArc(px, py, c.x, c.y, R, gap, halfGap, gOff);
+    if (isG) {
+      // 与 ringCollisionReason 中 G 十字头几何一致
+      const gAngle = gap + gOff;
+      const gx = Math.cos(gAngle);
+      const gy = Math.sin(gAngle);
+      const pxT = -gy;
+      const pyT = gx;
+      const sA = { x: c.x + gx * R * 0.72, y: c.y + gy * R * 0.72 };
+      const sB = { x: c.x + gx * R * 1.56, y: c.y + gy * R * 1.56 };
+      const hubX = c.x + gx * R;
+      const hubY = c.y + gy * R;
+      const hA = { x: hubX - pxT * R * 0.31, y: hubY - pyT * R * 0.31 };
+      const hB = { x: hubX + pxT * R * 0.31, y: hubY + pyT * R * 0.31 };
+      best = Math.min(
+        best,
+        this.distPointSeg(px, py, sA.x, sA.y, sB.x, sB.y),
+        this.distPointSeg(px, py, hA.x, hA.y, hB.x, hB.y),
+      );
+    }
+    return best;
+  }
+
   /** 在 slide 处是否与其它存活环碰撞（初始穿透容忍：只禁止加深穿透或越过） */
   private rodCollidesAt(rd: RodDragState, slide: number): 0 | 1 | 2 {
     if (!this.prepared || !this.state || !this.renderer) return 0;
     const R = this.renderer.layout.R;
     const centers = this.renderer.layout.centers;
-    const distPointSeg = (
-      px: number,
-      py: number,
-      ax: number,
-      ay: number,
-      bx: number,
-      by: number,
-    ): number => {
-      const vx = bx - ax;
-      const vy = by - ay;
-      const len2 = vx * vx + vy * vy;
-      if (len2 <= 1e-6) return Math.hypot(px - ax, py - ay);
-      const t = clamp(((px - ax) * vx + (py - ay) * vy) / len2, 0, 1);
-      return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
-    };
     if (rd.kind === 'pin') {
       const ring = this.prepared.rings[rd.index];
       if (!ring || ring.pin < 0) return 0;
-      const style = ring.pinStyle || 'l';
-      const ang =
-        -Math.PI / 2 +
-        (ring.pin * Math.PI) / 2 +
-        ((ring.pinTilt ?? 0) * Math.PI) / 180;
-      const cos = Math.cos(ang);
-      const sin = Math.sin(ang);
-      const x0 = (ring.pinInner ?? 0.72) * R;
-      const len = (ring.pinLen ?? (style === 'lLong' ? 2.35 : 1.8)) * R;
-      const bent = style === 'l' || style === 'lLong';
-      const bend = (ring.pinBend ?? (bent ? (style === 'lLong' ? 0.95 : 0.72) : 0)) * R;
-      const head = style === 't' || style === 'redT' ? R * (style === 't' ? 0.5 : 0.42) : 0;
-      const oy = (ring.pinOffset ?? 0) * R;
-      const distToPin = (lx: number, ly: number): number => {
-        let d = distPointSeg(lx, ly, x0, 0, len, 0);
-        if (bend > 0) d = Math.min(d, distPointSeg(lx, ly, len, 0, len, bend));
-        if (head > 0) d = Math.min(d, distPointSeg(lx, ly, len, -head, len, head));
-        return d;
-      };
       const c = centers[rd.index];
       if (!rd.ownArcPts) this.prepareRodOwnArc(rd);
       if (rd.ownArcPts) {
@@ -1447,22 +1488,50 @@ export class JadeRings implements GameModule {
           }
         }
       }
-      for (let j = 0; j < this.prepared.rings.length; j += 1) {
-        if (j === rd.index || !this.state.alive[j]) continue;
-        const o = centers[j];
-        const wx = o.x - c.x;
-        const wy = o.y - c.y;
-        const lx0 = wx * cos + wy * sin;
-        const ly0 = -wx * sin + wy * cos;
-        const limit = this.rodBlockLimit(j);
-        const d = distToPin(lx0 - slide, ly0 - oy);
-        const d0 = distToPin(lx0 - rd.startSlide, ly0 - oy);
-        if (d < Math.min(limit, d0) - 0.05) return 2;
-      }
-      // 其它长杆件（主杆 / L 弯臂 / T 头，按各自当前滑动位置与 pinOffset）
+      // 其它存活环（按盘面实际几何：圆环弧+缺口 / G 凸起 / 菱形框）
       const pinLimit = 0.17 * R + 0.17 * R;
+      const pinLimitHalf = 0.17 * R; // 杆半宽（与现有 pinLimit = 0.17R+0.17R 一致）
       const segsNow = this.pinWorldSegs(rd.index, slide);
       const segsStart = slide === rd.startSlide ? segsNow : this.pinWorldSegs(rd.index, rd.startSlide);
+      const pinPtsNow = this.rodSegSamples(segsNow);
+      // 懒计算起拖时各环最近距离（每根杆拖动期间只算一次）
+      if (!rd.ringStartDist) {
+        const startPts = slide === rd.startSlide ? pinPtsNow : this.rodSegSamples(segsStart);
+        const arr = new Array<number>(this.prepared.rings.length).fill(Infinity);
+        for (let j = 0; j < this.prepared.rings.length; j += 1) {
+          if (j === rd.index || !this.state.alive[j]) continue;
+          let best = Infinity;
+          for (const pt of startPts) {
+            const d = this.ringSolidDist(pt.x, pt.y, j);
+            if (d < best) best = d;
+          }
+          arr[j] = best;
+        }
+        rd.ringStartDist = arr;
+      }
+      for (let j = 0; j < this.prepared.rings.length; j += 1) {
+        if (j === rd.index || !this.state.alive[j]) continue;
+        const rj = this.prepared.rings[j];
+        const o = centers[j];
+        const ringHalf = (rj.shape === 'diamond' ? 0.195 : 0.17) * R; // diamond 线宽 0.39R，其余 modern 0.34R
+        const sumHalf = ringHalf + pinLimitHalf;
+        const maxCenterline = (rj.shape === 'diamond' ? 1.16 : rj.shape === 'g' ? 1.56 : 1.0) * R;
+        // 预筛：环中心到杆中心线的最小距离（若已大于 maxCenterline+sumHalf+0.1R 必不碰）
+        let centerDist = Infinity;
+        for (const a of segsNow) {
+          const cd = this.distPointSeg(o.x, o.y, a.ax, a.ay, a.bx, a.by);
+          if (cd < centerDist) centerDist = cd;
+        }
+        if (centerDist > maxCenterline + sumHalf + 0.1 * R) continue;
+        let dNow = Infinity;
+        for (const pt of pinPtsNow) {
+          const d = this.ringSolidDist(pt.x, pt.y, j);
+          if (d < dNow) dNow = d;
+        }
+        const d0 = rd.ringStartDist[j] ?? Infinity;
+        if (dNow < Math.min(sumHalf, d0) - 0.05) return 2;
+      }
+      // 其它长杆件（主杆 / L 弯臂 / T 头，按各自当前滑动位置与 pinOffset）
       for (let j = 0; j < this.prepared.rings.length; j += 1) {
         if (j === rd.index) continue;
         const rj = this.prepared.rings[j];
