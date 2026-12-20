@@ -75,7 +75,7 @@ const TIPS: Record<string, TipSeg[]> = {
     { text: '通道', accent: true },
     { text: '、花形是' },
     { text: '轴', accent: true },
-    { text: '：轴侧玉环不能转，先转通道侧玉环把缺口对到通道；两端都是通道就两边都能转；长条杆件也能按住拖出消除！' },
+    { text: '：轴侧玉环不能转，先转通道侧玉环把缺口对到通道；两端都是通道要两环缺口同时对准才松开；长条杆件也能按住拖出消除！' },
   ],
   combo: [{ text: '玉环一脱落，与它相连的' }, { text: '锁扣跟着消失', accent: true }, { text: '，并顺势松开邻环那一端；邻环只剩一处锁扣且缺口正对着，就会连锁脱落！' }],
 };
@@ -767,6 +767,22 @@ export class JadeRings implements GameModule {
           state.gaps[i] = gap;
         }
       }
+      // 旧版存档兼容：双通道锁（channelAxisChannel）曾允许单侧缺口对准就永久松开这一端；
+      // 新规则须两环缺口同时对着锁扣才松开，恢复时把两侧不一致的旧状态按当前缺口重算为一致。
+      for (let i = 0; i < n; i += 1) {
+        const list = prepared.adj[i];
+        for (let k = 0; k < list.length; k += 1) {
+          const edge = list[k];
+          if (edge.kind !== 'channelAxisChannel' || edge.j < 0) continue;
+          const j = edge.j;
+          const back = prepared.adj[j].findIndex((e) => e.j === i);
+          if (back < 0 || !state.alive[i] || !state.alive[j]) continue;
+          if (state.released[i][k] === state.released[j][back]) continue;
+          const bothAligned = state.gaps[i] === edge.dir && state.gaps[j] === prepared.adj[j][back].dir;
+          state.released[i][k] = bothAligned;
+          state.released[j][back] = bothAligned;
+        }
+      }
       let viewGaps: number[] | undefined;
       if (Array.isArray(data.viewGaps) && data.viewGaps.length === n) {
         viewGaps = new Array<number>(n);
@@ -996,6 +1012,14 @@ export class JadeRings implements GameModule {
       for (let k = 0; k < list.length; k += 1) {
         const edge = list[k];
         if (!edge.isChannel || edge.dir !== dir || this.state.released[i][k]) continue;
+        if (edge.kind === 'channelAxisChannel') {
+          const j = edge.j;
+          if (j < 0 || !this.state.alive[j]) continue;
+          const back = this.prepared.adj[j].findIndex((e) => e.j === i);
+          if (back < 0) continue;
+          // 双通道锁：须另一端当前缺口也已对着锁扣，单侧对准松手不会松开
+          if (this.state.gaps[j] !== this.prepared.adj[j][back].dir) continue;
+        }
         return { i, k };
       }
       return null;
@@ -3292,7 +3316,7 @@ export class JadeRings implements GameModule {
     const rules: Array<[string, string, string]> = [
       ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。拖动时被按住的玉环会描边高亮；缺口快要转到“松手就能转开的锁扣”或簪头上时，锁扣 / 玉簪会先亮起来，松手才真正松开（玉簪在缺口转到簪头方向时松开）。'],
       ['贰', '普通锁扣（第 3 关以外）', '一枚玉环只有在自己身上只剩最后一处未松开的锁扣时，才能把缺口转过去松开它；被两处以上锁扣同时夹住的玉环无论怎么转都松不开，要先解开旁边的玉环，让它身上的锁扣少到一处。玉环身上的锁扣全部松开、玉簪也松开，才会自己脱落。只转开缺口但没有玉环脱落时，锁扣不会消失（松开的一端银箍变淡）；玉环一脱落，夹在邻环身上的那一端顺势松开并随之消失。邻环若因此只剩最后一处锁扣、而缺口正好对着它，会立刻连锁脱落。连向红色主环的锁扣只能由玉环这一端松开；清空其余玉环后主环自动解开。'],
-      ['叁', '通道与轴（第 3 关）', '银箍是「通道」，花形是「轴」。① 通道+轴：通道侧玉环可以转，轴侧玉环被固定住不能拖；通道侧环把缺口转到通道方向就从这处锁脱离，轴侧环同时解锁可以转；锁扣随后留在轴侧环上，直到轴侧环脱落/被消除才消失。② 通道+轴+通道：两端都是通道，两枚环都能转，各自把缺口转到锁处就从这处锁脱离；自己身上所有锁 / 玉簪都脱离后脱落。③ 通道（只有银箍、套在杆件或环身上）：不固定玉环，对应玉环可以直接转，缺口转到通道方向即脱离。闭合圆环没有缺口、不能转，清空其余开口玉环后自动解开。第 3 关的长条杆件和粉色游离弧杆可以按住直接拖出盘外消除（不耗灵石、不计步数，可用撤回还原）。'],
+      ['叁', '通道与轴（第 3 关）', '银箍是「通道」，花形是「轴」。① 通道+轴：通道侧玉环可以转，轴侧玉环被固定住不能拖；通道侧环把缺口转到通道方向就从这处锁脱离，轴侧环同时解锁可以转；锁扣随后留在轴侧环上，直到轴侧环脱落/被消除才消失。② 通道+轴+通道：两端都是通道，两枚环都能转，但必须两枚环的缺口同时对着锁扣才两端一起松开、整条锁消失（只一侧对准不松开也不锁存）；自己身上所有锁 / 玉簪都脱离后脱落。③ 通道（只有银箍、套在杆件或环身上）：不固定玉环，对应玉环可以直接转，缺口转到通道方向即脱离。闭合圆环没有缺口、不能转，清空其余开口玉环后自动解开。第 3 关的长条杆件和粉色游离弧杆可以按住直接拖出盘外消除（不耗灵石、不计步数，可用撤回还原）。'],
       ['肆', '锁扣消失与提示', '通道+轴的通道侧脱离后，锁扣留在轴侧环上、不再夹住轴侧环（轴侧环可以转），轴侧环脱落或被消除时锁扣才随之消失；其余锁扣在玉环脱落或被消除时一并消失并放开另一端。提示花费 15 灵石，用金色光圈标出现在就能转开、照做走在最优步数上的玉环，并写明该顺时针还是逆时针转几下（光圈上的光点也顺着这个方向绕行）。消除花费 50 灵石，轻点直接拿走一枚普通玉环，与它相连的锁扣放开并顺势松开邻环那一端（通道+轴锁扣留在轴侧环上，随轴侧环消失），不计步数，但本关最高只能得二星。'],
       ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
       ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],

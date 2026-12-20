@@ -451,11 +451,24 @@ function unlockAtGap(prepared: Prepared, state: GameState, i: number): void {
   const gap = state.gaps[i];
   const list = prepared.adj[i];
   if (prepared.lockMode === 'channelAxis') {
-    // 通道/轴：任何通道端（含双通道与单通道）缺口转到锁扣方向即从这处锁扣脱离；
+    // 通道/轴：通道端缺口转到锁扣方向即从这处锁扣脱离；
     // 通道+轴的通道侧脱离后，轴侧同时解锁（不再夹着轴侧玉环）。
+    // 通道+轴+通道（双通道）：只有两枚玉环的缺口同时对着锁扣（各自方向）才两端一起松开，单侧对准不锁存。
     for (let k = 0; k < list.length; k += 1) {
       const edge = list[k];
       if (!edge.isChannel || state.released[i][k] || edge.dir !== gap) continue;
+      if (edge.kind === 'channelAxisChannel') {
+        const j = edge.j;
+        if (j < 0) continue;
+        const back = backIndex(prepared, j, i);
+        if (back < 0) continue;
+        const other = prepared.adj[j][back];
+        if (!state.alive[j] || state.gaps[j] !== other.dir) continue;
+        state.released[i][k] = true;
+        state.released[j][back] = true;
+        unlockAtGap(prepared, state, j);
+        continue;
+      }
       state.released[i][k] = true;
       if (edge.kind === 'channelAxis' && edge.j >= 0) {
         const back = backIndex(prepared, edge.j, i);
@@ -674,11 +687,11 @@ function minRoute(list: RingRoute[], mask: number): RingRoute | null {
  * - 轴侧玉环被仍生效的「通道+轴」锁扣固定，不能转，但轴端本身不要求缺口对准；
  *   通道侧玉环必须把缺口转到该锁扣方向才能脱离，脱离后轴侧同时解锁。
  * - 「通道」单锁只要求对应玉环把缺口转到通道方向；不影响其它环。
- * - 「通道+轴+通道」两端都是通道：至少一端把缺口转到锁扣方向即可（该端最终脱落时整条锁扣消失并放开另一端）；
- *   若一端是闭合环（不能转），则只能由开口环这一端转开。
+ * - 「通道+轴+通道」两端都是通道：两枚环的缺口必须同时对着锁扣（各自方向）才松开；
+ *   等价于两枚环的路线都要覆盖各自锁扣方向（任一端先停在锁扣方向等另一端转到位即可同时对齐）。
+ *   若一端是闭合环（无缺口、不能转）则永远无法同时对准，直接无解。
  * - 玉簪 / 杆件照旧要求对应玉环把缺口转到簪头方向。
- * - 每个开口玉环的代价 = 从当前缺口出发覆盖上述必须方向的最少步路线（4 方向 4 位掩码，最多 3 步）；
- *   对少量双通道锁扣枚举由哪一端转开（2^E），取总步数最小的方案。
+ * - 每个开口玉环的代价 = 从当前缺口出发覆盖上述必须方向的最少步路线（4 方向 4 位掩码，最多 3 步）。
  */
 function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
   const rings = prepared.rings;
@@ -707,6 +720,7 @@ function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
       const edge = list[k];
       if (edge.kind === 'channelAxis' && edge.isChannel) return fail();
       if (edge.kind === 'channel') return fail();
+      if (edge.kind === 'channelAxisChannel') return fail();
     }
   }
   for (const i of aliveJade) {
@@ -714,74 +728,32 @@ function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
     for (let k = 0; k < list.length; k += 1) {
       if (state.released[i][k]) continue;
       const edge = list[k];
-      if (edge.kind === 'channelAxis' && edge.isChannel) baseMask[i] |= 1 << edge.dir;
-      else if (edge.kind === 'channel') baseMask[i] |= 1 << edge.dir;
-    }
-  }
-
-  const optional: Array<{ a: number; b: number; dirA: number; dirB: number }> = [];
-  for (let i = 0; i < n; i += 1) {
-    const list = prepared.adj[i];
-    for (let k = 0; k < list.length; k += 1) {
-      const edge = list[k];
-      if (edge.kind !== 'channelAxisChannel') continue;
-      const j = edge.j;
-      if (j < 0 || j <= i) continue;
-      const back = backIndex(prepared, j, i);
-      if (back < 0) continue;
-      const relA = !state.alive[i] || state.released[i][k];
-      const relB = !state.alive[j] || state.released[j][back];
-      if (relA || relB) continue;
-      const aOpen = rings[i].type === RING_JADE;
-      const bOpen = rings[j].type === RING_JADE;
-      if (aOpen && bOpen) {
-        optional.push({ a: i, b: j, dirA: edge.dir, dirB: prepared.adj[j][back].dir });
-      } else if (aOpen && !bOpen) {
+      if (edge.kind === 'channelAxis') {
+        if (edge.isChannel) baseMask[i] |= 1 << edge.dir;
+      } else if (edge.kind === 'channel') {
         baseMask[i] |= 1 << edge.dir;
-      } else if (!aOpen && bOpen) {
-        baseMask[j] |= 1 << prepared.adj[j][back].dir;
-      } else {
-        return fail();
+      } else if (edge.kind === 'channelAxisChannel') {
+        if (edge.j < 0) return fail();
+        const back = backIndex(prepared, edge.j, i);
+        if (back < 0) return fail();
+        if (rings[edge.j].type !== RING_JADE) return fail();
+        if (!state.alive[edge.j]) return fail();
+        baseMask[i] |= 1 << edge.dir;
       }
     }
   }
-  if (optional.length > 20) return fail();
 
-  const masks = new Array<number>(n).fill(0);
-  let bestCost = Infinity;
-  let bestRoutes: Array<RingRoute | null> | null = null;
-  const totalAssignments = 1 << optional.length;
-  for (let assign = 0; assign < totalAssignments; assign += 1) {
-    for (const i of aliveJade) masks[i] = baseMask[i];
-    for (let e = 0; e < optional.length; e += 1) {
-      const opt = optional[e];
-      if (assign & (1 << e)) masks[opt.b] |= 1 << opt.dirB;
-      else masks[opt.a] |= 1 << opt.dirA;
-    }
-    let total = 0;
-    let ok = true;
-    const chosen: Array<RingRoute | null> = new Array<RingRoute | null>(n).fill(null);
-    for (const i of aliveJade) {
-      const route = minRoute(costTables[i], masks[i]);
-      if (!route) {
-        ok = false;
-        break;
-      }
-      total += route.cost;
-      if (total >= bestCost) {
-        ok = false;
-        break;
-      }
-      chosen[i] = route;
-    }
-    if (!ok) continue;
-    bestCost = total;
-    bestRoutes = chosen;
+  let total = 0;
+  const chosen: Array<RingRoute | null> = new Array<RingRoute | null>(n).fill(null);
+  for (const i of aliveJade) {
+    const route = minRoute(costTables[i], baseMask[i]);
+    if (!route) return fail();
+    total += route.cost;
+    chosen[i] = route;
   }
-  if (!bestRoutes) return fail();
 
   for (const i of aliveJade) {
-    const route = bestRoutes[i] as RingRoute;
+    const route = chosen[i] as RingRoute;
     taps[i] = route.cost;
     if (route.cost > 0) {
       targets[i] = route.endGap;
@@ -792,7 +764,7 @@ function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
     }
   }
   const order = aliveJade.filter((i) => taps[i] > 0).sort((a, b) => taps[a] - taps[b] || a - b);
-  return { ok: true, cost: bestCost, taps, targets, order, routes };
+  return { ok: true, cost: total, taps, targets, order, routes };
 }
 
 /**
