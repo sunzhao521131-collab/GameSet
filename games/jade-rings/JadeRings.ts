@@ -1438,7 +1438,7 @@ export class JadeRings implements GameModule {
     };
     for (let i = 0; i < this.prepared.rings.length; i += 1) {
       const ring = this.prepared.rings[i];
-      if (ring.pin < 0 || this.removedPins[i] || !this.state.alive[i]) continue;
+      if (ring.pin < 0 || this.removedPins[i] || (!this.state.alive[i] && this.prepared.lockMode !== 'channelAxis')) continue;
       const c = centers[i];
       const dx = x - c.x;
       const dy = y - c.y;
@@ -1585,7 +1585,7 @@ export class JadeRings implements GameModule {
       if (!ring || ring.pin < 0) return 0;
       const c = centers[rd.index];
       if (!rd.ownArcPts) this.prepareRodOwnArc(rd);
-      if (rd.ownArcPts) {
+      if (rd.ownArcPts && this.state.alive[rd.index]) {
         const d0 = rd.ownArcD0 ?? Infinity;
         if (d0 <= 0.05 * R) {
           if (slide < -1e-4) return 1;
@@ -1648,7 +1648,8 @@ export class JadeRings implements GameModule {
       for (let j = 0; j < this.prepared.rings.length; j += 1) {
         if (j === rd.index) continue;
         const rj = this.prepared.rings[j];
-        if (rj.pin < 0 || !this.state.alive[j] || this.removedPins[j]) continue;
+        if (rj.pin < 0 || this.removedPins[j]) continue;
+        if (!this.state.alive[j] && this.prepared.lockMode !== 'channelAxis') continue;
         const other = this.pinWorldSegs(j, this.pinSlidePx(j));
         let d = Infinity;
         for (const a of segsNow) {
@@ -1745,7 +1746,8 @@ export class JadeRings implements GameModule {
     const arcStart = sampleArc(rotOf(rd.startSlide));
     for (let j = 0; j < this.prepared.rings.length; j += 1) {
       const rj = this.prepared.rings[j];
-      if (rj.pin < 0 || !this.state.alive[j] || this.removedPins[j]) continue;
+      if (rj.pin < 0 || this.removedPins[j]) continue;
+      if (!this.state.alive[j] && this.prepared.lockMode !== 'channelAxis') continue;
       const segs = this.pinWorldSegs(j, this.pinSlidePx(j));
       let d = Infinity;
       for (const pt of arcNow) {
@@ -1998,7 +2000,8 @@ export class JadeRings implements GameModule {
 
     for (let k = 0; k < this.prepared.rings.length; k += 1) {
       const ring = this.prepared.rings[k];
-      if (ring.pin < 0 || !this.state.alive[k] || this.removedPins[k]) continue;
+      if (ring.pin < 0 || this.removedPins[k]) continue;
+      if (!this.state.alive[k] && this.prepared.lockMode !== 'channelAxis') continue;
       const style = ring.pinStyle || 'l';
       const isT = style === 't' || style === 'redT';
       const isOwn = k === i;
@@ -2534,7 +2537,8 @@ export class JadeRings implements GameModule {
     if (!this.prepared || !this.state) return;
     if (kind === 'pin') {
       const ring = this.prepared.rings[index];
-      if (!ring || ring.pin < 0 || this.removedPins[index] || !this.state.alive[index]) return;
+      if (!ring || ring.pin < 0 || this.removedPins[index]) return;
+      if (!this.state.alive[index] && this.prepared.lockMode !== 'channelAxis') return;
     } else {
       const rods = this.prepared.looseRods || [];
       if (index < 0 || index >= rods.length || this.removedLoose[index]) return;
@@ -2550,7 +2554,7 @@ export class JadeRings implements GameModule {
       this.pinSlide[index] = 0;
       if (!this.state.pinReleased[index]) {
         this.state.pinReleased[index] = true;
-        if (isRingClear(this.prepared, this.state, index)) {
+        if (this.state.alive[index] && isRingClear(this.prepared, this.state, index)) {
           waves = resolve(this.prepared, this.state);
         }
       }

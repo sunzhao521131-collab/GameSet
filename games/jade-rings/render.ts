@@ -1948,14 +1948,21 @@ export class BoardRenderer {
     });
     }
 
-    // 5. 玉簪：缺口转到簪头方向后才松开、消失
+    // 5. 玉簪：缺口转到簪头方向后才松开、消失；通道/轴关的长条杆件独立于宿主环保留
     const persistentPin = prepared.lockMode === 'channelAxis';
+    const boardVisible = frame.alive.some(Boolean) || !!(frame.deaths && frame.deaths.length > 0);
     prepared.rings.forEach((ring, i) => {
-      if (ring.pin < 0 || !isVis(i)) return;
-      if (!persistentPin && frame.pinReleased && frame.pinReleased[i]) return;
-      if (frame.pinRemoved && frame.pinRemoved[i]) return;
+      if (ring.pin < 0) return;
+      if (persistentPin) {
+        if (!boardVisible) return;
+        if (frame.pinRemoved && frame.pinRemoved[i]) return;
+      } else {
+        if (!isVis(i)) return;
+        if (frame.pinReleased && frame.pinReleased[i]) return;
+        if (frame.pinRemoved && frame.pinRemoved[i]) return;
+      }
       let alpha = 1;
-      if (dying[i]) alpha = Math.max(0, 1 - dying[i].t * 1.45);
+      if (!persistentPin && dying[i]) alpha = Math.max(0, 1 - dying[i].t * 1.45);
       const c = centers[i];
       if (preview && preview.i === i && preview.k < 0 && alpha > 0.5) {
         const tilt = typeof ring.pinTilt === 'number' ? (ring.pinTilt * Math.PI) / 180 : 0;
