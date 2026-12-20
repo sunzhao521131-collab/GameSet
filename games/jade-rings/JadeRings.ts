@@ -54,6 +54,12 @@ const WAVE_GAP_MS = 92;
 const WIN_DELAY_MS = 430;
 /** 拖动预览：缺口离“松手就能转开的锁扣 / 玉簪”不超过这个角度（90° 一格里的一半多）时高亮 */
 const PREVIEW_DEG = 26;
+/**
+ * 通道/轴关卡（第 3 关）松手对准容差：画面缺口中心对着锁扣实际绘制方向（两环环心连线 / 单通道杆方向 / 玉簪杆方向）
+ * 不超过这个角度时，允许把逻辑缺口落到该锁扣要求的 90° 方向（必要时把浮点画面角轻推到取整边界），
+ * 避免锁射线贴近 90° 取整边界时“视觉已对准、整数取整却落到相邻方向”导致晃动才消除。
+ */
+const CHANNEL_ALIGN_DEG = 15;
 /** 连锁飘字时长 */
 const FLOAT_MS = 760;
 /** 同一次操作里连续脱落 n 波（n ≥ 2）时的飘字 */
@@ -993,8 +999,84 @@ export class JadeRings implements GameModule {
   }
 
   /**
+   * 通道/轴关卡：按画面缺口角找当前环最近的可对准目标（未松开的通道锁或尚未松开的玉簪）。
+   * 目标角按盘面实际绘制方向：通道+轴 / 双通道锁取到另一环环心的连线方向，单通道锁取 edge.dir 方向，
+   * 玉簪取 pin 方向加 pinTilt；返回与画面缺口中心夹角最小的候选（diffDeg 不超过 maxDiffDeg）。
+   */
+  private channelAimCandidate(
+    index: number,
+    visualGap: number,
+    maxDiffDeg: number,
+  ): { kind: 'edge' | 'pin'; k: number; dir: number; diffDeg: number } | null {
+    if (!this.prepared || !this.state || !this.renderer) return null;
+    if (this.prepared.lockMode !== 'channelAxis') return null;
+    const ring = this.prepared.rings[index];
+    const center = this.renderer.layout.centers[index];
+    if (!ring || !center) return null;
+    const centers = this.renderer.layout.centers;
+    const gapOffsetRad = ((ring.gapOffset ?? 0) * Math.PI) / 180;
+    let gapAng = -Math.PI / 2 + visualGap * (Math.PI / 2) + gapOffsetRad;
+    if (ring.shape === 'g') {
+      // G 形环的缺口弧由 gTerm.angle（含 pinTilt-gapOffset）起画到 gapAngle+2π-26°，实际缺口中心偏移 (pinTilt-gapOffset)/2-13°
+      gapAng += (((ring.pinTilt ?? 0) - (ring.gapOffset ?? 0)) * Math.PI) / 180 / 2 - (13 * Math.PI) / 180;
+    }
+    const diffDeg = (targetAng: number): number => {
+      let da = gapAng - targetAng;
+      while (da <= -Math.PI) da += Math.PI * 2;
+      while (da > Math.PI) da -= Math.PI * 2;
+      return Math.abs((da * 180) / Math.PI);
+    };
+    let best: { kind: 'edge' | 'pin'; k: number; dir: number; diffDeg: number } | null = null;
+    const consider = (kind: 'edge' | 'pin', k: number, dir: number, targetAng: number): void => {
+      const d = diffDeg(targetAng);
+      if (d > maxDiffDeg) return;
+      if (!best || d < best.diffDeg) best = { kind, k, dir, diffDeg: d };
+    };
+    const list = this.prepared.adj[index];
+    for (let k = 0; k < list.length; k += 1) {
+      const edge = list[k];
+      if (!edge.isChannel || this.state.released[index][k]) continue;
+      if (edge.kind === 'channel' || edge.j < 0) {
+        consider('edge', k, edge.dir, -Math.PI / 2 + (edge.dir * Math.PI) / 2);
+        continue;
+      }
+      if (!this.state.alive[edge.j]) continue;
+      const other = centers[edge.j];
+      if (!other) continue;
+      consider('edge', k, edge.dir, Math.atan2(other.y - center.y, other.x - center.x));
+    }
+    if (ring.pin >= 0 && !this.state.pinReleased[index]) {
+      const tilt = ((ring.pinTilt ?? 0) * Math.PI) / 180;
+      consider('pin', -1, ring.pin, -Math.PI / 2 + (ring.pin * Math.PI) / 2 + tilt);
+    }
+    return best;
+  }
+
+  /**
+   * 通道/轴关卡松手时：画面缺口已对准某个锁扣 / 玉簪（容差 CHANNEL_ALIGN_DEG 内），
+   * 但当前浮点画面角四舍五入后的整数方向不是该目标方向（锁射线靠近 45° 取整边界）时，
+   * 把画面角轻推到目标整数方向的取整边界内侧（保持 state.gaps = round(viewGaps) 不变式），
+   * 让 turn()/unlockAtGap 正常结算；画面朝锁扣方向最多轻移约 14°，多数情况仅 0.8°–7°。
+   */
+  private snapChannelAlignment(index: number, visualGap: number, baseGap: number): number {
+    const cand = this.channelAimCandidate(index, visualGap, CHANNEL_ALIGN_DEG);
+    if (!cand) return visualGap;
+    const rounded = ((Math.round(visualGap) % 4) + 4) % 4;
+    if (rounded === cand.dir) return visualGap;
+    const targetInt = cand.dir + 4 * Math.round((visualGap - cand.dir) / 4);
+    let adjusted: number;
+    if (visualGap < targetInt - 0.5) adjusted = targetInt - 0.5;
+    else if (visualGap >= targetInt + 0.5) adjusted = targetInt + 0.5 - 1e-4;
+    else return visualGap;
+    if ((((Math.round(adjusted) % 4) + 4) % 4) !== cand.dir) return visualGap;
+    if (Math.abs(Math.round(adjusted) - baseGap) > 3) return visualGap;
+    return adjusted;
+  }
+
+  /**
    * 拖动预览：按松手时会吸附到的方向看，缺口是否正对着这枚玉环“最后一处未松开的锁扣”或尚未松开的玉簪
    * （离对准不超过 PREVIEW_DEG 才算），是的话返回它，让画面先高亮；被两处以上锁扣夹住的玉环怎么转都不松，不预览。
+   * 通道/轴关卡改按锁扣/玉簪的实际绘制方向与松手容差判断，与松手结算保持一致。
    */
   private dragPreview(d: DragState): PreviewView | null {
     if (!this.prepared || !this.state || !this.level) return null;
@@ -1003,27 +1085,27 @@ export class JadeRings implements GameModule {
     if (isRingBlocked(this.prepared, this.state, i)) return null;
     const quarter = Math.PI / 2;
     const unwrapped = this.viewGaps[i] + d.accum / quarter;
+    if (this.prepared.lockMode === 'channelAxis') {
+      const cand = this.channelAimCandidate(i, unwrapped, PREVIEW_DEG);
+      if (!cand) return null;
+      const rounded = ((Math.round(unwrapped) % 4) + 4) % 4;
+      if (cand.diffDeg > CHANNEL_ALIGN_DEG && rounded !== cand.dir) return null;
+      if (cand.kind === 'pin') return { i, k: -1 };
+      const edge = this.prepared.adj[i][cand.k];
+      if (edge.kind === 'channelAxisChannel') {
+        const j = edge.j;
+        if (j < 0 || !this.state.alive[j]) return null;
+        const back = this.prepared.adj[j].findIndex((e) => e.j === i);
+        if (back < 0) return null;
+        // 双通道锁：须另一端当前缺口也已对着锁扣，单侧对准松手不会松开
+        if (this.state.gaps[j] !== this.prepared.adj[j][back].dir) return null;
+      }
+      return { i, k: cand.k };
+    }
     const nearest = Math.round(unwrapped);
     if (Math.abs(unwrapped - nearest) * 90 > PREVIEW_DEG) return null;
     const dir = ((nearest % 4) + 4) % 4;
     if (ring.pin >= 0 && !this.state.pinReleased[i] && ring.pin === dir) return { i, k: -1 };
-    if (this.prepared.lockMode === 'channelAxis') {
-      const list = this.prepared.adj[i];
-      for (let k = 0; k < list.length; k += 1) {
-        const edge = list[k];
-        if (!edge.isChannel || edge.dir !== dir || this.state.released[i][k]) continue;
-        if (edge.kind === 'channelAxisChannel') {
-          const j = edge.j;
-          if (j < 0 || !this.state.alive[j]) continue;
-          const back = this.prepared.adj[j].findIndex((e) => e.j === i);
-          if (back < 0) continue;
-          // 双通道锁：须另一端当前缺口也已对着锁扣，单侧对准松手不会松开
-          if (this.state.gaps[j] !== this.prepared.adj[j][back].dir) continue;
-        }
-        return { i, k };
-      }
-      return null;
-    }
     if (openClipCount(this.prepared, this.state, i) !== 1) return null;
     const k = this.state.released[i].findIndex((open) => !open);
     if (k < 0 || this.prepared.adj[i][k].dir !== dir) return null;
@@ -2736,8 +2818,12 @@ export class JadeRings implements GameModule {
     }
     const quarter = Math.PI / 2;
     const startVisual = this.viewGaps[d.index];
-    const visualGap = startVisual + d.accum / quarter;
+    const rawVisualGap = startVisual + d.accum / quarter;
+    let visualGap = rawVisualGap;
     const baseGap = this.state.gaps[d.index];
+    if (commit && this.prepared.lockMode === 'channelAxis') {
+      visualGap = this.snapChannelAlignment(d.index, visualGap, baseGap);
+    }
     let steps = commit ? clamp(Math.round(visualGap) - baseGap, -3, 3) : 0;
     let snapToGrid = false;
     // 直线/斜向挥动兜底：指尖贴着环身向外划时离圆心越来越远，绕圆心累计角度可能始终不到半格
@@ -2776,6 +2862,13 @@ export class JadeRings implements GameModule {
         else d.blockedByBar = true;
       }
       steps = allowed;
+    }
+    // 吸附到取整边界后若实际被碰撞挡停/回退到别的格，画面角度退回松手原值，避免 state.gaps 与 viewGaps 取整不一致。
+    // 注意 steps===0 且 finalDir===snappedDir（baseGap 已是目标方向、只等另一端）时保留吸附边界值，否则会退回取整错误一侧。
+    if (visualGap !== rawVisualGap) {
+      const snappedDir = ((Math.round(visualGap) % 4) + 4) % 4;
+      const finalDir = ((baseGap + steps) % 4 + 4) % 4;
+      if (finalDir !== snappedDir) visualGap = rawVisualGap;
     }
     if (steps === 0) {
       if (!commit) {
