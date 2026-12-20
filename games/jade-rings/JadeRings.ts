@@ -179,6 +179,13 @@ interface DragState {
   blockedByChannel?: boolean;
   /** 第 3 关拖动时是否被其它圆环挡住过 */
   blockedByRing?: boolean;
+  /** 拖动中实时结算：当前逻辑 `state.gaps[index]` 对应的未取模整数方向（与 state.gaps[index] 同余） */
+  settledUnwrapped: number;
+  /** 拖动开始时逻辑状态 / 画面角度快照：一次拖动只记一条撤回历史 */
+  beforeState: GameState;
+  beforeViewGaps: number[];
+  /** 本次拖动是否已经推入撤回历史快照 */
+  snapshotTaken: boolean;
 }
 
 /** 第 3 关 G 形环旋转时可能挡路的通道锁障碍（银箍盒 / 连接银条 / 花形轴圆） */
@@ -2654,6 +2661,8 @@ export class JadeRings implements GameModule {
     const dx = x - c.x;
     const dy = y - c.y;
     const r = Math.hypot(dx, dy);
+    const baseGap = this.state.gaps[idx];
+    const settledUnwrapped = baseGap + 4 * Math.round((this.viewGaps[idx] - baseGap) / 4);
     this.drag = {
       pointerId: event.pointerId,
       index: idx,
@@ -2671,6 +2680,10 @@ export class JadeRings implements GameModule {
       blockedByBar: false,
       blockedByChannel: false,
       blockedByRing: false,
+      settledUnwrapped,
+      beforeState: cloneState(this.state),
+      beforeViewGaps: this.viewGaps.slice(),
+      snapshotTaken: false,
     };
     this.ringRotBars = [];
     this.ringRotLocks = [];
@@ -2758,6 +2771,21 @@ export class JadeRings implements GameModule {
         }
         d.lastAngle = angle;
       }
+      // 拖动中实时结算：缺口进入可解锁对准时立即松开锁扣 / 玉簪，满足脱落条件则直接启动波次
+      const quarter = Math.PI / 2;
+      const visualGap = this.viewGaps[d.index] + d.accum / quarter;
+      const preview = this.dragPreview(d);
+      if (preview && preview.i === d.index) {
+        const ring = this.prepared.rings[d.index];
+        const targetDir = preview.k < 0 ? ring.pin : this.prepared.adj[d.index][preview.k].dir;
+        if (targetDir >= 0) {
+          const targetUnwrapped = targetDir + 4 * Math.round((visualGap - targetDir) / 4);
+          if (this.settleDragLive(d, targetUnwrapped, visualGap)) {
+            this.dirty = true;
+            return;
+          }
+        }
+      }
       this.dirty = true;
       return;
     }
@@ -2797,6 +2825,73 @@ export class JadeRings implements GameModule {
     this.finishDrag(false);
   };
 
+  /**
+   * 拖动中实时结算：当前缺口进入可解锁对准时立即结算这一格（不等松手）。
+   * 返回 true 表示本环满足脱落条件、已启动波次并自动结束本次拖动（onPointerMove 应直接 return）；
+   * 返回 false 表示只松开了某处锁扣 / 玉簪（或无法结算），拖动继续。
+   */
+  private settleDragLive(d: DragState, targetUnwrapped: number, visualGap: number): boolean {
+    if (!this.prepared || !this.state || this.busy) return false;
+    const deltaSteps = clamp(targetUnwrapped - d.settledUnwrapped, -3, 3);
+    if (deltaSteps === 0) return false;
+    if (!d.snapshotTaken) {
+      this.history.push({
+        state: d.beforeState,
+        cost: 0,
+        removedPins: this.removedPins.slice(),
+        removedLoose: this.removedLoose.slice(),
+        pinSlide: this.pinSlide.slice(),
+        looseSlide: this.looseSlide.slice(),
+        viewGaps: d.beforeViewGaps,
+      });
+      if (this.history.length > 80) this.history.shift();
+      d.snapshotTaken = true;
+    }
+    const backup = cloneState(this.state);
+    const res = turn(this.prepared, this.state, d.index, deltaSteps);
+    if (!res.ok || res.steps === 0) {
+      this.state = backup;
+      return false;
+    }
+    const signedSteps = deltaSteps > 0 ? res.steps : -res.steps;
+    if (signedSteps === deltaSteps) {
+      d.settledUnwrapped = targetUnwrapped;
+    } else {
+      d.settledUnwrapped += signedSteps;
+    }
+    if (this.hint && this.hint.i !== d.index) this.hint = null;
+    this.syncReleasedView();
+    // 松开锁扣后障碍几何要刷新（保留 ringRotIndex）
+    if (this.prepared.lockMode === 'channelAxis') this.prepareRingRotBars(d.index);
+    if (res.waves && res.waves.length > 0) {
+      // 本环满足脱落条件：画面停在当前角度并对齐到当前逻辑缺口附近，结束本次拖动并启动波次
+      this.viewGaps[d.index] = visualGap - 4 * Math.round((visualGap - this.state.gaps[d.index]) / 4);
+      try {
+        if (this.ctx.canvas.hasPointerCapture(d.pointerId)) {
+          this.ctx.canvas.releasePointerCapture(d.pointerId);
+        }
+      } catch {
+        // 忽略不支持指针捕获的环境
+      }
+      this.drag = null;
+      this.ctx.canvas.style.cursor = '';
+      this.ringRotBars = [];
+      this.ringRotLocks = [];
+      this.ringRotIndex = -1;
+      this.saveSession();
+      this.syncHud();
+      this.dirty = true;
+      this.busy = true;
+      this.beginCascade(this.clockMs, res.waves);
+      this.playSound('rotate');
+      return true;
+    }
+    this.saveSession();
+    this.syncHud();
+    this.dirty = true;
+    return false;
+  }
+
   private finishDrag(commit: boolean): void {
     const d = this.drag;
     if (!d) return;
@@ -2820,17 +2915,19 @@ export class JadeRings implements GameModule {
     const startVisual = this.viewGaps[d.index];
     const rawVisualGap = startVisual + d.accum / quarter;
     let visualGap = rawVisualGap;
-    const baseGap = this.state.gaps[d.index];
+    // 对齐吸附的基准取起拖画面角所在整格（拖动全程中 viewGaps 不变）；剩余步数则相对已实时结算的 settledUnwrapped
+    const baseGap = Math.round(startVisual);
     if (commit && this.prepared.lockMode === 'channelAxis') {
       visualGap = this.snapChannelAlignment(d.index, visualGap, baseGap);
     }
-    let steps = commit ? clamp(Math.round(visualGap) - baseGap, -3, 3) : 0;
+    // 拖动中可能已经实时结算过若干格：以未取模的 settledUnwrapped 为基准算剩余步数
+    let steps = commit ? clamp(Math.round(visualGap) - d.settledUnwrapped, -3, 3) : 0;
     let snapToGrid = false;
     // 直线/斜向挥动兜底：指尖贴着环身向外划时离圆心越来越远，绕圆心累计角度可能始终不到半格
     // （例如按在 #38 左上方环身向左水平划，累计角度上限只有 45°，永远吸附不上），松手会白白回弹。
     // 未经过圆心死区、起手在环身上、净位移足够且方向明确是绕环切向时，补成该方向 1 格；
     // 径向拉拽（叉积占比小）或与累计角度反向时不触发，仍按原逻辑回弹。
-    if (steps === 0 && commit && !d.grazedCenter && this.renderer) {
+    if (steps === 0 && commit && !d.snapshotTaken && !d.grazedCenter && this.renderer) {
       const R = this.renderer.layout.R;
       const sdx = d.lastX - d.startX;
       const sdy = d.lastY - d.startY;
@@ -2849,7 +2946,8 @@ export class JadeRings implements GameModule {
       const stepDir = steps > 0 ? 1 : -1;
       let allowed = 0;
       for (let k = Math.abs(steps); k >= 1; k -= 1) {
-        const targetDelta = (baseGap + stepDir * k - startVisual) * quarter;
+        const targetUnwrapped = d.settledUnwrapped + stepDir * k;
+        const targetDelta = (targetUnwrapped - startVisual) * quarter;
         const clear = this.clampRingRotation(d.index, targetDelta);
         if (Math.abs(clear - targetDelta) <= 1e-4) {
           allowed = stepDir * k;
@@ -2864,16 +2962,21 @@ export class JadeRings implements GameModule {
       steps = allowed;
     }
     // 吸附到取整边界后若实际被碰撞挡停/回退到别的格，画面角度退回松手原值，避免 state.gaps 与 viewGaps 取整不一致。
-    // 注意 steps===0 且 finalDir===snappedDir（baseGap 已是目标方向、只等另一端）时保留吸附边界值，否则会退回取整错误一侧。
+    // 注意 steps===0 且 finalDir===snappedDir（当前逻辑方向已是目标方向、只等另一端）时保留吸附边界值。
     if (visualGap !== rawVisualGap) {
       const snappedDir = ((Math.round(visualGap) % 4) + 4) % 4;
-      const finalDir = ((baseGap + steps) % 4 + 4) % 4;
+      const finalDir = (((d.settledUnwrapped + steps) % 4) + 4) % 4;
       if (finalDir !== snappedDir) visualGap = rawVisualGap;
     }
     if (steps === 0) {
       if (!commit) {
-        // 拖动被取消：回弹到起拖时的画面角度，不计步数
-        if (Math.abs(d.accum) > 1e-4) {
+        if (d.snapshotTaken) {
+          // 拖动中已实时结算过：画面保持在当前角度并与逻辑缺口对齐，不回弹到起拖角度
+          this.viewGaps[d.index] = visualGap - 4 * Math.round((visualGap - this.state.gaps[d.index]) / 4);
+          this.saveSession();
+          this.syncHud();
+        } else if (Math.abs(d.accum) > 1e-4) {
+          // 拖动被取消：回弹到起拖时的画面角度，不计步数
           this.rotateAnim = {
             i: d.index,
             from: visualGap,
@@ -2888,10 +2991,21 @@ export class JadeRings implements GameModule {
         }
       } else {
         // 松手时画面就停在松手处：不启动吸附 / 回弹动画，保留浮点画面角度
-        this.viewGaps[d.index] = visualGap;
-        if (Math.abs(d.accum) <= 1e-4 && d.moved < 8 && !this.dragHintShown && this.modal === '' && !this.eliminating) {
+        this.viewGaps[d.index] = visualGap - 4 * Math.round((visualGap - this.state.gaps[d.index]) / 4);
+        if (
+          Math.abs(d.accum) <= 1e-4 &&
+          d.moved < 8 &&
+          !d.snapshotTaken &&
+          !this.dragHintShown &&
+          this.modal === '' &&
+          !this.eliminating
+        ) {
           this.dragHintShown = true;
           this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
+        }
+        if (d.snapshotTaken) {
+          this.saveSession();
+          this.syncHud();
         }
       }
       if (commit && d.blockedByRing && d.moved >= 8 && this.modal === '' && !this.eliminating) {
@@ -2907,18 +3021,24 @@ export class JadeRings implements GameModule {
       this.dirty = true;
       return;
     }
-    this.applyTurn(d.index, steps, visualGap, snapToGrid);
+    this.applyTurn(d.index, steps, visualGap, snapToGrid, d);
     this.ringRotBars = [];
     this.ringRotLocks = [];
     this.ringRotIndex = -1;
   }
 
   /** 提交一次拖动：按松手时吸附的格数转动玉环（正为顺时针、负为逆时针） */
-  private applyTurn(index: number, steps: number, fromUnwrapped: number, snapToGrid = false): void {
+  private applyTurn(
+    index: number,
+    steps: number,
+    fromUnwrapped: number,
+    snapToGrid = false,
+    drag?: DragState,
+  ): void {
     if (this.busy || !this.state || !this.prepared) return;
-    const beforeViewGaps = this.viewGaps.slice();
+    const beforeViewGaps = drag ? drag.beforeViewGaps : this.viewGaps.slice();
     const oldVisual = this.viewGaps[index];
-    const before = cloneState(this.state);
+    const before = drag ? drag.beforeState : cloneState(this.state);
     const res = turn(this.prepared, this.state, index, steps);
     if (!res.ok || res.steps === 0) {
       this.viewGaps[index] = oldVisual;
@@ -2943,16 +3063,18 @@ export class JadeRings implements GameModule {
       this.state.alive[index] &&
       res.waves.length === 0 &&
       openClipCount(this.prepared, this.state, index) >= 2;
-    this.history.push({
-      state: before,
-      cost: 0,
-      removedPins: this.removedPins.slice(),
-      removedLoose: this.removedLoose.slice(),
-      pinSlide: this.pinSlide.slice(),
-      looseSlide: this.looseSlide.slice(),
-      viewGaps: beforeViewGaps,
-    });
-    if (this.history.length > 80) this.history.shift();
+    if (!drag || !drag.snapshotTaken) {
+      this.history.push({
+        state: before,
+        cost: 0,
+        removedPins: this.removedPins.slice(),
+        removedLoose: this.removedLoose.slice(),
+        pinSlide: this.pinSlide.slice(),
+        looseSlide: this.looseSlide.slice(),
+        viewGaps: beforeViewGaps,
+      });
+      if (this.history.length > 80) this.history.shift();
+    }
     // 松手后画面角度保持不动：取与逻辑落点相隔整圈（4 格）的等价浮点角度，保证与 state.gaps 对齐可保存
     this.viewGaps[index] = snapToGrid
       ? res.to
