@@ -780,8 +780,10 @@ export class JadeRings implements GameModule {
           state.gaps[i] = gap;
         }
       }
-      // 旧版存档兼容：双通道锁（channelAxisChannel）曾允许单侧缺口对准就永久松开这一端；
-      // 新规则须两环缺口同时对着锁扣才松开，恢复时把两侧不一致的旧状态按当前缺口重算为一致。
+      // 旧版存档兼容：双通道锁（channelAxisChannel）旧版曾允许单侧缺口对准就永久松开这一端；
+      // 新规则单侧对准只在本环其余锁端/玉簪全松开时才会松开（随后本环即脱落），两端同时对准则两端一起松开。
+      // 恢复时把两端都存活、两侧 released 不一致的旧状态按当前缺口重算为一致；任一端已死亡的保留现状
+      // （死亡端已 released、存活端仍夹住锁，等待存活端自己对准/脱落）。
       for (let i = 0; i < n; i += 1) {
         const list = prepared.adj[i];
         for (let k = 0; k < list.length; k += 1) {
@@ -1047,9 +1049,8 @@ export class JadeRings implements GameModule {
         consider('edge', k, edge.dir, -Math.PI / 2 + (edge.dir * Math.PI) / 2);
         continue;
       }
-      if (!this.state.alive[edge.j]) continue;
+      if (edge.j < 0 || !centers[edge.j]) continue;
       const other = centers[edge.j];
-      if (!other) continue;
       consider('edge', k, edge.dir, Math.atan2(other.y - center.y, other.x - center.x));
     }
     if (ring.pin >= 0 && !this.state.pinReleased[index]) {
@@ -1101,11 +1102,18 @@ export class JadeRings implements GameModule {
       const edge = this.prepared.adj[i][cand.k];
       if (edge.kind === 'channelAxisChannel') {
         const j = edge.j;
-        if (j < 0 || !this.state.alive[j]) return null;
-        const back = this.prepared.adj[j].findIndex((e) => e.j === i);
-        if (back < 0) return null;
-        // 双通道锁：须另一端当前缺口也已对着锁扣，单侧对准松手不会松开
-        if (this.state.gaps[j] !== this.prepared.adj[j][back].dir) return null;
+        const back = j >= 0 ? this.prepared.adj[j].findIndex((e) => e.j === i) : -1;
+        const otherAligned =
+          j >= 0 && back >= 0 && this.state.alive[j] && this.state.gaps[j] === this.prepared.adj[j][back].dir;
+        if (!otherAligned) {
+          // 另一端未对准：只有本环其余锁端与玉簪都已松开（本环只剩这一处）才允许单侧对准预览并脱离；
+          // 否则单侧对准不改变锁状态，不提前预览（保持锁外观不变）
+          if (ring.pin >= 0 && !this.state.pinReleased[i]) return null;
+          const list = this.prepared.adj[i];
+          for (let t = 0; t < list.length; t += 1) {
+            if (t !== cand.k && !this.state.released[i][t]) return null;
+          }
+        }
       }
       return { i, k: cand.k };
     }

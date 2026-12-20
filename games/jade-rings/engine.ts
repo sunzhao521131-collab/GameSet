@@ -8,7 +8,8 @@
  *    才能把缺口转到它的方向、把这一处转开（`released[i][k] = true`）；被两处以上锁扣同时夹住的玉环
  *    无论怎么转都松不开，必须先解开旁边的玉环，让它身上的锁扣少到一处。
  *    - 玉环一脱落，夹在邻环身上的那一端随之松开（邻环身上的卡扣数减一，可能因此连锁脱落）；
- *      这处锁扣两端都不再夹着玉环，随即消失（见 `lockGone`）。
+ *      这处锁扣两端都不再夹着玉环，随即消失（见 `lockGone`）。通道/轴模式的双通道锁两端各自独立，
+ *      一端脱落不松开另一端（见 `unlockAtGap` / `detachRing`）。
  *    - 开局缺口就已经朝向“最后一处锁扣” / 玉簪的，开局即算松开（`createState` 先按初始缺口结算一遍）。
  * 3. 玉簪按在某一枚玉环的某个方向：缺口转到簪头方向，玉簪即松开、消失。
  * 4. 一枚普通玉环要把自己身上的每一处锁扣都松开（玉簪也松开）才会脱落；锁扣可以由邻环脱落时
@@ -182,7 +183,7 @@ export interface Prepared {
 export interface GameState {
   gaps: number[];
   alive: boolean[];
-  /** released[i][k]：第 i 枚玉环在 adj[i][k] 这处锁扣的这一端是否已松开（它是本环最后一处锁扣且缺口转到该方向，或相连玉环脱落时顺势松开） */
+  /** released[i][k]：第 i 枚玉环在 adj[i][k] 这处锁扣的这一端是否已松开（缺口转到该方向松开，或相连玉环脱落时顺势松开；双通道锁两端各自独立松开） */
   released: boolean[][];
   /** pinReleased[i]：第 i 枚玉环上的玉簪是否已松开（没有玉簪时恒为 true） */
   pinReleased: boolean[];
@@ -453,20 +454,48 @@ function unlockAtGap(prepared: Prepared, state: GameState, i: number): void {
   if (prepared.lockMode === 'channelAxis') {
     // 通道/轴：通道端缺口转到锁扣方向即从这处锁扣脱离；
     // 通道+轴的通道侧脱离后，轴侧同时解锁（不再夹着轴侧玉环）。
-    // 通道+轴+通道（双通道）：只有两枚玉环的缺口同时对着锁扣（各自方向）才两端一起松开，单侧对准不锁存。
+    // 通道+轴+通道（双通道）：两端是各自独立的通道箍——
+    //   两环缺口同时对着锁扣（各自方向）时两端一起松开并递归结算另一端；
+    //   仅本端对准时：若另一端仍存活且是可对准的开口普通环，本环须等其余锁端与玉簪都已松开（本环只剩这一处）才让本端脱离，
+    //   否则不改变任何状态（不锁存、无残余），锁外观仍完整实色；
+    //   若另一端已脱落 / 是闭合环 / 主环（不能参与双端同时对准），本环缺口转到本端方向即松开本端并锁存（本环可能仍被其它锁夹住，
+    //   但这一端已松开，后续其它锁松开时可正常脱落，锁在两端都不再夹着时消失）。
     for (let k = 0; k < list.length; k += 1) {
       const edge = list[k];
       if (!edge.isChannel || state.released[i][k] || edge.dir !== gap) continue;
       if (edge.kind === 'channelAxisChannel') {
         const j = edge.j;
-        if (j < 0) continue;
-        const back = backIndex(prepared, j, i);
-        if (back < 0) continue;
-        const other = prepared.adj[j][back];
-        if (!state.alive[j] || state.gaps[j] !== other.dir) continue;
-        state.released[i][k] = true;
-        state.released[j][back] = true;
-        unlockAtGap(prepared, state, j);
+        const back = j >= 0 ? backIndex(prepared, j, i) : -1;
+        // 两端同时对准：两端一起松开
+        if (
+          j >= 0 &&
+          back >= 0 &&
+          state.alive[j] &&
+          prepared.adj[j][back].kind === 'channelAxisChannel' &&
+          state.gaps[j] === prepared.adj[j][back].dir
+        ) {
+          state.released[i][k] = true;
+          state.released[j][back] = true;
+          unlockAtGap(prepared, state, j);
+          continue;
+        }
+        // 仅本端对准：另一端可参与双端对准时须等本环其余锁端与玉簪都已松开；
+        // 另一端已脱落/是闭合环/主环时本端对准即可松开本端
+        const partnerCanAlign =
+          j >= 0 &&
+          back >= 0 &&
+          state.alive[j] &&
+          prepared.adj[j][back].kind === 'channelAxisChannel' &&
+          prepared.rings[j].type === RING_JADE &&
+          prepared.rings[j].gap >= 0;
+        let othersClear = ring.pin < 0 || state.pinReleased[i];
+        for (let t = 0; t < list.length; t += 1) {
+          if (t !== k && !state.released[i][t]) {
+            othersClear = false;
+            break;
+          }
+        }
+        if (othersClear || !partnerCanAlign) state.released[i][k] = true;
         continue;
       }
       state.released[i][k] = true;
@@ -506,7 +535,8 @@ export function endGrips(prepared: Prepared, state: GameState, i: number, k: num
 /**
  * 第 i 枚玉环第 k 处锁扣是否已经消失：卡扣没有独立生命周期，只要还夹着一端玉环就留在盘上
  * （那一端银箍实色，已松开的另一端银箍变淡）；两端都不再夹着玉环时立即消失——
- * 相连玉环脱落时另一端会顺势松开，所以玉环一脱落，与它相连的锁扣（连主环的除外）随之消失；
+ * 相连玉环脱落时另一端会顺势松开，所以玉环一脱落，与它相连的锁扣（连主环的、以及双通道锁除外）随之消失；
+ * 双通道锁（channelAxisChannel）两端各自独立，一端脱落后锁仍夹在另一端环上，直到另一端也松开/脱落才消失；
  * 两端都靠转动松开（玉环因玉簪未松开而留在盘上）时锁扣同样消失。
  */
 export function lockGone(prepared: Prepared, state: GameState, i: number, k: number): boolean {
@@ -518,8 +548,10 @@ export function lockGone(prepared: Prepared, state: GameState, i: number, k: num
 }
 
 /**
- * 一枚玉环脱落时：夹在它身上的各处锁扣都松开它这一端，夹在邻环身上的那一端随之松开
- * （邻环的卡扣数减一；这处锁扣两端都不再夹着玉环，随即消失）；邻环若因此只剩最后一处锁扣
+ * 一枚玉环脱落时：夹在它身上的各处锁扣都松开它这一端；除双通道锁（channelAxisChannel）外，
+ * 夹在邻环身上的那一端也顺势松开（邻环的卡扣数减一；这处锁扣两端都不再夹着玉环，随即消失）。
+ * 双通道锁两端是各自独立的通道箍：环脱落后锁仍留在邻环身上（邻环那一端保持未松开），
+ * 要等邻环自己把缺口对准本端方向、脱落或被消除时才松开。无论哪种锁型，邻环若因此只剩最后一处锁扣
  * 且缺口正对着它，立即结算连锁脱落。
  */
 function detachRing(prepared: Prepared, state: GameState, i: number): void {
@@ -529,7 +561,7 @@ function detachRing(prepared: Prepared, state: GameState, i: number): void {
     const j = list[k].j;
     if (j < 0) continue;
     const back = backIndex(prepared, j, i);
-    if (back >= 0) state.released[j][back] = true;
+    if (back >= 0 && list[k].kind !== 'channelAxisChannel') state.released[j][back] = true;
     if (state.alive[j]) unlockAtGap(prepared, state, j);
   }
   state.pinReleased[i] = true;
@@ -628,7 +660,8 @@ export function rotate(prepared: Prepared, state: GameState, i: number, dir: 1 |
 
 /**
  * “消除”道具：直接拿走一枚普通玉环（不增加步数，但会记入已用道具）。
- * 与它相连的锁扣松开夹在邻环身上的那一端（不再夹着任何玉环的锁扣随之消失，连主环的等主环结算时消失），
+ * 与它相连的锁扣松开夹在邻环身上的那一端（不再夹着任何玉环的锁扣随之消失，连主环的等主环结算时消失；
+ * 双通道锁除外：只松开被拿走这一端，锁仍夹在邻环身上），
  * 邻环可能因此连锁脱落（锁扣少到一处的可以接着转开）。消除只会减少锁扣约束，剩下的局面必然仍有解
  * （每个存活叶子玉环至多只剩一处未松开锁扣，转过去就能脱落），不会造成死局。
  */
@@ -687,9 +720,10 @@ function minRoute(list: RingRoute[], mask: number): RingRoute | null {
  * - 轴侧玉环被仍生效的「通道+轴」锁扣固定，不能转，但轴端本身不要求缺口对准；
  *   通道侧玉环必须把缺口转到该锁扣方向才能脱离，脱离后轴侧同时解锁。
  * - 「通道」单锁只要求对应玉环把缺口转到通道方向；不影响其它环。
- * - 「通道+轴+通道」两端都是通道：两枚环的缺口必须同时对着锁扣（各自方向）才松开；
- *   等价于两枚环的路线都要覆盖各自锁扣方向（任一端先停在锁扣方向等另一端转到位即可同时对齐）。
- *   若一端是闭合环（无缺口、不能转）则永远无法同时对准，直接无解。
+ * - 「通道+轴+通道」两端都是通道，两端各自可独立脱离：两端都存活时两枚环的路线都要覆盖各自锁扣方向
+ *   （任一端先对准后，只要其余锁扣/玉簪已松开即可先脱落，锁仍留在另一端环上；另一端之后仍需覆盖本端方向
+ *   或脱落/被消除才能让锁消失；两端同时对准则两端一起松开）。若另一端已脱落 / 是闭合环 / 主环，
+ *   本端缺口对准即松开本端（锁存，本环仍可能被其它锁夹住），求解器把该方向作为普通过需覆盖方向即可，不再视为无解。
  * - 玉簪 / 杆件照旧要求对应玉环把缺口转到簪头方向。
  * - 每个开口玉环的代价 = 从当前缺口出发覆盖上述必须方向的最少步路线（4 方向 4 位掩码，最多 3 步）。
  */
@@ -720,7 +754,7 @@ function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
       const edge = list[k];
       if (edge.kind === 'channelAxis' && edge.isChannel) return fail();
       if (edge.kind === 'channel') return fail();
-      if (edge.kind === 'channelAxisChannel') return fail();
+      // 双通道锁连主环/闭合环的一端不要求主环转动：相连开口环自己覆盖方向后可脱离，锁留在闭合环上
     }
   }
   for (const i of aliveJade) {
@@ -733,11 +767,6 @@ function computeChannelPlan(prepared: Prepared, state: GameState): Plan {
       } else if (edge.kind === 'channel') {
         baseMask[i] |= 1 << edge.dir;
       } else if (edge.kind === 'channelAxisChannel') {
-        if (edge.j < 0) return fail();
-        const back = backIndex(prepared, edge.j, i);
-        if (back < 0) return fail();
-        if (rings[edge.j].type !== RING_JADE) return fail();
-        if (!state.alive[edge.j]) return fail();
         baseMask[i] |= 1 << edge.dir;
       }
     }
