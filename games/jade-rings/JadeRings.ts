@@ -2832,8 +2832,23 @@ export class JadeRings implements GameModule {
    */
   private settleDragLive(d: DragState, targetUnwrapped: number, visualGap: number): boolean {
     if (!this.prepared || !this.state || this.busy) return false;
-    const deltaSteps = clamp(targetUnwrapped - d.settledUnwrapped, -3, 3);
+    // 与 settledUnwrapped 相差整整一圈时归一到同一逻辑方向（如反向拖回原方向：-4 → 0 不重复结算）；仍限制单次最多 3 格
+    let deltaSteps = targetUnwrapped - d.settledUnwrapped;
+    while (deltaSteps > 3) deltaSteps -= 4;
+    while (deltaSteps < -3) deltaSteps += 4;
     if (deltaSteps === 0) return false;
+    const backup = cloneState(this.state);
+    const res = turn(this.prepared, this.state, d.index, deltaSteps);
+    if (!res.ok || res.steps === 0) {
+      this.state = backup;
+      return false;
+    }
+    const signedSteps = deltaSteps > 0 ? res.steps : -res.steps;
+    if (signedSteps !== deltaSteps) {
+      this.state = backup;
+      return false;
+    }
+    d.settledUnwrapped += signedSteps;
     if (!d.snapshotTaken) {
       this.history.push({
         state: d.beforeState,
@@ -2846,18 +2861,6 @@ export class JadeRings implements GameModule {
       });
       if (this.history.length > 80) this.history.shift();
       d.snapshotTaken = true;
-    }
-    const backup = cloneState(this.state);
-    const res = turn(this.prepared, this.state, d.index, deltaSteps);
-    if (!res.ok || res.steps === 0) {
-      this.state = backup;
-      return false;
-    }
-    const signedSteps = deltaSteps > 0 ? res.steps : -res.steps;
-    if (signedSteps === deltaSteps) {
-      d.settledUnwrapped = targetUnwrapped;
-    } else {
-      d.settledUnwrapped += signedSteps;
     }
     if (this.hint && this.hint.i !== d.index) this.hint = null;
     this.syncReleasedView();
@@ -2889,6 +2892,17 @@ export class JadeRings implements GameModule {
     this.saveSession();
     this.syncHud();
     this.dirty = true;
+    if (this.hint && this.hint.i === d.index) {
+      const next = this.state.alive[d.index] ? getHint(this.prepared, this.state) : null;
+      if (next && next.index === d.index) {
+        this.hint.taps = next.taps;
+        this.hint.dir = next.dir;
+        this.updateBubble(this.hintBubble(next.taps, next.dir));
+      } else {
+        this.hint = null;
+        this.updateBubble(this.remainingBubble(this.remaining()));
+      }
+    }
     return false;
   }
 
@@ -2921,7 +2935,12 @@ export class JadeRings implements GameModule {
       visualGap = this.snapChannelAlignment(d.index, visualGap, baseGap);
     }
     // 拖动中可能已经实时结算过若干格：以未取模的 settledUnwrapped 为基准算剩余步数
-    let steps = commit ? clamp(Math.round(visualGap) - d.settledUnwrapped, -3, 3) : 0;
+    let steps = 0;
+    if (commit) {
+      steps = Math.round(visualGap) - d.settledUnwrapped;
+      while (steps > 3) steps -= 4;
+      while (steps < -3) steps += 4;
+    }
     let snapToGrid = false;
     // 直线/斜向挥动兜底：指尖贴着环身向外划时离圆心越来越远，绕圆心累计角度可能始终不到半格
     // （例如按在 #38 左上方环身向左水平划，累计角度上限只有 45°，永远吸附不上），松手会白白回弹。
@@ -2971,8 +2990,8 @@ export class JadeRings implements GameModule {
     if (steps === 0) {
       if (!commit) {
         if (d.snapshotTaken) {
-          // 拖动中已实时结算过：画面保持在当前角度并与逻辑缺口对齐，不回弹到起拖角度
-          this.viewGaps[d.index] = visualGap - 4 * Math.round((visualGap - this.state.gaps[d.index]) / 4);
+          // 拖动中已实时结算过：画面直接对齐当前逻辑缺口，不回弹到起拖角度
+          this.viewGaps[d.index] = this.state.gaps[d.index];
           this.saveSession();
           this.syncHud();
         } else if (Math.abs(d.accum) > 1e-4) {
@@ -3008,11 +3027,11 @@ export class JadeRings implements GameModule {
           this.syncHud();
         }
       }
-      if (commit && d.blockedByRing && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+      if (commit && !d.snapshotTaken && d.blockedByRing && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被其他玉环挡住了——先把挡路的玉环转开');
-      } else if (commit && d.blockedByChannel && !d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+      } else if (commit && !d.snapshotTaken && d.blockedByChannel && !d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被通道挡住了——换个方向转动试试');
-      } else if (commit && d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+      } else if (commit && !d.snapshotTaken && d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被杆件挡住了——先沿通道把杆件滑开或拖出');
       }
       this.ringRotBars = [];
@@ -3202,6 +3221,7 @@ export class JadeRings implements GameModule {
 
   private handleUndo(): void {
     if (this.busy || this.modal !== '' || !this.state || !this.prepared || !this.level) return;
+    if (this.drag || this.rodDrag) return;
     const prev = this.history.pop();
     if (!prev) {
       this.toast('还没有可撤回的步骤');
