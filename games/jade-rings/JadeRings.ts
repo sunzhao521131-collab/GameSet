@@ -73,22 +73,6 @@ interface TipSeg {
   accent?: boolean;
 }
 
-const TIPS: Record<string, TipSeg[]> = {
-  buckle: [{ text: '按住玉环拖动，缺口转到' }, { text: '锁扣', accent: true }, { text: '上，只连着这一处锁扣的玉环就会脱落！' }],
-  buckle2: [{ text: '被两处以上' }, { text: '锁扣', accent: true }, { text: '夹住的玉环转不开，先解开旁边的玉环，锁扣少到一处再转！' }],
-  main: [{ text: '红色' }, { text: '主环', accent: true }, { text: '无法转动，清空其余玉环即可自动解开！' }],
-  focus: [{ text: '先解开' }, { text: '只连着一处锁扣', accent: true }, { text: '的玉环，它一脱落，旁边的锁扣就少一处！' }],
-  pin: [{ text: '玉簪', accent: true }, { text: '夹住玉环，把缺口转到簪头方向，它才会松开！' }],
-  channel: [
-    { text: '银箍是' },
-    { text: '通道', accent: true },
-    { text: '、花形是' },
-    { text: '轴', accent: true },
-    { text: '：轴侧玉环不能转，先转通道侧玉环把缺口对到通道；通道+轴锁若本环还夹着没解的双通道锁，要先解双通道锁、再转回来对通道+轴锁，否则缺口对准也不会先松；两端都是通道时各自缺口对准本端即可脱离（两端同时对准整条锁直接松开；一端先脱落时锁留在另一端环上，等另一端对准/脱落才消失）；长条杆件也能按住拖出消除！' },
-  ],
-  combo: [{ text: '玉环一脱落，与它相连的' }, { text: '锁扣松开邻环那一端', accent: true }, { text: '（通道+轴锁扣留在轴侧环上、双通道锁留在另一端环上，待剩余环脱落/被消除才消失；本环同时夹着双通道锁时须先解双通道锁，通道+轴锁才会松；其余锁扣随之消失）；邻环只剩一处锁扣且缺口正对着，就会连锁脱落！' }],
-};
-
 interface Progress {
   version: number;
   currentLevel: number;
@@ -1176,11 +1160,6 @@ export class JadeRings implements GameModule {
 
   /* ============================ 文案 ============================ */
 
-  private tipBubbleFor(key: string): TipSeg[] {
-    const src = TIPS[key] || TIPS.buckle;
-    return src.map((seg) => ({ text: seg.text, accent: !!seg.accent }));
-  }
-
   private remainingBubble(n: number): TipSeg[] {
     return [{ text: '再解开' }, { text: `${n} 环`, accent: true }, { text: '就可以过关啦！' }];
   }
@@ -1303,7 +1282,7 @@ export class JadeRings implements GameModule {
     // 换关 / 重开时收起上一关残留的轻提示
     window.clearTimeout(this.toastTimer);
     this.toastEl.classList.remove('show');
-    this.updateBubble(resumed ? this.remainingBubble(aliveCount(prepared, state)) : this.tipBubbleFor(def.tipKey));
+    this.updateBubble(this.remainingBubble(aliveCount(prepared, state)));
     this.lastHudKey = '';
     this.syncHud();
     this.syncPanels();
@@ -3224,9 +3203,9 @@ export class JadeRings implements GameModule {
     this.hint = null;
     this.setEliminating(true);
     this.updateBubble([
-      { text: '点选一枚普通玉环，消耗 ' },
+      { text: '点选一枚普通玉环消除（' },
       { text: `${ELIMINATE_COST} 灵石`, accent: true },
-      { text: '直接拿走，与它相连的锁扣顺势松开邻环那一端（通道+轴锁扣留在轴侧环上、双通道锁留在另一端环上，随剩余环消失；夹在主环上的锁扣等主环结算时才消失）' },
+      { text: '，不计步数）' },
     ]);
     this.playSound('tap');
   }
@@ -3295,7 +3274,7 @@ export class JadeRings implements GameModule {
     this.eliminating = false;
     this.blockedTipPending = false;
     this.busy = false;
-    this.updateBubble(this.state.moves > 0 ? this.remainingBubble(this.remaining()) : this.tipBubbleFor(this.level.tipKey));
+    this.updateBubble(this.remainingBubble(this.remaining()));
     this.syncHud();
     this.playSound('tap');
     this.dirty = true;
