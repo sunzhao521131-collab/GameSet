@@ -57,10 +57,15 @@ const WIN_DELAY_MS = 430;
 /** 拖动预览：缺口离“松手就能转开的锁扣 / 玉簪”不超过这个角度（90° 一格里的一半多）时高亮 */
 const PREVIEW_DEG = 26;
 /**
- * 拖动中「实时结算」容差：缺口中心真正到达锁扣 / 玉簪方向 ±8° 内才允许拖动中消除。
+ * 拖动中「实时结算」容差：缺口中心真正到达锁扣 / 玉簪方向 ±8° 内才算对准。
  * 26°（PREVIEW_DEG）仍只做预览高亮，擦边不再触发消除；松手吸附仍用 CHANNEL_ALIGN_DEG=15。
  */
 const LIVE_SETTLE_DEG = 8;
+/**
+ * R61 通道/轴关卡拖动中实时结算的「原地停顿」时长：缺口对准锁扣 / 玉簪方向 ±LIVE_SETTLE_DEG 后
+ * 需保持静止（无新指针输入）约 120ms 才实时结算，连续扫过中间锁方向不触发；松手吸附仍按 CHANNEL_ALIGN_DEG=15 结算。
+ */
+const LIVE_SETTLE_HOLD_MS = 120;
 /**
  * 通道/轴关卡（第 3 关）松手对准容差：画面缺口中心对着锁扣实际绘制方向（两环环心连线 / 单通道杆方向 / 玉簪杆方向）
  * 不超过这个角度时，允许把逻辑缺口落到该锁扣要求的 90° 方向（必要时把浮点画面角轻推到取整边界），
@@ -177,6 +182,10 @@ interface DragState {
   beforeViewGaps: number[];
   /** 本次拖动是否已经推入撤回历史快照 */
   snapshotTaken: boolean;
+  /** R61 通道/轴关卡：当前缺口对准的目标（原地停顿后实时结算用；任何指针移动或离开对准区清空） */
+  holdAligned?: { targetDir: number; visualGap: number } | null;
+  /** R61 最近一次原始指针输入时间戳（performance.now()），用于判断对准后是否已停顿足够久 */
+  lastRawInputAt?: number;
 }
 
 /** 第 3 关 G 形环旋转时可能挡路的通道锁障碍（银箍盒 / 连接银条 / 花形轴圆） */
@@ -629,6 +638,7 @@ export class JadeRings implements GameModule {
   update(dt: number, _time: number): void {
     this.sampleFps();
     this.processDragFrame();
+    this.checkDragHoldSettle();
     if (!this.state || !this.level) return;
     this.clockMs += dt * 1000;
     const now = this.clockMs;
@@ -3199,6 +3209,8 @@ export class JadeRings implements GameModule {
       beforeViewGaps: this.viewGaps.slice(),
       snapshotTaken: false,
       preview: null,
+      holdAligned: null,
+      lastRawInputAt: performance.now(),
     };
     this.drag = drag;
     this.ringRotBars = [];
@@ -3266,6 +3278,9 @@ export class JadeRings implements GameModule {
     if (this.drag) {
       const d = this.drag;
       if (event.pointerId !== d.pointerId) return;
+      // R61 任何指针移动都清零对准保持计时：扫过中间锁方向不触发实时结算，须停住 LIVE_SETTLE_HOLD_MS 才结算
+      d.lastRawInputAt = performance.now();
+      d.holdAligned = null;
       // 热路径只累计原始角度：不做碰撞钳制 / 预览 / 实时结算 / 音频，留给每帧 processDragFrame 一次处理
       let samples: readonly PointerEvent[] | null = null;
       const maybeCoalesced = event as PointerEvent & { getCoalescedEvents?: () => PointerEvent[] };
@@ -3343,7 +3358,8 @@ export class JadeRings implements GameModule {
 
   /**
    * 每帧（update 开头）以及松手/取消前处理指针事件累计的原始拖动角：
-   * 做碰撞钳制、更新预览缓存，并在缺口对准可解锁目标时实时结算（满足脱落条件则结束拖动并启动波次）。
+   * 做碰撞钳制、更新预览缓存；旧关卡在缺口对准可解锁目标时立即实时结算，
+   * 通道/轴关卡（R61）只记录对准状态，由 checkDragHoldSettle 在原地停顿 LIVE_SETTLE_HOLD_MS 后结算。
    */
   private processDragFrame(): void {
     const d = this.drag;
@@ -3351,7 +3367,7 @@ export class JadeRings implements GameModule {
     d.dirty = false;
     if (!this.renderer || !this.state || !this.prepared) return;
     const quarter = Math.PI / 2;
-    // 上一次已处理帧的画面缺口角，用于快速拖拽跨过 ±8° 对准窗口的兜底
+    // 上一次已处理帧的画面缺口角，用于旧关卡快速拖拽跨过 ±8° 对准窗口的兜底
     const prevVisualGap = this.viewGaps[d.index] + d.accum / quarter;
     const rawAccum = d.rawAccum;
     if (this.prepared.lockMode === 'channelAxis') {
@@ -3366,36 +3382,42 @@ export class JadeRings implements GameModule {
     } else {
       d.accum = rawAccum;
     }
-    // 拖动中实时结算：只有缺口中心真正到达锁扣 / 玉簪方向 ±LIVE_SETTLE_DEG 内才结算；
-    // PREVIEW_DEG=26° 仍只做预览高亮，擦边不再消除。保留松手 CHANNEL_ALIGN_DEG=15° 吸附与 R45 实时结算。
+    // 拖动中实时结算：只有缺口中心真正到达锁扣 / 玉簪方向 ±LIVE_SETTLE_DEG 内才算对准；
+    // PREVIEW_DEG=26° 仍只做预览高亮，擦边不触发。保留松手 CHANNEL_ALIGN_DEG=15° 吸附与旧关卡 R45 立即结算。
     const visualGap = this.viewGaps[d.index] + d.accum / quarter;
     const preview = this.dragPreview(d);
     d.preview = preview;
-    if (preview && preview.i === d.index) {
+    if (this.prepared.lockMode === 'channelAxis') {
+      // R61 通道/轴关卡：不直接实时结算，只记录当前是否对准（不含跨窗兜底，也不在扫过瞬间触发）；
+      // 指针停住 ≥ LIVE_SETTLE_HOLD_MS 后由 checkDragHoldSettle 结算，扫过中间锁方向不松锁。
+      d.holdAligned = null;
+      if (preview && preview.i === d.index) {
+        const ring = this.prepared.rings[d.index];
+        const targetDir = preview.k < 0 ? ring.pin : this.prepared.adj[d.index][preview.k].dir;
+        if (targetDir >= 0) {
+          // 通道/轴关卡按锁扣 / 玉簪实际绘制方向判断（与 dragPreview 用同一候选），而非仅落入 26° 预览区
+          const cand = this.channelAimCandidate(d.index, visualGap, PREVIEW_DEG);
+          if (
+            cand &&
+            cand.kind === (preview.k < 0 ? 'pin' : 'edge') &&
+            cand.k === preview.k &&
+            cand.diffDeg <= LIVE_SETTLE_DEG
+          ) {
+            d.holdAligned = { targetDir, visualGap };
+          }
+        }
+      }
+    } else if (preview && preview.i === d.index) {
       const ring = this.prepared.rings[d.index];
       const targetDir = preview.k < 0 ? ring.pin : this.prepared.adj[d.index][preview.k].dir;
       if (targetDir >= 0) {
         const win = LIVE_SETTLE_DEG / 90;
-        let aligned = false;
-        if (this.prepared.lockMode === 'channelAxis') {
-          // 通道/轴关卡按锁扣 / 玉簪实际绘制方向判断（与 dragPreview 用同一候选），而非仅落入 26° 预览区
-          const cand = this.channelAimCandidate(d.index, visualGap, PREVIEW_DEG);
-          if (cand && cand.kind === (preview.k < 0 ? 'pin' : 'edge') && cand.k === preview.k) {
-            const targetGap = visualGap - cand.signedDeg / 90;
-            aligned =
-              cand.diffDeg <= LIVE_SETTLE_DEG ||
-              // 快速拖拽：上一帧画面角与当前画面角跨过目标 ±8° 窗口也算对准
-              (Math.min(prevVisualGap, visualGap) <= targetGap + win &&
-                Math.max(prevVisualGap, visualGap) >= targetGap - win);
-          }
-        } else {
-          // 旧关卡：缺口中心与目标 90° 格方向的夹角（含跨窗兜底）
-          const nearest = Math.round(visualGap);
-          aligned =
-            Math.abs(visualGap - nearest) * 90 <= LIVE_SETTLE_DEG ||
-            (Math.min(prevVisualGap, visualGap) <= nearest + win &&
-              Math.max(prevVisualGap, visualGap) >= nearest - win);
-        }
+        // 旧关卡：缺口中心与目标 90° 格方向的夹角（含跨窗兜底）
+        const nearest = Math.round(visualGap);
+        const aligned =
+          Math.abs(visualGap - nearest) * 90 <= LIVE_SETTLE_DEG ||
+          (Math.min(prevVisualGap, visualGap) <= nearest + win &&
+            Math.max(prevVisualGap, visualGap) >= nearest - win);
         if (aligned) {
           const targetUnwrapped = targetDir + 4 * Math.round((visualGap - targetDir) / 4);
           const prevSnap = d.snapshotTaken;
@@ -3415,7 +3437,36 @@ export class JadeRings implements GameModule {
   }
 
   /**
-   * 拖动中实时结算：当前缺口进入可解锁对准时立即结算这一格（不等松手）。
+   * R61 通道/轴关卡：缺口对准锁扣 / 玉簪方向后原地停顿 LIVE_SETTLE_HOLD_MS 才实时结算。
+   * 任何指针移动都会在 onPointerMove 清零 holdAligned 并刷新 lastRawInputAt，扫过中间锁方向不触发。
+   */
+  private checkDragHoldSettle(): void {
+    const d = this.drag;
+    if (!d || !d.holdAligned || !this.state || !this.prepared || !this.renderer) return;
+    if (this.busy || this.eliminating || this.modal !== '') return;
+    const now = performance.now();
+    if (now - (d.lastRawInputAt ?? now) < LIVE_SETTLE_HOLD_MS) return;
+    const { targetDir, visualGap } = d.holdAligned;
+    d.holdAligned = null;
+    // 结算后需再次停顿 LIVE_SETTLE_HOLD_MS（或有新指针输入）才会触发下一次实时结算
+    d.lastRawInputAt = now;
+    const targetUnwrapped = targetDir + 4 * Math.round((visualGap - targetDir) / 4);
+    const prevSnap = d.snapshotTaken;
+    const prevSettled = d.settledUnwrapped;
+    if (this.settleDragLive(d, targetUnwrapped, visualGap)) {
+      d.preview = undefined;
+      this.dirty = true;
+      return;
+    }
+    if (d.snapshotTaken !== prevSnap || d.settledUnwrapped !== prevSettled) {
+      d.preview = this.dragPreview(d);
+    }
+    d.dirty = true;
+  }
+
+  /**
+   * 拖动中实时结算：旧关卡缺口进入可解锁对准时立即结算这一格（不等松手）；
+   * 通道/轴关卡由 checkDragHoldSettle 在缺口对准并原地停顿 LIVE_SETTLE_HOLD_MS 后调用。
    * 返回 true 表示本环满足脱落条件、已启动波次并自动结束本次拖动（调用方应直接 return）；
    * 返回 false 表示只松开了某处锁扣 / 玉簪（或无法结算），拖动继续。
    */
@@ -3457,7 +3508,8 @@ export class JadeRings implements GameModule {
     if (this.prepared.lockMode === 'channelAxis') this.prepareRingRotBars(d.index);
     if (res.waves && res.waves.length > 0) {
       // 本环满足脱落条件：保持松手瞬间的浮点对准角 visualGap，并按 state.gaps 做同余归一（mod 4）。
-      // R59 实时触发已收紧到 LIVE_SETTLE_DEG=8，此时 visualGap 本身就在锁/玉簪实际绘制方向 ±8° 内，
+      // 实时触发已收紧到 LIVE_SETTLE_DEG=8（R61 通道/轴关卡还要求原地停顿 LIVE_SETTLE_HOLD_MS），
+      // 此时 visualGap 本身就在锁/玉簪实际绘制方向 ±8° 内，
       // 直接停在该浮点角即真正对准（与 finishDrag/applyTurn 松手一致）；若跳到整数格方向反而会偏离
       // 真实锁方向最多约 17°。保持 viewGaps ≡ state.gaps (mod 4)；非脱落（仅松开锁扣）情况仍由 paint 跟手绘制。
       this.viewGaps[d.index] = visualGap - 4 * Math.round((visualGap - this.state.gaps[d.index]) / 4);
