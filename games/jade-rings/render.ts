@@ -1147,9 +1147,9 @@ export class BoardRenderer {
   /**
    * 双锁扣：两只银箍跨夹在相邻两枚玉环的环身上，中间由花形锁芯连起来。
    * (x, y) 为两环中点，angle 为“从环 i 指向环 j”的方向，dist 为两环中心距。
-   * showI / showJ：对应那一端是否画银箍（玉环在盘上时照常；双通道锁被“消除”拿走的死端也画实色银箍，
-   * 自然脱落一端不画；两端都不再夹着玉环时调用方整条淡出）。
-   * alphaI / alphaJ：两侧银箍各自的不透明度（已松开的一端变淡、随玉环脱落淡出；被消除的死端保持实色），
+   * showI / showJ：对应那一端是否画银箍（玉环在盘上时照常；双通道锁一端已死——自然脱落或被“消除”——
+   * 另一端仍存活时，整把锁完整留在盘上，死端银箍也画实色并常驻；两端都不再夹着玉环时调用方整条淡出）。
+   * alphaI / alphaJ：两侧银箍各自的不透明度（已松开的一端变淡、随玉环脱落淡出；双通道锁的死端保持实色），
    * alphaCore 为锁芯不透明度。
    * aimI / aimJ：拖动预览——松手就能转开的那一端银箍描一圈金边。
    */
@@ -1706,12 +1706,13 @@ export class BoardRenderer {
           const relJ = !!(released[j] && released[j][kj]);
           const gripI = aliveI && !relI;
           const gripJ = aliveJ && !relJ;
-          // 被“消除”拿走的死端（released 仍为 false）：双通道锁完整留在盘上，这一端银箍按实色常驻，
-          // 不受 visI / 死亡动画 fadeOf(i) 影响；自然脱落的死端（released 为 true）仍不画银箍。
-          const hammeredI = !aliveI && !!released[i] && released[i][k] === false;
-          const hammeredJ = !aliveJ && !!released[j] && released[j][kj] === false;
-          const showI = visI || hammeredI;
-          const showJ = visJ || hammeredJ;
+          // 双通道锁的死端（自然脱落或“消除”，无论 released 为 true 还是 false）：只要另一端仍存活，
+          // 整把锁完整留在盘上，死端银箍按实色常驻，不受 visI / 死亡动画 fadeOf(i) 影响；
+          // 若两端都已松开（!gripI && !gripJ）则照常走 openFade 整条淡出，不因 dead 而常驻。
+          const deadI = !aliveI;
+          const deadJ = !aliveJ;
+          const showI = visI || deadI;
+          const showJ = visJ || deadJ;
           let open = 1;
           if (!gripI && !gripJ) {
             open = openFade(key, visI, visJ, dying[i], dying[j]);
@@ -1719,8 +1720,8 @@ export class BoardRenderer {
           } else {
             this.lockOpenAt.delete(key);
           }
-          const alphaI = hammeredI ? open : fadeOf(i) * (gripI ? 1 : 0.3) * open;
-          const alphaJ = hammeredJ ? open : fadeOf(j) * (gripJ ? 1 : 0.3) * open;
+          const alphaI = deadI ? open : fadeOf(i) * (gripI ? 1 : 0.3) * open;
+          const alphaJ = deadJ ? open : fadeOf(j) * (gripJ ? 1 : 0.3) * open;
           const coreAlpha =
             (frame.alive[i] || frame.alive[j] ? 1 : Math.min(visI ? fadeOf(i) : 1, visJ ? fadeOf(j) : 1)) * open;
           const aimI = !!preview && preview.i === i && preview.k === k && gripI;
