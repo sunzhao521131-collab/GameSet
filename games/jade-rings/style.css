@@ -143,6 +143,34 @@
   display: none;
 }
 
+/* 顶栏实时帧率徽标：小型、不拦截触控、不参与棋盘布局计算 */
+.jr-fps {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(168, 120, 72, 0.32);
+  background: rgba(255, 250, 235, 0.72);
+  color: #5d6d60;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.jr-fps[hidden] {
+  display: none;
+}
+
 .jr-coin {
   margin-left: auto;
   flex: none;
@@ -1049,6 +1077,13 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.jr-compact .jr-fps {
+  height: 24px;
+  min-width: 44px;
+  padding: 0 6px;
+  font-size: 10px;
 }
 
 .jr-compact .jr-coin {
