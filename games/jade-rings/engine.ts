@@ -1145,8 +1145,14 @@ export function ringNeed(prepared: Prepared, state: GameState, i: number): RingN
  * 枚举每枚存活玉环顺 / 逆时针转 1–3 格，模拟之后重算剩余最少步数，
  * 取「本次步数 + 之后剩余」等于当前最优步数（走在最优路上）的走法里步数最少的
  * （同为最优时优先转完这枚玉环就脱落的走法），告诉玩家转哪枚、往哪转几下。
+ * 可选 accept 回调（index, dir, steps）：返回 false 的候选走法会被跳过（如旋转路径被锁扣碰撞挡住）。
+ * 不传 accept 时行为与旧版完全一致。
  */
-export function getHint(prepared: Prepared, state: GameState): Hint | null {
+export function getHint(
+  prepared: Prepared,
+  state: GameState,
+  accept?: (index: number, dir: 1 | -1, steps: number) => boolean,
+): Hint | null {
   const before = computePlan(prepared, state);
   if (!before.ok || before.cost <= 0) return null;
   let best: { index: number; dir: 1 | -1; steps: number; target: number; selfFree: number } | null = null;
@@ -1159,6 +1165,7 @@ export function getHint(prepared: Prepared, state: GameState): Hint | null {
         if (!res.ok || res.steps === 0) continue;
         const total = res.steps + remainingCost(prepared, test);
         if (total !== before.cost) continue;
+        if (accept && !accept(i, dir, res.steps)) continue;
         // 同为最优时，优先“转完这枚玉环就脱落”的走法（玩家照做马上见效），再比步数
         const selfFree = res.waves.some((w) => w.rings.includes(i)) ? 0 : 100;
         const score = selfFree + res.steps;

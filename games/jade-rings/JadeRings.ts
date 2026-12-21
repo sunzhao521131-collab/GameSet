@@ -164,6 +164,8 @@ interface DragState {
   blockedByBar?: boolean;
   /** 第 3 关拖动时是否被通道锁突出部挡住过 */
   blockedByChannel?: boolean;
+  /** 第 3 关拖动时是否被其它锁扣挡住过（随环旋转的残留锁碰撞） */
+  blockedByLock?: boolean;
   /** 第 3 关拖动时是否被其它圆环挡住过 */
   blockedByRing?: boolean;
   /** 拖动中实时结算：当前逻辑 `state.gaps[index]` 对应的未取模整数方向（与 state.gaps[index] 同余） */
@@ -188,6 +190,89 @@ interface RingRotLock {
   boxes: Array<{ x: number; y: number; o: number; hr: number; ht: number }>;
   segs: Array<{ ax: number; ay: number; bx: number; by: number; halfW: number }>;
   circles: Array<{ x: number; y: number; r: number }>;
+}
+
+/** 随环旋转的残留锁碰撞几何（与 render.ts R52/R53 的通道锁绘制形状一致） */
+interface LockShapeBox {
+  x: number;
+  y: number;
+  o: number;
+  hr: number;
+  ht: number;
+}
+
+interface LockShapeSeg {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  halfW: number;
+}
+
+interface LockShapeCircle {
+  x: number;
+  y: number;
+  r: number;
+}
+
+interface LockShape {
+  boxes: LockShapeBox[];
+  segs: LockShapeSeg[];
+  circles: LockShapeCircle[];
+}
+
+interface AttachedLockContext {
+  moving: Array<{ ax: number; ay: number; cx: number; cy: number }>;
+  staticLocks: LockShape[];
+  baseRot: number;
+}
+
+/** 绕 (ox, oy) 旋转 ang（与 render.ts rotAround 一致，画布 y 轴向下，正角为屏幕顺时针） */
+function rotPointAround(
+  px: number,
+  py: number,
+  ox: number,
+  oy: number,
+  ang: number,
+): { x: number; y: number } {
+  if (!ang) return { x: px, y: py };
+  const cos = Math.cos(ang);
+  const sin = Math.sin(ang);
+  const vx = px - ox;
+  const vy = py - oy;
+  return { x: ox + vx * cos - vy * sin, y: oy + vx * sin + vy * cos };
+}
+
+/**
+ * 通道+轴（CA）锁的形状：轴侧环心 (axisX, axisY)，通道侧环心当前所在 (channelX, channelY)。
+ * 盒 0.24R×0.31R、连接条半宽 0.065R、花形轴圆 0.264R（与 R26 ringRotLocks 参数一致）。
+ */
+function buildChannelAxisLockShape(
+  axisX: number,
+  axisY: number,
+  channelX: number,
+  channelY: number,
+  R: number,
+): LockShape | null {
+  const dx = channelX - axisX;
+  const dy = channelY - axisY;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) return null;
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const midX = (axisX + channelX) / 2;
+  const midY = (axisY + channelY) / 2;
+  const rim = Math.max(0.20 * R, dist / 2 - R);
+  const chX = midX + rim * ux;
+  const chY = midY + rim * uy;
+  const axX = midX - rim * ux;
+  const axY = midY - rim * uy;
+  const o = Math.atan2(dy, dx);
+  return {
+    boxes: [{ x: chX, y: chY, o, hr: 0.24 * R, ht: 0.31 * R }],
+    segs: [{ ax: axX, ay: axY, bx: chX, by: chY, halfW: 0.065 * R }],
+    circles: [{ x: axX, y: axY, r: 0.264 * R }],
+  };
 }
 
 interface RodDragState {
@@ -354,6 +439,11 @@ export class JadeRings implements GameModule {
   private ringRotIndex = -1;
   private ringRotBars: Array<{ pts: Array<{ x: number; y: number }>; eff: number }> = [];
   private ringRotLocks: RingRotLock[] = [];
+  private ringRotBase = 0;
+  private ringStaticLocks: LockShape[] = [];
+  private ringMovingLocks: Array<{ ax: number; ay: number; cx: number; cy: number }> = [];
+  private ringAttachedLockClear0 = Infinity;
+  private ringRotLockBlocked = false;
   private ringRotChannelBlocked = false;
   private ringRotRingBlocked = false;
   private removedPins: boolean[] = [];
@@ -1230,12 +1320,13 @@ export class JadeRings implements GameModule {
     const saved = restore ? this.loadSession(prepared, id) : null;
     let migratedPins = false;
     if (saved) {
-      // 旧版本存档迁移：R30/R32 中被其它环挡停而留在原地的杆件若已滑出 pinSlide >= 1.84R
-      // （高于任意视口下的拖出阈值 max(22, 1.1R)），恢复时按已消除处理，避免刷新后仍悬空。
+      // 旧版本存档迁移：R30/R32 中被其它环挡停而留在原地的杆件若已滑出 |pinSlide| >= 1.84R
+      // （高于任意视口下的拖出阈值 max(22, 1.1R) 上界；自身环弧挡停约 1.38–1.64R）恢复时按已消除处理，
+      // 避免刷新后仍悬空。仅第 3 关 channelAxis 持久杆适用，正 / 负双向超阈值都归一
+      // （含宿主已死旧负向拖出未消除的悬空杆）。
       for (let i = 0; i < prepared.rings.length; i += 1) {
         const ring = prepared.rings[i];
-        if (ring.pin < 0 || saved.removedPins[i] || saved.pinSlide[i] < 1.84) continue;
-        if (!saved.state.alive[i]) continue;
+        if (prepared.lockMode !== 'channelAxis' || ring.pin < 0 || saved.removedPins[i] || Math.abs(saved.pinSlide[i]) < 1.84) continue;
         saved.removedPins[i] = true;
         saved.pinSlide[i] = 0;
         if (!saved.state.pinReleased[i]) saved.state.pinReleased[i] = true;
@@ -1271,7 +1362,6 @@ export class JadeRings implements GameModule {
       resumed && saved
         ? saved.looseSlide.slice()
         : new Array<number>((prepared.looseRods || []).length).fill(0);
-    if (migratedPins) this.saveSession();
     this.history = [];
     this.particles = [];
     this.floatTexts = [];
@@ -1280,6 +1370,11 @@ export class JadeRings implements GameModule {
     this.rodDrag = null;
     this.ringRotBars = [];
     this.ringRotLocks = [];
+    this.ringRotBase = 0;
+    this.ringStaticLocks = [];
+    this.ringMovingLocks = [];
+    this.ringAttachedLockClear0 = Infinity;
+    this.ringRotLockBlocked = false;
     this.ringRotIndex = -1;
     this.ctx.canvas.style.cursor = '';
     this.rotateAnim = null;
@@ -1299,8 +1394,8 @@ export class JadeRings implements GameModule {
     this.viewAlive = state.alive.slice();
     this.viewGaps = resumed && saved?.viewGaps ? saved.viewGaps.slice() : state.gaps.slice();
     this.syncReleasedView();
-    // 旧档 A2 归一后立刻回写，避免每次刷新重复迁移（state / viewGaps / released 视图均已就绪）
-    if (resumed && saved?.normalized) this.saveSession();
+    // 旧档归一（pinSlide 迁移 / A2 归一等）后立刻回写，避免每次刷新重复迁移（state / viewGaps / released 视图均已就绪）
+    if (migratedPins || (resumed && saved?.normalized)) this.saveSession();
 
     this.progress.currentLevel = id;
     this.saveProgress();
@@ -1439,7 +1534,7 @@ export class JadeRings implements GameModule {
     let hintDir: 1 | -1 = 1;
     if (this.hint) {
       const stillHint = this.state.alive[this.hint.i];
-      const next = stillHint ? getHint(this.prepared, this.state) : null;
+      const next = stillHint ? this.feasibleHint() : null;
       if (next && next.index === this.hint.i) {
         this.hint.taps = next.taps;
         this.hint.dir = next.dir;
@@ -2022,6 +2117,11 @@ export class JadeRings implements GameModule {
     this.ringRotIndex = i;
     this.ringRotBars = [];
     this.ringRotLocks = [];
+    this.ringRotBase = 0;
+    this.ringStaticLocks = [];
+    this.ringMovingLocks = [];
+    this.ringAttachedLockClear0 = Infinity;
+    this.ringRotLockBlocked = false;
     if (!this.prepared || !this.state || !this.renderer) return;
     const R = this.renderer.layout.R;
     const centers = this.renderer.layout.centers;
@@ -2193,7 +2293,115 @@ export class JadeRings implements GameModule {
           }
         }
       }
+      // 随环旋转的残留锁 vs 盘上其它锁：预构建几何与初始最小间隙
+      const baseGap = this.viewGaps[i] ?? this.prepared.rings[i].gap;
+      const ctx = this.buildAttachedLockContext(i, baseGap);
+      this.ringRotBase = ctx.baseRot;
+      this.ringStaticLocks = ctx.staticLocks;
+      this.ringMovingLocks = ctx.moving;
+      this.ringAttachedLockClear0 = this.attachedLocksClearanceFrom(
+        ctx.moving,
+        ctx.staticLocks,
+        ctx.baseRot,
+        0,
+        R,
+      );
     }
+  }
+
+  /**
+   * 构建环 i 旋转时的残留锁碰撞上下文（仅 prepared.lockMode === 'channelAxis' 有意义）：
+   * - moving：轴侧为环 i 的 CA 锁（随 i 绕自身环心旋转）；
+   * - staticLocks：盘上当前可见的其它锁（轴侧为他环的 CA 锁按他环当前视角旋转后的几何；CAC 固定几何）；
+   * - baseRot：环 i 从 ring.gap 起的当前旋转角（baseGap 为环 i 的当前缺口格）。
+   */
+  private buildAttachedLockContext(i: number, baseGap: number): AttachedLockContext {
+    const empty: AttachedLockContext = { moving: [], staticLocks: [], baseRot: 0 };
+    if (
+      !this.prepared ||
+      !this.state ||
+      !this.renderer ||
+      this.prepared.lockMode !== 'channelAxis' ||
+      !this.prepared.rings[i]
+    ) {
+      return empty;
+    }
+    const R = this.renderer.layout.R;
+    const centers = this.renderer.layout.centers;
+    const rings = this.prepared.rings;
+    const state = this.state;
+    const adj = this.prepared.adj;
+    const baseRot = ((baseGap - rings[i].gap) * Math.PI) / 2;
+    const moving: Array<{ ax: number; ay: number; cx: number; cy: number }> = [];
+    const staticLocks: LockShape[] = [];
+    for (let a = 0; a < adj.length; a += 1) {
+      for (let k = 0; k < adj[a].length; k += 1) {
+        const edge = adj[a][k];
+        if (edge.j < 0) continue;
+        if (edge.j <= a) continue;
+        const b = edge.j;
+        if (edge.kind === 'channelAxis') {
+          const channelIsA = edge.isChannel;
+          const cIdx = channelIsA ? a : b;
+          const axisIdx = channelIsA ? b : a;
+          if (!state.alive[axisIdx]) continue;
+          if (axisIdx === i) {
+            // 属于旋转环 i 的随动锁（axis 侧为 i）
+            if (!state.alive[i] || !centers[i] || !centers[cIdx]) continue;
+            moving.push({ ax: centers[i].x, ay: centers[i].y, cx: centers[cIdx].x, cy: centers[cIdx].y });
+            continue;
+          }
+          if (!centers[axisIdx] || !centers[cIdx]) continue;
+          const axisGap = this.viewGaps[axisIdx] ?? rings[axisIdx].gap;
+          const rotAxis = ((axisGap - rings[axisIdx].gap) * Math.PI) / 2;
+          const C = rotPointAround(
+            centers[cIdx].x,
+            centers[cIdx].y,
+            centers[axisIdx].x,
+            centers[axisIdx].y,
+            rotAxis,
+          );
+          const shape = buildChannelAxisLockShape(
+            centers[axisIdx].x,
+            centers[axisIdx].y,
+            C.x,
+            C.y,
+            R,
+          );
+          if (shape) staticLocks.push(shape);
+        } else if (edge.kind === 'channelAxisChannel') {
+          // 双通道锁不随环旋转（固定几何）；与渲染 R53 一致：只有存活且本端未松开的环夹持锁，
+          // 两端都不再夹持（两端均松开，或一端死另一端已松开）时整锁 openFade 淡出、不再参与碰撞。
+          const kb = adj[b].findIndex((back) => back.j === a);
+          const gripA = !!state.alive[a] && !(state.released[a] && state.released[a][k]);
+          const gripB =
+            !!state.alive[b] && kb >= 0 && !(state.released[b] && state.released[b][kb]);
+          if (!gripA && !gripB) continue;
+          if (!centers[a] || !centers[b]) continue;
+          const A = centers[a];
+          const B = centers[b];
+          const dx = B.x - A.x;
+          const dy = B.y - A.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 1) continue;
+          const angle = Math.atan2(dy, dx);
+          const ux = dx / dist;
+          const uy = dy / dist;
+          const midX = (A.x + B.x) / 2;
+          const midY = (A.y + B.y) / 2;
+          const rim = Math.max(0.20 * R, dist / 2 - R);
+          staticLocks.push({
+            boxes: [
+              { x: midX - rim * ux, y: midY - rim * uy, o: angle, hr: 0.24 * R, ht: 0.31 * R },
+              { x: midX + rim * ux, y: midY + rim * uy, o: angle, hr: 0.24 * R, ht: 0.31 * R },
+            ],
+            segs: [],
+            circles: [{ x: midX, y: midY, r: 0.264 * R }],
+          });
+        }
+      }
+    }
+    return { moving, staticLocks, baseRot };
   }
 
   private ringGapBase(i: number): number {
@@ -2201,8 +2409,182 @@ export class JadeRings implements GameModule {
     return -Math.PI / 2 + (this.viewGaps[i] * Math.PI) / 2 + (gapOffset * Math.PI) / 180;
   }
 
-  /** 旋转碰撞原因：0 = 无，1 = 杆件，2 = 通道锁突出部，3 = 其它圆环 */
-  private ringCollisionReason(i: number, delta: number): 0 | 1 | 2 | 3 {
+  private distPointBox(px: number, py: number, box: LockShapeBox): number {
+    const cos = Math.cos(box.o);
+    const sin = Math.sin(box.o);
+    const wx = px - box.x;
+    const wy = py - box.y;
+    const lr = wx * cos + wy * sin;
+    const lt = -wx * sin + wy * cos;
+    return Math.hypot(
+      Math.max(0, Math.abs(lr) - box.hr),
+      Math.max(0, Math.abs(lt) - box.ht),
+    );
+  }
+
+  private segBoxDist(seg: LockShapeSeg, box: LockShapeBox): number {
+    const cos = Math.cos(box.o);
+    const sin = Math.sin(box.o);
+    const toLocal = (px: number, py: number): { x: number; y: number } => {
+      const wx = px - box.x;
+      const wy = py - box.y;
+      return { x: wx * cos + wy * sin, y: -wx * sin + wy * cos };
+    };
+    const a = toLocal(seg.ax, seg.ay);
+    const b = toLocal(seg.bx, seg.by);
+    const { hr, ht } = box;
+    if (Math.abs(a.x) <= hr && Math.abs(a.y) <= ht) return 0;
+    if (Math.abs(b.x) <= hr && Math.abs(b.y) <= ht) return 0;
+    // 盒 4 条边（局部坐标，与线段同处一个局部系，距离不变）
+    const corners: Array<{ x: number; y: number }> = [
+      { x: hr, y: ht },
+      { x: -hr, y: ht },
+      { x: -hr, y: -ht },
+      { x: hr, y: -ht },
+    ];
+    let best = Infinity;
+    for (let e = 0; e < 4; e += 1) {
+      const p = corners[e];
+      const q = corners[(e + 1) % 4];
+      const d = this.segSegDist(a.x, a.y, b.x, b.y, p.x, p.y, q.x, q.y);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  private boxBoxSeparation(b1: LockShapeBox, b2: LockShapeBox): number {
+    const c1 = Math.cos(b1.o);
+    const s1 = Math.sin(b1.o);
+    const c2 = Math.cos(b2.o);
+    const s2 = Math.sin(b2.o);
+    const dx = b2.x - b1.x;
+    const dy = b2.y - b1.y;
+    const axes: Array<{ x: number; y: number }> = [
+      { x: c1, y: s1 },
+      { x: -s1, y: c1 },
+      { x: c2, y: s2 },
+      { x: -s2, y: c2 },
+    ];
+    const proj = (box: LockShapeBox, c: number, s: number, ax: number, ay: number): number =>
+      box.hr * Math.abs(ax * c + ay * s) + box.ht * Math.abs(-ax * s + ay * c);
+    let minOverlap = Infinity;
+    for (const axis of axes) {
+      const dist = Math.abs(dx * axis.x + dy * axis.y);
+      const r1 = proj(b1, c1, s1, axis.x, axis.y);
+      const r2 = proj(b2, c2, s2, axis.x, axis.y);
+      const overlap = r1 + r2 - dist;
+      if (overlap <= 0) {
+        // 分离轴存在：返回两盒 4 条边之间的最小线段距离
+        const corners = (box: LockShapeBox, c: number, s: number): Array<{ x: number; y: number }> => {
+          const ex = { x: c * box.hr, y: s * box.hr };
+          const ey = { x: -s * box.ht, y: c * box.ht };
+          return [
+            { x: box.x + ex.x + ey.x, y: box.y + ex.y + ey.y },
+            { x: box.x - ex.x + ey.x, y: box.y - ex.y + ey.y },
+            { x: box.x - ex.x - ey.x, y: box.y - ex.y - ey.y },
+            { x: box.x + ex.x - ey.x, y: box.y + ex.y - ey.y },
+          ];
+        };
+        const p1 = corners(b1, c1, s1);
+        const p2 = corners(b2, c2, s2);
+        let best = Infinity;
+        for (let i = 0; i < 4; i += 1) {
+          const a0 = p1[i];
+          const a1 = p1[(i + 1) % 4];
+          for (let j = 0; j < 4; j += 1) {
+            const b0 = p2[j];
+            const b1c = p2[(j + 1) % 4];
+            const d = this.segSegDist(a0.x, a0.y, a1.x, a1.y, b0.x, b0.y, b1c.x, b1c.y);
+            if (d < best) best = d;
+          }
+        }
+        return best;
+      }
+      if (overlap < minOverlap) minOverlap = overlap;
+    }
+    return -minOverlap;
+  }
+
+  private lockShapeSeparation(a: LockShape, b: LockShape): number {
+    let best = Infinity;
+    const upd = (v: number): void => {
+      if (v < best) best = v;
+    };
+    for (const boxA of a.boxes) {
+      for (const boxB of b.boxes) upd(this.boxBoxSeparation(boxA, boxB));
+      for (const segB of b.segs) upd(this.segBoxDist(segB, boxA) - segB.halfW);
+      for (const cirB of b.circles) upd(this.distPointBox(cirB.x, cirB.y, boxA) - cirB.r);
+    }
+    for (const segA of a.segs) {
+      for (const boxB of b.boxes) upd(this.segBoxDist(segA, boxB) - segA.halfW);
+      for (const segB of b.segs) {
+        upd(
+          this.segSegDist(segA.ax, segA.ay, segA.bx, segA.by, segB.ax, segB.ay, segB.bx, segB.by) -
+            segA.halfW -
+            segB.halfW,
+        );
+      }
+      for (const cirB of b.circles) {
+        upd(this.distPointSeg(cirB.x, cirB.y, segA.ax, segA.ay, segA.bx, segA.by) - segA.halfW - cirB.r);
+      }
+    }
+    for (const cirA of a.circles) {
+      for (const boxB of b.boxes) upd(this.distPointBox(cirA.x, cirA.y, boxB) - cirA.r);
+      for (const segB of b.segs) {
+        upd(this.distPointSeg(cirA.x, cirA.y, segB.ax, segB.ay, segB.bx, segB.by) - segB.halfW - cirA.r);
+      }
+      for (const cirB of b.circles) {
+        upd(Math.hypot(cirA.x - cirB.x, cirA.y - cirB.y) - cirA.r - cirB.r);
+      }
+    }
+    return best;
+  }
+
+  private attachedLocksClearanceFrom(
+    moving: Array<{ ax: number; ay: number; cx: number; cy: number }>,
+    staticLocks: LockShape[],
+    baseRot: number,
+    delta: number,
+    R: number,
+  ): number {
+    if (!moving.length || !staticLocks.length) return Infinity;
+    const rot = baseRot + delta;
+    let best = Infinity;
+    for (const m of moving) {
+      const C = rotPointAround(m.cx, m.cy, m.ax, m.ay, rot);
+      const shape = buildChannelAxisLockShape(m.ax, m.ay, C.x, C.y, R);
+      if (!shape) continue;
+      for (const other of staticLocks) {
+        const d = this.lockShapeSeparation(shape, other);
+        if (d < best) best = d;
+      }
+    }
+    return best;
+  }
+
+  private attachedLocksClearance(_i: number, delta: number): number {
+    if (!this.renderer) return Infinity;
+    return this.attachedLocksClearanceFrom(
+      this.ringMovingLocks,
+      this.ringStaticLocks,
+      this.ringRotBase,
+      delta,
+      this.renderer.layout.R,
+    );
+  }
+
+  private attachedLockBlockedAt(i: number, delta: number): boolean {
+    if (!this.prepared || this.prepared.lockMode !== 'channelAxis' || !this.renderer) return false;
+    if (!this.ringMovingLocks.length || !this.ringStaticLocks.length) return false;
+    if (!this.prepared.rings[i]) return false;
+    const R = this.renderer.layout.R;
+    const clear = this.attachedLocksClearance(i, delta);
+    const tol = 0.02 * R;
+    return clear < Math.min(this.ringAttachedLockClear0, 0) - tol;
+  }
+
+  /** 旋转碰撞原因：0 = 无，1 = 杆件，2 = 通道锁突出部，3 = 其它圆环，4 = 被其它锁扣挡住 */
+  private ringCollisionReason(i: number, delta: number): 0 | 1 | 2 | 3 | 4 {
     if (!this.prepared || !this.renderer || !this.state || !this.prepared.rings[i]) return 0;
     const state = this.state;
     const ring = this.prepared.rings[i];
@@ -2248,6 +2630,9 @@ export class JadeRings implements GameModule {
         if (isG && distToG(pt.x, pt.y) < bar.eff - 0.05) return 1;
       }
     }
+
+    // 随环旋转的残留锁（CA 轴侧锁）也会被盘上其它锁扣挡住；普通环也适用
+    if (this.attachedLockBlockedAt(i, delta)) return 4;
 
     if (!isG) return 0;
     const gapStart = gap - halfGap;
@@ -2386,8 +2771,16 @@ export class JadeRings implements GameModule {
   private clampRingRotation(i: number, target: number): number {
     this.ringRotChannelBlocked = false;
     this.ringRotRingBlocked = false;
+    this.ringRotLockBlocked = false;
     if (!this.renderer) return target;
-    if (!this.ringRotBars.length && !this.ringRotLocks.length && this.prepared?.rings[i]?.shape !== 'g') return target;
+    if (
+      !this.ringRotBars.length &&
+      !this.ringRotLocks.length &&
+      !this.ringMovingLocks.length &&
+      this.prepared?.rings[i]?.shape !== 'g'
+    ) {
+      return target;
+    }
     const cap = Math.PI * 1.5;
     const t = clamp(target, -cap, cap);
     if (t === 0) return 0;
@@ -2401,7 +2794,7 @@ export class JadeRings implements GameModule {
         const reason = this.ringCollisionReason(i, next);
         let lo = a;
         let hi = next;
-        let hiReason: 0 | 1 | 2 | 3 = reason;
+        let hiReason: 0 | 1 | 2 | 3 | 4 = reason;
         for (let k = 0; k < 10; k += 1) {
           const mid = (lo + hi) / 2;
           const mr = this.ringCollisionReason(i, mid);
@@ -2414,6 +2807,7 @@ export class JadeRings implements GameModule {
         }
         if (hiReason === 2) this.ringRotChannelBlocked = true;
         else if (hiReason === 3) this.ringRotRingBlocked = true;
+        else if (hiReason === 4) this.ringRotLockBlocked = true;
         return lo;
       }
       a = next;
@@ -2530,10 +2924,20 @@ export class JadeRings implements GameModule {
       return;
     }
     const threshold = Math.max(22, this.renderer.layout.R * 1.1);
-    // 玉簪/长杆按沿轴实际向外滑出的距离判定：已拉出足够远时，即使被其它环挡停（blockedKind===2）
-    // 也按拖出消除；只挡在很短距离（<threshold）或自身环弧挡停（blockedKind===1）则留在原地不回弹。
+    const startAbs = Math.abs(d.startSlide);
+    const slideAbs = Math.abs(d.slide);
+    const crossed =
+      d.startSlide !== 0 && d.slide !== 0 && (d.startSlide > 0) !== (d.slide > 0);
+    // 玉簪/长杆沿杆轴正 / 反方向拉出足够远（|slide| 达阈值）且本次确有位移才消除；
+    // 被自身环弧挡停（blockedKind===1）不消除（即使边界误差使 blocked=false）；
+    // 起拖时已停留超过阈值（自身弧挡停/旧档残留）时，仅原地轻点或朝原点微移不消除，
+    // 必须越过原点拉到另一侧且再次达到阈值才消除；被其它环挡停（kind=2）过阈值仍消除。
     const pinPulledOut =
-      d.kind === 'pin' && d.slide >= threshold && (!d.blocked || d.blockedKind === 2);
+      d.kind === 'pin' &&
+      d.moved > 0.01 &&
+      d.blockedKind !== 1 &&
+      slideAbs >= threshold &&
+      (startAbs < threshold || crossed);
     const loosePulledOut = d.kind === 'loose' && !d.blocked && d.moved >= threshold;
     if (commit && (pinPulledOut || loosePulledOut)) {
       this.applyRodRemove(d.kind, d.index, d.lastX, d.lastY);
@@ -2732,6 +3136,7 @@ export class JadeRings implements GameModule {
       grazedCenter: r < R * 0.28,
       blockedByBar: false,
       blockedByChannel: false,
+      blockedByLock: false,
       blockedByRing: false,
       settledUnwrapped,
       beforeState: cloneState(this.state),
@@ -2740,6 +3145,11 @@ export class JadeRings implements GameModule {
     };
     this.ringRotBars = [];
     this.ringRotLocks = [];
+    this.ringRotBase = 0;
+    this.ringStaticLocks = [];
+    this.ringMovingLocks = [];
+    this.ringAttachedLockClear0 = Infinity;
+    this.ringRotLockBlocked = false;
     this.ringRotIndex = -1;
     if (this.prepared.lockMode === 'channelAxis') this.prepareRingRotBars(idx);
     try {
@@ -2815,6 +3225,7 @@ export class JadeRings implements GameModule {
             if (Math.abs(clamped - rawAccum) > 0.002) {
               if (this.ringRotRingBlocked) d.blockedByRing = true;
               else if (this.ringRotChannelBlocked) d.blockedByChannel = true;
+              else if (this.ringRotLockBlocked) d.blockedByLock = true;
               else d.blockedByBar = true;
             }
             d.accum = clamped;
@@ -2933,6 +3344,11 @@ export class JadeRings implements GameModule {
       this.ctx.canvas.style.cursor = '';
       this.ringRotBars = [];
       this.ringRotLocks = [];
+      this.ringRotBase = 0;
+      this.ringStaticLocks = [];
+      this.ringMovingLocks = [];
+      this.ringAttachedLockClear0 = Infinity;
+      this.ringRotLockBlocked = false;
       this.ringRotIndex = -1;
       this.saveSession();
       this.syncHud();
@@ -2946,7 +3362,7 @@ export class JadeRings implements GameModule {
     this.syncHud();
     this.dirty = true;
     if (this.hint && this.hint.i === d.index) {
-      const next = this.state.alive[d.index] ? getHint(this.prepared, this.state) : null;
+      const next = this.state.alive[d.index] ? this.feasibleHint() : null;
       if (next && next.index === d.index) {
         this.hint.taps = next.taps;
         this.hint.dir = next.dir;
@@ -2974,6 +3390,11 @@ export class JadeRings implements GameModule {
     if (!this.state || !this.prepared) {
       this.ringRotBars = [];
       this.ringRotLocks = [];
+      this.ringRotBase = 0;
+      this.ringStaticLocks = [];
+      this.ringMovingLocks = [];
+      this.ringAttachedLockClear0 = Infinity;
+      this.ringRotLockBlocked = false;
       this.ringRotIndex = -1;
       this.dirty = true;
       return;
@@ -3029,6 +3450,7 @@ export class JadeRings implements GameModule {
       if (allowed === 0) {
         if (this.ringRotRingBlocked) d.blockedByRing = true;
         else if (this.ringRotChannelBlocked) d.blockedByChannel = true;
+        else if (this.ringRotLockBlocked) d.blockedByLock = true;
         else d.blockedByBar = true;
       }
       steps = allowed;
@@ -3062,8 +3484,26 @@ export class JadeRings implements GameModule {
           this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
         }
       } else {
-        // 松手时画面就停在松手处：不启动吸附 / 回弹动画，保留浮点画面角度
-        this.viewGaps[d.index] = visualGap - 4 * Math.round((visualGap - this.state.gaps[d.index]) / 4);
+        const wasBlocked = !!(
+          d.blockedByBar ||
+          d.blockedByChannel ||
+          d.blockedByRing ||
+          d.blockedByLock
+        );
+        if (wasBlocked && !d.snapshotTaken && Math.abs(visualGap - startVisual) > 1e-4) {
+          // 被挡停：回弹到起拖时的画面角度，viewGaps 保持 startVisual（由 rotateAnim 结束时写回）
+          this.rotateAnim = {
+            i: d.index,
+            from: visualGap,
+            to: startVisual,
+            start: this.clockMs,
+            dur: 140,
+            snapBack: true,
+          };
+        } else {
+          // 松手时画面就停在松手处：不启动吸附 / 回弹动画，保留浮点画面角度
+          this.viewGaps[d.index] = visualGap - 4 * Math.round((visualGap - this.state.gaps[d.index]) / 4);
+        }
         if (
           Math.abs(d.accum) <= 1e-4 &&
           d.moved < 8 &&
@@ -3080,15 +3520,22 @@ export class JadeRings implements GameModule {
           this.syncHud();
         }
       }
-      if (commit && !d.snapshotTaken && d.blockedByRing && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+      if (commit && !d.snapshotTaken && d.blockedByRing && !d.blockedByLock && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被其他玉环挡住了——先把挡路的玉环转开');
-      } else if (commit && !d.snapshotTaken && d.blockedByChannel && !d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+      } else if (commit && !d.snapshotTaken && d.blockedByChannel && !d.blockedByBar && !d.blockedByLock && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被通道挡住了——换个方向转动试试');
+      } else if (commit && !d.snapshotTaken && d.blockedByLock && !d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
+        this.toast('被其他锁扣挡住了——先解开旁边的锁扣');
       } else if (commit && !d.snapshotTaken && d.blockedByBar && d.moved >= 8 && this.modal === '' && !this.eliminating) {
         this.toast('被杆件挡住了——先沿通道把杆件滑开或拖出');
       }
       this.ringRotBars = [];
       this.ringRotLocks = [];
+      this.ringRotBase = 0;
+      this.ringStaticLocks = [];
+      this.ringMovingLocks = [];
+      this.ringAttachedLockClear0 = Infinity;
+      this.ringRotLockBlocked = false;
       this.ringRotIndex = -1;
       this.dirty = true;
       return;
@@ -3096,6 +3543,11 @@ export class JadeRings implements GameModule {
     this.applyTurn(d.index, steps, visualGap, snapToGrid, d);
     this.ringRotBars = [];
     this.ringRotLocks = [];
+    this.ringRotBase = 0;
+    this.ringStaticLocks = [];
+    this.ringMovingLocks = [];
+    this.ringAttachedLockClear0 = Infinity;
+    this.ringRotLockBlocked = false;
     this.ringRotIndex = -1;
   }
 
@@ -3114,6 +3566,11 @@ export class JadeRings implements GameModule {
     const res = turn(this.prepared, this.state, index, steps);
     if (!res.ok || res.steps === 0) {
       this.viewGaps[index] = oldVisual;
+      if (drag && (this.ringRotRingBlocked || this.ringRotChannelBlocked || this.ringRotLockBlocked)) {
+        if (this.ringRotRingBlocked) drag.blockedByRing = true;
+        else if (this.ringRotChannelBlocked) drag.blockedByChannel = true;
+        else drag.blockedByLock = true;
+      }
       if (!res.ok && res.reason === 'blocked') {
         this.toast('这枚玉环被轴固定住了——先把通道侧玉环的缺口转到锁扣');
         this.playSound('error');
@@ -3248,10 +3705,56 @@ export class JadeRings implements GameModule {
     this.playSound('tap');
   }
 
+  /**
+   * 提示可行性：环 index 若有随环旋转的 CA 轴侧锁，按 3° 步进模拟朝 dir 转 steps 格，
+   * 任一旋转角上残留锁与盘上其它锁的穿透比初始加深超过 0.02R 即视为被挡住。
+   * 其它环（无 CA 轴侧锁）或已死亡环直接放行；不修改任何拖动态字段。
+   */
+  private hintTurnLockClear(index: number, dir: 1 | -1, steps: number): boolean {
+    if (!this.prepared || !this.state || !this.renderer) return true;
+    if (this.prepared.lockMode !== 'channelAxis') return true;
+    if (!this.state.alive[index]) return true;
+    const adjI = this.prepared.adj[index] || [];
+    if (!adjI.some((e) => e.kind === 'channelAxis' && !e.isChannel)) return true;
+    const R = this.renderer.layout.R;
+    const ctx = this.buildAttachedLockContext(index, this.state.gaps[index]);
+    if (!ctx.moving.length || !ctx.staticLocks.length) return true;
+    const clear0 = this.attachedLocksClearanceFrom(
+      ctx.moving,
+      ctx.staticLocks,
+      ctx.baseRot,
+      0,
+      R,
+    );
+    const threshold = Math.min(clear0, 0) - 0.02 * R;
+    const target = dir * steps * (Math.PI / 2);
+    if (Math.abs(target) < 1e-6) return true;
+    const step = (3 * Math.PI) / 180;
+    const n = Math.max(1, Math.ceil(Math.abs(target) / step));
+    for (let k = 1; k <= n; k += 1) {
+      const delta = (target * k) / n;
+      const clear = this.attachedLocksClearanceFrom(
+        ctx.moving,
+        ctx.staticLocks,
+        ctx.baseRot,
+        delta,
+        R,
+      );
+      if (clear < threshold) return false;
+    }
+    return true;
+  }
+
+  private feasibleHint(): Hint | null {
+    return this.prepared && this.state
+      ? getHint(this.prepared, this.state, (i, dir, steps) => this.hintTurnLockClear(i, dir, steps))
+      : null;
+  }
+
   private handleHint(): void {
     if (this.busy || this.modal !== '' || !this.state || !this.prepared || !this.level) return;
     if (isSolved(this.prepared, this.state)) return;
-    const hint: Hint | null = getHint(this.prepared, this.state);
+    const hint: Hint | null = this.feasibleHint();
     if (!hint) {
       this.toast('暂时找不到下一步，试试撤回或重玩');
       return;
@@ -3612,7 +4115,7 @@ export class JadeRings implements GameModule {
     const rules: Array<[string, string, string]> = [
       ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。拖动时被按住的玉环会描边高亮；拖动中缺口一旦进入可解锁对准就立即松开锁扣 / 玉簪（只松开部分锁扣时继续拖动；本环满足脱落条件立即脱落、不等松手）；未对准的经过不结算，松手停在当前角度并提交剩余整格（玉簪在缺口转到簪头方向时松开）。'],
       ['贰', '普通锁扣（第 3 关以外）', '一枚玉环只有在自己身上只剩最后一处未松开的锁扣时，才能把缺口转过去松开它；被两处以上锁扣同时夹住的玉环无论怎么转都松不开，要先解开旁边的玉环，让它身上的锁扣少到一处。玉环身上的锁扣全部松开、玉簪也松开，才会自己脱落。只转开缺口但没有玉环脱落时，锁扣不会消失（松开的一端银箍变淡）；玉环一脱落，夹在邻环身上的那一端顺势松开并随之消失。邻环若因此只剩最后一处锁扣、而缺口正好对着它，会立刻连锁脱落。连向红色主环的锁扣只能由玉环这一端松开；清空其余玉环后主环自动解开。'],
-      ['叁', '通道与轴（第 3 关）', '银箍是「通道」，花形是「轴」。① 通道+轴：通道侧玉环可以转，轴侧玉环被固定住不能拖；通道侧环把缺口转到通道方向就从这处锁脱离，轴侧环同时解锁可以转；但本环若还有未松的双通道锁，缺口对准这处通道+轴锁也不会脱离（不锁存、无残留），须先解双通道锁、再转回来对准通道+轴锁才松（先双通道后通道+轴）；锁扣随后留在轴侧环上，直到轴侧环脱落/被消除才消失。② 通道+轴+通道：两端都是通道，两枚环都能转；两枚环缺口同时对着锁扣时两端一起松开、整条锁消失；若本环其余锁扣/玉簪已经松开，本环缺口单独对准本端即可先从这端脱离、本环脱落，整把锁完整留在另一端环上（两端银箍与花芯都保留、仍夹住该端，直到另一端自己缺口对准/脱落/被消除才消失；被『消除』拿走一端时同样完整留着）；本环还有其它未松锁扣或玉簪时单侧对准不松开、不锁存，转开无残余。自己身上所有锁 / 玉簪都脱离后脱落。③ 通道（只有银箍、套在杆件或环身上）：不固定玉环，对应玉环可以直接转，缺口转到通道方向即脱离。闭合圆环和菱形框没有缺口、不能转，它们身上的锁扣全部松开后会自动消除。第 3 关的长条杆件和粉色游离弧杆可以按住直接拖出盘外消除（不耗灵石、不计步数，可用撤回还原）。'],
+      ['叁', '通道与轴（第 3 关）', '银箍是「通道」，花形是「轴」。① 通道+轴：通道侧玉环可以转，轴侧玉环被固定住不能拖；通道侧环把缺口转到通道方向就从这处锁脱离，轴侧环同时解锁可以转；但本环若还有未松的双通道锁，缺口对准这处通道+轴锁也不会脱离（不锁存、无残留），须先解双通道锁、再转回来对准通道+轴锁才松（先双通道后通道+轴）；锁扣随后留在轴侧环上，直到轴侧环脱落/被消除才消失。② 通道+轴+通道：两端都是通道，两枚环都能转；两枚环缺口同时对着锁扣时两端一起松开、整条锁消失；若本环其余锁扣/玉簪已经松开，本环缺口单独对准本端即可先从这端脱离、本环脱落，整把锁完整留在另一端环上（两端银箍与花芯都保留、仍夹住该端，直到另一端自己缺口对准/脱落/被消除才消失；被『消除』拿走一端时同样完整留着）；本环还有其它未松锁扣或玉簪时单侧对准不松开、不锁存，转开无残余。自己身上所有锁 / 玉簪都脱离后脱落。③ 通道（只有银箍、套在杆件或环身上）：不固定玉环，对应玉环可以直接转，缺口转到通道方向即脱离。闭合圆环和菱形框没有缺口、不能转，它们身上的锁扣全部松开后会自动消除。第 3 关的长条杆件和粉色游离弧杆可以按住沿通道拖出消除（长条杆件沿杆轴正反方向拉出足够远都可以；宿主玉环仍在时向内被自身环弧挡住不会消除；不耗灵石、不计步数，可用撤回还原）。'],
       ['肆', '锁扣消失与提示', '通道+轴的通道侧在满足先解双通道锁的顺序后脱离，锁扣留在轴侧环上、不再夹住轴侧环（轴侧环可以转），轴侧环脱落或被消除时锁扣才随之消失；双通道锁一端脱落后（自然脱落或被『消除』），整把锁完整留在另一端环上（两端银箍与花芯都保留、仍夹住该端，直到另一端自己缺口对准/脱落/被消除才消失）；其余锁扣在玉环脱落或被消除时一并消失并放开另一端。提示花费 15 灵石，用金色光圈标出现在就能转开、照做走在最优步数上的玉环，并写明该顺时针还是逆时针转几下（光圈上的光点也顺着这个方向绕行）。消除花费 50 灵石，轻点直接拿走一枚普通玉环，与它相连的普通锁扣放开并顺势松开邻环那一端、通道+轴锁扣留在轴侧环上（照旧）；双通道锁则完整留在另一端环上（两端银箍与花芯都保留、仍夹住它），直到那枚玉环自己把缺口转到本端对准松开 / 脱落 / 被消除才消失（若那枚玉环缺口本来就正对本端，消除后会立刻松开它的这一端、锁随之淡出）；不计步数，但本关最高只能得二星。'],
       ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
       ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],
