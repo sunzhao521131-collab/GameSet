@@ -1595,6 +1595,25 @@ export class BoardRenderer {
     const { prepared } = this;
     const released = frame.released || [];
     const preview = frame.preview || null;
+    // 玉环画面旋转角增量（弧度）：frame.gaps 是拖动/回弹中的浮点画面缺口，单位为 90°。
+    // 画布 y 轴向下，正角即屏幕上顺时针；闭合环/菱形 gap 恒为 -1，增量为 0。
+    const ringRot = (idx: number): number => {
+      const base = prepared.rings[idx].gap;
+      const cur = frame.gaps[idx] ?? base;
+      return ((cur - base) * Math.PI) / 2;
+    };
+    const rotAround = (
+      p: { x: number; y: number },
+      o: { x: number; y: number },
+      ang: number,
+    ): { x: number; y: number } => {
+      if (!ang) return { x: p.x, y: p.y };
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const px = p.x - o.x;
+      const py = p.y - o.y;
+      return { x: o.x + px * cos - py * sin, y: o.y + px * sin + py * cos };
+    };
     const openFade = (key: string, visA: boolean, visB: boolean, dyingA: DeathView | undefined, dyingB: DeathView | undefined): number => {
       const since = this.lockOpenAt.get(key);
       if (since === undefined) this.lockOpenAt.set(key, now);
@@ -1638,13 +1657,6 @@ export class BoardRenderer {
         const visJ = isVis(j);
         if (!visI && !visJ) return;
         const key = `${i}:${k}`;
-        const a = centers[i];
-        const b = centers[j];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy);
-        const angle = Math.atan2(dy, dx);
-        const rim = this.buckleRim(dist);
 
         if (edge.kind === 'channelAxis') {
           const channelIsI = edge.isChannel;
@@ -1654,6 +1666,14 @@ export class BoardRenderer {
           // 通道+轴锁扣留在轴侧环上：通道侧脱离只松开通道端并解锁轴侧环，锁扣随轴侧环离开盘面淡出
           if (!isVis(aIdx)) return;
           const alphaA = fadeOf(aIdx);
+          // 锁扣锚定在轴侧环 aIdx 上，随它绕自身环心刚体旋转（通道端绕轴侧环心转到新位置）
+          const axisPoint = centers[aIdx];
+          const channelPoint = rotAround(centers[cIdx], axisPoint, ringRot(aIdx));
+          const aRot = channelIsI ? channelPoint : axisPoint;
+          const bRot = channelIsI ? axisPoint : channelPoint;
+          const adx = bRot.x - aRot.x;
+          const ady = bRot.y - aRot.y;
+          const adist = Math.hypot(adx, ady);
           const aimChannel =
             !!preview &&
             preview.i === cIdx &&
@@ -1662,13 +1682,13 @@ export class BoardRenderer {
             !!frame.alive[aIdx] &&
             !(released[cIdx] && released[cIdx][kC]);
           if (aimChannel) {
-            const ch = centers[cIdx];
-            const other = centers[aIdx];
-            const ux = (other.x - ch.x) / dist;
-            const uy = (other.y - ch.y) / dist;
+            const ch = channelPoint;
+            const other = axisPoint;
+            const ux = adist > 0 ? (other.x - ch.x) / adist : 0;
+            const uy = adist > 0 ? (other.y - ch.y) / adist : 0;
             this.drawAimGlow(ch.x + ux * R, ch.y + uy * R, R * 1.15);
           }
-          this.drawChannelAxisLock(a, b, channelIsI, true, true, alphaA, alphaA, aimChannel);
+          this.drawChannelAxisLock(aRot, bRot, channelIsI, true, true, alphaA, alphaA, aimChannel);
           return;
         }
 
@@ -1699,6 +1719,25 @@ export class BoardRenderer {
             (frame.alive[i] || frame.alive[j] ? 1 : Math.min(visI ? fadeOf(i) : 1, visJ ? fadeOf(j) : 1)) * open;
           const aimI = !!preview && preview.i === i && preview.k === k && gripI;
           const aimJ = !!preview && preview.i === j && preview.k === kj && gripJ;
+          // 单端残留（仅一端仍夹持且存活）：整把锁随仍夹持的存活玉环绕其环心刚体旋转；
+          // 两端都夹持或都不夹持（淡出中）保持原几何不变。
+          let a = centers[i];
+          let b = centers[j];
+          if (gripI !== gripJ) {
+            const anchorIdx = gripI ? i : j;
+            const otherIdx = gripI ? j : i;
+            const otherRot = rotAround(centers[otherIdx], centers[anchorIdx], ringRot(anchorIdx));
+            if (gripI) {
+              b = otherRot;
+            } else {
+              a = otherRot;
+            }
+          }
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy);
+          const angle = Math.atan2(dy, dx);
+          const rim = this.buckleRim(dist);
           if (aimI || aimJ) {
             const mx = (a.x + b.x) / 2;
             const my = (a.y + b.y) / 2;
