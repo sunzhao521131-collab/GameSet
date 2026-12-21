@@ -135,16 +135,6 @@ interface DeathAnim {
   dur: number;
 }
 
-interface RotateAnim {
-  i: number;
-  from: number;
-  to: number;
-  start: number;
-  dur: number;
-  /** 未转满一格 / 取消拖动时的回弹动画：只还原画面角度，不结算锁扣与波次 */
-  snapBack?: boolean;
-}
-
 interface DragState {
   pointerId: number;
   index: number;
@@ -152,8 +142,12 @@ interface DragState {
   centerY: number;
   minR: number;
   lastAngle: number | null;
-  /** 累计拖过的角度（弧度，屏幕顺时针为正） */
+  /** 累计拖过的角度（弧度，屏幕顺时针为正；已做碰撞钳制，供绘制与松手结算） */
   accum: number;
+  /** 指针事件里累计的原始角度（未做碰撞钳制；每帧由 processDragFrame 转成 accum） */
+  rawAccum: number;
+  /** 是否收到新的原始指针输入，等待 processDragFrame 结算 */
+  dirty: boolean;
   startX: number;
   startY: number;
   /** 最近一次指针位置（板内局部坐标） */
@@ -162,7 +156,7 @@ interface DragState {
   moved: number;
   /** 拖动中是否进入过圆心附近死区（进入后角度重新锚定，释放时不再用直线挥动兜底） */
   grazedCenter: boolean;
-  /** 拖动预览缓存（onPointerMove 更新；paint 复用，避免每帧重复计算） */
+  /** 拖动预览缓存（processDragFrame 更新；paint 复用，避免每帧重复计算） */
   preview?: PreviewView | null;
   /** 第 3 关拖动时是否被杆件 / T 钉 / 游离弧杆挡住过 */
   blockedByBar?: boolean;
@@ -439,7 +433,6 @@ export class JadeRings implements GameModule {
   private viewReleased: boolean[][] = [];
   private viewPinReleased: boolean[] = [];
   private par = 0;
-  private rotateAnim: RotateAnim | null = null;
   private drag: DragState | null = null;
   private rodDrag: RodDragState | null = null;
   private ringRotIndex = -1;
@@ -460,7 +453,6 @@ export class JadeRings implements GameModule {
   /** 被两处以上锁扣夹住的玉环白转了一次：用来控制“先解开旁边的玉环”提示的次数 */
   private blockedTipCount = 0;
   private blockedTipPending = false;
-  private pendingWaves: Wave[] | null = null;
   private cascadeWaves: Wave[] | null = null;
   private cascadeIdx = 0;
   private cascadeStart = 0;
@@ -632,6 +624,7 @@ export class JadeRings implements GameModule {
 
   update(dt: number, _time: number): void {
     this.sampleFps();
+    this.processDragFrame();
     if (!this.state || !this.level) return;
     this.clockMs += dt * 1000;
     const now = this.clockMs;
@@ -654,24 +647,6 @@ export class JadeRings implements GameModule {
     if (this.floatTexts.length) {
       this.floatTexts = this.floatTexts.filter((t) => now - t.start < FLOAT_MS);
       animating = true;
-    }
-
-    // 旋转动画：转满 90° 后把这一转松开的锁扣 / 玉簪反映到画面上，再开始脱落波次
-    if (this.rotateAnim) {
-      animating = true;
-      if (now - this.rotateAnim.start >= this.rotateAnim.dur) {
-        const ra = this.rotateAnim;
-        this.rotateAnim = null;
-        this.viewGaps[ra.i] = ra.snapBack ? ra.to : ((Math.round(ra.to) % 4) + 4) % 4;
-        if (ra.snapBack) {
-          this.dirty = true;
-        } else {
-          this.syncReleasedView();
-          const waves = this.pendingWaves || [];
-          this.pendingWaves = null;
-          this.beginCascade(now, waves);
-        }
-      }
     }
 
     // 脱落波次
@@ -1129,23 +1104,16 @@ export class JadeRings implements GameModule {
     let rotate: RotateView | null = null;
     let preview: PreviewView | null = null;
     if (this.drag && this.drag.index >= 0 && this.viewAlive[this.drag.index]) {
-      // 拖动中：玉环角度实时跟随手指，松手再吸附到最近的 90°；缺口正对着“松手就能转开”的
-      // 锁扣 / 玉簪时先把它高亮出来（只预览，不结算，松手时才转开）
+      // 拖动中：玉环角度实时跟随手指，松手直接定格；缺口正对着“松手就能转开”的
+      // 锁扣 / 玉簪时先把它高亮出来（预览由 processDragFrame 缓存，paint 不重复计算）
       const quarter = Math.PI / 2;
-      preview = this.drag.preview !== undefined ? this.drag.preview : this.dragPreview(this.drag);
+      preview = this.drag.preview ?? null;
       rotate = {
         i: this.drag.index,
         from: this.viewGaps[this.drag.index],
         to: this.viewGaps[this.drag.index] + this.drag.accum / quarter,
         t: 1,
         held: true,
-      };
-    } else if (this.rotateAnim) {
-      rotate = {
-        i: this.rotateAnim.i,
-        from: this.rotateAnim.from,
-        to: this.rotateAnim.to,
-        t: clamp((now - this.rotateAnim.start) / this.rotateAnim.dur, 0, 1),
       };
     }
     let hint: { i: number; progress: number; dir: 1 | -1 } | null = null;
@@ -1467,8 +1435,6 @@ export class JadeRings implements GameModule {
     this.ringRotLockBlocked = false;
     this.ringRotIndex = -1;
     this.ctx.canvas.style.cursor = '';
-    this.rotateAnim = null;
-    this.pendingWaves = null;
     this.cascadeWaves = null;
     this.cascadeIdx = 0;
     this.hint = null;
@@ -1607,7 +1573,6 @@ export class JadeRings implements GameModule {
     const remaining = aliveCount(this.prepared, this.state);
     this.syncViewFromState();
     this.deathAnims = [];
-    this.rotateAnim = null;
     this.busy = false;
     this.dirty = true;
     if (isSolved(this.prepared, this.state)) {
@@ -2994,7 +2959,6 @@ export class JadeRings implements GameModule {
       // 合成事件或旧浏览器没有指针捕获时，画布内拖动仍然有效
     }
     this.ctx.canvas.style.cursor = 'grabbing';
-    if (this.rotateAnim && this.rotateAnim.snapBack) this.rotateAnim = null;
     this.dirty = true;
   }
 
@@ -3224,7 +3188,6 @@ export class JadeRings implements GameModule {
     }
     event.preventDefault();
     this.playSound('tap');
-    if (this.rotateAnim && this.rotateAnim.snapBack) this.rotateAnim = null;
 
     const c = this.renderer.layout.centers[idx];
     const R = this.renderer.layout.R;
@@ -3233,7 +3196,7 @@ export class JadeRings implements GameModule {
     const r = Math.hypot(dx, dy);
     const baseGap = this.state.gaps[idx];
     const settledUnwrapped = baseGap + 4 * Math.round((this.viewGaps[idx] - baseGap) / 4);
-    this.drag = {
+    const drag: DragState = {
       pointerId: event.pointerId,
       index: idx,
       centerX: c.x,
@@ -3241,6 +3204,8 @@ export class JadeRings implements GameModule {
       minR: R * 0.28,
       lastAngle: r >= R * 0.28 ? Math.atan2(dy, dx) : null,
       accum: 0,
+      rawAccum: 0,
+      dirty: false,
       startX: x,
       startY: y,
       lastX: x,
@@ -3255,8 +3220,9 @@ export class JadeRings implements GameModule {
       beforeState: cloneState(this.state),
       beforeViewGaps: this.viewGaps.slice(),
       snapshotTaken: false,
-      preview: undefined,
+      preview: null,
     };
+    this.drag = drag;
     this.ringRotBars = [];
     this.ringRotLocks = [];
     this.ringRotBase = 0;
@@ -3266,6 +3232,7 @@ export class JadeRings implements GameModule {
     this.ringRotLockBlocked = false;
     this.ringRotIndex = -1;
     if (this.prepared.lockMode === 'channelAxis') this.prepareRingRotBars(idx);
+    drag.preview = this.dragPreview(drag);
     try {
       this.ctx.canvas.setPointerCapture(event.pointerId);
     } catch {
@@ -3321,63 +3288,43 @@ export class JadeRings implements GameModule {
     if (this.drag) {
       const d = this.drag;
       if (event.pointerId !== d.pointerId) return;
-      const { x, y } = this.canvasPoint(event);
-      d.lastX = x;
-      d.lastY = y;
-      d.moved = Math.max(d.moved, Math.hypot(x - d.startX, y - d.startY));
-      const dx = x - d.centerX;
-      const dy = y - d.centerY;
-      const r = Math.hypot(dx, dy);
-      if (r < d.minR) {
-        // 手指太靠近圆心时角度跳变不可靠，等移出圆心附近再重新锚定
-        d.grazedCenter = true;
-        d.lastAngle = null;
-      } else {
-        const angle = Math.atan2(dy, dx);
-        if (d.lastAngle !== null) {
-          let delta = angle - d.lastAngle;
-          while (delta > Math.PI) delta -= Math.PI * 2;
-          while (delta < -Math.PI) delta += Math.PI * 2;
-          const limit = Math.PI * 1.5; // 一次拖动最多累计 3 格（540° → 3 格）
-          const rawAccum = clamp(d.accum + delta, -limit, limit);
-          if (this.prepared.lockMode === 'channelAxis') {
-            const clamped = this.clampRingRotation(d.index, rawAccum);
-            if (Math.abs(clamped - rawAccum) > 0.002) {
-              if (this.ringRotRingBlocked) d.blockedByRing = true;
-              else if (this.ringRotChannelBlocked) d.blockedByChannel = true;
-              else if (this.ringRotLockBlocked) d.blockedByLock = true;
-              else d.blockedByBar = true;
-            }
-            d.accum = clamped;
-          } else {
-            d.accum = rawAccum;
-          }
-        }
-        d.lastAngle = angle;
-      }
-      // 拖动中实时结算：缺口进入可解锁对准时立即松开锁扣 / 玉簪，满足脱落条件则直接启动波次
-      const quarter = Math.PI / 2;
-      const visualGap = this.viewGaps[d.index] + d.accum / quarter;
-      const preview = this.dragPreview(d);
-      d.preview = preview;
-      if (preview && preview.i === d.index) {
-        const ring = this.prepared.rings[d.index];
-        const targetDir = preview.k < 0 ? ring.pin : this.prepared.adj[d.index][preview.k].dir;
-        if (targetDir >= 0) {
-          const targetUnwrapped = targetDir + 4 * Math.round((visualGap - targetDir) / 4);
-          const prevSnap = d.snapshotTaken;
-          const prevSettled = d.settledUnwrapped;
-          if (this.settleDragLive(d, targetUnwrapped, visualGap)) {
-            d.preview = undefined;
-            this.dirty = true;
-            return;
-          }
-          if (d.snapshotTaken !== prevSnap || d.settledUnwrapped !== prevSettled) {
-            d.preview = this.dragPreview(d);
-          }
+      // 热路径只累计原始角度：不做碰撞钳制 / 预览 / 实时结算 / 音频，留给每帧 processDragFrame 一次处理
+      let samples: readonly PointerEvent[] | null = null;
+      const maybeCoalesced = event as PointerEvent & { getCoalescedEvents?: () => PointerEvent[] };
+      if (typeof maybeCoalesced.getCoalescedEvents === 'function') {
+        try {
+          const coalesced = maybeCoalesced.getCoalescedEvents?.();
+          if (coalesced && coalesced.length) samples = coalesced;
+        } catch {
+          samples = null;
         }
       }
-      this.dirty = true;
+      const list = samples ?? [event];
+      const limit = Math.PI * 1.5; // 一次拖动最多累计 3 格（540° → 3 格）
+      for (const ev of list) {
+        const { x, y } = this.canvasPoint(ev);
+        d.lastX = x;
+        d.lastY = y;
+        d.moved = Math.max(d.moved, Math.hypot(x - d.startX, y - d.startY));
+        const dx = x - d.centerX;
+        const dy = y - d.centerY;
+        const r = Math.hypot(dx, dy);
+        if (r < d.minR) {
+          // 手指太靠近圆心时角度跳变不可靠，等移出圆心附近再重新锚定
+          d.grazedCenter = true;
+          d.lastAngle = null;
+        } else {
+          const angle = Math.atan2(dy, dx);
+          if (d.lastAngle !== null) {
+            let delta = angle - d.lastAngle;
+            while (delta > Math.PI) delta -= Math.PI * 2;
+            while (delta < -Math.PI) delta += Math.PI * 2;
+            d.rawAccum = clamp(d.rawAccum + delta, -limit, limit);
+          }
+          d.lastAngle = angle;
+        }
+      }
+      d.dirty = true;
       return;
     }
     // 桌面悬停：可拖动的玉环上显示抓手
@@ -3417,8 +3364,55 @@ export class JadeRings implements GameModule {
   };
 
   /**
+   * 每帧（update 开头）以及松手/取消前处理指针事件累计的原始拖动角：
+   * 做碰撞钳制、更新预览缓存，并在缺口对准可解锁目标时实时结算（满足脱落条件则结束拖动并启动波次）。
+   */
+  private processDragFrame(): void {
+    const d = this.drag;
+    if (!d || !d.dirty) return;
+    d.dirty = false;
+    if (!this.renderer || !this.state || !this.prepared) return;
+    const rawAccum = d.rawAccum;
+    if (this.prepared.lockMode === 'channelAxis') {
+      const clamped = this.clampRingRotation(d.index, rawAccum);
+      if (Math.abs(clamped - rawAccum) > 0.002) {
+        if (this.ringRotRingBlocked) d.blockedByRing = true;
+        else if (this.ringRotChannelBlocked) d.blockedByChannel = true;
+        else if (this.ringRotLockBlocked) d.blockedByLock = true;
+        else d.blockedByBar = true;
+      }
+      d.accum = clamped;
+    } else {
+      d.accum = rawAccum;
+    }
+    // 拖动中实时结算：缺口进入可解锁对准时立即松开锁扣 / 玉簪，满足脱落条件则直接启动波次
+    const quarter = Math.PI / 2;
+    const visualGap = this.viewGaps[d.index] + d.accum / quarter;
+    const preview = this.dragPreview(d);
+    d.preview = preview;
+    if (preview && preview.i === d.index) {
+      const ring = this.prepared.rings[d.index];
+      const targetDir = preview.k < 0 ? ring.pin : this.prepared.adj[d.index][preview.k].dir;
+      if (targetDir >= 0) {
+        const targetUnwrapped = targetDir + 4 * Math.round((visualGap - targetDir) / 4);
+        const prevSnap = d.snapshotTaken;
+        const prevSettled = d.settledUnwrapped;
+        if (this.settleDragLive(d, targetUnwrapped, visualGap)) {
+          d.preview = undefined;
+          this.dirty = true;
+          return;
+        }
+        if (d.snapshotTaken !== prevSnap || d.settledUnwrapped !== prevSettled) {
+          d.preview = this.dragPreview(d);
+        }
+      }
+    }
+    this.dirty = true;
+  }
+
+  /**
    * 拖动中实时结算：当前缺口进入可解锁对准时立即结算这一格（不等松手）。
-   * 返回 true 表示本环满足脱落条件、已启动波次并自动结束本次拖动（onPointerMove 应直接 return）；
+   * 返回 true 表示本环满足脱落条件、已启动波次并自动结束本次拖动（调用方应直接 return）；
    * 返回 false 表示只松开了某处锁扣 / 玉簪（或无法结算），拖动继续。
    */
   private settleDragLive(d: DragState, targetUnwrapped: number, visualGap: number): boolean {
@@ -3503,6 +3497,8 @@ export class JadeRings implements GameModule {
   }
 
   private finishDrag(commit: boolean): void {
+    // 松手 / 取消前先把指针事件里最后一段未处理的原始累计结算掉（可能触发实时脱落并自动结束拖动）
+    this.processDragFrame();
     const d = this.drag;
     if (!d) return;
     this.drag = null;
@@ -3592,43 +3588,32 @@ export class JadeRings implements GameModule {
     if (steps === 0) {
       if (!commit) {
         if (d.snapshotTaken) {
-          // 拖动中已实时结算过：画面直接对齐当前逻辑缺口，不回弹到起拖角度
+          // 拖动中已实时结算过：取消时画面直接对齐当前逻辑缺口，不播回弹动画
           this.viewGaps[d.index] = this.state.gaps[d.index];
           this.saveSession();
           this.syncHud();
-        } else if (Math.abs(d.accum) > 1e-4) {
-          // 拖动被取消：回弹到起拖时的画面角度，不计步数
-          this.rotateAnim = {
-            i: d.index,
-            from: visualGap,
-            to: startVisual,
-            start: this.clockMs,
-            dur: 140,
-            snapBack: true,
-          };
-        } else if (d.moved < 8 && !this.dragHintShown && this.modal === '' && !this.eliminating) {
-          this.dragHintShown = true;
-          this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
+        } else {
+          // 取消拖动：当帧立即恢复到起拖时的画面角度，不计步数、不留尾动
+          this.viewGaps[d.index] = startVisual;
+          if (
+            Math.abs(d.accum) <= 1e-4 &&
+            d.moved < 8 &&
+            !this.dragHintShown &&
+            this.modal === '' &&
+            !this.eliminating
+          ) {
+            this.dragHintShown = true;
+            this.toast('按住玉环拖动旋转，转够四分之一圈再松手');
+          }
         }
       } else {
-        const wasBlocked = !!(
-          d.blockedByBar ||
-          d.blockedByChannel ||
-          d.blockedByRing ||
-          d.blockedByLock
-        );
+        // 松手当帧直接定格在松手处：不播吸附 / 回弹动画。被挡停且未实时结算的情况例外——
+        // 当帧直接复位到起拖角，不能停在挡停偏移角（R54 回归要求回到初始，无回弹动画、不留尾动）。
+        const wasBlocked = !!(d.blockedByBar || d.blockedByChannel || d.blockedByRing || d.blockedByLock);
         if (wasBlocked && !d.snapshotTaken && Math.abs(visualGap - startVisual) > 1e-4) {
-          // 被挡停：回弹到起拖时的画面角度，viewGaps 保持 startVisual（由 rotateAnim 结束时写回）
-          this.rotateAnim = {
-            i: d.index,
-            from: visualGap,
-            to: startVisual,
-            start: this.clockMs,
-            dur: 140,
-            snapBack: true,
-          };
+          this.viewGaps[d.index] = startVisual;
         } else {
-          // 松手时画面就停在松手处：不启动吸附 / 回弹动画，保留浮点画面角度
+          // 普通松手 / 已实时结算：保留浮点画面角度并对齐到与 state.gaps 同余的等价角，不跳回整数角
           this.viewGaps[d.index] = visualGap - 4 * Math.round((visualGap - this.state.gaps[d.index]) / 4);
         }
         if (
@@ -3702,14 +3687,6 @@ export class JadeRings implements GameModule {
         this.toast('这枚玉环被轴固定住了——先把通道侧玉环的缺口转到锁扣');
         this.playSound('error');
       }
-      this.rotateAnim = {
-        i: index,
-        from: fromUnwrapped,
-        to: oldVisual,
-        start: this.clockMs,
-        dur: 140,
-        snapBack: true,
-      };
       this.dirty = true;
       return;
     }
@@ -3932,8 +3909,6 @@ export class JadeRings implements GameModule {
     this.saveSession();
     this.syncViewFromState();
     this.viewGaps = prev.viewGaps ? prev.viewGaps.slice() : this.state.gaps.slice();
-    this.rotateAnim = null;
-    this.pendingWaves = null;
     this.cascadeWaves = null;
     this.deathAnims = [];
     this.particles = [];
