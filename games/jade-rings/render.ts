@@ -1595,12 +1595,16 @@ export class BoardRenderer {
     const { prepared } = this;
     const released = frame.released || [];
     const preview = frame.preview || null;
-    // 玉环画面旋转角增量（弧度）：frame.gaps 是拖动/回弹中的浮点画面缺口，单位为 90°。
-    // 画布 y 轴向下，正角即屏幕上顺时针；闭合环/菱形 gap 恒为 -1，增量为 0。
+    // 玉环画面旋转角增量（弧度）：与 draw() 画玉环时完全一致地计算 gapValue——
+    // 拖动（paint 传 rotate.t=1）与回弹/吸附动画都走 frame.rotate，否则拖动中锁扣不跟手。
+    // frame.gaps 是静止/预览状态下的缺口，单位为 90°；画布 y 轴向下，正角即屏幕上顺时针；
+    // 闭合环/菱形 gap 恒为 -1，增量为 0。
     const ringRot = (idx: number): number => {
-      const base = prepared.rings[idx].gap;
-      const cur = frame.gaps[idx] ?? base;
-      return ((cur - base) * Math.PI) / 2;
+      let gapValue = frame.gaps[idx];
+      if (frame.rotate && frame.rotate.i === idx) {
+        gapValue = lerp(frame.rotate.from, frame.rotate.to, easeOutCubic(frame.rotate.t));
+      }
+      return ((gapValue - prepared.rings[idx].gap) * Math.PI) / 2;
     };
     const rotAround = (
       p: { x: number; y: number },
@@ -1666,7 +1670,9 @@ export class BoardRenderer {
           // 通道+轴锁扣留在轴侧环上：通道侧脱离只松开通道端并解锁轴侧环，锁扣随轴侧环离开盘面淡出
           if (!isVis(aIdx)) return;
           const alphaA = fadeOf(aIdx);
-          // 锁扣锚定在轴侧环 aIdx 上，随它绕自身环心刚体旋转（通道端绕轴侧环心转到新位置）
+          // 仅通道+轴锁：通道端脱离/消失后，锁扣作为残留锚留在轴侧环上，随轴侧环刚体绕其环心旋转
+          // （通道端绕轴侧环心转到新位置）。轴侧环未松时被 isRingBlocked 固定、ringRot(aIdx)=0；
+          // released 后轴侧环才可转，此时锁扣跟手。通道+轴+通道锁不随环转（见下方分支）。
           const axisPoint = centers[aIdx];
           const channelPoint = rotAround(centers[cIdx], axisPoint, ringRot(aIdx));
           const aRot = channelIsI ? channelPoint : axisPoint;
@@ -1719,20 +1725,11 @@ export class BoardRenderer {
             (frame.alive[i] || frame.alive[j] ? 1 : Math.min(visI ? fadeOf(i) : 1, visJ ? fadeOf(j) : 1)) * open;
           const aimI = !!preview && preview.i === i && preview.k === k && gripI;
           const aimJ = !!preview && preview.i === j && preview.k === kj && gripJ;
-          // 单端残留（仅一端仍夹持且存活）：整把锁随仍夹持的存活玉环绕其环心刚体旋转；
-          // 两端都夹持或都不夹持（淡出中）保持原几何不变。
-          let a = centers[i];
-          let b = centers[j];
-          if (gripI !== gripJ) {
-            const anchorIdx = gripI ? i : j;
-            const otherIdx = gripI ? j : i;
-            const otherRot = rotAround(centers[otherIdx], centers[anchorIdx], ringRot(anchorIdx));
-            if (gripI) {
-              b = otherRot;
-            } else {
-              a = otherRot;
-            }
-          }
+          // 双通道锁两端是夹在环缘上的功能性夹扣，锁方向固定（engine 中锁位不随环转）：
+          // 未松开的一端需要玉环转动缺口对准固定锁位，因此这里使用固定的环心几何，
+          // 锁扣不随玉环旋转（否则“缺口对准固定方向才解锁、但夹扣已转到别处”会不一致）。
+          const a = centers[i];
+          const b = centers[j];
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const dist = Math.hypot(dx, dy);
