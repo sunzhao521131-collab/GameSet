@@ -1385,13 +1385,21 @@ export class JadeRings implements GameModule {
     const saved = restore ? this.loadSession(prepared, id) : null;
     let migratedPins = false;
     if (saved) {
-      // 旧版本存档迁移：R30/R32 中被其它环挡停而留在原地的杆件若已滑出 |pinSlide| >= 1.84R
-      // （高于任意视口下的拖出阈值 max(22, 1.1R) 上界；自身环弧挡停约 1.38–1.64R）恢复时按已消除处理，
-      // 避免刷新后仍悬空。仅第 3 关 channelAxis 持久杆适用，正 / 负双向超阈值都归一
-      // （含宿主已死旧负向拖出未消除的悬空杆）。
+      // 旧版本存档迁移：R30/R32 中被其它环挡停而留在原地的杆件若已滑出足够远，恢复时按已消除处理，
+      // 避免刷新后仍悬空。阈值口径（R60，单位均为 R）：max(1.84, 该侧归一化拉出间隙 + 0.02)。
+      //   直杆 / 其它：rodPullGapUnits=1.1，取 1.84 下限不变（高于 22px 下限与 1.1R），
+      //                R54 既有 #14 旧档 pinSlide=-2.33R 仍迁移为已移除；
+      //   弯杆（l / lLong）：按 slide 符号取正向 fx-x0 或反向 len-fx 的银箍几何间隙（见 rodPullGapUnits，
+      //                     如 #27 正向 2.97R、反向 1.53R），新规则下合法的部分拉出（2.5R < 2.97R）
+      //                     不会被误删；反向侧仍被 1.84 下限兜住，不删合法短距离残留。
+      // viewGaps 回写时机不变（仍在 saveSession 时一并写回）。
       for (let i = 0; i < prepared.rings.length; i += 1) {
         const ring = prepared.rings[i];
-        if (prepared.lockMode !== 'channelAxis' || ring.pin < 0 || saved.removedPins[i] || Math.abs(saved.pinSlide[i]) < 1.84) continue;
+        if (prepared.lockMode !== 'channelAxis' || ring.pin < 0 || saved.removedPins[i]) continue;
+        const slide = saved.pinSlide[i];
+        const sign = slide > 0 ? 1 : slide < 0 ? -1 : 0;
+        const threshold = Math.max(1.84, this.rodPullGapUnits(ring, sign === 0 ? 1 : sign) + 0.02);
+        if (Math.abs(slide) < threshold) continue;
         saved.removedPins[i] = true;
         saved.pinSlide[i] = 0;
         if (!saved.state.pinReleased[i]) saved.state.pinReleased[i] = true;
@@ -2940,35 +2948,71 @@ export class JadeRings implements GameModule {
     this.dirty = true;
   }
 
+  /**
+   * 杆件沿轴拉出的「几何间隙」口径，单位为 R（不含 22px 下限）。
+   * 直杆 / T 钉 / 短簪等仍是原来的 1.1；L 形弯杆（l / lLong）的银箍离内侧尾端很远，
+   * 必须按 render.ts drawPin(modern) 的实际几何算圆头是否完全离开银箍：
+   *   正向（向外，slide>0）：内侧尾端 x0 的圆头越过银箍外沿 fx+fw/2；
+   *   反向（向内，slide<0）：外侧远端 len 的圆头越过银箍内沿 fx-fw/2；
+   * 两者都要再算上圆头半厚 thick/2。fw=0.56R、thick=0.32R（modern），pinOffset 是局部 y 偏移不影响轴向间隙。
+   * 供 rodPulledOut（乘 R 后取像素阈值）与 loadLevel 旧档迁移（保留本函数值判阈值）共用。
+   */
+  private rodPullGapUnits(ring: Prepared['rings'][number], slideSign: number): number {
+    const style = ring.pinStyle || 'l';
+    if (style !== 'l' && style !== 'lLong') return 1.1;
+    const x0 = ring.pinInner ?? 0.72;
+    const len = ring.pinLen ?? (style === 'lLong' ? 2.35 : 1.8);
+    const fx = typeof ring.pinCollar === 'number' ? ring.pinCollar : 1.04;
+    const clearance = (0.56 + 0.32) / 2; // 银箍半宽 fw/2 + 圆头半厚 thick/2
+    return Math.max(1.1, slideSign < 0 ? len - fx + clearance : fx - x0 + clearance);
+  }
+
+  /** 像素拉出阈值：保留原 22px 下限与直杆 1.1R；弯杆用 rodPullGapUnits 的几何间隙 */
+  private rodPullThreshold(ring: Prepared['rings'][number], slideSign: number, R: number): number {
+    const base = Math.max(22, R * 1.1);
+    const style = ring.pinStyle || 'l';
+    if (style !== 'l' && style !== 'lLong') return base;
+    // rodPullGapUnits 按 thick=0.32R 计算；R<15 时 render.ts 的 4.8px 下限会补一点半厚，这里同步补回
+    const thick = Math.max(4.8, R * 0.32);
+    return Math.max(base, this.rodPullGapUnits(ring, slideSign) * R + (thick - R * 0.32) / 2);
+  }
+
   /** 共用判定：拖动中 / 松手时杆件是否已拉出通道达到消除条件（拖出即实时消除，松手兜底） */
   private rodPulledOut(d: RodDragState): boolean {
     if (!this.renderer) return false;
-    const threshold = Math.max(22, this.renderer.layout.R * 1.1);
+    const R = this.renderer.layout.R;
+    const base = Math.max(22, R * 1.1);
     const startAbs = Math.abs(d.startSlide);
     const slideAbs = Math.abs(d.slide);
+    const startSign = d.startSlide > 0 ? 1 : d.startSlide < 0 ? -1 : 0;
     const crossed =
       d.startSlide !== 0 && d.slide !== 0 && (d.startSlide > 0) !== (d.slide > 0);
-    // 游离弧杆与长杆同口径：按总位移 |slide| 判定，反向拖回不会因本次 moved 达标而中途误删；
-    // 被挡停（blocked）或本次无位移不消除；起拖时已超过阈值则须越过原点拉到另一侧并再次达到阈值。
+    // 粉弧保持原绝对位置判定，与方向无关；起拖已在阈值外则须越过原点（started/crossed B1）
     if (d.kind === 'loose') {
       return (
         !d.blocked &&
         d.moved > 0.01 &&
-        slideAbs >= threshold &&
-        (startAbs < threshold || crossed)
+        slideAbs >= base &&
+        (startAbs < base || crossed)
       );
     }
-    // 玉簪/长杆沿杆轴正 / 反方向拉出足够远（|slide| 达阈值）且本次确有位移才消除；
-    // 被自身环弧挡停（blockedKind===1）不消除（即使边界误差使 blocked=false）；
-    // 起拖时已停留超过阈值（自身弧挡停/旧档残留）时，仅原地轻点或朝原点微移不消除，
-    // 必须越过原点拉到另一侧且再次达到阈值才消除；被其它环挡停（kind=2）过阈值仍消除。
-    // 宿主玉环仍存活时只能沿杆轴正向（向外）拉出；向内（slide<=0）即使在自身环弧挡停前经过阈值也不消除；宿主已死的持久 pin 可正反双向拉出
-    if (d.kind === 'pin' && this.state?.alive[d.index] && d.slide <= 0) return false;
+    // 宿主玉环仍存活时只能沿杆轴正向（向外）拉出；向内（slide<=0）即使在自身环弧挡停前经过阈值也不消除；
+    // 宿主已死的持久 pin 可正反双向拉出。
+    if (this.state?.alive[d.index] && d.slide <= 0) return false;
+    const ring = this.prepared?.rings[d.index];
+    if (!ring || ring.pin < 0) return false;
+    // 弯杆按当前方向取对应阈值（正=尾端越过银箍外沿，反=远端越过银箍内沿）；直杆沿用 base。
+    const threshold = this.rodPullThreshold(ring, d.slide > 0 ? 1 : -1, R);
+    // 「起拖时已在同侧超过阈值」（旧档 / 挡停残留）必须用起点那一侧的阈值判断：
+    // 正 / 反几何间隙不同，不能用当前 threshold 混算，否则会误删或漏删。
+    const startThreshold = startSign !== 0 ? this.rodPullThreshold(ring, startSign, R) : threshold;
+    // 本次确有位移、未被自身环弧挡停（kind=1）即消除；被其它环挡停（kind=2）达阈值仍消除；
+    // 起拖已在阈值外时须 crossed 越过原点、并在另一侧重新达到该侧阈值才消除。
     return (
       d.moved > 0.01 &&
       d.blockedKind !== 1 &&
       slideAbs >= threshold &&
-      (startAbs < threshold || crossed)
+      (startAbs < startThreshold || crossed)
     );
   }
 
@@ -4226,7 +4270,7 @@ export class JadeRings implements GameModule {
     const rules: Array<[string, string, string]> = [
       ['壹', '拖动玉环转缺口', '按住普通玉环拖动，玉环跟着手指顺 / 逆时针转动，松手吸附到最近的 90°，转满一格计 1 步（没转满半格会弹回，轻点不会转）。拖动时被按住的玉环会描边高亮；拖动中缺口一旦进入可解锁对准就立即松开锁扣 / 玉簪（只松开部分锁扣时继续拖动；本环满足脱落条件立即脱落、不等松手）；未对准的经过不结算，松手停在当前角度并提交剩余整格（玉簪在缺口转到簪头方向时松开）。'],
       ['贰', '普通锁扣（第 3 关以外）', '一枚玉环只有在自己身上只剩最后一处未松开的锁扣时，才能把缺口转过去松开它；被两处以上锁扣同时夹住的玉环无论怎么转都松不开，要先解开旁边的玉环，让它身上的锁扣少到一处。玉环身上的锁扣全部松开、玉簪也松开，才会自己脱落。只转开缺口但没有玉环脱落时，锁扣不会消失（松开的一端银箍变淡）；玉环一脱落，夹在邻环身上的那一端顺势松开并随之消失。邻环若因此只剩最后一处锁扣、而缺口正好对着它，会立刻连锁脱落。连向红色主环的锁扣只能由玉环这一端松开；清空其余玉环后主环自动解开。'],
-      ['叁', '通道与轴（第 3 关）', '银箍是「通道」，花形是「轴」。① 通道+轴：通道侧玉环可以转，轴侧玉环被固定住不能拖；通道侧环把缺口转到通道方向就从这处锁脱离，轴侧环同时解锁可以转；但本环若还有未松的双通道锁，缺口对准这处通道+轴锁也不会脱离（不锁存、无残留），须先解双通道锁、再转回来对准通道+轴锁才松（先双通道后通道+轴）；锁扣随后留在轴侧环上，直到轴侧环脱落/被消除才消失。② 通道+轴+通道：两端都是通道，两枚环都能转；两枚环缺口同时对着锁扣时两端一起松开、整条锁消失；若本环其余锁扣/玉簪已经松开，本环缺口单独对准本端即可先从这端脱离、本环脱落，整把锁完整留在另一端环上（两端银箍与花芯都保留、仍夹住该端，直到另一端自己缺口对准/脱落/被消除才消失；被『消除』拿走一端时同样完整留着）；本环还有其它未松锁扣或玉簪时单侧对准不松开、不锁存，转开无残余。自己身上所有锁 / 玉簪都脱离后脱落。③ 通道（只有银箍、套在杆件或环身上）：不固定玉环，对应玉环可以直接转，缺口转到通道方向即脱离。闭合圆环和菱形框没有缺口、不能转，它们身上的锁扣全部松开后会自动消除。第 3 关的长条杆件和粉色游离弧杆可以按住沿通道拖出，拖出银箍即自动消除、无需松手（宿主玉环仍在时只能沿杆轴向外拉出，玉环脱落/被消除后正反方向均可，向内拖不会消除；不耗灵石、不计步数，可用撤回还原）。'],
+      ['叁', '通道与轴（第 3 关）', '银箍是「通道」，花形是「轴」。① 通道+轴：通道侧玉环可以转，轴侧玉环被固定住不能拖；通道侧环把缺口转到通道方向就从这处锁脱离，轴侧环同时解锁可以转；但本环若还有未松的双通道锁，缺口对准这处通道+轴锁也不会脱离（不锁存、无残留），须先解双通道锁、再转回来对准通道+轴锁才松（先双通道后通道+轴）；锁扣随后留在轴侧环上，直到轴侧环脱落/被消除才消失。② 通道+轴+通道：两端都是通道，两枚环都能转；两枚环缺口同时对着锁扣时两端一起松开、整条锁消失；若本环其余锁扣/玉簪已经松开，本环缺口单独对准本端即可先从这端脱离、本环脱落，整把锁完整留在另一端环上（两端银箍与花芯都保留、仍夹住该端，直到另一端自己缺口对准/脱落/被消除才消失；被『消除』拿走一端时同样完整留着）；本环还有其它未松锁扣或玉簪时单侧对准不松开、不锁存，转开无残余。自己身上所有锁 / 玉簪都脱离后脱落。③ 通道（只有银箍、套在杆件或环身上）：不固定玉环，对应玉环可以直接转，缺口转到通道方向即脱离。闭合圆环和菱形框没有缺口、不能转，它们身上的锁扣全部松开后会自动消除。第 3 关的长条杆件和粉色游离弧杆可以按住沿通道拖出，拖出银箍即自动消除、无需松手（宿主玉环仍在时只能沿杆轴向外拉出，玉环脱落/被消除后正反方向均可，向内拖不会消除；不耗灵石、不计步数，可用撤回还原）。L 形长杆按杆身实际几何判断：必须把整根杆完全拉出银箍才自动消除——向外拉时内侧尾端也要越过银箍外沿、不再压在银箍上，向内拉时外侧弯脚端也要越过银箍内沿；杆尾还挂在银箍里时不会消除。直杆与粉色游离弧杆仍按原规则拖出即消。'],
       ['肆', '锁扣消失与提示', '通道+轴的通道侧在满足先解双通道锁的顺序后脱离，锁扣留在轴侧环上、不再夹住轴侧环（轴侧环可以转），轴侧环脱落或被消除时锁扣才随之消失；双通道锁一端脱落后（自然脱落或被『消除』），整把锁完整留在另一端环上（两端银箍与花芯都保留、仍夹住该端，直到另一端自己缺口对准/脱落/被消除才消失）；其余锁扣在玉环脱落或被消除时一并消失并放开另一端。提示花费 15 灵石，用金色光圈标出现在就能转开、照做走在最优步数上的玉环，并写明该顺时针还是逆时针转几下（光圈上的光点也顺着这个方向绕行）。消除花费 50 灵石，轻点直接拿走一枚普通玉环，与它相连的普通锁扣放开并顺势松开邻环那一端、通道+轴锁扣留在轴侧环上（照旧）；双通道锁则完整留在另一端环上（两端银箍与花芯都保留、仍夹住它），直到那枚玉环自己把缺口转到本端对准松开 / 脱落 / 被消除才消失（若那枚玉环缺口本来就正对本端，消除后会立刻松开它的这一端、锁随之淡出）；不计步数，但本关最高只能得二星。'],
       ['伍', '玉星怎么算', '步数不超过最优步数且没有使用消除，得三星；步数不超过“最优步数 + 环数四分之一（至少加 2）”，得二星；其余得一星。首次通关按星级奖励 30 / 40 / 50 灵石。'],
       ['陆', '卡住时', '“撤回”可以退回上一步旋转或消除并返还消除费用（提示费用不返还）；也可在关卡卷轴里重玩本关。进度自动保存在本机。'],
