@@ -30,7 +30,6 @@ import {
 } from './engine';
 import {
   BoardRenderer,
-  JADE,
   clamp,
   drawScenery,
   type DeathView,
@@ -57,6 +56,11 @@ const WAVE_GAP_MS = 92;
 const WIN_DELAY_MS = 430;
 /** 拖动预览：缺口离“松手就能转开的锁扣 / 玉簪”不超过这个角度（90° 一格里的一半多）时高亮 */
 const PREVIEW_DEG = 26;
+/**
+ * 拖动中「实时结算」容差：缺口中心真正到达锁扣 / 玉簪方向 ±8° 内才允许拖动中消除。
+ * 26°（PREVIEW_DEG）仍只做预览高亮，擦边不再触发消除；松手吸附仍用 CHANNEL_ALIGN_DEG=15。
+ */
+const LIVE_SETTLE_DEG = 8;
 /**
  * 通道/轴关卡（第 3 关）松手对准容差：画面缺口中心对着锁扣实际绘制方向（两环环心连线 / 单通道杆方向 / 玉簪杆方向）
  * 不超过这个角度时，允许把逻辑缺口落到该锁扣要求的 90° 方向（必要时把浮点画面角轻推到取整边界），
@@ -1188,7 +1192,7 @@ export class JadeRings implements GameModule {
     index: number,
     visualGap: number,
     maxDiffDeg: number,
-  ): { kind: 'edge' | 'pin'; k: number; dir: number; diffDeg: number } | null {
+  ): { kind: 'edge' | 'pin'; k: number; dir: number; diffDeg: number; signedDeg: number } | null {
     if (!this.prepared || !this.state || !this.renderer) return null;
     if (this.prepared.lockMode !== 'channelAxis') return null;
     const ring = this.prepared.rings[index];
@@ -1201,17 +1205,20 @@ export class JadeRings implements GameModule {
       // G 形环的缺口弧由 gTerm.angle（含 pinTilt-gapOffset）起画到 gapAngle+2π-26°，实际缺口中心偏移 (pinTilt-gapOffset)/2-13°
       gapAng += (((ring.pinTilt ?? 0) - (ring.gapOffset ?? 0)) * Math.PI) / 180 / 2 - (13 * Math.PI) / 180;
     }
-    const diffDeg = (targetAng: number): number => {
+    // 带符号夹角：归一到 (-180,180]，正值表示缺口中心相对目标方向偏屏幕顺时针一侧。
+    // 实时结算除用 |signedDeg| 判断 ±8° 对准外，还用它反推目标画面角做快速拖拽的跨窗兜底。
+    const signedDeg = (targetAng: number): number => {
       let da = gapAng - targetAng;
       while (da <= -Math.PI) da += Math.PI * 2;
       while (da > Math.PI) da -= Math.PI * 2;
-      return Math.abs((da * 180) / Math.PI);
+      return (da * 180) / Math.PI;
     };
-    let best: { kind: 'edge' | 'pin'; k: number; dir: number; diffDeg: number } | null = null;
+    let best: { kind: 'edge' | 'pin'; k: number; dir: number; diffDeg: number; signedDeg: number } | null = null;
     const consider = (kind: 'edge' | 'pin', k: number, dir: number, targetAng: number): void => {
-      const d = diffDeg(targetAng);
+      const signed = signedDeg(targetAng);
+      const d = Math.abs(signed);
       if (d > maxDiffDeg) return;
-      if (!best || d < best.diffDeg) best = { kind, k, dir, diffDeg: d };
+      if (!best || d < best.diffDeg) best = { kind, k, dir, diffDeg: d, signedDeg: signed };
     };
     const list = this.prepared.adj[index];
     for (let k = 0; k < list.length; k += 1) {
@@ -1515,35 +1522,6 @@ export class JadeRings implements GameModule {
     this.dirty = true;
   }
 
-  private spawnBurst(index: number, colorIndex: number, count: number, kind: string): void {
-    const center = this.renderer ? this.renderer.layout.centers[index] : null;
-    if (!center) return;
-    const pal = JADE[colorIndex] || JADE[1];
-    const shapes = ['circle', 'diamond', 'circle', 'diamond', 'spark'];
-    const total = count + 4;
-    for (let k = 0; k < total; k += 1) {
-      const angle = (Math.PI * 2 * k) / total + Math.random() * 0.5;
-      const speed = 0.055 + Math.random() * 0.24 + (kind === 'main' ? 0.04 : 0);
-      const isGold = kind === 'main' && k % 2 === 0;
-      const shape = isGold ? (k % 4 === 0 ? 'spark' : 'diamond') : shapes[k % shapes.length];
-      this.particles.push({
-        x: center.x + (Math.random() - 0.5) * 6,
-        y: center.y + (Math.random() - 0.5) * 6,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 0.1,
-        g: 0.00052,
-        r: (kind === 'hammer' ? 3.4 : 2.6) + Math.random() * 3.2,
-        color: isGold ? '#ffd77a' : pal.particle,
-        shape,
-        rot: Math.random() * Math.PI,
-        spin: (Math.random() - 0.5) * 0.012,
-        born: this.clockMs,
-        life: 460 + Math.random() * 420,
-        alpha: 0.95,
-      });
-    }
-  }
-
   private spawnWave(wave: Wave, now: number): void {
     const ids = wave.rings.filter((i) => this.viewAlive[i]);
     if (!ids.length) return;
@@ -1552,7 +1530,7 @@ export class JadeRings implements GameModule {
       const ring = this.prepared!.rings[i];
       const isMain = ring.type === RING_MAIN;
       this.deathAnims.push({ i, start: now, dur: isMain ? 560 : 430 });
-      this.spawnBurst(i, isMain ? 6 : ring.color, isMain ? 20 : wave.reason === 'hammer' ? 16 : 9, wave.reason);
+      // R59：环脱落改为原地平滑渐隐，不再喷菱形 / 圆点粒子造成「爆开」观感（杆件粒子另有来源，不受影响）
     }
     // 同一次操作里连锁脱落到第 2 波以后：在波次里第一枚玉环的位置飘字（主环结算那一波不飘）
     const chain = this.cascadeIdx + 1;
@@ -3372,6 +3350,9 @@ export class JadeRings implements GameModule {
     if (!d || !d.dirty) return;
     d.dirty = false;
     if (!this.renderer || !this.state || !this.prepared) return;
+    const quarter = Math.PI / 2;
+    // 上一次已处理帧的画面缺口角，用于快速拖拽跨过 ±8° 对准窗口的兜底
+    const prevVisualGap = this.viewGaps[d.index] + d.accum / quarter;
     const rawAccum = d.rawAccum;
     if (this.prepared.lockMode === 'channelAxis') {
       const clamped = this.clampRingRotation(d.index, rawAccum);
@@ -3385,8 +3366,8 @@ export class JadeRings implements GameModule {
     } else {
       d.accum = rawAccum;
     }
-    // 拖动中实时结算：缺口进入可解锁对准时立即松开锁扣 / 玉簪，满足脱落条件则直接启动波次
-    const quarter = Math.PI / 2;
+    // 拖动中实时结算：只有缺口中心真正到达锁扣 / 玉簪方向 ±LIVE_SETTLE_DEG 内才结算；
+    // PREVIEW_DEG=26° 仍只做预览高亮，擦边不再消除。保留松手 CHANNEL_ALIGN_DEG=15° 吸附与 R45 实时结算。
     const visualGap = this.viewGaps[d.index] + d.accum / quarter;
     const preview = this.dragPreview(d);
     d.preview = preview;
@@ -3394,16 +3375,39 @@ export class JadeRings implements GameModule {
       const ring = this.prepared.rings[d.index];
       const targetDir = preview.k < 0 ? ring.pin : this.prepared.adj[d.index][preview.k].dir;
       if (targetDir >= 0) {
-        const targetUnwrapped = targetDir + 4 * Math.round((visualGap - targetDir) / 4);
-        const prevSnap = d.snapshotTaken;
-        const prevSettled = d.settledUnwrapped;
-        if (this.settleDragLive(d, targetUnwrapped, visualGap)) {
-          d.preview = undefined;
-          this.dirty = true;
-          return;
+        const win = LIVE_SETTLE_DEG / 90;
+        let aligned = false;
+        if (this.prepared.lockMode === 'channelAxis') {
+          // 通道/轴关卡按锁扣 / 玉簪实际绘制方向判断（与 dragPreview 用同一候选），而非仅落入 26° 预览区
+          const cand = this.channelAimCandidate(d.index, visualGap, PREVIEW_DEG);
+          if (cand && cand.kind === (preview.k < 0 ? 'pin' : 'edge') && cand.k === preview.k) {
+            const targetGap = visualGap - cand.signedDeg / 90;
+            aligned =
+              cand.diffDeg <= LIVE_SETTLE_DEG ||
+              // 快速拖拽：上一帧画面角与当前画面角跨过目标 ±8° 窗口也算对准
+              (Math.min(prevVisualGap, visualGap) <= targetGap + win &&
+                Math.max(prevVisualGap, visualGap) >= targetGap - win);
+          }
+        } else {
+          // 旧关卡：缺口中心与目标 90° 格方向的夹角（含跨窗兜底）
+          const nearest = Math.round(visualGap);
+          aligned =
+            Math.abs(visualGap - nearest) * 90 <= LIVE_SETTLE_DEG ||
+            (Math.min(prevVisualGap, visualGap) <= nearest + win &&
+              Math.max(prevVisualGap, visualGap) >= nearest - win);
         }
-        if (d.snapshotTaken !== prevSnap || d.settledUnwrapped !== prevSettled) {
-          d.preview = this.dragPreview(d);
+        if (aligned) {
+          const targetUnwrapped = targetDir + 4 * Math.round((visualGap - targetDir) / 4);
+          const prevSnap = d.snapshotTaken;
+          const prevSettled = d.settledUnwrapped;
+          if (this.settleDragLive(d, targetUnwrapped, visualGap)) {
+            d.preview = undefined;
+            this.dirty = true;
+            return;
+          }
+          if (d.snapshotTaken !== prevSnap || d.settledUnwrapped !== prevSettled) {
+            d.preview = this.dragPreview(d);
+          }
         }
       }
     }
@@ -3452,7 +3456,10 @@ export class JadeRings implements GameModule {
     // 松开锁扣后障碍几何要刷新（保留 ringRotIndex）
     if (this.prepared.lockMode === 'channelAxis') this.prepareRingRotBars(d.index);
     if (res.waves && res.waves.length > 0) {
-      // 本环满足脱落条件：画面停在当前角度并对齐到当前逻辑缺口附近，结束本次拖动并启动波次
+      // 本环满足脱落条件：保持松手瞬间的浮点对准角 visualGap，并按 state.gaps 做同余归一（mod 4）。
+      // R59 实时触发已收紧到 LIVE_SETTLE_DEG=8，此时 visualGap 本身就在锁/玉簪实际绘制方向 ±8° 内，
+      // 直接停在该浮点角即真正对准（与 finishDrag/applyTurn 松手一致）；若跳到整数格方向反而会偏离
+      // 真实锁方向最多约 17°。保持 viewGaps ≡ state.gaps (mod 4)；非脱落（仅松开锁扣）情况仍由 paint 跟手绘制。
       this.viewGaps[d.index] = visualGap - 4 * Math.round((visualGap - this.state.gaps[d.index]) / 4);
       try {
         if (this.ctx.canvas.hasPointerCapture(d.pointerId)) {

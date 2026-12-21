@@ -72,6 +72,12 @@ export function easeOutCubic(t: number): number {
   return 1 - p * p * p;
 }
 
+/** 平滑淡出：t=0 时为 1，t=1 时为 0，两端导数为 0（环与锁统一用它做渐隐消除） */
+export function smoothFade(t: number): number {
+  const p = clamp(t, 0, 1);
+  return 1 - p * p * (3 - 2 * p);
+}
+
 export function makeRng(seed: number): Rng {
   let a = seed >>> 0;
   return function rng(): number {
@@ -1855,7 +1861,7 @@ export class BoardRenderer {
     const openFade = (key: string, visA: boolean, visB: boolean, dyingA: DeathView | undefined, dyingB: DeathView | undefined): number => {
       const since = this.lockOpenAt.get(key);
       if (since === undefined) this.lockOpenAt.set(key, now);
-      const fadeMs = since === undefined ? 1 : clamp(1 - (now - since) / LOCK_OPEN_MS, 0, 1);
+      const fadeMs = since === undefined ? 1 : smoothFade((now - since) / LOCK_OPEN_MS);
       let dyingFade = 1;
       if (dyingA) dyingFade = Math.min(dyingFade, fadeOf(dyingA.i));
       if (dyingB) dyingFade = Math.min(dyingFade, fadeOf(dyingB.i));
@@ -2243,16 +2249,18 @@ export class BoardRenderer {
         const gripI = !!frame.alive[i] && !looseI;
         const gripJ = !!frame.alive[j] && !looseJ;
         let open = 1;
+        let syncFade = false; // 两端都不再夹环、且有玉环正在脱落：整把锁随脱落环 fadeOf 同步渐隐
         if (!gripI && !gripJ) {
-          // 不再夹着任何玉环：整条锁扣淡出。有玉环正在脱落时随它淡出；没有的话从这一刻起 220 ms 淡出
+          // 不再夹着任何玉环：整条锁扣淡出。
+          // 两端只靠转动松开（无 dying 宿主）时从这一刻起走 220 ms 短淡出；
+          // 有玉环正在脱落时随它同步渐隐（锁与环用同一条 smoothFade 曲线），不再被 220 ms 截断。
           const key = `${i}:${k}`;
           const since = this.lockOpenAt.get(key);
           if (since === undefined) this.lockOpenAt.set(key, now);
-          const fadeMs = since === undefined ? 1 : clamp(1 - (now - since) / LOCK_OPEN_MS, 0, 1);
-          let dyingFade = 1;
-          if (dying[i]) dyingFade = Math.min(dyingFade, fadeOf(i));
-          if (dying[j]) dyingFade = Math.min(dyingFade, fadeOf(j));
-          open = Math.min(fadeMs, dyingFade);
+          const fadeMs = since === undefined ? 1 : smoothFade((now - since) / LOCK_OPEN_MS);
+          syncFade = !!(dying[i] || dying[j]);
+          // 仍记录 lockOpenAt：环消失（430/560 ms）后短淡出窗口早已过，锁不会再闪回。
+          open = syncFade ? 1 : fadeMs;
           if (open <= 0) return;
         } else {
           this.lockOpenAt.delete(`${i}:${k}`);
@@ -2268,11 +2276,19 @@ export class BoardRenderer {
         // 某一端的玉环正在脱落时，另一端已顺势松开的银箍从实色渐变到淡色，而不是瞬间变淡
         const settleI = looseI ? Math.max(0.3, visJ ? fadeOf(j) : 0) : 1;
         const settleJ = looseJ ? Math.max(0.3, visI ? fadeOf(i) : 0) : 1;
-        const alphaI = fadeOf(i) * settleI * open;
-        const alphaJ = fadeOf(j) * settleJ * open;
+        let alphaI = fadeOf(i) * settleI * open;
+        let alphaJ = fadeOf(j) * settleJ * open;
         // 锁芯：只要还有一端玉环稳稳留在盘上就不动；只剩正在脱落的玉环时随它一起淡出
-        const coreAlpha =
+        let coreAlpha =
           (frame.alive[i] || frame.alive[j] ? 1 : Math.min(visI ? fadeOf(i) : 1, visJ ? fadeOf(j) : 1)) * open;
+        if (syncFade) {
+          // 整把锁随脱落环同步渐隐：两端银箍与锁芯共用同一个 fadeOf（存活端为 1，取 min 即跟随脱落环），
+          // 不再二次乘 fadeOf（临死宿主侧平方会让锁早于环消失），也不套用 0.3 底。
+          const lockFade = Math.min(fadeOf(i), fadeOf(j));
+          alphaI = lockFade;
+          alphaJ = lockFade;
+          coreAlpha = lockFade;
+        }
 
         // 拖动预览高亮：被按住的玉环缺口正对着这处“松手就能转开”的锁扣
         const aimI = !!preview && preview.i === i && preview.k === k && !looseI;
@@ -2302,7 +2318,7 @@ export class BoardRenderer {
         if (frame.pinRemoved && frame.pinRemoved[i]) return;
       }
       let alpha = 1;
-      if (!persistentPin && dying[i]) alpha = Math.max(0, 1 - dying[i].t * 1.45);
+      if (!persistentPin && dying[i]) alpha = smoothFade(dying[i].t);
       const c = centers[i];
       if (preview && preview.i === i && preview.k < 0 && alpha > 0.5) {
         this.drawPinAimGlow(c, R, ring);
@@ -2682,12 +2698,7 @@ export class BoardRenderer {
       const c = centers[frame.hint.i];
       this.drawHalo(c.x, c.y, R, frame.hint.progress, '#f0ae3c', true, frame.hint.dir);
     }
-    // 脱落光环
-    (frame.deaths || []).forEach((d) => {
-      const c = centers[d.i];
-      const pal = JADE[prepared.rings[d.i].color] || JADE[1];
-      this.drawUnglazedGlow(c.x, c.y, R * (0.9 + 0.35 * d.t), pal.glow, (1 - d.t) * 0.9);
-    });
+    // R59：玉环脱落不再画放大光环，改为原地平滑渐隐（见下方「正在脱落的玉环」）
 
     // 2. 存活玉环：主环柔光与不动的玉环走离屏缓存，拖动 / 回弹中的那一枚逐帧单独绘制
     //    拖动刚开始 / 仅轻点（角度还没变化）时不把环从静态缓存里拆出来，避免无谓重建缓存。
@@ -2712,16 +2723,14 @@ export class BoardRenderer {
       this.drawAliveRing(prepared.rings[rotateI], centers[rotateI], R, rotateGapValue);
     }
 
-    // 3. 正在脱落的玉环
+    // 3. 正在脱落的玉环：原地平滑渐隐（保持原尺寸 / 位置，不放大、不发光、不喷粒子）
     (frame.deaths || []).forEach((d) => {
       const ring = prepared.rings[d.i];
       const c = centers[d.i];
-      const ease = easeOutCubic(d.t);
-      const alpha = Math.pow(1 - clamp(d.t, 0, 1), 1.25);
-      const sc = 1 + 0.26 * ease;
+      const alpha = smoothFade(d.t);
       const gapAngle = -Math.PI / 2 + (frame.gaps[d.i] * Math.PI) / 2 + (typeof ring.gapOffset === 'number' ? ring.gapOffset : 0) * Math.PI / 180;
       if (ring.shape === 'diamond') {
-        this.drawDiamondFrame(c.x, c.y, R, ring.color, alpha, sc);
+        this.drawDiamondFrame(c.x, c.y, R, ring.color, alpha, 1);
       } else {
         const gTerm =
           this.modern && ring.shape === 'g'
@@ -2733,15 +2742,16 @@ export class BoardRenderer {
                 bar: R * 0.31,
               }
             : undefined;
-        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, sc, ring.type === 1, this.modern, gTerm);
+        this.drawJadeRing(c.x, c.y, R, gapAngle, ring.color, alpha, 1, ring.type === 1, this.modern, gTerm);
       }
     });
 
     // 4-5.5 锁扣 / 玉簪 / 游离弧杆：静止帧走离屏缓存，动画 / 淡出 / 拖动时逐帧重画
     const now = frame.now ?? 0;
+    // 随环脱落消失的锁与环用同一条淡出曲线，保证不早于环消失；R50/R53 死端实色常驻仍由各分支自行处理
     const fadeOf = (r: number): number => {
       const d = dying[r];
-      return d ? Math.max(0, 1 - d.t * 1.45) : 1;
+      return d ? smoothFade(d.t) : 1;
     };
     this.drawProps(frame, centers, R, dying, isVis, fadeOf, now, rotateI);
 
