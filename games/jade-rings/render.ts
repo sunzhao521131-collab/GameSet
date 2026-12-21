@@ -1147,8 +1147,10 @@ export class BoardRenderer {
   /**
    * 双锁扣：两只银箍跨夹在相邻两枚玉环的环身上，中间由花形锁芯连起来。
    * (x, y) 为两环中点，angle 为“从环 i 指向环 j”的方向，dist 为两环中心距。
-   * showI / showJ：对应那一端的玉环是否还在盘上（脱落一端后不再画那只银箍；两端都不再夹着玉环时调用方整条淡出）。
-   * alphaI / alphaJ：两侧银箍各自的不透明度（已松开的一端变淡、随玉环脱落淡出），alphaCore 为锁芯不透明度。
+   * showI / showJ：对应那一端是否画银箍（玉环在盘上时照常；双通道锁被“消除”拿走的死端也画实色银箍，
+   * 自然脱落一端不画；两端都不再夹着玉环时调用方整条淡出）。
+   * alphaI / alphaJ：两侧银箍各自的不透明度（已松开的一端变淡、随玉环脱落淡出；被消除的死端保持实色），
+   * alphaCore 为锁芯不透明度。
    * aimI / aimJ：拖动预览——松手就能转开的那一端银箍描一圈金边。
    */
   drawBuckle(
@@ -1671,10 +1673,19 @@ export class BoardRenderer {
         }
 
         if (edge.kind === 'channelAxisChannel') {
-          const looseI = !(frame.alive[i] && !(released[i] && released[i][k]));
-          const looseJ = !(frame.alive[j] && !(released[j] && released[j][kj]));
-          const gripI = !looseI;
-          const gripJ = !looseJ;
+          // 逻辑夹持：只有存活且本端未松开的环才夹着锁（用于 open 淡出判断与拖动预览）。
+          const aliveI = !!frame.alive[i];
+          const aliveJ = !!frame.alive[j];
+          const relI = !!(released[i] && released[i][k]);
+          const relJ = !!(released[j] && released[j][kj]);
+          const gripI = aliveI && !relI;
+          const gripJ = aliveJ && !relJ;
+          // 被“消除”拿走的死端（released 仍为 false）：双通道锁完整留在盘上，这一端银箍按实色常驻，
+          // 不受 visI / 死亡动画 fadeOf(i) 影响；自然脱落的死端（released 为 true）仍不画银箍。
+          const hammeredI = !aliveI && !!released[i] && released[i][k] === false;
+          const hammeredJ = !aliveJ && !!released[j] && released[j][kj] === false;
+          const showI = visI || hammeredI;
+          const showJ = visJ || hammeredJ;
           let open = 1;
           if (!gripI && !gripJ) {
             open = openFade(key, visI, visJ, dying[i], dying[j]);
@@ -1682,12 +1693,12 @@ export class BoardRenderer {
           } else {
             this.lockOpenAt.delete(key);
           }
-          const alphaI = fadeOf(i) * (gripI ? 1 : 0.3) * open;
-          const alphaJ = fadeOf(j) * (gripJ ? 1 : 0.3) * open;
+          const alphaI = hammeredI ? open : fadeOf(i) * (gripI ? 1 : 0.3) * open;
+          const alphaJ = hammeredJ ? open : fadeOf(j) * (gripJ ? 1 : 0.3) * open;
           const coreAlpha =
             (frame.alive[i] || frame.alive[j] ? 1 : Math.min(visI ? fadeOf(i) : 1, visJ ? fadeOf(j) : 1)) * open;
-          const aimI = !!preview && preview.i === i && preview.k === k && !looseI;
-          const aimJ = !!preview && preview.i === j && preview.k === kj && !looseJ;
+          const aimI = !!preview && preview.i === i && preview.k === k && gripI;
+          const aimJ = !!preview && preview.i === j && preview.k === kj && gripJ;
           if (aimI || aimJ) {
             const mx = (a.x + b.x) / 2;
             const my = (a.y + b.y) / 2;
@@ -1699,8 +1710,8 @@ export class BoardRenderer {
             (a.y + b.y) / 2,
             angle,
             dist,
-            visI,
-            visJ,
+            showI,
+            showJ,
             alphaI,
             alphaJ,
             coreAlpha,

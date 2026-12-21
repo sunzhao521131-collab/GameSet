@@ -9,7 +9,8 @@
  *    无论怎么转都松不开，必须先解开旁边的玉环，让它身上的锁扣少到一处。
  *    - 玉环一脱落，夹在邻环身上的那一端随之松开（邻环身上的卡扣数减一，可能因此连锁脱落）；
  *      这处锁扣两端都不再夹着玉环，随即消失（见 `lockGone`）。通道/轴模式的双通道锁两端各自独立，
- *      一端脱落不松开另一端（见 `unlockAtGap` / `detachRing`）。
+ *      一端脱落不松开另一端（见 `unlockAtGap` / `detachRing`）；「消除」拿走玉环时双通道锁整锁完整留盘，
+ *      但对存活邻环仍按当前缺口结算 latch（见 `hammer` / `detachRing`）。
  *    - 开局缺口就已经朝向“最后一处锁扣” / 玉簪的，开局即算松开（`createState` 先按初始缺口结算一遍）。
  * 3. 玉簪按在某一枚玉环的某个方向：缺口转到簪头方向，玉簪即松开、消失。
  * 4. 一枚普通玉环要把自己身上的每一处锁扣都松开（玉簪也松开）才会脱落；锁扣可以由邻环脱落时
@@ -570,16 +571,27 @@ export function lockGone(prepared: Prepared, state: GameState, i: number, k: num
  * 夹在邻环身上的那一端也顺势松开（邻环的卡扣数减一；这处锁扣两端都不再夹着玉环，随即消失）。
  * 双通道锁两端是各自独立的通道箍：环脱落后锁仍留在邻环身上（邻环那一端保持未松开），
  * 要等邻环自己把缺口对准本端方向、脱落或被消除时才松开。无论哪种锁型，邻环若因此只剩最后一处锁扣
- * 且缺口正对着它，立即结算连锁脱落。
+ * 且缺口正对着它，立即结算连锁脱落；消除双通道锁时仍按存活邻环当前缺口结算（已对准则按 latch 松开邻端）。
+ * byHammer = true（“消除”道具拿走玉环）时，双通道锁（channelAxisChannel）完整留在盘上：
+ * 不把被消除这一端标成已松开、不松开邻端、不改写被消除端状态；但对存活邻环仍调用 unlockAtGap
+ * 按当前缺口结算——邻环缺口已正对本端方向时按 latch 松开邻环这一端（此时本环已死，partnerCanAlign=false），
+ * 后续由 hammer 的 resolve 决定是否连锁/脱落；其余锁型（channelAxis / channel / legacy）
+ * 仍按自然脱落的规则松开两端并结算邻环。
  */
-function detachRing(prepared: Prepared, state: GameState, i: number): void {
+function detachRing(prepared: Prepared, state: GameState, i: number, byHammer = false): void {
   const list = prepared.adj[i];
   for (let k = 0; k < list.length; k += 1) {
+    const edge = list[k];
+    if (byHammer && edge.kind === 'channelAxisChannel') {
+      // 双通道锁整锁留盘：不置 released[i][k] / 邻端 released[j][back]，但存活邻环仍按当前缺口结算 latch
+      if (edge.j >= 0 && state.alive[edge.j]) unlockAtGap(prepared, state, edge.j);
+      continue;
+    }
     state.released[i][k] = true;
-    const j = list[k].j;
+    const j = edge.j;
     if (j < 0) continue;
     const back = backIndex(prepared, j, i);
-    if (back >= 0 && list[k].kind !== 'channelAxisChannel') state.released[j][back] = true;
+    if (back >= 0 && edge.kind !== 'channelAxisChannel') state.released[j][back] = true;
     if (state.alive[j]) unlockAtGap(prepared, state, j);
   }
   state.pinReleased[i] = true;
@@ -745,9 +757,15 @@ export function rotate(prepared: Prepared, state: GameState, i: number, dir: 1 |
 
 /**
  * “消除”道具：直接拿走一枚普通玉环（不增加步数，但会记入已用道具）。
- * 与它相连的锁扣松开夹在邻环身上的那一端（不再夹着任何玉环的锁扣随之消失，连主环的等主环结算时消失；
- * 双通道锁除外：只松开被拿走这一端，锁仍夹在邻环身上），
- * 邻环可能因此连锁脱落（锁扣少到一处的可以接着转开）。消除只会减少锁扣约束，剩下的局面必然仍有解
+ * 除双通道锁（channelAxisChannel）外，与它相连的锁扣松开夹在邻环身上的那一端
+ * （不再夹着任何玉环的锁扣随之消失，连主环的等主环结算时消失），
+ * 邻环可能因此连锁脱落（锁扣少到一处的可以接着转开）。
+ * 双通道锁（channelAxisChannel）完整留在盘上（两端银箍 + 锁芯）：被消除的一端保持未松开
+ * （不置 released、不松开邻端、不改写被消除端状态）；但若存活邻环的缺口本来就对准本端方向，
+ * 会按 latch 松开邻环这一端（本环已死，partnerCanAlign=false），后续 resolve 可能连锁/脱落；
+ * 其余情况下幸存环仍被这处锁夹住，直到它把缺口转到
+ * 本锁方向松开本端（另一端已死时 latch 松开）、自然脱落或被消除，两端都不再夹着玉环时整锁淡出。
+ * 消除只会减少锁扣约束，剩下的局面必然仍有解
  * （每个存活叶子玉环至多只剩一处未松开锁扣，转过去就能脱落），不会造成死局。
  */
 export function hammer(prepared: Prepared, state: GameState, i: number): HammerResult {
@@ -757,7 +775,7 @@ export function hammer(prepared: Prepared, state: GameState, i: number): HammerR
   if (!state.alive[i]) return { ok: false, reason: 'gone' };
   state.alive[i] = false;
   state.boosterUsed += 1;
-  detachRing(prepared, state, i);
+  detachRing(prepared, state, i, true);
   const waves: Wave[] = [{ rings: [i], reason: 'hammer' }];
   waves.push(...resolve(prepared, state));
   return { ok: true, index: i, waves };
