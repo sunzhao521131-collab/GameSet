@@ -585,10 +585,15 @@ function detachRing(prepared: Prepared, state: GameState, i: number): void {
   state.pinReleased[i] = true;
 }
 
-/** 第 i 枚玉环是否已经把自己这一侧所有锁扣端都松开、玉簪也松开（可以脱落） */
+/** 第 i 枚玉环是否已经把自己这一侧所有锁扣端都松开、玉簪也松开（可以脱落）。
+ *  channelAxis 关卡里的闭合环 / 菱形框（type === RING_MAIN）自己这一侧锁扣端全部松开时也可自动脱落；
+ *  旧关卡（legacy）的主环保持不能自动脱落，要等普通玉环清空后统一解开。 */
 export function isRingClear(prepared: Prepared, state: GameState, i: number): boolean {
   const ring = prepared.rings[i];
-  if (ring.type !== RING_JADE || !state.alive[i]) return false;
+  if (!state.alive[i]) return false;
+  if (ring.type !== RING_JADE) {
+    if (prepared.lockMode !== 'channelAxis' || ring.type !== RING_MAIN) return false;
+  }
   const rel = state.released[i];
   for (let k = 0; k < rel.length; k += 1) {
     if (!rel[k]) return false;
@@ -599,8 +604,9 @@ export function isRingClear(prepared: Prepared, state: GameState, i: number): bo
 
 /**
  * 结算自动脱落：凡是自己这一侧锁扣端全部松开、玉簪已松开的普通玉环立即脱落；
+ * channelAxis 关卡的闭合环 / 菱形框满足同样条件时也一并脱落（reason: 'free'）。
  * 玉环脱落后松开夹在邻环身上的锁扣端（不再夹着任何玉环的锁扣随之消失），邻环可能因此连锁脱落；
- * 普通玉环清空后主环自动解开。
+ * 普通玉环清空后主环自动解开（旧关卡的主环逻辑不变；channelAxis 里仍被锁住的闭合元素也走此兜底）。
  */
 export function resolve(prepared: Prepared, state: GameState): Wave[] {
   const waves: Wave[] = [];
@@ -611,6 +617,12 @@ export function resolve(prepared: Prepared, state: GameState): Wave[] {
     for (let k = 0; k < prepared.jadeIds.length; k += 1) {
       const i = prepared.jadeIds[k];
       if (isRingClear(prepared, state, i)) free.push(i);
+    }
+    if (prepared.lockMode === 'channelAxis') {
+      for (let k = 0; k < prepared.mainIds.length; k += 1) {
+        const i = prepared.mainIds[k];
+        if (isRingClear(prepared, state, i)) free.push(i);
+      }
     }
     if (free.length) {
       free.forEach((i) => {
