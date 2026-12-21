@@ -568,6 +568,9 @@ export interface DrawFrame {
   pinOffsets?: Array<{ dx: number; dy: number } | null>;
   /** looseRots[k]：未拖动时游离弧杆 k 的持久旋转角（弧度） */
   looseRots?: number[];
+  /** 杆件拉出消除后的原地渐隐条目：t=elapsed/dur 0→1，alpha=smoothFade(t)（t=0 全不透明、t=1 完全透明） */
+  pinFades?: Array<{ i: number; t: number; dx: number; dy: number }>;
+  looseFades?: Array<{ k: number; t: number; rot: number; dx?: number; dy?: number }>;
   /** 拖动预览：缺口正对着“松手就能转开”的锁扣 / 玉簪时高亮它 */
   preview?: PreviewView | null;
   /** 连锁飘字 */
@@ -2006,24 +2009,22 @@ export class BoardRenderer {
   }
 
   /** 游离装饰杆（原版第 3 关粉色弧杆）：不参与玩法，仅按归一化坐标绘制 */
-  private drawLooseRods(frame: DrawFrame): void {
+  private drawLooseRods(frame: DrawFrame, forCache: boolean): void {
     const { ctx, prepared, W, H } = this;
     const rods = prepared.looseRods || [];
     if (rods.length === 0) return;
-    if (!(frame.alive.some(Boolean) || (frame.deaths && frame.deaths.length > 0))) return;
+    const fades = forCache ? [] : frame.looseFades || [];
+    if (!(frame.alive.some(Boolean) || (frame.deaths && frame.deaths.length > 0) || fades.length > 0)) return;
     const R = this.layout.R;
     const padX = Math.max(14, W * 0.05);
     const padY = Math.max(14, H * 0.04);
-    rods.forEach((rod, k) => {
-      if (frame.looseRemoved && frame.looseRemoved[k]) return;
+    const drawOne = (k: number, alpha: number, dragX: number, dragY: number, dragRot: number): void => {
+      const rod = rods[k];
+      if (!rod || alpha <= 0) return;
       const style = rod.style ?? 'arc';
       if (style !== 'arc') return;
       const baseX = padX + rod.x * (W - padX * 2);
       const baseY = padY + rod.y * (H - padY * 2);
-      const ld = frame.looseDrag && frame.looseDrag.i === k ? frame.looseDrag : null;
-      const dragX = ld && typeof ld.dx === 'number' ? ld.dx : 0;
-      const dragY = ld && typeof ld.dy === 'number' ? ld.dy : 0;
-      const dragRot = ld && typeof ld.rot === 'number' ? ld.rot : (frame.looseRots?.[k] ?? 0);
       const rad = (rod.radius ?? 0.94) * R;
       const a0 = ((rod.start ?? 200) * Math.PI) / 180;
       const a1 = ((rod.end ?? 350) * Math.PI) / 180;
@@ -2031,6 +2032,9 @@ export class BoardRenderer {
       const colorIdx = ((rawIdx % PIN_COLORS.length) + PIN_COLORS.length) % PIN_COLORS.length;
       const pc = PIN_COLORS[colorIdx] || PIN_COLORS[3];
       const thick = Math.max(4.8, R * (this.modern ? 0.32 : 0.28));
+      // 弧身与银箍共用 alpha 整条渐隐
+      ctx.save();
+      ctx.globalAlpha *= alpha;
       // 弧身：可旋转 / 平移
       ctx.save();
       ctx.translate(baseX + dragX, baseY + dragY);
@@ -2072,7 +2076,22 @@ export class BoardRenderer {
       ctx.rotate(ca + Math.PI / 2);
       this.drawCollar(0, 0, R * (this.modern ? 0.26 : 0.2), R * (this.modern ? 0.33 : 0.34), 1);
       ctx.restore();
+      ctx.restore();
+    };
+    rods.forEach((_, k) => {
+      if (frame.looseRemoved && frame.looseRemoved[k]) return;
+      const ld = frame.looseDrag && frame.looseDrag.i === k ? frame.looseDrag : null;
+      const dragX = ld && typeof ld.dx === 'number' ? ld.dx : 0;
+      const dragY = ld && typeof ld.dy === 'number' ? ld.dy : 0;
+      const dragRot = ld && typeof ld.rot === 'number' ? ld.rot : (frame.looseRots?.[k] ?? 0);
+      drawOne(k, 1, dragX, dragY, dragRot);
     });
+    // 消除后的原地渐隐：仍按消除瞬间的旋转角与银箍原位绘制，直至 alpha 归零
+    const removed = frame.looseRemoved || [];
+    for (const f of fades) {
+      if (!removed[f.k]) continue;
+      drawOne(f.k, smoothFade(f.t), f.dx ?? 0, f.dy ?? 0, f.rot);
+    }
   }
 
   /** 绘制一枚存活玉环（静态缓存与拖动中的动态环共用，保证画面一致） */
@@ -2334,7 +2353,19 @@ export class BoardRenderer {
     });
 
     // 5.5 游离装饰杆
-    this.drawLooseRods(frame);
+    this.drawLooseRods(frame, forCache);
+    // 5.6 杆件拉出后的原地渐隐：按消除瞬间的拉出位移绘制，银箍仍留在世界原位（drawPin 既有逻辑）
+    if (!forCache && frame.pinFades && frame.pinFades.length) {
+      const removed = frame.pinRemoved || [];
+      for (const f of frame.pinFades) {
+        if (!removed[f.i]) continue;
+        const alpha = smoothFade(f.t);
+        if (alpha <= 0) continue;
+        const c = centers[f.i];
+        if (!c) continue;
+        this.drawPin(f.i, c.x, c.y, R, alpha, f.dx, f.dy);
+      }
+    }
   }
 
   /**
@@ -2625,6 +2656,8 @@ export class BoardRenderer {
       !!(frame.deaths && frame.deaths.length > 0) ||
       !!frame.pinDrag ||
       !!frame.looseDrag ||
+      !!(frame.pinFades && frame.pinFades.length > 0) ||
+      !!(frame.looseFades && frame.looseFades.length > 0) ||
       this.hasPendingLockFade(now);
     if (animated) {
       this.drawPropsContent(frame, centers, R, dying, isVis, fadeOf, now, false);

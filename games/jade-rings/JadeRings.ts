@@ -54,6 +54,8 @@ const REWARDS = [0, 30, 40, 50];
 const STAR_SLOTS = [1, 2, 3];
 const WAVE_GAP_MS = 92;
 const WIN_DELAY_MS = 430;
+/** 杆件 / 游离弧杆拉出消除后的原地渐隐时长（与普通玉环脱落 dur=430 一致） */
+const ROD_FADE_MS = 430;
 /** 拖动预览：缺口离“松手就能转开的锁扣 / 玉簪”不超过这个角度（90° 一格里的一半多）时高亮 */
 const PREVIEW_DEG = 26;
 /**
@@ -142,6 +144,17 @@ interface DeathAnim {
   i: number;
   start: number;
   dur: number;
+}
+
+/** 杆件拉出后的视觉渐隐（仅绘制，不存盘；dx/dy 为消除瞬间的拉出位移，rot 为游离弧杆角度） */
+interface RodFade {
+  kind: 'pin' | 'loose';
+  index: number;
+  start: number;
+  dur: number;
+  dx: number;
+  dy: number;
+  rot?: number;
 }
 
 interface DragState {
@@ -470,6 +483,7 @@ export class JadeRings implements GameModule {
   private cascadeIdx = 0;
   private cascadeStart = 0;
   private deathAnims: DeathAnim[] = [];
+  private rodFades: RodFade[] = [];
   private particles: Particle[] = [];
   private floatTexts: FloatText[] = [];
   private hint: HintMark | null = null;
@@ -707,6 +721,13 @@ export class JadeRings implements GameModule {
     // 锁扣短淡出：不再夹环的锁扣在 220ms 淡出窗口内需逐帧重绘。没有波次/死亡动画/提示、
     // 盘面静止或旧档归一后也要把淡出画完，否则会留下半透明鬼影；窗口过后 false 自动停止重绘。
     if (this.renderer && this.renderer.hasPendingLockFade(now)) animating = true;
+
+    // 杆件拉出渐隐：过期过滤后仍标记 animating，让最后一条刚过期的那一帧也重绘一次
+    // （此时 rodFades 已空、pinRemoved/looseRemoved 为 true，画布重建缓存彻底清掉鬼影）。
+    if (this.rodFades.length) {
+      this.rodFades = this.rodFades.filter((f) => now - f.start < f.dur);
+      animating = true;
+    }
 
     if (animating) this.dirty = true;
     if (this.dirty) {
@@ -1040,6 +1061,7 @@ export class JadeRings implements GameModule {
     this.particles = [];
     this.floatTexts = [];
     this.deathAnims = [];
+    this.rodFades = [];
     this.rebuildRenderer();
     this.dirty = true;
     this.paint();
@@ -1157,6 +1179,13 @@ export class JadeRings implements GameModule {
       return { dx: Math.cos(ang) * s, dy: Math.sin(ang) * s };
     });
     const looseRots = (prepared.looseRods || []).map((_, k) => this.looseRodRot(k));
+    const pinFades: Array<{ i: number; t: number; dx: number; dy: number }> = [];
+    const looseFades: Array<{ k: number; t: number; rot: number; dx?: number; dy?: number }> = [];
+    for (const f of this.rodFades) {
+      const t = clamp((now - f.start) / f.dur, 0, 1);
+      if (f.kind === 'pin') pinFades.push({ i: f.index, t, dx: f.dx, dy: f.dy });
+      else looseFades.push({ k: f.index, t, rot: f.rot ?? 0, dx: f.dx, dy: f.dy });
+    }
     const frame: DrawFrame = {
       gaps: this.viewGaps,
       alive: this.viewAlive,
@@ -1179,6 +1208,8 @@ export class JadeRings implements GameModule {
         this.rodDrag && this.rodDrag.kind === 'loose'
           ? { i: this.rodDrag.index, rot: this.rodDrag.rot }
           : null,
+      pinFades,
+      looseFades,
       preview,
       now,
       texts: this.floatTexts.map((t) => {
@@ -1449,6 +1480,7 @@ export class JadeRings implements GameModule {
     this.particles = [];
     this.floatTexts = [];
     this.deathAnims = [];
+    this.rodFades = [];
     this.drag = null;
     this.rodDrag = null;
     this.ringRotBars = [];
@@ -3046,7 +3078,7 @@ export class JadeRings implements GameModule {
     // 若松手瞬间才满足（或实时分支未触发），在此补结算并走同一套 history / session / HUD / 音效
     const pulledOut = this.rodPulledOut(d);
     if (commit && pulledOut) {
-      this.applyRodRemove(d.kind, d.index, d.lastX, d.lastY);
+      this.applyRodRemove(d.kind, d.index, d);
     } else if (commit) {
       const state = this.state;
       if (!state) {
@@ -3088,7 +3120,7 @@ export class JadeRings implements GameModule {
     }
   }
 
-  private applyRodRemove(kind: 'pin' | 'loose', index: number, x: number, y: number): void {
+  private applyRodRemove(kind: 'pin' | 'loose', index: number, drag: RodDragState | null = null): void {
     if (!this.prepared || !this.state) return;
     if (kind === 'pin') {
       const ring = this.prepared.rings[index];
@@ -3098,6 +3130,29 @@ export class JadeRings implements GameModule {
       const rods = this.prepared.looseRods || [];
       if (index < 0 || index >= rods.length || this.removedLoose[index]) return;
     }
+    // 捕获消除瞬间的拉出姿态：finishRodDrag 已清 this.rodDrag，故显式传入本次 drag；
+    // rd.dx/dy 已含起始 pinSlide 与指针位移；无 drag 时用持久 slide / looseRodRot 兜底。
+    const rd = drag ?? (this.rodDrag && this.rodDrag.kind === kind && this.rodDrag.index === index ? this.rodDrag : null);
+    let dx = 0;
+    let dy = 0;
+    let rot: number | undefined;
+    if (kind === 'pin') {
+      if (rd) {
+        dx = rd.dx;
+        dy = rd.dy;
+      } else if (this.renderer) {
+        const ring = this.prepared.rings[index];
+        const ang = -Math.PI / 2 + (ring.pin * Math.PI) / 2 + ((ring.pinTilt ?? 0) * Math.PI) / 180;
+        const slide = (this.pinSlide[index] ?? 0) * this.renderer.layout.R;
+        dx = Math.cos(ang) * slide;
+        dy = Math.sin(ang) * slide;
+      }
+    } else {
+      rot = rd && typeof rd.rot === 'number' ? rd.rot : this.looseRodRot(index);
+      dx = rd?.dx ?? 0;
+      dy = rd?.dy ?? 0;
+    }
+    this.rodFades.push({ kind, index, start: this.clockMs, dur: ROD_FADE_MS, dx, dy, rot });
     const before = cloneState(this.state);
     const bp = this.removedPins.slice();
     const bl = this.removedLoose.slice();
@@ -3130,27 +3185,6 @@ export class JadeRings implements GameModule {
     this.saveSession();
     this.syncHud();
     this.playSound('unlock');
-    const pink = kind === 'loose';
-    const total = 8;
-    for (let k = 0; k < total; k += 1) {
-      const angle = (Math.PI * 2 * k) / total + Math.random() * 0.5;
-      const speed = 0.05 + Math.random() * 0.14;
-      this.particles.push({
-        x: x + (Math.random() - 0.5) * 6,
-        y: y + (Math.random() - 0.5) * 6,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 0.06,
-        g: 0.00042,
-        r: 2.4 + Math.random() * 2.4,
-        color: pink ? '#ff8fbf' : '#ffd77a',
-        shape: k % 2 === 0 ? 'circle' : 'diamond',
-        rot: Math.random() * Math.PI,
-        spin: (Math.random() - 0.5) * 0.01,
-        born: this.clockMs,
-        life: 360 + Math.random() * 160,
-        alpha: 0.95,
-      });
-    }
     if (waves && waves.length) {
       this.syncReleasedView();
       this.beginCascade(this.clockMs, waves);
@@ -4014,6 +4048,7 @@ export class JadeRings implements GameModule {
     this.viewGaps = prev.viewGaps ? prev.viewGaps.slice() : this.state.gaps.slice();
     this.cascadeWaves = null;
     this.deathAnims = [];
+    this.rodFades = [];
     this.particles = [];
     this.floatTexts = [];
     this.hint = null;
