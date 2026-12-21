@@ -1670,6 +1670,9 @@ export class BoardRenderer {
           // 通道+轴锁扣留在轴侧环上：通道侧脱离只松开通道端并解锁轴侧环，锁扣随轴侧环离开盘面淡出
           if (!isVis(aIdx)) return;
           const alphaA = fadeOf(aIdx);
+          const relChannel = !!(released[cIdx] && released[cIdx][kC]);
+          const alphaChannel = alphaA * (relChannel ? 0.3 : 1);
+          const alphaAxis = alphaA;
           // 仅通道+轴锁：通道端脱离/消失后，锁扣作为残留锚留在轴侧环上，随轴侧环刚体绕其环心旋转
           // （通道端绕轴侧环心转到新位置）。轴侧环未松时被 isRingBlocked 固定、ringRot(aIdx)=0；
           // released 后轴侧环才可转，此时锁扣跟手。通道+轴+通道锁不随环转（见下方分支）。
@@ -1694,7 +1697,7 @@ export class BoardRenderer {
             const uy = adist > 0 ? (other.y - ch.y) / adist : 0;
             this.drawAimGlow(ch.x + ux * R, ch.y + uy * R, R * 1.15);
           }
-          this.drawChannelAxisLock(aRot, bRot, channelIsI, true, true, alphaA, alphaA, aimChannel);
+          this.drawChannelAxisLock(aRot, bRot, channelIsI, true, true, alphaChannel, alphaAxis, aimChannel);
           return;
         }
 
