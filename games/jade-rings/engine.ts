@@ -417,6 +417,28 @@ function backIndex(prepared: Prepared, j: number, i: number): number {
   return -1;
 }
 
+/** R64/R65：通道侧普通玉环是否被仍存活的闭合环 / 菱形框（RING_MAIN，轴侧）通道锁抱住 */
+export function channelAxisHeldByMain(prepared: Prepared, state: GameState, i: number): boolean {
+  if (prepared.lockMode !== 'channelAxis') return false;
+  const ring = prepared.rings[i];
+  if (!ring || ring.type !== RING_JADE || !state.alive[i]) return false;
+  const list = prepared.adj[i];
+  if (list.length < 2) return false;
+  for (let k = 0; k < list.length; k += 1) {
+    const edge = list[k];
+    if (
+      edge.kind === 'channelAxis' &&
+      edge.isChannel &&
+      edge.j >= 0 &&
+      prepared.rings[edge.j].type === RING_MAIN &&
+      state.alive[edge.j]
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** 通道/轴模式下：第 i 枚玉环是否被某处仍生效的锁扣固定在轴侧（不能拖动旋转） */
 export function isRingBlocked(prepared: Prepared, state: GameState, i: number): boolean {
   if (prepared.lockMode !== 'channelAxis') return false;
@@ -426,7 +448,11 @@ export function isRingBlocked(prepared: Prepared, state: GameState, i: number): 
   const list = prepared.adj[i];
   for (let k = 0; k < list.length; k += 1) {
     const edge = list[k];
-    if (edge.kind === 'channelAxis' && !edge.isChannel && !state.released[i][k]) return true;
+    if (edge.kind !== 'channelAxis' || edge.isChannel) continue;
+    if (!state.released[i][k]) return true;
+    // R65：轴侧锁扣的通道端虽已松开，但通道侧伙伴仍被存活闭合环 / 菱形框抱住（R64 条件）时，
+    // 轴侧玉环继续被该锁固定、不可转动（例如第 3 关 #33 在 #26 未消除前不能转动）。
+    if (edge.j >= 0 && state.alive[edge.j] && channelAxisHeldByMain(prepared, state, edge.j)) return true;
   }
   return false;
 }
@@ -614,21 +640,10 @@ export function isRingClear(prepared: Prepared, state: GameState, i: number): bo
   // R64：多锁通道侧玉环若还有 channelAxis 锁挂在仍存活的闭合环 / 菱形框（RING_MAIN）轴上，
   // 即使自身 released 已全真也先不脱落，等闭合环先消除（resolve 下一波再让它脱落）；
   // 单锁通道环（如 #24）保持转开即消除；闭合环 / 菱形框自身规则不变。
-  if (prepared.lockMode === 'channelAxis' && ring.type === RING_JADE && prepared.adj[i].length >= 2) {
-    const list = prepared.adj[i];
-    for (let k = 0; k < list.length; k += 1) {
-      const edge = list[k];
-      if (
-        edge.kind === 'channelAxis' &&
-        edge.isChannel &&
-        edge.j >= 0 &&
-        prepared.rings[edge.j].type === RING_MAIN &&
-        state.alive[edge.j]
-      ) {
-        return false;
-      }
-    }
-  }
+  if (ring.type === RING_JADE && channelAxisHeldByMain(prepared, state, i)) return false;
+  // R65：轴侧普通玉环若仍被一条通道端已松开、但通道侧伙伴被存活闭合环抱住的 channelAxis 锁固定，
+  // 也不能提前脱落（须等闭合环消除、轴侧真正解锁），与 isRingBlocked 保持一致。
+  if (ring.type === RING_JADE && isRingBlocked(prepared, state, i)) return false;
   return true;
 }
 
