@@ -417,26 +417,23 @@ function backIndex(prepared: Prepared, j: number, i: number): number {
   return -1;
 }
 
-/** R64/R65：通道侧普通玉环是否被仍存活的闭合环 / 菱形框（RING_MAIN，轴侧）通道锁抱住 */
+/** R64/R65/R67：通道侧普通玉环是否仍被多把存活轴侧锁（至少一把在存活闭合环/菱形框轴上）抱住 */
 export function channelAxisHeldByMain(prepared: Prepared, state: GameState, i: number): boolean {
   if (prepared.lockMode !== 'channelAxis') return false;
   const ring = prepared.rings[i];
   if (!ring || ring.type !== RING_JADE || !state.alive[i]) return false;
   const list = prepared.adj[i];
-  if (list.length < 2) return false;
+  // R64/R67：只有仍被 >=2 把存活轴侧锁扣抱住（含至少一把存活闭合环/菱形框轴上的通道侧锁）的多锁通道环才等待闭合环；
+  // 另一把锁的轴侧环已消除（只剩闭合环这一把活锁）时按单锁通道环正常转开脱落（如 #20 转开 20-26 即消）。
+  let liveLocks = 0;
+  let heldByMain = false;
   for (let k = 0; k < list.length; k += 1) {
     const edge = list[k];
-    if (
-      edge.kind === 'channelAxis' &&
-      edge.isChannel &&
-      edge.j >= 0 &&
-      prepared.rings[edge.j].type === RING_MAIN &&
-      state.alive[edge.j]
-    ) {
-      return true;
-    }
+    if (edge.j < 0 || !state.alive[edge.j]) continue;
+    liveLocks += 1;
+    if (edge.kind === 'channelAxis' && edge.isChannel && prepared.rings[edge.j].type === RING_MAIN) heldByMain = true;
   }
-  return false;
+  return liveLocks >= 2 && heldByMain;
 }
 
 /** 通道/轴模式下：第 i 枚玉环是否被某处仍生效的锁扣固定在轴侧（不能拖动旋转） */
