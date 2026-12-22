@@ -1912,11 +1912,10 @@ export class BoardRenderer {
           const cIdx = channelIsI ? i : j;
           const aIdx = channelIsI ? j : i;
           const kC = channelIsI ? k : kj;
-          // 通道+轴锁扣留在轴侧环上：通道侧脱离只松开通道端并解锁轴侧环，锁扣随轴侧环离开盘面淡出
+          // 通道+轴锁扣留在轴侧环上：通道侧脱离只松开通道端并解锁轴侧环，通道端松开后仍实色、整锁完整留在轴侧环上，锁扣随轴侧环离开盘面淡出
           if (!isVis(aIdx)) return;
           const alphaA = fadeOf(aIdx);
-          const relChannel = !!(released[cIdx] && released[cIdx][kC]);
-          const alphaChannel = alphaA * (relChannel ? 0.3 : 1);
+          const alphaChannel = alphaA;
           const alphaAxis = alphaA;
           // 仅通道+轴锁：通道端脱离/消失后，锁扣作为残留锚留在轴侧环上，随轴侧环刚体绕其环心旋转
           // （通道端绕轴侧环心转到新位置）。轴侧环未松时被 isRingBlocked 固定、ringRot(aIdx)=0；
@@ -2459,7 +2458,6 @@ export class BoardRenderer {
             const aIdx = channelIsI ? j : i;
             const kC = channelIsI ? k : kj;
             if (!isVis(aIdx)) return;
-            const relChannel = !!(released[cIdx] && released[cIdx][kC]);
             const aimChannel =
               preview.i === cIdx &&
               preview.k === kC &&
@@ -2498,7 +2496,7 @@ export class BoardRenderer {
               const cw = (this.modern ? 0.24 : 0.33) * R;
               const chh = (this.modern ? 0.31 : 0.37) * R;
               const cxLocal = channelIsI ? -rim : rim;
-              const alphaChannel = fadeOf(aIdx) * (relChannel ? 0.3 : 1);
+              const alphaChannel = fadeOf(aIdx);
               ctx.save();
               ctx.translate((aRot.x + bRot.x) / 2, (aRot.y + bRot.y) / 2);
               ctx.rotate(Math.atan2(ady, adx));
@@ -2584,13 +2582,11 @@ export class BoardRenderer {
     fadeOf: (r: number) => number,
   ): void {
     if (this.channelAxisLocks.length === 0) return;
-    const released = frame.released || [];
     for (let idx = 0; idx < this.channelAxisLocks.length; idx += 1) {
       const lock = this.channelAxisLocks[idx];
       if (!isVis(lock.aIdx)) continue;
-      const relChannel = !!(released[lock.cIdx] && released[lock.cIdx][lock.kC]);
       const alphaA = fadeOf(lock.aIdx);
-      const alphaChannel = alphaA * (relChannel ? 0.3 : 1);
+      const alphaChannel = alphaA;
       const alphaAxis = alphaA;
       const moving = rotateI >= 0 && lock.aIdx === rotateI && !!frame.alive[rotateI];
       const axisPoint = centers[lock.aIdx];
