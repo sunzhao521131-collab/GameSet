@@ -641,9 +641,16 @@ export function isRingClear(prepared: Prepared, state: GameState, i: number): bo
   // 即使自身 released 已全真也先不脱落，等闭合环先消除（resolve 下一波再让它脱落）；
   // 单锁通道环（如 #24）保持转开即消除；闭合环 / 菱形框自身规则不变。
   if (ring.type === RING_JADE && channelAxisHeldByMain(prepared, state, i)) return false;
-  // R65：轴侧普通玉环若仍被一条通道端已松开、但通道侧伙伴被存活闭合环抱住的 channelAxis 锁固定，
-  // 也不能提前脱落（须等闭合环消除、轴侧真正解锁），与 isRingBlocked 保持一致。
-  if (ring.type === RING_JADE && isRingBlocked(prepared, state, i)) return false;
+  // R65/R66：轴侧普通玉环若仍被一条通道端已松开、但通道侧伙伴被存活闭合环抱住的 channelAxis 锁固定，
+  // 且本环自身还挂有通道锁端（如 #33 的 33-34，可主动转动释放其它环）时，继续固定且不能提前脱落；
+  // 无自身通道锁端的被动轴侧叶环（如 #19）在锁扣松开后正常消除（R66 回归修复）。
+  if (
+    ring.type === RING_JADE &&
+    isRingBlocked(prepared, state, i) &&
+    prepared.adj[i].some((edge) => edge.isChannel)
+  ) {
+    return false;
+  }
   return true;
 }
 
