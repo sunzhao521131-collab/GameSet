@@ -69,6 +69,12 @@ const LIVE_SETTLE_DEG = 8;
  */
 const LIVE_SETTLE_HOLD_MS = 120;
 /**
+ * R69 单锁 / 仅剩最后一处可解目标的环：对准后原地停顿 50ms 即实时结算（远快于多锁 120ms）。
+ * 仍保留 R61 扫过保护：连续拖动每 14–20ms 有 pointermove 重置计时，扫过中间锁方向不会触发；
+ * 50ms 大于指针事件间隔（~14–20ms）、小于测试抖动间隔（75ms），故扫过不结算、停住即消。
+ */
+const LIVE_SETTLE_QUICK_MS = 50;
+/**
  * 通道/轴关卡（第 3 关）松手对准容差：画面缺口中心对着锁扣实际绘制方向（两环环心连线 / 单通道杆方向 / 玉簪杆方向）
  * 不超过这个角度时，允许把逻辑缺口落到该锁扣要求的 90° 方向（必要时把浮点画面角轻推到取整边界），
  * 避免锁射线贴近 90° 取整边界时“视觉已对准、整数取整却落到相邻方向”导致晃动才消除。
@@ -195,8 +201,9 @@ interface DragState {
   beforeViewGaps: number[];
   /** 本次拖动是否已经推入撤回历史快照 */
   snapshotTaken: boolean;
-  /** R61 通道/轴关卡：当前缺口对准的目标（原地停顿后实时结算用；任何指针移动或离开对准区清空） */
-  holdAligned?: { targetDir: number; visualGap: number } | null;
+  /** R61/R69 通道/轴关卡：当前缺口对准的目标（原地停顿后实时结算用；任何指针移动或离开对准区清空）。
+   *  quick=true 表示单锁 / 最后一把活锁环，停顿 LIVE_SETTLE_QUICK_MS 即可结算。 */
+  holdAligned?: { targetDir: number; visualGap: number; quick?: boolean } | null;
   /** R61 最近一次原始指针输入时间戳（performance.now()），用于判断对准后是否已停顿足够久 */
   lastRawInputAt?: number;
 }
@@ -1283,6 +1290,35 @@ export class JadeRings implements GameModule {
       consider('pin', -1, ring.pin, -Math.PI / 2 + (ring.pin * Math.PI) / 2 + tilt);
     }
     return best;
+  }
+
+  /**
+   * R69：本环是否只剩一处「仍生效的未松目标」（单锁 / 最后一把活锁环）。
+   * 仍生效 = 未松的通道锁端且（j<0 单通道锁，或轴侧环仍存活），再加上未松的玉簪各算一处。
+   * 只有 ≤1 处且当前预览候选正是它时才走「对准即实时结算」快速路径：此时没有中间锁会被扫过误松；
+   * 多锁环 / 带未松玉簪环（≥2 处）仍走 R61 的 120ms 停顿，R68 gating 也保持不变。
+   */
+  private isSingleRemainingTarget(index: number, preview: PreviewView): boolean {
+    if (!this.prepared || !this.state) return false;
+    const ring = this.prepared.rings[index];
+    if (!ring) return false;
+    const list = this.prepared.adj[index];
+    const released = this.state.released[index] || [];
+    let targets = 0;
+    let matched = false;
+    for (let k = 0; k < list.length; k += 1) {
+      const edge = list[k];
+      if (!edge.isChannel || released[k]) continue;
+      // 轴侧环已消失的锁端不再夹住本环，不算生效目标（#20 的 19-20 在 #19 死后不再计数）
+      if (edge.j >= 0 && !this.state.alive[edge.j]) continue;
+      targets += 1;
+      if (preview.k === k) matched = true;
+    }
+    if (ring.pin >= 0 && !this.state.pinReleased[index]) {
+      targets += 1;
+      if (preview.k === -1) matched = true;
+    }
+    return targets <= 1 && matched;
   }
 
   /**
@@ -3437,7 +3473,8 @@ export class JadeRings implements GameModule {
   /**
    * 每帧（update 开头）以及松手/取消前处理指针事件累计的原始拖动角：
    * 做碰撞钳制、更新预览缓存；旧关卡在缺口对准可解锁目标时立即实时结算，
-   * 通道/轴关卡（R61）只记录对准状态，由 checkDragHoldSettle 在原地停顿 LIVE_SETTLE_HOLD_MS 后结算。
+   * 通道/轴关卡（R61/R69）只记录对准状态，由 checkDragHoldSettle 在原地停顿后结算：
+   * 单锁 / 最后一把活锁环 LIVE_SETTLE_QUICK_MS（50ms），多锁 LIVE_SETTLE_HOLD_MS（120ms）。
    */
   private processDragFrame(): void {
     const d = this.drag;
@@ -3466,8 +3503,9 @@ export class JadeRings implements GameModule {
     const preview = this.dragPreview(d);
     d.preview = preview;
     if (this.prepared.lockMode === 'channelAxis') {
-      // R61 通道/轴关卡：不直接实时结算，只记录当前是否对准（不含跨窗兜底，也不在扫过瞬间触发）；
-      // 指针停住 ≥ LIVE_SETTLE_HOLD_MS 后由 checkDragHoldSettle 结算，扫过中间锁方向不松锁。
+      // R61/R69 通道/轴关卡：这里只记录当前是否对准（不含跨窗兜底，也不在扫过瞬间结算），
+      // 由 checkDragHoldSettle 在原地停顿后结算；任何指针移动都会清空 holdAligned，扫过中间锁方向不松锁。
+      // R69：单锁 / 最后一把活锁环对准后只需停顿 LIVE_SETTLE_QUICK_MS（50ms），多锁仍为 120ms。
       d.holdAligned = null;
       if (preview && preview.i === d.index) {
         const ring = this.prepared.rings[d.index];
@@ -3478,10 +3516,22 @@ export class JadeRings implements GameModule {
           if (
             cand &&
             cand.kind === (preview.k < 0 ? 'pin' : 'edge') &&
-            cand.k === preview.k &&
-            cand.diffDeg <= LIVE_SETTLE_DEG
+            cand.k === preview.k
           ) {
-            d.holdAligned = { targetDir, visualGap };
+            const tightAligned = cand.diffDeg <= LIVE_SETTLE_DEG;
+            // R69 对准口径：所有环基础都是严格 ±8°（tightAligned）。额外只对「结构性单锁环」
+            // （adj 只有一处锁）放宽到「缺口落在目标整数格（rounded === cand.dir）且偏差 ≤ CHANNEL_ALIGN_DEG=15°」，
+            // 覆盖 #2/#31/#37 等 gapOffset/pinTilt 偏角环停在整数目标格（松手吸附也会消）的情况。
+            // 多锁环（含 #29/#20 只剩一把活锁）只认 8°，避免 R59 A5a 15° 按住 / 擦边回归。
+            const singleTarget = this.isSingleRemainingTarget(d.index, preview);
+            const structuralSingleLock = this.prepared.adj[d.index].length === 1;
+            const rounded = ((Math.round(visualGap) % 4) + 4) % 4;
+            const aligned =
+              tightAligned ||
+              (structuralSingleLock && rounded === cand.dir && cand.diffDeg <= CHANNEL_ALIGN_DEG);
+            if ((singleTarget && aligned) || tightAligned) {
+              d.holdAligned = { targetDir, visualGap, quick: singleTarget };
+            }
           }
         }
       }
@@ -3515,7 +3565,8 @@ export class JadeRings implements GameModule {
   }
 
   /**
-   * R61 通道/轴关卡：缺口对准锁扣 / 玉簪方向后原地停顿 LIVE_SETTLE_HOLD_MS 才实时结算。
+   * R61/R69 通道/轴关卡：缺口对准锁扣 / 玉簪方向后原地停顿才实时结算。
+   * 单锁 / 最后一把活锁环停顿 LIVE_SETTLE_QUICK_MS（50ms），多锁停顿 LIVE_SETTLE_HOLD_MS（120ms）。
    * 任何指针移动都会在 onPointerMove 清零 holdAligned 并刷新 lastRawInputAt，扫过中间锁方向不触发。
    */
   private checkDragHoldSettle(): void {
@@ -3523,10 +3574,11 @@ export class JadeRings implements GameModule {
     if (!d || !d.holdAligned || !this.state || !this.prepared || !this.renderer) return;
     if (this.busy || this.eliminating || this.modal !== '') return;
     const now = performance.now();
-    if (now - (d.lastRawInputAt ?? now) < LIVE_SETTLE_HOLD_MS) return;
+    const holdMs = d.holdAligned.quick ? LIVE_SETTLE_QUICK_MS : LIVE_SETTLE_HOLD_MS;
+    if (now - (d.lastRawInputAt ?? now) < holdMs) return;
     const { targetDir, visualGap } = d.holdAligned;
     d.holdAligned = null;
-    // 结算后需再次停顿 LIVE_SETTLE_HOLD_MS（或有新指针输入）才会触发下一次实时结算
+    // 结算后需再次停顿 holdMs（或有新指针输入）才会触发下一次实时结算
     d.lastRawInputAt = now;
     const targetUnwrapped = targetDir + 4 * Math.round((visualGap - targetDir) / 4);
     const prevSnap = d.snapshotTaken;
