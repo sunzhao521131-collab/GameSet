@@ -611,6 +611,24 @@ export function isRingClear(prepared: Prepared, state: GameState, i: number): bo
     if (!rel[k]) return false;
   }
   if (ring.pin >= 0 && !state.pinReleased[i]) return false;
+  // R64：多锁通道侧玉环若还有 channelAxis 锁挂在仍存活的闭合环 / 菱形框（RING_MAIN）轴上，
+  // 即使自身 released 已全真也先不脱落，等闭合环先消除（resolve 下一波再让它脱落）；
+  // 单锁通道环（如 #24）保持转开即消除；闭合环 / 菱形框自身规则不变。
+  if (prepared.lockMode === 'channelAxis' && ring.type === RING_JADE && prepared.adj[i].length >= 2) {
+    const list = prepared.adj[i];
+    for (let k = 0; k < list.length; k += 1) {
+      const edge = list[k];
+      if (
+        edge.kind === 'channelAxis' &&
+        edge.isChannel &&
+        edge.j >= 0 &&
+        prepared.rings[edge.j].type === RING_MAIN &&
+        state.alive[edge.j]
+      ) {
+        return false;
+      }
+    }
+  }
   return true;
 }
 
