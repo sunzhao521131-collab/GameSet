@@ -54,22 +54,28 @@ export interface LevelSpec {
 }
 
 /**
- * 关卡参数曲线：第 1 关是「新手关」，第 2 关起难度直接跳档。
+ * 关卡参数曲线：第 1 关是「新手关」，第 2 关起难度跳档，第 3 关起越往后箭头越密。
  *
  * 第 1 关：13×17、约 36 支短箭头（最长 4 格），开局约 2/3 的箭头都能直接走，
  * 依赖链只有两三层——不用细想、随手点也不容易卡住，先把「头朝哪、前面通不通」教会。
- * 第 2 关起：一步上到 17×24 的满盘，约 42 支、单支最长 7 格，开局只有约 1/3 能动、
- * 依赖链 4–5 层，需要顺着「谁挡谁」往回推；后面各关沿用 17×24 满盘，
- * 靠选盘尽量挑当前规格下最难的盘（开局可动约 1/4–2/5、支数 38–46）。
+ * 第 2 关：一步上到 17×24 的满盘，约 42 支、单支最长 7 格，开局只有约 1/3 能动、
+ * 依赖链 4–5 层，需要顺着「谁挡谁」往回推。
+ * 第 3 关起：沿用 17×24 满盘，但把箭头做短以塞进更多支（参考原版越往后越密）：
+ * 第 3–4 关单支最长 5 格，第 5 关起 4 格，实际约 60–80 支（多数 65–75）；
+ * 选盘保证中途最少可动 ≥2、开局可动占比 ≤50%、依赖链 ≥3 层。
  * 生成器放不下这么多时会更早停手，pieceCount 只是上限。
  */
 export function levelSpec(level: number): LevelSpec {
   if (level <= 1) {
     return { cols: 13, rows: 17, pieceCount: 36, maxLength: 4, timeLimit: 0 };
   }
-  // 固定 17×24 满盘、单支最长 7 格、箭头数上限 92（放不下时生成器提前停手，
-  // 实际每关 38–46 支）；保持不长到 8 格，否则盘面会变稀、箭头数掉到 30 出头。
-  return { cols: 17, rows: 24, pieceCount: 92, maxLength: 7, timeLimit: 0 };
+  if (level === 2) {
+    return { cols: 17, rows: 24, pieceCount: 92, maxLength: 7, timeLimit: 0 };
+  }
+  // 第 3 关起箭头更短、同盘容纳更多支（密度曲线，参考原版越往后越密）：
+  // 第 3–4 关单支最长 5 格、第 5 关起 4 格，408 格盘面从约 60 支铺到约 70 支。
+  const maxLength = level <= 4 ? 5 : 4;
+  return { cols: 17, rows: 24, pieceCount: 92, maxLength, timeLimit: 0 };
 }
 
 /** 同一关号永远同一盘：用关卡号算出种子 */
@@ -161,7 +167,38 @@ function generateEasyBoard(spec: LevelSpec, seed: number): Board {
  * 所以每一关都会尽量拿到这一关规格下最难的盘面。
  */
 function generateHardBoard(level: number, spec: LevelSpec, seed: number): Board {
-  const depthWant = level === 2 ? 4 : Math.min(6, 4 + Math.floor((level - 2) / 8));
+  if (level === 2) {
+    // 第 2 关：保留「难度跳档」的原版手感（17×24 满盘、7 格长蛇、开局约 1/3 可动）。
+    const depthWant = 4;
+    let bestFair: Board | null = null;
+    let bestFairScore = -Infinity;
+    let bestAny: Board | null = null;
+    let bestAnyScore = -Infinity;
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const board = buildBoard(spec, seed + attempt * 7919);
+      const profile = peelProfile(board);
+      if (!profile.solvable) continue;
+      const opening = countRemovable(board);
+      const ratio = opening / Math.max(1, board.pieces.length);
+      const depth = dependencyDepth(board);
+      const fair = profile.minRemovable >= 2 && board.pieces.length >= 38;
+      if (fair && board.pieces.length >= 40 && ratio <= 0.38 && depth >= depthWant) return board;
+      const score = -ratio * 200 + Math.min(depth, 8) * 1.0 + Math.min(board.pieces.length, 46) * 0.25;
+      if (fair && score > bestFairScore) {
+        bestFairScore = score;
+        bestFair = board;
+      }
+      if (score > bestAnyScore) {
+        bestAnyScore = score;
+        bestAny = board;
+      }
+    }
+    return bestFair ?? bestAny ?? buildBoard(spec, seed);
+  }
+
+  // 第 3 关起：在 17×24 盘上塞进更多支（单支更短），从 32 个候选里挑
+  // 「支数多、铺得满、开局可动占比不过半、依赖链不浅、中途不会只剩一条路」的盘。
+  // 支数是主目标（密度曲线）；副目标依次是填充率，并对可动占比设上限避免太送。
   let bestFair: Board | null = null;
   let bestFairScore = -Infinity;
   let bestAny: Board | null = null;
@@ -170,21 +207,47 @@ function generateHardBoard(level: number, spec: LevelSpec, seed: number): Board 
     const board = buildBoard(spec, seed + attempt * 7919);
     const profile = peelProfile(board);
     if (!profile.solvable) continue;
-    const opening = countRemovable(board);
-    const ratio = opening / Math.max(1, board.pieces.length);
+    const count = board.pieces.length;
+    let cells = 0;
+    for (const piece of board.pieces) cells += piece.cells.length;
+    const fill = cells / (board.cols * board.rows);
+    const ratio = countRemovable(board) / Math.max(1, count);
     const depth = dependencyDepth(board);
-    // 中途能同时动 ≥2 支、且支数够多，才算是「公平的难」而不是碰运气
-    const fair = profile.minRemovable >= 2 && board.pieces.length >= 38;
-    if (fair && board.pieces.length >= 40 && ratio <= 0.38 && depth >= depthWant) return board;
-    // 打分：可动占比越低越好（权重远大于其他项），其次依赖深、支数多
-    const score = -ratio * 200 + Math.min(depth, 8) * 1.0 + Math.min(board.pieces.length, 46) * 0.25;
+    const safe = profile.minRemovable >= 2;
+    const fair = safe && ratio <= 0.5 && depth >= 3;
+    const score =
+      Math.min(count, 90) +
+      fill * 30 -
+      ratio * 40 +
+      Math.min(depth, 6) * 0.8;
     if (fair && score > bestFairScore) {
       bestFairScore = score;
       bestFair = board;
     }
-    if (score > bestAnyScore) {
+    if (safe && score > bestAnyScore) {
       bestAnyScore = score;
       bestAny = board;
+    }
+  }
+  // 32 个候选里没有「全程可动 ≥2」的公平盘时，多找几轮兜底，别退回可能只剩一条路的盘
+  if (!bestFair) {
+    for (let attempt = 32; attempt < 96; attempt++) {
+      const board = buildBoard(spec, seed + attempt * 7919);
+      const profile = peelProfile(board);
+      if (!profile.solvable || profile.minRemovable < 2) continue;
+      const count = board.pieces.length;
+      let cells = 0;
+      for (const piece of board.pieces) cells += piece.cells.length;
+      const ratio = countRemovable(board) / Math.max(1, count);
+      const score =
+        Math.min(count, 90) +
+        (cells / (board.cols * board.rows)) * 30 -
+        ratio * 40 +
+        Math.min(dependencyDepth(board), 6) * 0.8;
+      if (score > bestAnyScore) {
+        bestAnyScore = score;
+        bestAny = board;
+      }
     }
   }
   return bestFair ?? bestAny ?? buildBoard(spec, seed);
