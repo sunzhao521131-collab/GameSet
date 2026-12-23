@@ -75,6 +75,12 @@ const LIVE_SETTLE_HOLD_MS = 120;
  */
 const LIVE_SETTLE_QUICK_MS = 50;
 /**
+ * R70 快速甩动经过判定：原始指针角速度 ≥ 0.35°/ms（350°/s）或单次指针事件角度跳变 ≥ 16°（跳过整个 ±8° 对准带）
+ * 时视为快速掠过唯一可消除目标；慢速回归拖动约 2.5–3°/12–14ms（约 0.18–0.22°/ms、单事件≤3°）不会误判。
+ */
+const FAST_PASS_DPS = 0.35;
+const FAST_PASS_JUMP_DEG = 16;
+/**
  * 通道/轴关卡（第 3 关）松手对准容差：画面缺口中心对着锁扣实际绘制方向（两环环心连线 / 单通道杆方向 / 玉簪杆方向）
  * 不超过这个角度时，允许把逻辑缺口落到该锁扣要求的 90° 方向（必要时把浮点画面角轻推到取整边界），
  * 避免锁射线贴近 90° 取整边界时“视觉已对准、整数取整却落到相邻方向”导致晃动才消除。
@@ -206,6 +212,12 @@ interface DragState {
   holdAligned?: { targetDir: number; visualGap: number; quick?: boolean } | null;
   /** R61 最近一次原始指针输入时间戳（performance.now()），用于判断对准后是否已停顿足够久 */
   lastRawInputAt?: number;
+  /** R70 上一处理帧的画面缺口角（processDragFrame 更新），用于判定快速掠过唯一可消除目标 */
+  lastFrameGap?: number;
+  /** R70 当前帧窗口是否收到快速原始指针移动（角速度 ≥ FAST_PASS_DPS 或单事件跳变 ≥ FAST_PASS_JUMP_DEG） */
+  rawFast?: boolean;
+  /** R70 上一次原始指针采样时间（ms），用于计算原始角速度 */
+  lastRawSampleAt?: number;
 }
 
 /** 第 3 关 G 形环旋转时可能挡路的通道锁障碍（银箍盒 / 连接银条 / 花形轴圆） */
@@ -1319,6 +1331,48 @@ export class JadeRings implements GameModule {
       if (preview.k === -1) matched = true;
     }
     return targets <= 1 && matched;
+  }
+
+  /**
+   * R70：快速甩动经过判定用的唯一目标查找。
+   * 仅当本环为「只剩一处仍生效未松目标」（isSingleRemainingTarget）且目标未被 A2 / CAC 单侧 /
+   * ring blocked 拦下时返回目标方向与当前偏差；多目标环返回 null（保持 R61 扫过保护与 120ms 停顿）。
+   */
+  private channelFastAimTarget(
+    index: number,
+    visualGap: number,
+  ): { targetDir: number; k: number; signedDeg: number } | null {
+    if (!this.prepared || !this.state || !this.renderer) return null;
+    if (this.prepared.lockMode !== 'channelAxis') return null;
+    const ring = this.prepared.rings[index];
+    if (!ring || isRingBlocked(this.prepared, this.state, index)) return null;
+    const cand = this.channelAimCandidate(index, visualGap, 180);
+    if (!cand) return null;
+    if (!this.isSingleRemainingTarget(index, { i: index, k: cand.k })) return null;
+    if (cand.kind === 'edge') {
+      const edge = this.prepared.adj[index][cand.k];
+      if (edge.kind === 'channelAxisChannel') {
+        const j = edge.j;
+        const back = j >= 0 ? this.prepared.adj[j].findIndex((e) => e.j === index) : -1;
+        const otherAligned =
+          j >= 0 && back >= 0 && this.state.alive[j] && this.state.gaps[j] === this.prepared.adj[j][back].dir;
+        const partnerCanAlign =
+          j >= 0 &&
+          back >= 0 &&
+          this.state.alive[j] &&
+          this.prepared.adj[j][back].kind === 'channelAxisChannel' &&
+          this.prepared.rings[j].type === RING_JADE &&
+          this.prepared.rings[j].gap >= 0;
+        if (!otherAligned && partnerCanAlign) {
+          if (ring.pin >= 0 && !this.state.pinReleased[index]) return null;
+          const list = this.prepared.adj[index];
+          for (let t = 0; t < list.length; t += 1) {
+            if (t !== cand.k && !this.state.released[index][t]) return null;
+          }
+        }
+      }
+    }
+    return { targetDir: cand.dir, k: cand.k, signedDeg: cand.signedDeg };
   }
 
   /**
@@ -3325,6 +3379,9 @@ export class JadeRings implements GameModule {
       preview: null,
       holdAligned: null,
       lastRawInputAt: performance.now(),
+      lastFrameGap: this.viewGaps[idx],
+      rawFast: false,
+      lastRawSampleAt: performance.now(),
     };
     this.drag = drag;
     this.ringRotBars = [];
@@ -3420,6 +3477,7 @@ export class JadeRings implements GameModule {
           // 手指太靠近圆心时角度跳变不可靠，等移出圆心附近再重新锚定
           d.grazedCenter = true;
           d.lastAngle = null;
+          d.lastRawSampleAt = undefined;
         } else {
           const angle = Math.atan2(dy, dx);
           if (d.lastAngle !== null) {
@@ -3427,6 +3485,22 @@ export class JadeRings implements GameModule {
             while (delta > Math.PI) delta -= Math.PI * 2;
             while (delta < -Math.PI) delta += Math.PI * 2;
             d.rawAccum = clamp(d.rawAccum + delta, -limit, limit);
+            // R70：按原始指针事件时间戳/角速度（或单事件大跳变）识别快速甩动，供 processDragFrame 快速经过判定
+            const fallbackNow = performance.now();
+            const ts = ev.timeStamp;
+            const evAt =
+              typeof ts === 'number' && Number.isFinite(ts) && ts > 0 && Math.abs(ts - fallbackNow) < 60000
+                ? ts
+                : fallbackNow;
+            const prevAt = d.lastRawSampleAt;
+            if (prevAt !== undefined) {
+              const dtMs = evAt - prevAt;
+              const deltaDeg = Math.abs(delta) * (180 / Math.PI);
+              if ((dtMs >= 1 && dtMs <= 500 && deltaDeg / dtMs >= FAST_PASS_DPS) || deltaDeg >= FAST_PASS_JUMP_DEG) {
+                d.rawFast = true;
+              }
+            }
+            d.lastRawSampleAt = evAt;
           }
           d.lastAngle = angle;
         }
@@ -3480,6 +3554,8 @@ export class JadeRings implements GameModule {
     const d = this.drag;
     if (!d || !d.dirty) return;
     d.dirty = false;
+    const rawFast = d.rawFast === true;
+    d.rawFast = false;
     if (!this.renderer || !this.state || !this.prepared) return;
     const quarter = Math.PI / 2;
     // 上一次已处理帧的画面缺口角，用于旧关卡快速拖拽跨过 ±8° 对准窗口的兜底
@@ -3507,6 +3583,54 @@ export class JadeRings implements GameModule {
       // 由 checkDragHoldSettle 在原地停顿后结算；任何指针移动都会清空 holdAligned，扫过中间锁方向不松锁。
       // R69：单锁 / 最后一把活锁环对准后只需停顿 LIVE_SETTLE_QUICK_MS（50ms），多锁仍为 120ms。
       d.holdAligned = null;
+      // R70：快速甩动掠过/越过唯一可消除目标（单锁 / 最后一把活锁环）时立即实时结算，
+      // 不要求停在 ±8° 内或松手；慢速擦边（R59 15°/19° 按住）与多目标扫过（R61）仍不触发。
+      const framePrevGap = d.lastFrameGap ?? visualGap;
+      if (rawFast) {
+        const aim = this.channelFastAimTarget(d.index, visualGap);
+        if (aim && Math.abs(visualGap - framePrevGap) > 1e-5) {
+          const movedDeg = (visualGap - framePrevGap) * 90;
+          const curOff = aim.signedDeg;
+          const prevOff = curOff - movedDeg;
+          const lo = Math.min(prevOff, curOff);
+          const hi = Math.max(prevOff, curOff);
+          let touched = false;
+          let curInBand = false;
+          let prevInBand = false;
+          let crossedCenter = false;
+          // 目标方向每 360° 同余一次；快速甩动单帧可能扫过较大角度，同时检查附近副本
+          for (let m = -2; m <= 2; m += 1) {
+            const center = 360 * m;
+            if (hi >= center - LIVE_SETTLE_DEG && lo <= center + LIVE_SETTLE_DEG) touched = true;
+            if (Math.abs(curOff - center) <= LIVE_SETTLE_DEG) curInBand = true;
+            if (Math.abs(prevOff - center) <= LIVE_SETTLE_DEG) prevInBand = true;
+            const prevRel = prevOff - center;
+            const curRel = curOff - center;
+            if ((prevRel < 0 && curRel > 0) || (prevRel > 0 && curRel < 0)) crossedCenter = true;
+          }
+          // 从带外进入/跨过、在带内快速移动，或从带内穿到另一侧才算经过；
+          // 仅从带内同侧快速离开（如起手已在带内）不算，避免起手误消。
+          if (touched && (curInBand || !prevInBand || crossedCenter)) {
+            // 画面角对齐到锁扣/玉簪实际绘制方向再结算（不保留过冲角），保持 viewGaps ≡ state.gaps (mod 4)
+            const alignedVisualGap = visualGap - aim.signedDeg / 90;
+            const targetUnwrapped = aim.targetDir + 4 * Math.round((alignedVisualGap - aim.targetDir) / 4);
+            const prevSnap = d.snapshotTaken;
+            const prevSettled = d.settledUnwrapped;
+            d.lastFrameGap = visualGap;
+            if (this.settleDragLive(d, targetUnwrapped, alignedVisualGap)) {
+              d.preview = undefined;
+              this.dirty = true;
+              return;
+            }
+            if (d.snapshotTaken !== prevSnap || d.settledUnwrapped !== prevSettled) {
+              d.preview = this.dragPreview(d);
+            }
+            this.dirty = true;
+            return;
+          }
+        }
+      }
+      d.lastFrameGap = visualGap;
       if (preview && preview.i === d.index) {
         const ring = this.prepared.rings[d.index];
         const targetDir = preview.k < 0 ? ring.pin : this.prepared.adj[d.index][preview.k].dir;
