@@ -9,6 +9,7 @@ import {
   bossScore,
   clampLane,
   createRun,
+  enemyChainDuration,
   enemyScore,
   enterNextSegment,
   enterNextStage,
@@ -28,6 +29,7 @@ import { Sfx } from './Sfx';
 import './style.css';
 
 const SWIPE_THRESHOLD = 28;
+const CHAIN_SLOW = 0.62;
 const TUTORIAL_SECONDS = 4;
 const BOSS_HIT_TIMES: readonly number[] = [0.15, 0.38, 0.61, 0.84, 1.07];
 const BOSS_DEFEAT_TIME = 1.25;
@@ -90,6 +92,10 @@ export class BladeRush implements GameModule {
   private bossDefeated = false;
   private deadSpeed = 0;
   private visualProgress = 0;
+  /** 连斩演出期间锁住换道输入（与 World 的连斩动画/逐个击杀同步），期间输入进入缓冲 */
+  private chainTimer = 0;
+  private queuedShift = 0;
+  private comboHideTimer = 0;
   private flashAlpha = 0;
   private tutorialActive = false;
   private tutorialTimer = 0;
@@ -114,6 +120,8 @@ export class BladeRush implements GameModule {
   private readonly bannerEl: HTMLDivElement;
   private readonly tutorialEl: HTMLDivElement;
   private readonly flashEl: HTMLDivElement;
+  private readonly comboEl: HTMLDivElement;
+  private readonly comboNum: HTMLElement;
   private readonly shopEl: HTMLDivElement;
   private readonly shopGemValue: HTMLElement;
   private readonly shopTabs: HTMLButtonElement[] = [];
@@ -200,6 +208,12 @@ export class BladeRush implements GameModule {
     this.flashEl.dataset.tone = 'up';
     this.hudRoot.append(this.flashEl);
 
+    this.comboEl = el('div', 'br-combo');
+    this.comboEl.append(el('span', 'br-combo-label', '连斩'));
+    this.comboNum = el('b', 'br-combo-num', '×0');
+    this.comboEl.append(this.comboNum);
+    this.hudRoot.append(this.comboEl);
+
     // ---------- 商店 ----------
     this.shopEl = el('div', 'br-shop');
     this.shopEl.hidden = true;
@@ -278,6 +292,9 @@ export class BladeRush implements GameModule {
     this.bossDefeated = false;
     this.deadSpeed = 0;
     this.visualProgress = 0;
+    this.chainTimer = 0;
+    this.queuedShift = 0;
+    this.clearCombo();
     this.flashAlpha = 0;
     this.flashEl.style.opacity = '0';
     this.flashEl.dataset.tone = 'up';
@@ -317,12 +334,14 @@ export class BladeRush implements GameModule {
     this.closeShop(false);
     this.wasPointerDown = false;
     this.swipeAccum = 0;
+    this.queuedShift = 0;
     writeSave(this.save);
   }
 
   onResume(): void {
     this.wasPointerDown = false;
     this.swipeAccum = 0;
+    this.queuedShift = 0;
     this.sfx.unlock();
   }
 
@@ -336,6 +355,7 @@ export class BladeRush implements GameModule {
     this.unsubResize();
     window.removeEventListener('keydown', this.onWindowKeyDown);
     this.ctx.canvas.removeEventListener('pointerdown', this.onCanvasPointerDown);
+    this.clearCombo();
     this.hudRoot.remove();
     this.world.dispose();
     this.sfx.dispose();
@@ -349,6 +369,16 @@ export class BladeRush implements GameModule {
 
   update(dt: number, time: number): void {
     if (this.shopOpen) return;
+    if (this.mode === 'run' && this.chainTimer > 0) {
+      this.chainTimer = Math.max(0, this.chainTimer - dt * CHAIN_SLOW);
+      if (this.chainTimer <= 0) {
+        while (this.queuedShift !== 0) {
+          const dir = this.queuedShift > 0 ? 1 : -1;
+          this.queuedShift -= dir;
+          this.shiftLane(dir);
+        }
+      }
+    }
 
     if (this.mode === 'dead') {
       this.deadSpeed = damp(this.deadSpeed, 0, 4, dt);
@@ -383,7 +413,9 @@ export class BladeRush implements GameModule {
     this.handleInput(dt);
     this.updateTutorial(dt);
 
-    const step = this.run.speed * dt;
+    // 连斩期间轻微慢动作：刀光/击飞/连斩数字看得更清楚，进度与演出仍严格同步
+    const simDt = dt * (this.chainTimer > 0 ? CHAIN_SLOW : 1);
+    const step = this.run.speed * simDt;
     this.run.progress += step;
     this.visualProgress = this.run.progress;
     this.processEvents();
@@ -429,7 +461,7 @@ export class BladeRush implements GameModule {
       speed: this.run.speed,
       targetLane: this.lane,
     };
-    this.world.update(dt, time, frame);
+    this.world.update(simDt, time, frame);
     this.updateFlash(dt);
   }
 
@@ -441,11 +473,21 @@ export class BladeRush implements GameModule {
 
   private handleInput(dt: number): void {
     const input = this.ctx.input;
-    const canControl = this.mode === 'run' && !this.shopOpen && !this.ended;
+    const playing = this.mode === 'run' && !this.shopOpen && !this.ended;
+    const canControl = playing && this.chainTimer <= 0;
+    const queue = (direction: -1 | 1): void => {
+      this.queuedShift = Math.max(-2, Math.min(2, this.queuedShift + direction));
+    };
 
-    if (canControl) {
-      if (input.pressed('ArrowLeft') || input.pressed('KeyA')) this.shiftLane(-1);
-      if (input.pressed('ArrowRight') || input.pressed('KeyD')) this.shiftLane(1);
+    if (playing) {
+      if (input.pressed('ArrowLeft') || input.pressed('KeyA')) {
+        if (canControl) this.shiftLane(-1);
+        else queue(-1);
+      }
+      if (input.pressed('ArrowRight') || input.pressed('KeyD')) {
+        if (canControl) this.shiftLane(1);
+        else queue(1);
+      }
     }
 
     const pointer = input.pointer;
@@ -459,30 +501,34 @@ export class BladeRush implements GameModule {
       } else {
         this.tapTime += dt;
         this.tapDist += Math.abs(pointer.dx) + Math.abs(pointer.dy);
-        if (canControl) {
+        if (playing) {
           this.swipeAccum += pointer.dx;
           while (this.swipeAccum >= SWIPE_THRESHOLD) {
             this.swipeAccum -= SWIPE_THRESHOLD;
-            this.shiftLane(1);
+            if (canControl) this.shiftLane(1);
+            else queue(1);
           }
           while (this.swipeAccum <= -SWIPE_THRESHOLD) {
             this.swipeAccum += SWIPE_THRESHOLD;
-            this.shiftLane(-1);
+            if (canControl) this.shiftLane(-1);
+            else queue(-1);
           }
         }
       }
     } else if (this.wasPointerDown) {
       this.wasPointerDown = false;
       // 轻点画布左右半边换道（快速轻点且几乎没有位移）
-      if (canControl && this.tapTime < 0.28 && this.tapDist < 14) {
-        this.shiftLane(pointer.x < 0 ? -1 : 1);
+      if (playing && this.tapTime < 0.28 && this.tapDist < 14) {
+        const dir: -1 | 1 = pointer.x < 0 ? -1 : 1;
+        if (canControl) this.shiftLane(dir);
+        else queue(dir);
       }
       this.swipeAccum = 0;
     }
   }
 
   private shiftLane(direction: -1 | 1): void {
-    if (this.mode !== 'run' || this.ended || this.shopOpen) return;
+    if (this.mode !== 'run' || this.ended || this.shopOpen || this.chainTimer > 0) return;
     const next = clampLane(this.lane + direction);
     if (next === this.lane) return;
     this.lane = next;
@@ -537,10 +583,15 @@ export class BladeRush implements GameModule {
     if (this.run.level >= slot.level) {
       this.run.level = killEnemyLevel(this.run.level, slot.level);
       this.run.score += enemyScore(slot.level);
-      this.world.onEnemyKilled(event.id, this.lane);
-      this.world.addShake(0.42);
-      this.world.kickFov(3.2);
-      this.flash('up', 0.28);
+      const count = Math.max(1, slot.count);
+      // 锁输入/慢动作略早于演出收尾 0.08s，让下一次换道/选门有足够反应时间
+      this.chainTimer = Math.max(0.26, enemyChainDuration(count, this.run.speed) - 0.08);
+      this.queuedShift = 0;
+      this.world.onEnemyKilled(event.id, this.lane, count, this.run.speed);
+      this.showCombo(count, this.chainTimer / CHAIN_SLOW);
+      this.world.addShake(0.36);
+      this.world.kickFov(2.8);
+      this.flash('up', 0.16);
       this.sfx.slash();
     } else {
       this.fail();
@@ -586,6 +637,9 @@ export class BladeRush implements GameModule {
     if (this.ended) return;
     this.ended = true;
     this.mode = 'dead';
+    this.chainTimer = 0;
+    this.queuedShift = 0;
+    this.clearCombo();
     this.deadSpeed = this.run.speed;
     this.visualProgress = this.run.progress;
     this.world.onPlayerFail();
@@ -690,6 +744,25 @@ export class BladeRush implements GameModule {
     this.bannerEl.classList.remove('is-show');
     void this.bannerEl.offsetWidth;
     this.bannerEl.classList.add('is-show');
+  }
+
+  private showCombo(count: number, realDuration = 0.9): void {
+    if (count < 2) return;
+    this.comboNum.textContent = `×${count}`;
+    this.comboEl.classList.remove('is-show');
+    void this.comboEl.offsetWidth;
+    this.comboEl.classList.add('is-show');
+    window.clearTimeout(this.comboHideTimer);
+    this.comboHideTimer = window.setTimeout(() => {
+      this.comboEl.classList.remove('is-show');
+      this.comboHideTimer = 0;
+    }, Math.max(900, Math.round(realDuration * 1000 + 150)));
+  }
+
+  private clearCombo(): void {
+    window.clearTimeout(this.comboHideTimer);
+    this.comboHideTimer = 0;
+    this.comboEl?.classList.remove('is-show');
   }
 
   private flash(tone: FlashTone, alpha: number): void {

@@ -27,6 +27,10 @@ export const GEM_PICKUP = 5;
 export const GEM_SCORE = 10;
 export const BOSS_SCORE_PER_STAGE = 500;
 export const SAVE_KEY = 'gameset:blade-rush:save';
+/** 敌群沿赛道排成一长列：最少 / 最多数量、前后间距（米） */
+export const ENEMY_COUNT_MIN = 8;
+export const ENEMY_COUNT_MAX = 9;
+export const ENEMY_COLUMN_SPACING = 1.15;
 
 export type LaneIndex = 0 | 1 | 2;
 export type GateTone = 'add' | 'mult' | 'gems';
@@ -137,6 +141,12 @@ export function enemyLevelGain(enemyLevel: number): number {
   return Math.max(1, Math.round(enemyLevel * 0.15));
 }
 
+/** 连斩整列敌群所需的演出/锁输入时长（秒），与敌列长度和当前速度匹配 */
+export function enemyChainDuration(count: number, speed: number): number {
+  const n = clamp(Math.floor(count), 1, ENEMY_COUNT_MAX);
+  return clamp(((n - 1) * ENEMY_COLUMN_SPACING) / Math.max(1, speed) + 0.12, 0.32, 0.85);
+}
+
 export function killEnemyLevel(playerLevel: number, enemyLevel: number): number {
   return Math.min(MAX_LEVEL, playerLevel + enemyLevelGain(enemyLevel));
 }
@@ -236,7 +246,7 @@ function hazardRow(
   slots[clampLane(enemyLane)] = {
     kind: 'enemy',
     level: Math.max(1, Math.round(enemyLevel)),
-    count: clamp(Math.round(enemyCount), 1, 5),
+    count: clamp(Math.round(enemyCount), 1, ENEMY_COUNT_MAX),
   };
   if (trapLane !== null && trapLane !== enemyLane) {
     slots[clampLane(trapLane)] = { kind: 'trap', level: 0, count: 0 };
@@ -253,12 +263,12 @@ function normalSegment(stage: number, round: number): Segment {
 
   const h1Lane = Math.floor(rng() * 3);
   const h1Level = Math.max(1, Math.round(baseEnemy * (0.9 + rng() * 0.2)));
-  const h1Count = 1 + Math.floor(rng() * 3);
+  const h1Count = ENEMY_COUNT_MIN + Math.floor(rng() * 2);
 
   const h2EnemyLane = Math.floor(rng() * 3);
   const trapLane = (h2EnemyLane + 1 + Math.floor(rng() * 2)) % 3;
   const h2Level = Math.max(1, Math.round(baseEnemy * (0.9 + rng() * 0.2)));
-  const h2Count = 2 + Math.floor(rng() * 4);
+  const h2Count = ENEMY_COUNT_MAX;
 
   const gem1Lane = clampLane(Math.floor(rng() * 3));
   const gem2Lane = clampLane(Math.floor(rng() * 3));
@@ -399,7 +409,7 @@ export function validateStage(stage: number): StageValidation {
         for (const slot of event.slots) {
           if (!slot) continue;
           if (slot.kind === 'enemy') {
-            if (slot.level < 1 || slot.count < 1 || slot.count > 5) {
+            if (slot.level < 1 || slot.count < 1 || slot.count > ENEMY_COUNT_MAX) {
               issues.push(`第 ${stage} 关第 ${segment.round} 段：敌群数值越界`);
             }
             if (level >= slot.level) best = Math.max(best, killEnemyLevel(level, slot.level));

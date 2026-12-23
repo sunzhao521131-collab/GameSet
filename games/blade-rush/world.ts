@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import {
+  ENEMY_COLUMN_SPACING,
   LANE_X,
   ROAD_HALF_WIDTH,
   THEMES,
   WEAPONS,
   clamp,
   clampLane,
+  enemyChainDuration,
   formatCompact,
   getSkin,
   getTheme,
@@ -37,13 +39,12 @@ const GATE_TONE_COLORS: Record<GateTone, number> = {
   gems: 0xc084ff,
 };
 
-const ENEMY_FORMATION: readonly { readonly x: number; readonly z: number }[] = [
-  { x: 0, z: 0 },
-  { x: -0.45, z: -0.38 },
-  { x: 0.45, z: -0.38 },
-  { x: -0.34, z: -1.02 },
-  { x: 0.34, z: -1.02 },
-];
+/** 敌群沿赛道排成一长列：前后间距来自 core，左右在道内轻微错开 */
+function enemyColumnOffset(index: number, lane: number, seed: number): { readonly x: number; readonly z: number } {
+  const x = LANE_X[clampLane(lane)] + Math.sin(index * 1.9 + lane * 0.9 + seed * 0.37) * 0.28;
+  const z = -(index * ENEMY_COLUMN_SPACING) + Math.sin(index * 2.4 + lane + seed * 0.73) * 0.03;
+  return { x, z };
+}
 
 export interface WorldFrame {
   /** 当前段已经跑过的距离（米） */
@@ -456,6 +457,7 @@ interface EnemySlot {
   timer: number;
   baseX: number;
   baseZOffset: number;
+  baseScale: number;
   phase: number;
   vx: number;
   vy: number;
@@ -464,12 +466,20 @@ interface EnemySlot {
   spinZ: number;
 }
 
+interface EnemyKillPlan {
+  elapsed: number;
+  nextIndex: number;
+  readonly times: readonly number[];
+}
+
 interface EnemyGroupEntry {
   readonly lane: number;
   readonly level: number;
   killed: boolean;
   readonly label: LabelSprite;
+  readonly labelOffset: number;
   readonly slots: EnemySlot[];
+  plan: EnemyKillPlan | null;
 }
 
 interface TrapSlot {
@@ -688,6 +698,11 @@ export class World {
   private slashDuration = 0.36;
   private slashDir = 1;
   private slashCount = 0;
+  private chainTimer = 0;
+  private chainDuration = 0.5;
+  private chainDir = 1;
+  private chainTrailTimer = 0;
+  private armSpread = 0;
   private playerDead = false;
   private deathTimer = 0;
   private trailTimer = 0;
@@ -913,13 +928,13 @@ export class World {
     this.playerTrimMat = this.track(new THREE.MeshBasicMaterial({ color: 0xa8f0ff }));
     this.playerTrimMat.toneMapped = false;
 
-    // 粒子与特效池
-    this.particles = new Particles(260);
+    // 粒子与特效池（长列连斩需要同时叠加多道刀光/闪光/冲击环）
+    this.particles = new Particles(360);
     this.track(this.particles);
     this.root.add(this.particles.points);
 
     this.slashGeo = this.track(new THREE.RingGeometry(0.5, 1.0, 28, 1, 0, Math.PI * 1.35));
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
       const mat = this.track(
         new THREE.MeshBasicMaterial({
           color: 0xffffff,
@@ -940,7 +955,7 @@ export class World {
 
     this.ringGeo = this.track(new THREE.RingGeometry(0.72, 0.95, 36));
     this.ringGeo.rotateX(-Math.PI / 2);
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 8; i += 1) {
       const mat = this.track(
         new THREE.MeshBasicMaterial({
           color: 0xffffff,
@@ -960,7 +975,7 @@ export class World {
     }
 
     this.flashTexture = this.track(createRadialTexture());
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 8; i += 1) {
       const mat = this.track(
         new THREE.SpriteMaterial({
           map: this.flashTexture,
@@ -1086,6 +1101,11 @@ export class World {
     this.slashDuration = 0.36;
     this.slashDir = 1;
     this.slashCount = 0;
+    this.chainTimer = 0;
+    this.chainDuration = 0.5;
+    this.chainDir = 1;
+    this.chainTrailTimer = 0;
+    this.armSpread = 0;
     this.playerDead = false;
     this.deathTimer = 0;
     this.trailTimer = 0;
@@ -1096,6 +1116,9 @@ export class World {
     this.playerShadow.scale.set(0.62, 1, 0.62);
     this.playerRig.position.set(0, 0, 0);
     this.playerRig.rotation.set(0, 0, 0);
+    this.armL.rotation.set(0, 0, -0.38);
+    this.armR.rotation.set(0, 0, 0.38);
+    for (const hand of this.blades) hand.pivot.rotation.set(0, 0, 0);
     this.playerLabel.sprite.visible = true;
     this.playerLabel.sprite.position.set(0, 2.95, 0.12);
     this.setLevel(1);
@@ -1154,26 +1177,36 @@ export class World {
             for (let i = 0; i < hazard.count; i += 1) {
               const slot = this.enemySlots[enemyCursor];
               enemyCursor += 1;
-              const formation = ENEMY_FORMATION[i % ENEMY_FORMATION.length];
+              const formation = enemyColumnOffset(i, lane, event.id);
+              const scale = 0.86 + ((i * 7 + event.id + lane) % 5) * 0.02;
               slot.active = true;
               slot.dying = false;
               slot.timer = 0;
-              slot.baseX = LANE_X[lane] + formation.x;
+              slot.baseX = formation.x;
               slot.baseZOffset = formation.z;
+              slot.baseScale = scale;
               slot.phase = i * 1.7 + lane * 0.9 + event.id;
               slot.vx = 0;
               slot.vy = 0;
               slot.vz = 0;
               slot.spinX = 0;
               slot.spinZ = 0;
-              slot.body.material = this.enemyBodyMats[(i + lane + event.id) % this.enemyBodyMats.length];
-              slot.group.scale.setScalar(1);
+              slot.body.material = this.enemyBodyMats[(event.id + lane) % this.enemyBodyMats.length];
+              slot.group.scale.setScalar(scale);
               slot.group.rotation.set(0, 0, 0);
               slot.group.position.set(slot.baseX, 0.48, -200);
               slot.group.visible = true;
               slots.push(slot);
             }
-            enemies.push({ lane, level: hazard.level, killed: false, label, slots });
+            enemies.push({
+              lane,
+              level: hazard.level,
+              killed: false,
+              label,
+              labelOffset: Math.max(0, (hazard.count - 1) * ENEMY_COLUMN_SPACING * 0.42),
+              slots,
+              plan: null,
+            });
           } else {
             const slot = this.trapSlots[trapCursor];
             trapCursor += 1;
@@ -1226,30 +1259,94 @@ export class World {
     this.burst(x, 1.1, 0.4, color, 14, 4.5, 0.5, 0.22, 5);
   }
 
-  onEnemyKilled(eventId: number, lane: number): void {
+  onEnemyKilled(eventId: number, lane: number, count: number, speed: number): void {
     const hazard = this.hazards.find((item) => item.id === eventId);
     if (!hazard) return;
     const entry = hazard.enemies.find((item) => item.lane === lane);
     if (!entry || entry.killed) return;
     entry.killed = true;
     entry.label.sprite.visible = false;
-    for (const slot of entry.slots) {
-      if (!slot.active) continue;
-      slot.dying = true;
-      slot.timer = 0;
-      slot.vx = (Math.random() - 0.5) * 3.4 + (slot.baseX - LANE_X[lane]) * 2.5;
-      slot.vy = 4.8 + Math.random() * 2.6;
-      slot.vz = 1.8 + Math.random() * 2.6;
-      slot.spinX = (Math.random() * 2 - 1) * 8;
-      slot.spinZ = (Math.random() * 2 - 1) * 9;
-      this.burst(slot.group.position.x, slot.group.position.y + 0.2, slot.group.position.z, 0xffb347, 9, 4.5, 0.45, 0.2, 7);
-      this.burst(slot.group.position.x, slot.group.position.y + 0.2, slot.group.position.z, 0xff5a3c, 5, 3.4, 0.38, 0.17, 5);
+    const safeSpeed = Math.max(1, speed);
+    const times = entry.slots.map((_, index) => (index * ENEMY_COLUMN_SPACING) / safeSpeed);
+    entry.plan = { elapsed: 0, nextIndex: 0, times };
+    const total = Math.max(1, Math.min(Math.floor(count), entry.slots.length));
+    this.startChainAttack(enemyChainDuration(total, safeSpeed));
+    this.resolveKillPlan(entry);
+  }
+
+  /** 开始一轮连续旋斩：锁住玩家姿态，世界内按时间点逐个处决敌列 */
+  private startChainAttack(duration: number): void {
+    this.chainDuration = Math.max(0.25, duration);
+    this.chainTimer = this.chainDuration;
+    this.chainDir = this.slashCount % 2 === 0 ? 1 : -1;
+    this.slashCount += 1;
+    this.chainTrailTimer = 0;
+    this.slashTimer = 0;
+    const x = this.playerX;
+    this.spawnRing(x, 0.12, 0.08, this.weaponGlow, 0.55, 2.1, 0.3);
+    this.spawnFlash(x, 1.1, 0.35, this.weaponGlow, 0.6, 1.6, 0.18);
+    this.spawnSlash(x, 1.2, 0.4, 0xffffff, 0.7, 2.1, 0.22, 13 * this.chainDir, 0.35);
+  }
+
+  private resolveKillPlan(entry: EnemyGroupEntry): void {
+    const plan = entry.plan;
+    if (!plan) return;
+    while (plan.nextIndex < entry.slots.length && plan.elapsed >= plan.times[plan.nextIndex] - 1e-6) {
+      const index = plan.nextIndex;
+      plan.nextIndex += 1;
+      this.launchEnemy(entry, entry.slots[index], index);
     }
-    this.triggerSlash(0.36);
-    this.spawnSlash(this.playerX, 1.15, 0.9, this.weaponGlow, 0.85, 2.95, 0.34, 9 * this.slashDir, -0.7);
-    this.spawnSlash(this.playerX, 1.25, 0.7, 0xffffff, 0.55, 1.9, 0.22, -11 * this.slashDir, 0.4);
-    this.spawnRing(this.playerX, 0.1, 0.3, this.weaponGlow, 0.6, 2.4, 0.34);
-    this.spawnFlash(LANE_X[lane], 1.0, 0.1, 0xffd08a, 0.9, 2.4, 0.22);
+    if (plan.nextIndex >= entry.slots.length) {
+      entry.plan = null;
+      this.spawnRing(this.playerX, 0.12, 0.2, 0xffd447, 0.7, 2.8, 0.34);
+      this.spawnFlash(this.playerX, 1.1, 0.3, this.weaponGlow, 0.75, 2.2, 0.2);
+      this.addShake(0.22);
+      this.kickFov(1.8);
+    }
+  }
+
+  private updateKillPlans(dt: number): void {
+    for (const hazard of this.hazards) {
+      for (const entry of hazard.enemies) {
+        if (!entry.plan) continue;
+        entry.plan.elapsed += dt;
+        this.resolveKillPlan(entry);
+      }
+    }
+  }
+
+  private launchEnemy(entry: EnemyGroupEntry, slot: EnemySlot, index: number): void {
+    if (!slot.active || slot.dying) return;
+    const total = entry.slots.length;
+    const laneX = LANE_X[clampLane(entry.lane)];
+    const side = slot.baseX >= laneX ? 1 : -1;
+    slot.dying = true;
+    slot.timer = 0;
+    slot.vx = side * (2.4 + (index % 3) * 0.75) + (Math.random() - 0.5) * 1.2;
+    slot.vy = 4.6 + (index % 4) * 0.8 + Math.random() * 0.7;
+    slot.vz = 1.6 + (index % 3) * 0.8;
+    slot.spinX = (Math.random() * 2 - 1) * 8;
+    slot.spinZ = side * (7 + (index % 4) * 1.6);
+    const p = slot.group.position;
+    this.spawnSlash(p.x, p.y + 0.2, p.z + 0.12, 0xffffff, 0.48, 1.75, 0.18, (index % 2 === 0 ? 1 : -1) * 14, index * 0.9);
+    this.spawnSlash(p.x, p.y + 0.15, p.z + 0.08, this.weaponGlow, 0.42, 1.95, 0.22, (index % 2 === 0 ? -1 : 1) * 12, index * 0.55 + 0.6);
+    this.spawnFlash(p.x, p.y + 0.2, p.z, 0xfff4cf, 0.52, 1.55, 0.16);
+    this.burst(p.x, p.y + 0.25, p.z, 0xffb347, 9, 5, 0.46, 0.2, 7);
+    this.burst(p.x, p.y + 0.25, p.z, 0xff5a3c, 6, 3.9, 0.4, 0.17, 6);
+    this.burst(p.x, p.y + 0.2, p.z, 0xffffff, 4, 4.4, 0.28, 0.14, 4);
+    if (index === 0 || index === total - 1 || index % 3 === 0) {
+      this.spawnRing(
+        p.x,
+        0.12,
+        p.z,
+        index === total - 1 ? 0xffd447 : this.weaponGlow,
+        0.5,
+        index === total - 1 ? 2.6 : 1.9,
+        0.26,
+      );
+    }
+    this.addShake(index === 0 ? 0.34 : 0.12);
+    this.kickFov(index === 0 ? 2.6 : 0.7);
   }
 
   onGemTaken(eventId: number): void {
@@ -1320,6 +1417,8 @@ export class World {
     this.playerDead = true;
     this.deathTimer = 0;
     this.slashTimer = 0;
+    this.chainTimer = 0;
+    this.chainTrailTimer = 0;
     const x = this.playerX;
     this.spawnRing(x, 0.12, 0.2, 0xff5a6e, 0.8, 3.4, 0.5);
     this.spawnFlash(x, 1.2, 0.6, 0xff5a6e, 1.0, 3.0, 0.35);
@@ -1343,6 +1442,7 @@ export class World {
     this.updatePylons(frame.scrollDelta);
     this.updateGateRows(dt, time, frame.progress);
     this.updateHazards(time, frame.progress);
+    this.updateKillPlans(dt);
     this.updateGems(dt, time, frame.progress);
     this.updateBoss(dt, time, frame.progress);
     this.updateEnemyDeaths(dt);
@@ -1625,7 +1725,7 @@ export class World {
   }
 
   private buildEnemyPool(): void {
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 6; i += 1) {
       const label = this.track(
         new LabelSprite(320, 128, 2.2, 0.88, 62, '#fff3d0', '#4a1a12', 'rgba(255,150,60,0.9)'),
       );
@@ -1633,7 +1733,7 @@ export class World {
       this.root.add(label.sprite);
       this.enemyLabels.push(label);
     }
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < 32; i += 1) {
       const group = new THREE.Group();
       const body = new THREE.Mesh(this.enemyBodyGeo, this.enemyBodyMats[i % this.enemyBodyMats.length]);
       group.add(body);
@@ -1652,6 +1752,7 @@ export class World {
         timer: 0,
         baseX: 0,
         baseZOffset: 0,
+        baseScale: 1,
         phase: 0,
         vx: 0,
         vy: 0,
@@ -1996,6 +2097,7 @@ export class World {
     }
     for (const hazard of this.hazards) {
       for (const entry of hazard.enemies) {
+        entry.plan = null;
         entry.label.sprite.visible = false;
         for (const slot of entry.slots) {
           slot.active = false;
@@ -2117,7 +2219,7 @@ export class World {
       for (const entry of hazard.enemies) {
         const showLabel = !passed && !entry.killed && z > LABEL_CULL_Z;
         entry.label.sprite.visible = showLabel;
-        if (showLabel) entry.label.sprite.position.set(LANE_X[entry.lane], 1.95, z - 0.18);
+        if (showLabel) entry.label.sprite.position.set(LANE_X[entry.lane], 2.05, z - entry.labelOffset);
         if (passed) {
           for (const slot of entry.slots) {
             if (!slot.dying) {
@@ -2192,8 +2294,8 @@ export class World {
       slot.vy -= 14 * dt;
       slot.group.rotation.x += slot.spinX * dt;
       slot.group.rotation.z += slot.spinZ * dt;
-      slot.group.scale.setScalar(Math.max(0.01, 1 - slot.timer * 1.35));
-      if (slot.timer > 0.72 || slot.group.position.y < -0.5) {
+      slot.group.scale.setScalar(Math.max(0.01, slot.baseScale * (1 - slot.timer * 1.15)));
+      if (slot.timer > 0.82 || slot.group.position.y < -0.6) {
         slot.active = false;
         slot.dying = false;
         slot.group.visible = false;
@@ -2262,6 +2364,8 @@ export class World {
 
     if (this.playerDead) {
       this.deathTimer += dt;
+      this.chainTimer = 0;
+      this.armSpread = damp(this.armSpread, 0, 10, dt);
       this.playerRig.rotation.z = damp(this.playerRig.rotation.z, 1.18, 9, dt);
       this.playerRig.rotation.x = damp(this.playerRig.rotation.x, -0.35, 9, dt);
       this.playerRig.rotation.y = damp(this.playerRig.rotation.y, 0, 9, dt);
@@ -2275,7 +2379,46 @@ export class World {
 
     let slashYaw = 0;
     let slashArm = 0;
-    if (this.slashTimer > 0) {
+    let chainT = 0;
+    if (this.chainTimer > 0) {
+      // 连续旋斩：玩家在整列敌人中高速自转两圈（720°），刀光/火花随旋斩连续甩出
+      this.chainTimer = Math.max(0, this.chainTimer - dt);
+      chainT = 1 - this.chainTimer / this.chainDuration;
+      const eased = chainT * chainT * (3 - 2 * chainT);
+      slashYaw = this.chainDir * eased * Math.PI * 4;
+      slashArm = 1;
+      this.chainTrailTimer -= dt;
+      while (this.chainTrailTimer <= 0) {
+        this.chainTrailTimer += 0.06;
+        const glow = Math.random() < 0.35 ? 0xffffff : this.weaponGlow;
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        this.spawnSlash(
+          this.playerX + (Math.random() - 0.5) * 0.45,
+          0.95 + Math.random() * 0.55,
+          0.12 + (Math.random() - 0.5) * 0.4,
+          glow,
+          0.42 + Math.random() * 0.2,
+          1.35 + Math.random() * 0.55,
+          0.17,
+          dir * (9 + Math.random() * 5),
+          Math.random() * Math.PI * 2,
+        );
+        this.emitParticle(
+          this.playerX + (Math.random() - 0.5) * 1.1,
+          0.75 + Math.random() * 0.9,
+          0.1 + Math.random() * 0.35,
+          (Math.random() - 0.5) * 3.4,
+          0.6 + Math.random() * 1.5,
+          1.0 + Math.random() * 1.6,
+          0.24,
+          0.1 + Math.random() * 0.08,
+          glow,
+          1.2,
+          1.6,
+        );
+      }
+      if (this.chainTimer <= 0) this.chainTrailTimer = 0;
+    } else if (this.slashTimer > 0) {
       this.slashTimer = Math.max(0, this.slashTimer - dt);
       const t = 1 - this.slashTimer / this.slashDuration;
       const eased = 1 - Math.pow(1 - Math.min(1, t * 1.2), 3);
@@ -2283,26 +2426,41 @@ export class World {
       slashArm = Math.sin(Math.min(1, t) * Math.PI) * 0.9;
     }
 
+    const spreadTarget = slashArm > 0.5 ? 1 : this.slashTimer > 0 ? 0.5 : 0;
+    this.armSpread = damp(this.armSpread, spreadTarget, 18, dt);
     const speedNorm = clamp((frame.speed - 12) / 10, 0, 1);
     const runRate = 10 + speedNorm * 5;
-    const swing = Math.sin(time * runRate);
+    const swing = Math.sin(time * runRate) * (1 - this.armSpread * 0.72);
     const bob = Math.abs(Math.sin(time * runRate)) * 0.065 + 0.02;
+    const hop = Math.sin(Math.min(1, chainT) * Math.PI) * 0.18;
+    const armBase = 0.38 + this.armSpread * 1.05;
+    const armTilt = -slashArm * 0.95 - this.armSpread * 0.5;
 
-    this.playerRig.position.y = bob;
-    this.playerRig.rotation.z = this.lean;
-    this.playerRig.rotation.x = damp(this.playerRig.rotation.x, 0.04, 10, dt);
+    this.playerRig.position.y = bob + hop;
+    this.playerRig.rotation.z = this.lean + (chainT > 0 ? Math.sin(chainT * Math.PI * 3) * 0.09 : 0);
+    this.playerRig.rotation.x = damp(this.playerRig.rotation.x, chainT > 0 ? -0.1 : 0.04, 10, dt);
     this.playerRig.rotation.y = this.lean * -0.3 + slashYaw;
-    this.legL.rotation.x = swing * 0.78;
-    this.legR.rotation.x = -swing * 0.78;
-    this.armL.rotation.x = -swing * 0.58 - slashArm;
-    this.armR.rotation.x = swing * 0.58 - slashArm;
-    this.capeGroup.rotation.x = -(0.28 + speedNorm * 0.18 + Math.sin(time * 9 + 0.4) * 0.1);
-    this.capeGroup.rotation.z = this.lean * -0.6 + Math.sin(time * 6) * 0.05;
-    this.scarfL.rotation.x = -(0.82 + Math.sin(time * 12) * 0.22 + speedNorm * 0.25);
-    this.scarfR.rotation.x = -(0.82 + Math.sin(time * 12 + 1.4) * 0.22 + speedNorm * 0.25);
-    this.scarfL.rotation.z = 0.16 + Math.sin(time * 9) * 0.08;
-    this.scarfR.rotation.z = -0.16 - Math.sin(time * 9 + 0.8) * 0.08;
-    this.playerLabel.sprite.position.y = 2.95 + bob * 0.5;
+    this.legL.rotation.x = swing * 0.78 - slashArm * 0.55;
+    this.legR.rotation.x = -swing * 0.78 + slashArm * 0.5;
+    this.armL.rotation.x = -swing * 0.58 + armTilt;
+    this.armR.rotation.x = swing * 0.58 + armTilt;
+    const armScissor = chainT > 0 ? Math.sin(chainT * Math.PI * 4) * 0.25 : 0;
+    this.armL.rotation.z = -armBase + armScissor;
+    this.armR.rotation.z = armBase + armScissor;
+    for (let i = 0; i < this.blades.length; i += 1) {
+      const hand = this.blades[i];
+      const side = i === 0 ? -1 : 1;
+      hand.pivot.rotation.y = side * this.armSpread * 0.55;
+      hand.pivot.rotation.z = -side * this.armSpread * 0.7;
+    }
+    this.capeGroup.rotation.x = -(0.28 + speedNorm * 0.18 + this.armSpread * 0.55 + Math.sin(time * 9 + 0.4) * 0.1);
+    this.capeGroup.rotation.z =
+      this.lean * -0.6 + Math.sin(time * 6) * 0.05 + (chainT > 0 ? Math.sin(chainT * Math.PI * 2) * 0.35 : 0);
+    this.scarfL.rotation.x = -(0.82 + Math.sin(time * 12) * 0.22 + speedNorm * 0.25 + this.armSpread * 0.5);
+    this.scarfR.rotation.x = -(0.82 + Math.sin(time * 12 + 1.4) * 0.22 + speedNorm * 0.25 + this.armSpread * 0.5);
+    this.scarfL.rotation.z = 0.16 + Math.sin(time * 9) * 0.08 + this.armSpread * 0.35;
+    this.scarfR.rotation.z = -0.16 - Math.sin(time * 9 + 0.8) * 0.08 - this.armSpread * 0.35;
+    this.playerLabel.sprite.position.y = 2.95 + bob * 0.5 + hop * 0.8;
 
     // 身后拖出的速度尾迹
     this.trailTimer -= dt;
