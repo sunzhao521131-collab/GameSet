@@ -1,0 +1,846 @@
+import * as THREE from 'three';
+import { strings } from '@/strings';
+import type { GameContext, GameModule } from '@/mountGame';
+import {
+  BOSS_SEGMENT_ROUND,
+  GEM_SCORE,
+  SHOP_ENTRIES,
+  applyGateEffect,
+  bossScore,
+  clampLane,
+  createRun,
+  enemyScore,
+  enterNextSegment,
+  enterNextStage,
+  formatScore,
+  gateScore,
+  killEnemyLevel,
+  loadSave,
+  trySelectOrBuy,
+  writeSave,
+  type RunState,
+  type SaveData,
+  type ShopTab,
+  type TrackEvent,
+} from './core';
+import { World, type WorldFrame } from './world';
+import { Sfx } from './Sfx';
+import './style.css';
+
+const SWIPE_THRESHOLD = 28;
+const TUTORIAL_SECONDS = 4;
+const BOSS_HIT_TIMES: readonly number[] = [0.15, 0.38, 0.61, 0.84, 1.07];
+const BOSS_DEFEAT_TIME = 1.25;
+const BOSS_END_TIME = 2.05;
+
+type Mode = 'run' | 'boss' | 'dead';
+type FlashTone = 'up' | 'gem' | 'boss' | 'hit';
+type BannerTone = 'normal' | 'clear' | 'boss';
+
+const ICON_GEM =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10l4 6-9 12L3 9z" fill="#b794ff"/><path d="M3 9h18M7 3l2 6 3 12 3-12 2-6" fill="none" stroke="#f3e8ff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+const ICON_BOSS =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3c-1.8 2-1.6 5 .4 6.8.8.7 1.9.2 1.9-.9V5.4C6.3 4.2 5.2 3.4 4 3zm16 0c1.8 2 1.6 5-.4 6.8-.8.7-1.9.2-1.9-.9V5.4c0-1.2 1.1-2 2.3-2.4z" fill="#ffb347"/><path d="M6 10.5C6 6.6 8.7 4.5 12 4.5s6 2.1 6 6c0 2.5-.8 3.9-2 4.8V19h-2.2v-2.2h-1.3V19h-1v-2.2H10.2V19H8v-3.7c-1.2-.9-2-2.3-2-4.8z" fill="#fff3d6"/><circle cx="9.4" cy="10.8" r="1.5" fill="#3a1f4f"/><circle cx="14.6" cy="10.8" r="1.5" fill="#3a1f4f"/><path d="M11 14.2h2l-1 1.4z" fill="#3a1f4f"/></svg>';
+const ICON_SOUND =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="br-wave" d="M16 8c2 2 2 6 0 8M18.5 5.5c3.5 3.5 3.5 9.5 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="br-mute-slash" d="M5 5l14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+const ICON_CLOSE =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+const ICON_ARROW_LEFT =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_ARROW_RIGHT =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+const TAB_ORDER: readonly ShopTab[] = ['skins', 'weapons', 'themes'];
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function iconSpan(markup: string, className = 'br-ico'): HTMLSpanElement {
+  const span = el('span', className);
+  span.innerHTML = markup;
+  return span;
+}
+
+function damp(current: number, target: number, rate: number, dt: number): number {
+  return current + (target - current) * (1 - Math.exp(-rate * dt));
+}
+
+export class BladeRush implements GameModule {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(58, 1, 0.1, 320);
+  readonly outro = 0.65;
+
+  private readonly ctx: GameContext;
+  private readonly world: World;
+  private readonly sfx = new Sfx();
+  private save: SaveData;
+  private run: RunState = createRun();
+
+  private mode: Mode = 'run';
+  private ended = false;
+  private shopOpen = false;
+  private activeTab: ShopTab = 'skins';
+  private lane = 1;
+  private bossTimer = 0;
+  private bossHitIndex = 0;
+  private bossDefeated = false;
+  private deadSpeed = 0;
+  private visualProgress = 0;
+  private flashAlpha = 0;
+  private tutorialActive = false;
+  private tutorialTimer = 0;
+  private wasPointerDown = false;
+  private swipeAccum = 0;
+  private tapDist = 0;
+  private tapTime = 0;
+  private shownScore = -1;
+  private shownStage = -1;
+  private shownRound = -1;
+  private shownGems = -1;
+
+  private readonly unsubResize: () => void;
+  private readonly hudRoot: HTMLDivElement;
+  private readonly scoreValue: HTMLElement;
+  private readonly stageNumber: HTMLElement;
+  private readonly stageNodes: HTMLElement[] = [];
+  private readonly bossNode: HTMLElement;
+  private readonly gemValue: HTMLElement;
+  private readonly shopBtn: HTMLButtonElement;
+  private readonly muteBtn: HTMLButtonElement;
+  private readonly bannerEl: HTMLDivElement;
+  private readonly tutorialEl: HTMLDivElement;
+  private readonly flashEl: HTMLDivElement;
+  private readonly shopEl: HTMLDivElement;
+  private readonly shopGemValue: HTMLElement;
+  private readonly shopTabs: HTMLButtonElement[] = [];
+  private readonly shopList: HTMLDivElement;
+  private readonly shopHint: HTMLElement;
+  private readonly shopCloseBtn: HTMLButtonElement;
+
+  private readonly onWindowKeyDown = (): void => {
+    this.sfx.unlock();
+  };
+
+  private readonly onCanvasPointerDown = (): void => {
+    this.sfx.unlock();
+  };
+
+  constructor(ctx: GameContext) {
+    this.ctx = ctx;
+    this.save = loadSave();
+    this.world = new World(this.scene, this.camera);
+    this.world.setTheme(this.save.theme);
+    this.world.setLoadout(this.save.skin, this.save.weapon);
+    this.world.setLevel(1);
+    this.sfx.setMuted(this.save.muted);
+
+    // ---------- HUD ----------
+    this.hudRoot = el('div', 'br-hud');
+    this.hudRoot.hidden = true;
+    this.hudRoot.append(el('div', 'br-scrim'));
+
+    const top = el('div', 'br-top');
+    const scoreBox = el('div', 'br-score');
+    scoreBox.append(el('small', undefined, strings.score));
+    this.scoreValue = el('b', undefined, '0');
+    scoreBox.append(this.scoreValue);
+
+    const stage = el('div', 'br-stage');
+    const stageTitle = el('div', 'br-stage-title');
+    stageTitle.append('第 ');
+    this.stageNumber = el('b', undefined, '1');
+    stageTitle.append(this.stageNumber, ' 关');
+    stage.append(stageTitle);
+    const nodes = el('div', 'br-nodes');
+    for (let i = 1; i <= 5; i += 1) {
+      const node = el('i', 'br-node', String(i));
+      nodes.append(node);
+      this.stageNodes.push(node);
+    }
+    this.bossNode = el('i', 'br-node br-boss-node');
+    this.bossNode.innerHTML = ICON_BOSS;
+    nodes.append(this.bossNode);
+    stage.append(nodes);
+
+    const tools = el('div', 'br-tools');
+    const gemPill = el('div', 'br-gems');
+    gemPill.append(iconSpan(ICON_GEM));
+    this.gemValue = el('span', undefined, '0');
+    gemPill.append(this.gemValue);
+
+    this.shopBtn = el('button', 'br-btn br-shop-btn', '外观');
+    this.shopBtn.type = 'button';
+    this.shopBtn.setAttribute('aria-label', '打开外观商店');
+    this.shopBtn.addEventListener('click', () => this.openShop());
+
+    this.muteBtn = el('button', 'br-btn br-mute-btn');
+    this.muteBtn.type = 'button';
+    this.muteBtn.append(iconSpan(ICON_SOUND));
+    this.muteBtn.addEventListener('click', () => this.toggleMute());
+
+    tools.append(gemPill, this.shopBtn, this.muteBtn);
+    top.append(scoreBox, stage, tools);
+    this.hudRoot.append(top);
+
+    this.bannerEl = el('div', 'br-banner');
+    this.bannerEl.dataset.tone = 'normal';
+    this.hudRoot.append(this.bannerEl);
+
+    this.tutorialEl = el('div', 'br-tutorial');
+    const leftArrow = iconSpan(ICON_ARROW_LEFT, 'br-ico br-arrow br-arrow-left');
+    const rightArrow = iconSpan(ICON_ARROW_RIGHT, 'br-ico br-arrow br-arrow-right');
+    this.tutorialEl.append(leftArrow, el('span', 'br-tutorial-text', '左右滑动 · 换道斩敌'), rightArrow);
+    this.hudRoot.append(this.tutorialEl);
+
+    this.flashEl = el('div', 'br-flash');
+    this.flashEl.dataset.tone = 'up';
+    this.hudRoot.append(this.flashEl);
+
+    // ---------- 商店 ----------
+    this.shopEl = el('div', 'br-shop');
+    this.shopEl.hidden = true;
+    this.shopEl.setAttribute('role', 'dialog');
+    this.shopEl.setAttribute('aria-modal', 'true');
+    this.shopEl.setAttribute('aria-label', '外观工坊');
+    const card = el('div', 'br-shop-card');
+    const head = el('div', 'br-shop-head');
+    head.append(el('h3', 'br-shop-title', '外观工坊'));
+    const shopGems = el('div', 'br-shop-gems');
+    shopGems.append(iconSpan(ICON_GEM));
+    this.shopGemValue = el('span', undefined, '0');
+    shopGems.append(this.shopGemValue);
+    this.shopCloseBtn = el('button', 'br-btn br-shop-close');
+    this.shopCloseBtn.type = 'button';
+    this.shopCloseBtn.setAttribute('aria-label', '关闭外观商店');
+    this.shopCloseBtn.innerHTML = ICON_CLOSE;
+    this.shopCloseBtn.addEventListener('click', () => this.closeShop());
+    head.append(shopGems, this.shopCloseBtn);
+
+    const tabs = el('div', 'br-tabs');
+    tabs.setAttribute('role', 'tablist');
+    const tabDefs: readonly { readonly tab: ShopTab; readonly label: string }[] = [
+      { tab: 'skins', label: '皮肤' },
+      { tab: 'weapons', label: '武器' },
+      { tab: 'themes', label: '配色' },
+    ];
+    for (const def of tabDefs) {
+      const btn = el('button', 'br-tab', def.label);
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.addEventListener('click', () => {
+        if (this.activeTab === def.tab) return;
+        this.activeTab = def.tab;
+        this.shopHint.textContent = '';
+        this.sfx.click();
+        this.renderShop();
+      });
+      tabs.append(btn);
+      this.shopTabs.push(btn);
+    }
+
+    this.shopList = el('div', 'br-shop-list');
+    this.shopList.setAttribute('role', 'tabpanel');
+    const foot = el('div', 'br-shop-foot');
+    foot.append(el('span', undefined, '宝石在奔跑中拾取，永久保存'));
+    this.shopHint = el('span', 'br-shop-hint');
+    foot.append(this.shopHint);
+    card.append(head, tabs, this.shopList, foot);
+    this.shopEl.append(card);
+    this.shopEl.addEventListener('click', (event) => {
+      if (event.target === this.shopEl) this.closeShop();
+    });
+    this.hudRoot.append(this.shopEl);
+
+    ctx.hud.append(this.hudRoot);
+
+    this.unsubResize = ctx.on('resize', () => this.handleResize());
+    window.addEventListener('keydown', this.onWindowKeyDown);
+    ctx.canvas.addEventListener('pointerdown', this.onCanvasPointerDown);
+    this.updateMuteButton();
+    this.handleResize();
+    this.refreshHud(true);
+  }
+
+  /* ---------------------------- 外壳生命周期 ---------------------------- */
+
+  onStart(): void {
+    this.closeShop(false);
+    this.run = createRun();
+    this.mode = 'run';
+    this.ended = false;
+    this.lane = 1;
+    this.bossTimer = 0;
+    this.bossHitIndex = 0;
+    this.bossDefeated = false;
+    this.deadSpeed = 0;
+    this.visualProgress = 0;
+    this.flashAlpha = 0;
+    this.flashEl.style.opacity = '0';
+    this.flashEl.dataset.tone = 'up';
+    this.wasPointerDown = false;
+    this.swipeAccum = 0;
+    this.tapDist = 0;
+    this.tapTime = 0;
+    this.tutorialActive = false;
+    this.tutorialTimer = 0;
+    this.tutorialEl.classList.remove('is-show');
+    this.shownScore = -1;
+    this.shownStage = -1;
+    this.shownRound = -1;
+    this.shownGems = -1;
+
+    this.world.resetRun();
+    this.world.setTheme(this.save.theme);
+    this.world.setLoadout(this.save.skin, this.save.weapon);
+    this.world.loadSegment(this.run.segment);
+    this.world.setLevel(this.run.level);
+    this.sfx.setMuted(this.save.muted);
+    this.sfx.unlock();
+    this.updateMuteButton();
+    this.hudRoot.hidden = false;
+    this.ctx.setScore(0);
+    this.refreshHud(true);
+
+    if (!this.save.tutorialSeen) {
+      this.tutorialActive = true;
+      this.tutorialTimer = 0;
+      this.tutorialEl.classList.add('is-show');
+    }
+    this.showBanner('第 1 段', 'normal');
+  }
+
+  onPause(): void {
+    this.closeShop(false);
+    this.wasPointerDown = false;
+    this.swipeAccum = 0;
+    writeSave(this.save);
+  }
+
+  onResume(): void {
+    this.wasPointerDown = false;
+    this.swipeAccum = 0;
+    this.sfx.unlock();
+  }
+
+  onEnd(): void {
+    this.ended = true;
+    this.closeShop(false);
+    writeSave(this.save);
+  }
+
+  dispose(): void {
+    this.unsubResize();
+    window.removeEventListener('keydown', this.onWindowKeyDown);
+    this.ctx.canvas.removeEventListener('pointerdown', this.onCanvasPointerDown);
+    this.hudRoot.remove();
+    this.world.dispose();
+    this.sfx.dispose();
+  }
+
+  /* ---------------------------- 主循环 ---------------------------- */
+
+  private currentMode(): Mode {
+    return this.mode;
+  }
+
+  update(dt: number, time: number): void {
+    if (this.shopOpen) return;
+
+    if (this.mode === 'dead') {
+      this.deadSpeed = damp(this.deadSpeed, 0, 4, dt);
+      const step = this.deadSpeed * dt;
+      this.visualProgress += step;
+      this.world.update(dt, time, {
+        progress: this.visualProgress,
+        scrollDelta: step,
+        speed: 0,
+        targetLane: this.lane,
+      });
+      this.updateFlash(dt);
+      return;
+    }
+
+    if (this.mode === 'boss') {
+      this.updateBossCinematic(dt);
+      if (this.currentMode() === 'boss') {
+        this.world.update(dt, time, {
+          progress: this.run.progress,
+          scrollDelta: 0,
+          speed: this.run.speed,
+          targetLane: this.lane,
+        });
+        this.ctx.setScore(Math.floor(this.run.score));
+        this.refreshHud();
+        this.updateFlash(dt);
+        return;
+      }
+    }
+
+    this.handleInput(dt);
+    this.updateTutorial(dt);
+
+    const step = this.run.speed * dt;
+    this.run.progress += step;
+    this.visualProgress = this.run.progress;
+    this.processEvents();
+
+    if (this.currentMode() === 'boss') {
+      this.world.setLevel(this.run.level);
+      this.world.update(dt, time, {
+        progress: this.run.progress,
+        scrollDelta: 0,
+        speed: this.run.speed,
+        targetLane: this.lane,
+      });
+      this.ctx.setScore(Math.floor(this.run.score));
+      this.refreshHud();
+      this.updateFlash(dt);
+      return;
+    }
+
+    if (this.currentMode() === 'dead') {
+      this.world.setLevel(this.run.level);
+      this.world.update(dt, time, {
+        progress: this.run.progress,
+        scrollDelta: step * 0.6,
+        speed: 0,
+        targetLane: this.lane,
+      });
+      this.ctx.setScore(Math.floor(this.run.score));
+      this.refreshHud();
+      this.updateFlash(dt);
+      return;
+    }
+
+    if (this.run.round !== BOSS_SEGMENT_ROUND && this.run.progress >= this.run.segment.length) {
+      this.nextSegment();
+    }
+
+    this.world.setLevel(this.run.level);
+    this.ctx.setScore(Math.floor(this.run.score));
+    this.refreshHud();
+    const frame: WorldFrame = {
+      progress: this.run.progress,
+      scrollDelta: step,
+      speed: this.run.speed,
+      targetLane: this.lane,
+    };
+    this.world.update(dt, time, frame);
+    this.updateFlash(dt);
+  }
+
+  /* ---------------------------- 输入 ---------------------------- */
+
+  private handleResize(): void {
+    this.world.resize();
+  }
+
+  private handleInput(dt: number): void {
+    const input = this.ctx.input;
+    const canControl = this.mode === 'run' && !this.shopOpen && !this.ended;
+
+    if (canControl) {
+      if (input.pressed('ArrowLeft') || input.pressed('KeyA')) this.shiftLane(-1);
+      if (input.pressed('ArrowRight') || input.pressed('KeyD')) this.shiftLane(1);
+    }
+
+    const pointer = input.pointer;
+    if (pointer.down) {
+      if (!this.wasPointerDown) {
+        // 按下第一帧的 dx 可能包含上一次手势的残留，跳过，避免误换道
+        this.wasPointerDown = true;
+        this.swipeAccum = 0;
+        this.tapDist = 0;
+        this.tapTime = 0;
+      } else {
+        this.tapTime += dt;
+        this.tapDist += Math.abs(pointer.dx) + Math.abs(pointer.dy);
+        if (canControl) {
+          this.swipeAccum += pointer.dx;
+          while (this.swipeAccum >= SWIPE_THRESHOLD) {
+            this.swipeAccum -= SWIPE_THRESHOLD;
+            this.shiftLane(1);
+          }
+          while (this.swipeAccum <= -SWIPE_THRESHOLD) {
+            this.swipeAccum += SWIPE_THRESHOLD;
+            this.shiftLane(-1);
+          }
+        }
+      }
+    } else if (this.wasPointerDown) {
+      this.wasPointerDown = false;
+      // 轻点画布左右半边换道（快速轻点且几乎没有位移）
+      if (canControl && this.tapTime < 0.28 && this.tapDist < 14) {
+        this.shiftLane(pointer.x < 0 ? -1 : 1);
+      }
+      this.swipeAccum = 0;
+    }
+  }
+
+  private shiftLane(direction: -1 | 1): void {
+    if (this.mode !== 'run' || this.ended || this.shopOpen) return;
+    const next = clampLane(this.lane + direction);
+    if (next === this.lane) return;
+    this.lane = next;
+    this.finishTutorial();
+    this.sfx.whoosh();
+  }
+
+  /* ---------------------------- 事件处理 ---------------------------- */
+
+  private processEvents(): void {
+    const events = this.run.segment.events;
+    for (const event of events) {
+      if (event.resolved) continue;
+      if (this.run.progress < event.d) continue;
+      if (event.kind === 'gate') {
+        this.handleGate(event);
+      } else if (event.kind === 'hazard') {
+        this.handleHazard(event);
+      } else if (event.kind === 'gem') {
+        this.handleGem(event);
+      } else {
+        this.handleBoss(event);
+      }
+      if (this.mode === 'dead' || this.mode === 'boss') break;
+    }
+  }
+
+  private handleGate(event: Extract<TrackEvent, { kind: 'gate' }>): void {
+    const gate = event.gates[this.lane];
+    this.run.level = applyGateEffect(this.run.level, gate.effect);
+    this.run.score += gateScore(gate.effect);
+    if (gate.effect.kind === 'gems') {
+      this.addGems(gate.effect.amount);
+    }
+    event.resolved = true;
+    this.world.onGatePassed(event.id, this.lane, gate.tone);
+    this.world.addShake(0.1);
+    this.world.kickFov(1.6);
+    this.flash('up', 0.32);
+    if (gate.effect.kind === 'mult') this.sfx.levelUp();
+    else this.sfx.gate();
+  }
+
+  private handleHazard(event: Extract<TrackEvent, { kind: 'hazard' }>): void {
+    const slot = event.slots[this.lane];
+    event.resolved = true;
+    if (!slot) return;
+    if (slot.kind === 'trap') {
+      this.fail();
+      return;
+    }
+    if (this.run.level >= slot.level) {
+      this.run.level = killEnemyLevel(this.run.level, slot.level);
+      this.run.score += enemyScore(slot.level);
+      this.world.onEnemyKilled(event.id, this.lane);
+      this.world.addShake(0.42);
+      this.world.kickFov(3.2);
+      this.flash('up', 0.28);
+      this.sfx.slash();
+    } else {
+      this.fail();
+    }
+  }
+
+  private handleGem(event: Extract<TrackEvent, { kind: 'gem' }>): void {
+    event.resolved = true;
+    if (event.lane !== this.lane) return;
+    this.addGems(event.amount);
+    this.run.score += GEM_SCORE;
+    this.world.onGemTaken(event.id);
+    this.world.addShake(0.06);
+    this.world.kickFov(1.2);
+    this.flash('gem', 0.2);
+    this.sfx.gem();
+  }
+
+  private handleBoss(event: Extract<TrackEvent, { kind: 'boss' }>): void {
+    event.resolved = true;
+    if (this.run.level >= event.level) {
+      this.run.progress = event.d;
+      this.visualProgress = event.d;
+      this.mode = 'boss';
+      this.bossTimer = 0;
+      this.bossHitIndex = 0;
+      this.bossDefeated = false;
+      this.world.onBossStart(event.id);
+      this.world.addShake(0.5);
+      this.flash('boss', 0.25);
+      this.sfx.bossIntro();
+    } else {
+      this.fail();
+    }
+  }
+
+  private addGems(amount: number): void {
+    this.save.gems += Math.max(0, Math.round(amount));
+    writeSave(this.save);
+  }
+
+  private fail(): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.mode = 'dead';
+    this.deadSpeed = this.run.speed;
+    this.visualProgress = this.run.progress;
+    this.world.onPlayerFail();
+    this.world.addShake(0.95);
+    this.world.kickFov(-6);
+    this.flash('hit', 1);
+    this.sfx.hit();
+    writeSave(this.save);
+    this.ctx.setScore(Math.floor(this.run.score));
+    this.ctx.end();
+  }
+
+  private nextSegment(): void {
+    const segment = enterNextSegment(this.run);
+    this.visualProgress = 0;
+    this.world.loadSegment(segment);
+    if (this.run.round === BOSS_SEGMENT_ROUND) {
+      this.showBanner(`第 ${this.run.stage} 关 · 首领`, 'boss');
+      this.sfx.gate();
+    } else {
+      this.showBanner(`第 ${this.run.round} 段`, 'normal');
+    }
+  }
+
+  private updateBossCinematic(dt: number): void {
+    this.bossTimer += dt;
+    while (this.bossHitIndex < BOSS_HIT_TIMES.length && this.bossTimer >= BOSS_HIT_TIMES[this.bossHitIndex]) {
+      const hit = this.bossHitIndex;
+      this.bossHitIndex += 1;
+      this.world.onBossHit(hit);
+      this.sfx.bossHit();
+      this.world.addShake(0.55);
+      this.world.kickFov(3.6);
+      this.flash('boss', 0.5);
+    }
+    if (!this.bossDefeated && this.bossTimer >= BOSS_DEFEAT_TIME) {
+      this.bossDefeated = true;
+      const cleared = this.run.stage;
+      this.run.score += bossScore(cleared);
+      this.sfx.bossDown();
+      this.sfx.stageClear();
+      this.world.onBossDefeated();
+      this.world.addShake(1);
+      this.world.kickFov(6);
+      this.flash('boss', 1);
+      this.showBanner(`第 ${cleared} 关 通过!`, 'clear');
+      this.ctx.setScore(Math.floor(this.run.score));
+      this.refreshHud();
+    }
+    if (this.bossTimer >= BOSS_END_TIME) {
+      enterNextStage(this.run);
+      this.mode = 'run';
+      this.bossTimer = 0;
+      this.bossHitIndex = 0;
+      this.bossDefeated = false;
+      this.visualProgress = 0;
+      this.world.loadSegment(this.run.segment);
+      this.world.setLevel(this.run.level);
+    }
+  }
+
+  /* ---------------------------- HUD / 商店 ---------------------------- */
+
+  private refreshHud(force = false): void {
+    const score = Math.floor(this.run.score);
+    if (force || score !== this.shownScore) {
+      this.shownScore = score;
+      this.scoreValue.textContent = formatScore(score);
+    }
+    if (force || this.run.stage !== this.shownStage) {
+      this.shownStage = this.run.stage;
+      this.stageNumber.textContent = String(this.run.stage);
+    }
+    if (force || this.run.round !== this.shownRound) {
+      this.shownRound = this.run.round;
+      this.updateStageNodes();
+    }
+    if (force || this.save.gems !== this.shownGems) {
+      this.shownGems = this.save.gems;
+      const gemText = formatScore(this.save.gems);
+      this.gemValue.textContent = gemText;
+      this.shopGemValue.textContent = gemText;
+    }
+  }
+
+  private updateStageNodes(): void {
+    const round = this.run.round;
+    const bossRound = round === BOSS_SEGMENT_ROUND;
+    this.stageNodes.forEach((node, index) => {
+      const nodeIndex = index + 1;
+      const done = bossRound || nodeIndex < round;
+      const active = !bossRound && nodeIndex === round;
+      node.classList.toggle('is-done', done);
+      node.classList.toggle('is-active', active);
+    });
+    this.bossNode.classList.toggle('is-active', bossRound);
+  }
+
+  private showBanner(text: string, tone: BannerTone): void {
+    this.bannerEl.textContent = text;
+    this.bannerEl.dataset.tone = tone;
+    this.bannerEl.classList.remove('is-show');
+    void this.bannerEl.offsetWidth;
+    this.bannerEl.classList.add('is-show');
+  }
+
+  private flash(tone: FlashTone, alpha: number): void {
+    this.flashEl.dataset.tone = tone;
+    this.flashAlpha = Math.max(this.flashAlpha, alpha);
+    this.flashEl.style.opacity = this.flashAlpha.toFixed(3);
+  }
+
+  private updateFlash(dt: number): void {
+    if (this.flashAlpha <= 0) return;
+    this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.8);
+    this.flashEl.style.opacity = this.flashAlpha.toFixed(3);
+  }
+
+  private updateTutorial(dt: number): void {
+    if (!this.tutorialActive) return;
+    this.tutorialTimer += dt;
+    if (this.tutorialTimer >= TUTORIAL_SECONDS) this.finishTutorial();
+  }
+
+  private finishTutorial(): void {
+    if (!this.tutorialActive) return;
+    this.tutorialActive = false;
+    this.tutorialEl.classList.remove('is-show');
+    this.save.tutorialSeen = true;
+    writeSave(this.save);
+  }
+
+  private updateMuteButton(): void {
+    const muted = this.save.muted;
+    this.muteBtn.classList.toggle('is-muted', muted);
+    this.muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    this.muteBtn.setAttribute('aria-label', muted ? '开启音效' : '静音');
+    this.muteBtn.title = muted ? '开启音效' : '静音';
+  }
+
+  private toggleMute(): void {
+    this.muteBtn.blur();
+    this.save.muted = !this.save.muted;
+    this.sfx.setMuted(this.save.muted);
+    if (!this.save.muted) {
+      this.sfx.unlock();
+      this.sfx.click();
+    }
+    writeSave(this.save);
+    this.updateMuteButton();
+  }
+
+  private openShop(): void {
+    if (this.mode !== 'run' || this.ended || this.shopOpen) return;
+    // 让 HUD 按钮失焦，避免关闭商店后方向键被按钮焦点吞掉
+    this.shopBtn.blur();
+    this.shopOpen = true;
+    this.wasPointerDown = false;
+    this.swipeAccum = 0;
+    this.shopHint.textContent = '';
+    this.shopEl.hidden = false;
+    this.renderShop();
+    this.sfx.click();
+    this.shopCloseBtn.focus({ preventScroll: true });
+  }
+
+  private closeShop(withSound = true): void {
+    const wasOpen = this.shopOpen;
+    this.shopOpen = false;
+    this.shopEl.hidden = true;
+    this.shopHint.textContent = '';
+    if (wasOpen && withSound) this.sfx.click();
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && this.shopEl.contains(active)) active.blur();
+  }
+
+  private renderShop(): void {
+    this.shopGemValue.textContent = formatScore(this.save.gems);
+    this.shopTabs.forEach((btn, index) => {
+      const active = TAB_ORDER[index] === this.activeTab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    this.shopList.replaceChildren();
+
+    const entries = SHOP_ENTRIES[this.activeTab];
+    const owned =
+      this.activeTab === 'skins'
+        ? this.save.owned.skins
+        : this.activeTab === 'weapons'
+          ? this.save.owned.weapons
+          : this.save.owned.themes;
+    const equippedId =
+      this.activeTab === 'skins' ? this.save.skin : this.activeTab === 'weapons' ? this.save.weapon : this.save.theme;
+
+    for (const entry of entries) {
+      const ownedItem = owned.includes(entry.id);
+      const equipped = equippedId === entry.id;
+      const card = el('button', 'br-item');
+      card.type = 'button';
+      card.dataset.id = entry.id;
+      card.classList.toggle('is-equipped', equipped);
+      card.classList.toggle('is-owned', ownedItem);
+      card.classList.toggle('is-locked', !ownedItem);
+
+      const swatch = el('span', 'br-swatch');
+      for (const color of entry.swatch) {
+        const dot = el('i');
+        dot.style.background = color;
+        swatch.append(dot);
+      }
+      card.append(swatch, el('span', 'br-item-name', entry.name), el('span', 'br-item-desc', entry.desc));
+
+      const foot = el('span', 'br-item-foot');
+      if (equipped) {
+        foot.append(el('span', 'br-item-state', '已装备'));
+      } else if (ownedItem) {
+        foot.append(el('span', 'br-item-state', '点击装备'));
+      } else {
+        const price = el('span', 'br-item-price');
+        price.append(iconSpan(ICON_GEM, 'br-ico br-ico-sm'), document.createTextNode(formatScore(entry.price)));
+        foot.append(price, el('span', 'br-item-state', this.save.gems >= entry.price ? '可购买' : '宝石不足'));
+      }
+      card.append(foot);
+      card.addEventListener('click', () => this.handleShopPick(this.activeTab, entry.id, card));
+      this.shopList.append(card);
+    }
+  }
+
+  private handleShopPick(tab: ShopTab, id: string, card: HTMLButtonElement): void {
+    const entry = SHOP_ENTRIES[tab].find((item) => item.id === id);
+    if (!entry) return;
+    const result = trySelectOrBuy(this.save, tab, id);
+    if (result.result === 'unknown') return;
+    if (result.result === 'insufficient') {
+      this.sfx.error();
+      this.shopHint.textContent = `宝石不足，还差 ${formatScore(result.missing)} 颗`;
+      card.classList.remove('is-shake');
+      void card.offsetWidth;
+      card.classList.add('is-shake');
+      card.addEventListener('animationend', () => card.classList.remove('is-shake'), { once: true });
+      return;
+    }
+
+    writeSave(this.save);
+    if (tab === 'themes') {
+      this.world.setTheme(this.save.theme);
+    } else {
+      this.world.setLoadout(this.save.skin, this.save.weapon);
+    }
+    if (result.result === 'bought') this.sfx.buy();
+    else this.sfx.click();
+    this.shopHint.textContent =
+      result.result === 'bought' ? `已解锁并装备「${entry.name}」` : `已装备「${entry.name}」`;
+    this.refreshHud(true);
+    this.renderShop();
+  }
+}
