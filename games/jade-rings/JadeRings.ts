@@ -77,7 +77,11 @@ const LIVE_SETTLE_QUICK_MS = 50;
 /**
  * R70 快速甩动经过判定：原始指针角速度 ≥ 0.25°/ms（250°/s）或单次指针事件/同时间戳 coalesced 批次角度跳变 ≥ 16°
  * （跳过整个 ±8° 对准带）时视为快速掠过唯一可消除目标；慢速回归拖动约 2.5–3°/12–14ms
- * （约 0.18–0.22°/ms、单事件≤3°）不会误判。R72 起降低阈值以覆盖真实输入速度，并合并同时间戳样本。
+ * （名义 0.18–0.22°/ms、实际步进 0.208–0.214°/ms，单事件≤3°）不会误判。R59 手机慢速 touch 擦边 D1 偶发失败
+ * 经对照在 0.3°/ms 下同样存在，根因是 headless 触控事件间隔偶发 >50ms 使 quick50 在慢扫经过 ±8° 时触发，
+ * 属既有环境时序 flake 而非 0.25 阈值导致；R73 保留 0.25°/ms（仍高于名义 0.18–0.22°/ms 与实际 0.208–0.214°/ms），
+ * 可让 R70 F 纯速度压线测试在高负载 headless 下稳定通过。R72 的 coalesced 同时间戳合并 / 64 样本 /
+ * span<1ms 大跳变逻辑保留，R73 的 CAC ±15° 立即结算与 15° 实时容差也保留。
  */
 const FAST_PASS_DPS = 0.25;
 const FAST_PASS_JUMP_DEG = 16;
@@ -3643,6 +3647,7 @@ export class JadeRings implements GameModule {
       // R61/R69 通道/轴关卡：这里只记录当前是否对准（不含跨窗兜底，也不在扫过瞬间结算），
       // 由 checkDragHoldSettle 在原地停顿后结算；任何指针移动都会清空 holdAligned，扫过中间锁方向不松锁。
       // R69：单锁 / 最后一把活锁环对准后只需停顿 LIVE_SETTLE_QUICK_MS（50ms），多锁仍为 120ms。
+      // R73：CAC-ready 残锁端在 ±15° 实时容差内立即（与松手吸附一致）结算，其余环保持上述口径。
       d.holdAligned = null;
       // R70：快速甩动掠过/越过唯一可消除目标（单锁 / 最后一把活锁环）时立即实时结算，
       // 不要求停在 ±8° 内或松手；慢速擦边（R59 15°/19° 按住）与多目标扫过（R61）仍不触发。
@@ -3715,9 +3720,37 @@ export class JadeRings implements GameModule {
             const quickTarget = singleTarget || cacReadyTarget;
             const structuralSingleLock = this.prepared.adj[d.index].length === 1;
             const rounded = ((Math.round(visualGap) % 4) + 4) % 4;
+            // R73：CAC-ready 残锁端实时容差与松手吸附统一为 CHANNEL_ALIGN_DEG=15°；
+            // 落入 ±15° 即当帧立即结算，普通单锁/多锁/非 CAC 环口径不变。
+            const cacReadyAligned = cacReadyTarget && cand.diffDeg <= CHANNEL_ALIGN_DEG;
             const aligned =
               tightAligned ||
+              cacReadyAligned ||
               (structuralSingleLock && rounded === cand.dir && cand.diffDeg <= CHANNEL_ALIGN_DEG);
+            // R73：CAC-ready 端在 ±15° 实时容差内（与松手吸附一致）立即复用 settleDragLive 结算，不再等 50ms 停顿，
+            // 避免「对准后很快松手」或「触摸微抖不断重置 lastRawInputAt」导致只能松手才消锁。
+            // R73 P2：按几何锁方向对齐画面角（与 R70 channelFastAimTarget 路径同口径）；非 wave latch（仅松锁扣）时
+            // 同步 d.rawAccum/d.accum，避免松手 finishDrag 按原始 visualGap 多算 -1 步、多转 90°。
+            if (cacReadyTarget && cacReadyAligned) {
+              const alignedVisualGap = visualGap - cand.signedDeg / 90;
+              const targetUnwrapped = targetDir + 4 * Math.round((alignedVisualGap - targetDir) / 4);
+              const prevSnap = d.snapshotTaken;
+              const prevSettled = d.settledUnwrapped;
+              if (this.settleDragLive(d, targetUnwrapped, alignedVisualGap)) {
+                d.preview = undefined;
+                this.dirty = true;
+                return;
+              }
+              if (d.snapshotTaken !== prevSnap || d.settledUnwrapped !== prevSettled) {
+                const startVisualGap = this.viewGaps[d.index];
+                const syncedAccum = (alignedVisualGap - startVisualGap) * quarter;
+                d.rawAccum = syncedAccum;
+                d.accum = syncedAccum;
+                d.preview = this.dragPreview(d);
+                this.dirty = true;
+                return;
+              }
+            }
             if ((quickTarget && aligned) || tightAligned) {
               d.holdAligned = { targetDir, visualGap, quick: quickTarget };
             }
@@ -3756,6 +3789,7 @@ export class JadeRings implements GameModule {
   /**
    * R61/R69 通道/轴关卡：缺口对准锁扣 / 玉簪方向后原地停顿才实时结算。
    * 单锁 / 最后一把活锁环停顿 LIVE_SETTLE_QUICK_MS（50ms），多锁停顿 LIVE_SETTLE_HOLD_MS（120ms）。
+   * R73：CAC-ready 残锁端在 ±15° 实时容差内（与松手吸附一致）由 processDragFrame 立即结算，不走这里的 quick50 停顿。
    * 任何指针移动都会在 onPointerMove 清零 holdAligned 并刷新 lastRawInputAt，扫过中间锁方向不触发。
    */
   private checkDragHoldSettle(): void {
@@ -3785,7 +3819,8 @@ export class JadeRings implements GameModule {
 
   /**
    * 拖动中实时结算：旧关卡缺口进入可解锁对准时立即结算这一格（不等松手）；
-   * 通道/轴关卡由 checkDragHoldSettle 在缺口对准并原地停顿 LIVE_SETTLE_HOLD_MS 后调用。
+   * 通道/轴关卡由 checkDragHoldSettle 在缺口对准并原地停顿 LIVE_SETTLE_HOLD_MS 后调用；
+   * R73 另由 processDragFrame 对 CAC-ready 残锁端在 ±15° 实时容差内（与松手吸附一致）立即调用。
    * 返回 true 表示本环满足脱落条件、已启动波次并自动结束本次拖动（调用方应直接 return）；
    * 返回 false 表示只松开了某处锁扣 / 玉簪（或无法结算），拖动继续。
    */
@@ -3826,11 +3861,12 @@ export class JadeRings implements GameModule {
     // 松开锁扣后障碍几何要刷新（保留 ringRotIndex）
     if (this.prepared.lockMode === 'channelAxis') this.prepareRingRotBars(d.index);
     if (res.waves && res.waves.length > 0) {
-      // 本环满足脱落条件：保持松手瞬间的浮点对准角 visualGap，并按 state.gaps 做同余归一（mod 4）。
-      // 实时触发已收紧到 LIVE_SETTLE_DEG=8（R61 通道/轴关卡还要求原地停顿 LIVE_SETTLE_HOLD_MS），
-      // 此时 visualGap 本身就在锁/玉簪实际绘制方向 ±8° 内，
-      // 直接停在该浮点角即真正对准（与 finishDrag/applyTurn 松手一致）；若跳到整数格方向反而会偏离
-      // 真实锁方向最多约 17°。保持 viewGaps ≡ state.gaps (mod 4)；非脱落（仅松开锁扣）情况仍由 paint 跟手绘制。
+      // 本环满足脱落条件：保持对齐后的浮点对准角 visualGap，并按 state.gaps 做同余归一（mod 4）。
+      // 实时触发：普通通道/轴与旧关卡为 LIVE_SETTLE_DEG=8°（R61 通道/轴关卡另要求原地停顿 LIVE_SETTLE_HOLD_MS /
+      // quick50）；CAC-ready 残锁端按 R73 为松手吸附同口径 CHANNEL_ALIGN_DEG=15° 且立即结算。
+      // 传入的 visualGap 已按几何锁方向对齐（alignedVisualGap），直接停在该浮点角即真正对准锁/玉簪实际绘制方向
+      // （与 finishDrag/applyTurn 松手一致）；若跳到整数格方向反而会偏离真实锁方向最多约 17°。
+      // 保持 viewGaps ≡ state.gaps (mod 4)；非脱落（仅松开锁扣）情况仍由 paint 跟手绘制。
       this.viewGaps[d.index] = visualGap - 4 * Math.round((visualGap - this.state.gaps[d.index]) / 4);
       try {
         if (this.ctx.canvas.hasPointerCapture(d.pointerId)) {
