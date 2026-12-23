@@ -75,11 +75,14 @@ const LIVE_SETTLE_HOLD_MS = 120;
  */
 const LIVE_SETTLE_QUICK_MS = 50;
 /**
- * R70 快速甩动经过判定：原始指针角速度 ≥ 0.35°/ms（350°/s）或单次指针事件角度跳变 ≥ 16°（跳过整个 ±8° 对准带）
+ * R70 快速甩动经过判定：原始指针角速度 ≥ 0.3°/ms（300°/s）或单次指针事件角度跳变 ≥ 16°（跳过整个 ±8° 对准带）
  * 时视为快速掠过唯一可消除目标；慢速回归拖动约 2.5–3°/12–14ms（约 0.18–0.22°/ms、单事件≤3°）不会误判。
+ * 线上实测快速事件（~15.6°/事件）在 45ms 调度间隔下仍约 0.35°/ms，故阈值留到 0.3°/ms。
  */
-const FAST_PASS_DPS = 0.35;
+const FAST_PASS_DPS = 0.3;
 const FAST_PASS_JUMP_DEG = 16;
+/** R70 速度滑动窗：汇总最近 60ms 内事件的平均角速度，避免单个事件时间戳抖动误判慢速/漏判快速 */
+const FAST_PASS_WINDOW_MS = 60;
 /**
  * 通道/轴关卡（第 3 关）松手对准容差：画面缺口中心对着锁扣实际绘制方向（两环环心连线 / 单通道杆方向 / 玉簪杆方向）
  * 不超过这个角度时，允许把逻辑缺口落到该锁扣要求的 90° 方向（必要时把浮点画面角轻推到取整边界），
@@ -218,6 +221,8 @@ interface DragState {
   rawFast?: boolean;
   /** R70 上一次原始指针采样时间（ms），用于计算原始角速度 */
   lastRawSampleAt?: number;
+  /** R70 最近事件的（起始时间, 角度增量）滑动窗样本，平滑单个事件时间戳抖动对速度判定的影响 */
+  rawSpeedWindow?: { from: number; deg: number }[];
 }
 
 /** 第 3 关 G 形环旋转时可能挡路的通道锁障碍（银箍盒 / 连接银条 / 花形轴圆） */
@@ -3382,6 +3387,7 @@ export class JadeRings implements GameModule {
       lastFrameGap: this.viewGaps[idx],
       rawFast: false,
       lastRawSampleAt: performance.now(),
+      rawSpeedWindow: undefined,
     };
     this.drag = drag;
     this.ringRotBars = [];
@@ -3478,6 +3484,7 @@ export class JadeRings implements GameModule {
           d.grazedCenter = true;
           d.lastAngle = null;
           d.lastRawSampleAt = undefined;
+          d.rawSpeedWindow = undefined;
         } else {
           const angle = Math.atan2(dy, dx);
           if (d.lastAngle !== null) {
@@ -3485,7 +3492,7 @@ export class JadeRings implements GameModule {
             while (delta > Math.PI) delta -= Math.PI * 2;
             while (delta < -Math.PI) delta += Math.PI * 2;
             d.rawAccum = clamp(d.rawAccum + delta, -limit, limit);
-            // R70：按原始指针事件时间戳/角速度（或单事件大跳变）识别快速甩动，供 processDragFrame 快速经过判定
+            // R70：按原始指针事件时间戳/滑动窗平均角速度（或单事件大跳变）识别快速甩动，供 processDragFrame 快速经过判定
             const fallbackNow = performance.now();
             const ts = ev.timeStamp;
             const evAt =
@@ -3496,9 +3503,25 @@ export class JadeRings implements GameModule {
             if (prevAt !== undefined) {
               const dtMs = evAt - prevAt;
               const deltaDeg = Math.abs(delta) * (180 / Math.PI);
-              if ((dtMs >= 1 && dtMs <= 500 && deltaDeg / dtMs >= FAST_PASS_DPS) || deltaDeg >= FAST_PASS_JUMP_DEG) {
-                d.rawFast = true;
+              let fastSpeed = false;
+              if (dtMs >= 1 && dtMs <= 500) {
+                const win = d.rawSpeedWindow ?? (d.rawSpeedWindow = []);
+                win.push({ from: prevAt, deg: deltaDeg });
+                while (win.length > 12) win.shift();
+                let sumDeg = 0;
+                let firstFrom = evAt;
+                let count = 0;
+                for (let q = win.length - 1; q >= 0; q -= 1) {
+                  const s = win[q];
+                  if (count > 0 && evAt - s.from > FAST_PASS_WINDOW_MS) break;
+                  sumDeg += s.deg;
+                  firstFrom = s.from;
+                  count += 1;
+                }
+                const spanMs = evAt - firstFrom;
+                if (count > 0 && spanMs >= 1 && sumDeg / spanMs >= FAST_PASS_DPS) fastSpeed = true;
               }
+              if (fastSpeed || deltaDeg >= FAST_PASS_JUMP_DEG) d.rawFast = true;
             }
             d.lastRawSampleAt = evAt;
           }
