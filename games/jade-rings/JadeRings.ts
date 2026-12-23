@@ -1339,8 +1339,33 @@ export class JadeRings implements GameModule {
   }
 
   /**
+   * R71：双通道锁（channelAxisChannel）本端是否已达到「对准即松开本端」的引擎条件。
+   * 与 engine.ts unlockAtGap 的 CAC 规则一致：对端仍存活且当前缺口也正好对准锁方向（otherAligned），
+   * 或对端已失效 / 不可参与对准（!partnerCanAlign，如死环 / 闭合环 / 主环 / 无效缺口）时可单侧 latch。
+   * 仅检查锁端本身未松开且为通道端；本环其它锁端是否松开由调用方 / engine 的 othersClear 规则处理。
+   */
+  private isChannelCacReadyEnd(index: number, k: number): boolean {
+    if (!this.prepared || !this.state) return false;
+    const edge = this.prepared.adj[index]?.[k];
+    if (!edge || edge.kind !== 'channelAxisChannel' || !edge.isChannel || this.state.released[index]?.[k]) return false;
+    const j = edge.j;
+    if (j < 0 || j >= this.prepared.adj.length) return false;
+    const back = this.prepared.adj[j].findIndex((e) => e.j === index);
+    if (back < 0) return false;
+    const otherEdge = this.prepared.adj[j][back];
+    const otherAligned = this.state.alive[j] && this.state.gaps[j] === otherEdge.dir;
+    const partnerCanAlign =
+      this.state.alive[j] &&
+      otherEdge.kind === 'channelAxisChannel' &&
+      this.prepared.rings[j].type === RING_JADE &&
+      this.prepared.rings[j].gap >= 0;
+    return otherAligned || !partnerCanAlign;
+  }
+
+  /**
    * R70：快速甩动经过判定用的唯一目标查找。
-   * 仅当本环为「只剩一处仍生效未松目标」（isSingleRemainingTarget）且目标未被 A2 / CAC 单侧 /
+   * 仅当本环为「只剩一处仍生效未松目标」（isSingleRemainingTarget）或当前候选是已满足单侧/同时对准
+   * 释放条件的双通道锁端（isChannelCacReadyEnd，R71），且目标未被 A2 / CAC 单侧 /
    * ring blocked 拦下时返回目标方向与当前偏差；多目标环返回 null（保持 R61 扫过保护与 120ms 停顿）。
    */
   private channelFastAimTarget(
@@ -1353,7 +1378,9 @@ export class JadeRings implements GameModule {
     if (!ring || isRingBlocked(this.prepared, this.state, index)) return null;
     const cand = this.channelAimCandidate(index, visualGap, 180);
     if (!cand) return null;
-    if (!this.isSingleRemainingTarget(index, { i: index, k: cand.k })) return null;
+    const singleTarget = this.isSingleRemainingTarget(index, { i: index, k: cand.k });
+    const cacReady = cand.kind === 'edge' && this.isChannelCacReadyEnd(index, cand.k);
+    if (!singleTarget && !cacReady) return null;
     if (cand.kind === 'edge') {
       const edge = this.prepared.adj[index][cand.k];
       if (edge.kind === 'channelAxisChannel') {
@@ -3671,13 +3698,17 @@ export class JadeRings implements GameModule {
             // 覆盖 #2/#31/#37 等 gapOffset/pinTilt 偏角环停在整数目标格（松手吸附也会消）的情况。
             // 多锁环（含 #29/#20 只剩一把活锁）只认 8°，避免 R59 A5a 15° 按住 / 擦边回归。
             const singleTarget = this.isSingleRemainingTarget(d.index, preview);
+            // R71：残双通道锁端满足释放条件（对端失效单侧 latch / 两端已同时对准）时与单目标同样按
+            // quick 口径结算（快速经过走 R70、停在 ±8° 内走 50ms 快速停顿）；多锁普通通道锁仍须 120ms。
+            const cacReadyTarget = cand.kind === 'edge' && this.isChannelCacReadyEnd(d.index, cand.k);
+            const quickTarget = singleTarget || cacReadyTarget;
             const structuralSingleLock = this.prepared.adj[d.index].length === 1;
             const rounded = ((Math.round(visualGap) % 4) + 4) % 4;
             const aligned =
               tightAligned ||
               (structuralSingleLock && rounded === cand.dir && cand.diffDeg <= CHANNEL_ALIGN_DEG);
-            if ((singleTarget && aligned) || tightAligned) {
-              d.holdAligned = { targetDir, visualGap, quick: singleTarget };
+            if ((quickTarget && aligned) || tightAligned) {
+              d.holdAligned = { targetDir, visualGap, quick: quickTarget };
             }
           }
         }
