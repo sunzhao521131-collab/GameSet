@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import {
+  BOSS_TRIGGER_D,
+  ELITE_ENEMY_LEVEL,
   ENEMY_COLUMN_SPACING,
   LANE_X,
   ROAD_HALF_WIDTH,
@@ -24,20 +26,63 @@ import {
 /* 常量与工具                                                          */
 /* ------------------------------------------------------------------ */
 
-const ROAD_LENGTH = 170;
-const ROAD_CENTER_Z = -63;
+/** 路面/地面/护栏延伸到雾外（相机 z 最大约 16，雾 far 最大 150，余量充足） */
+const ROAD_LENGTH = 264;
+const ROAD_CENTER_Z = -102;
 const ROAD_TILE = 12;
 const ROAD_REPEAT = ROAD_LENGTH / ROAD_TILE;
-const PROP_SPAN = 110;
-const PYLON_SPAN = 60;
+/** 回收跨度 = 单侧物件数 × 间距，保证循环后沿路密度不变；回收点落在雾外 */
+const PROP_SPAN = 220;
+const PROP_SLOTS_PER_SIDE = 10;
+const PYLON_SPAN = 204;
+const PYLON_SLOTS_PER_SIDE = 17;
+const PYLON_SPACING = 12;
 const BOSS_OFFSET = 4.6;
-const LABEL_CULL_Z = -96;
+/** 标签剔除面放到雾外（fogFar 最大 150 + 相机 z 最大约 16） */
+const LABEL_CULL_Z = -190;
+
+interface PlateStyle {
+  readonly fillTop: string;
+  readonly fillBottom: string;
+  readonly border: string;
+  readonly borderWidth: number;
+  readonly textFill: string;
+  readonly textStroke: string;
+  readonly glow: string;
+  readonly glowBlur: number;
+}
+
+const NORMAL_BADGE_PLATE: PlateStyle = {
+  fillTop: '#6fe87a',
+  fillBottom: '#2fbf4c',
+  border: '#14532d',
+  borderWidth: 12,
+  textFill: '#ffffff',
+  textStroke: '#0f3d20',
+  glow: 'rgba(120,255,140,0.55)',
+  glowBlur: 10,
+};
+
+const ELITE_BADGE_PLATE: PlateStyle = {
+  fillTop: '#ff6a55',
+  fillBottom: '#c81e2c',
+  border: '#6b1018',
+  borderWidth: 12,
+  textFill: '#ffffff',
+  textStroke: '#5a0d14',
+  glow: 'rgba(255,90,70,0.6)',
+  glowBlur: 10,
+};
 
 const GATE_TONE_COLORS: Record<GateTone, number> = {
   add: 0x35d6ff,
   mult: 0xffd447,
   gems: 0xc084ff,
 };
+
+function segmentKey(segment: Segment): string {
+  return `${segment.stage}:${segment.round}`;
+}
 
 /** 敌群沿赛道排成一长列：前后间距来自 core，左右在道内轻微错开 */
 function enemyColumnOffset(index: number, lane: number, seed: number): { readonly x: number; readonly z: number } {
@@ -95,14 +140,178 @@ function mergeGeos(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged;
 }
 
-function createHornPairGeometry(): THREE.BufferGeometry {
-  const make = (side: number): THREE.BufferGeometry => {
-    const g = new THREE.ConeGeometry(0.13, 0.44, 5);
-    g.rotateZ(side * -0.42);
-    g.translate(side * 0.23, 0.42, 0);
-    return g;
+interface ColoredPart {
+  readonly geo: THREE.BufferGeometry;
+  readonly color: number;
+}
+
+/** 把几块几何体按顶点色合成一块（position / normal / color），供光滑果冻敌人单 mesh 使用 */
+function mergeColoredGeos(parts: readonly ColoredPart[]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const tint = new THREE.Color();
+  for (const part of parts) {
+    const geo = part.geo.index ? part.geo.toNonIndexed() : part.geo;
+    const pos = geo.getAttribute('position');
+    const nor = geo.getAttribute('normal');
+    tint.setHex(part.color);
+    for (let i = 0; i < pos.count; i += 1) {
+      positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      if (nor) normals.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+      colors.push(tint.r, tint.g, tint.b);
+    }
+    if (geo !== part.geo) geo.dispose();
+    part.geo.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  if (normals.length === positions.length) {
+    merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  }
+  merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return merged;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+function vec(x: number, y: number, z: number): THREE.Vector3 {
+  return new THREE.Vector3(x, y, z);
+}
+
+/** 两端点之间的圆头胶囊肢体（总长度恰好覆盖 from → to） */
+function capsuleBetween(from: THREE.Vector3, to: THREE.Vector3, radius: number, radialSeg = 10, capSeg = 5): THREE.BufferGeometry {
+  const dir = new THREE.Vector3().subVectors(to, from);
+  const dist = dir.length();
+  const length = Math.max(0.01, dist - radius * 2);
+  const geo = new THREE.CapsuleGeometry(radius, length, capSeg, radialSeg);
+  if (dist > 1e-5) {
+    dir.normalize();
+    geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir));
+  }
+  const mid = new THREE.Vector3().addVectors(from, to).multiplyScalar(0.5);
+  geo.translate(mid.x, mid.y, mid.z);
+  return geo;
+}
+
+/** 从 base 指向 tip 的圆锥（用于恶魔角尖端） */
+function coneBetween(base: THREE.Vector3, tip: THREE.Vector3, radius: number, radialSeg = 10): THREE.BufferGeometry {
+  const dir = new THREE.Vector3().subVectors(tip, base);
+  const height = Math.max(0.01, dir.length());
+  const geo = new THREE.ConeGeometry(radius, height, radialSeg);
+  dir.normalize();
+  geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir));
+  const mid = new THREE.Vector3().addVectors(base, tip).multiplyScalar(0.5);
+  geo.translate(mid.x, mid.y, mid.z);
+  return geo;
+}
+
+function sphereAt(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  sx = 1,
+  sy = 1,
+  sz = 1,
+  widthSeg = 16,
+  heightSeg = 12,
+): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(radius, widthSeg, heightSeg);
+  geo.scale(sx, sy, sz);
+  geo.translate(x, y, z);
+  return geo;
+}
+
+/** 低等级普通小怪：光滑果冻/软糖质感的圆润人形（脚底 y=0；缩放前约 1.7m，配合个体缩放后约 1.5~1.65m） */
+function buildJellyEnemyGeometry(bodyColor: number): THREE.BufferGeometry {
+  const parts: ColoredPart[] = [];
+  const add = (geo: THREE.BufferGeometry, color: number): void => {
+    parts.push({ geo, color });
   };
-  return mergeGeos([make(1), make(-1)]);
+  const eyeColor = 0x2a1206;
+
+  // 两条短腿（圆头胶囊，脚底 y=0）
+  add(capsuleBetween(vec(-0.18, 0.15, 0), vec(-0.18, 0.58, 0), 0.15), bodyColor);
+  add(capsuleBetween(vec(0.18, 0.15, 0), vec(0.18, 0.58, 0), 0.15), bodyColor);
+
+  // 圆润躯干
+  const torso = new THREE.CapsuleGeometry(0.33, 0.3, 6, 14);
+  torso.scale(1.02, 1, 0.9);
+  torso.translate(0, 0.84, 0);
+  add(torso, bodyColor);
+
+  // 圆脑袋
+  const head = new THREE.SphereGeometry(0.3, 20, 16);
+  head.scale(1, 1.02, 0.98);
+  head.translate(0, 1.33, 0);
+  add(head, bodyColor);
+
+  // 一只手臂举起前伸，一只下垂前摆
+  add(capsuleBetween(vec(0.33, 1.08, 0.02), vec(0.62, 1.52, 0.2), 0.115), bodyColor);
+  add(capsuleBetween(vec(-0.33, 1.06, 0.02), vec(-0.42, 0.66, 0.28), 0.115), bodyColor);
+
+  // 两只圆润深色小眼睛（朝向 +z）
+  add(sphereAt(-0.115, 1.37, 0.265, 0.052, 1, 1.15, 0.7, 12, 10), eyeColor);
+  add(sphereAt(0.115, 1.37, 0.265, 0.052, 1, 1.15, 0.7, 12, 10), eyeColor);
+
+  const merged = mergeColoredGeos(parts);
+  // 整体略放大，配合 0.86~0.98 的个体缩放后身高约 1.5~1.65m，脚底仍在 y=0
+  merged.scale(1.06, 1.06, 1.06);
+  return merged;
+}
+
+/** 高等级精英：红色光滑恶魔，米黄弯双角 + 白色骷髅脸（黑眼窝/鼻孔/锯齿牙），脚底 y=0 */
+function buildEliteEnemyGeometry(): THREE.BufferGeometry {
+  const bodyColor = 0xe02a22;
+  const hornColor = 0xf2d9a4;
+  const skullColor = 0xfff7e6;
+  const darkColor = 0x1a1014;
+  const parts: ColoredPart[] = [];
+  const add = (geo: THREE.BufferGeometry, color: number): void => {
+    parts.push({ geo, color });
+  };
+
+  add(capsuleBetween(vec(-0.2, 0.16, 0), vec(-0.2, 0.62, 0), 0.16), bodyColor);
+  add(capsuleBetween(vec(0.2, 0.16, 0), vec(0.2, 0.62, 0), 0.16), bodyColor);
+
+  const torso = new THREE.CapsuleGeometry(0.36, 0.3, 6, 14);
+  torso.scale(1.04, 1, 0.92);
+  torso.translate(0, 0.86, 0);
+  add(torso, bodyColor);
+
+  const head = new THREE.SphereGeometry(0.32, 20, 16);
+  head.scale(1, 1.02, 0.98);
+  head.translate(0, 1.34, 0);
+  add(head, bodyColor);
+
+  add(capsuleBetween(vec(0.36, 1.1, 0.02), vec(0.68, 1.56, 0.18), 0.13), bodyColor);
+  add(capsuleBetween(vec(-0.36, 1.08, 0.02), vec(-0.48, 0.64, 0.3), 0.13), bodyColor);
+
+  // 米黄色弯双角：先向外上方弯一段，再接圆锥尖端
+  for (const side of [-1, 1]) {
+    add(capsuleBetween(vec(side * 0.17, 1.55, 0), vec(side * 0.3, 1.76, 0), 0.075), hornColor);
+    add(coneBetween(vec(side * 0.3, 1.74, 0), vec(side * 0.46, 1.98, 0), 0.068), hornColor);
+  }
+
+  // 白色骷髅脸贴在正面（+z）
+  add(sphereAt(0, 1.35, 0.255, 0.215, 1, 1.12, 0.36, 16, 12), skullColor);
+  add(sphereAt(-0.095, 1.4, 0.335, 0.06, 1, 1.18, 0.55, 12, 10), darkColor);
+  add(sphereAt(0.095, 1.4, 0.335, 0.06, 1, 1.18, 0.55, 12, 10), darkColor);
+  add(sphereAt(0, 1.31, 0.348, 0.032, 0.9, 1.25, 0.6, 10, 8), darkColor);
+
+  const mouth = new THREE.BoxGeometry(0.2, 0.07, 0.035);
+  mouth.translate(0, 1.235, 0.345);
+  add(mouth, darkColor);
+  const toothXs = [-0.075, -0.025, 0.025, 0.075];
+  toothXs.forEach((x, i) => {
+    const h = i % 2 === 0 ? 0.062 : 0.045;
+    const tooth = new THREE.BoxGeometry(0.036, h, 0.03);
+    tooth.translate(x, 1.235 + (0.062 - h) * 0.5, 0.362);
+    add(tooth, skullColor);
+  });
+
+  return mergeColoredGeos(parts);
 }
 
 function createTrapGeometry(): THREE.BufferGeometry {
@@ -177,6 +386,7 @@ class LabelSprite {
   private readonly fill: string;
   private readonly stroke: string;
   private readonly glow: string;
+  private plate: PlateStyle | null;
   private text = '';
 
   constructor(
@@ -188,6 +398,7 @@ class LabelSprite {
     fill: string,
     stroke: string,
     glow: string,
+    plate: PlateStyle | null = null,
   ) {
     this.canvas = document.createElement('canvas');
     this.canvas.width = width;
@@ -199,6 +410,7 @@ class LabelSprite {
     this.fill = fill;
     this.stroke = stroke;
     this.glow = glow;
+    this.plate = plate;
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.minFilter = THREE.LinearFilter;
@@ -207,11 +419,12 @@ class LabelSprite {
     this.material = new THREE.SpriteMaterial({
       map: this.texture,
       transparent: true,
-      depthTest: false,
+      depthTest: true,
       depthWrite: false,
     });
     this.material.toneMapped = false;
-    this.material.fog = false;
+    // 标签参与场景雾（远处自然融入雾色），再由 World 按距离叠加不透明度淡出
+    this.material.fog = true;
     this.sprite = new THREE.Sprite(this.material);
     this.sprite.scale.set(worldWidth, worldHeight, 1);
     this.sprite.renderOrder = 20;
@@ -221,6 +434,17 @@ class LabelSprite {
     if (text === this.text) return;
     this.text = text;
     this.draw();
+  }
+
+  setPlate(plate: PlateStyle | null): void {
+    if (this.plate === plate) return;
+    this.plate = plate;
+    if (this.text) this.draw();
+  }
+
+  setOpacity(alpha: number): void {
+    const clamped = alpha <= 0 ? 0 : alpha >= 1 ? 1 : alpha;
+    if (this.material.opacity !== clamped) this.material.opacity = clamped;
   }
 
   dispose(): void {
@@ -239,6 +463,24 @@ class LabelSprite {
     c.lineCap = 'round';
     const x = width / 2;
     const y = height / 2 + this.fontPx * 0.05;
+    const plate = this.plate;
+    if (plate) {
+      this.drawPlate(c, plate);
+      c.save();
+      c.shadowColor = plate.glow;
+      c.shadowBlur = plate.glowBlur;
+      c.strokeStyle = plate.textStroke;
+      c.lineWidth = this.fontPx * 0.2;
+      c.strokeText(this.text, x, y);
+      c.restore();
+      c.strokeStyle = plate.textStroke;
+      c.lineWidth = this.fontPx * 0.2;
+      c.strokeText(this.text, x, y);
+      c.fillStyle = plate.textFill;
+      c.fillText(this.text, x, y);
+      this.texture.needsUpdate = true;
+      return;
+    }
     c.shadowColor = this.glow;
     c.shadowBlur = this.fontPx * 0.22;
     c.strokeStyle = this.stroke;
@@ -249,6 +491,59 @@ class LabelSprite {
     c.fillStyle = this.fill;
     c.fillText(this.text, x, y);
     this.texture.needsUpdate = true;
+  }
+
+  private drawPlate(c: CanvasRenderingContext2D, plate: PlateStyle): void {
+    const { width, height } = this.canvas;
+    const margin = 6;
+    const x = margin;
+    const y = margin;
+    const w = width - margin * 2;
+    const h = height - margin * 2;
+    const r = h / 2;
+    const roundRect = (rx: number, ry: number, rw: number, rh: number, rr: number): void => {
+      const radius = Math.min(rr, rw / 2, rh / 2);
+      c.beginPath();
+      c.moveTo(rx + radius, ry);
+      c.lineTo(rx + rw - radius, ry);
+      c.quadraticCurveTo(rx + rw, ry, rx + rw, ry + radius);
+      c.lineTo(rx + rw, ry + rh - radius);
+      c.quadraticCurveTo(rx + rw, ry + rh, rx + rw - radius, ry + rh);
+      c.lineTo(rx + radius, ry + rh);
+      c.quadraticCurveTo(rx, ry + rh, rx, ry + rh - radius);
+      c.lineTo(rx, ry + radius);
+      c.quadraticCurveTo(rx, ry, rx + radius, ry);
+      c.closePath();
+    };
+
+    // 外发光 + 深色描边胶囊
+    c.save();
+    c.shadowColor = plate.glow;
+    c.shadowBlur = plate.glowBlur;
+    roundRect(x, y, w, h, r);
+    c.fillStyle = plate.border;
+    c.fill();
+    c.restore();
+
+    // 内层渐变底
+    const inset = plate.borderWidth;
+    const grad = c.createLinearGradient(0, y + inset, 0, y + h - inset);
+    grad.addColorStop(0, plate.fillTop);
+    grad.addColorStop(1, plate.fillBottom);
+    roundRect(x + inset, y + inset, w - inset * 2, h - inset * 2, Math.max(0, r - inset));
+    c.fillStyle = grad;
+    c.fill();
+
+    // 顶部柔亮高光，胶囊更有塑料/果冻牌质感
+    c.save();
+    roundRect(x + inset, y + inset, w - inset * 2, h - inset * 2, Math.max(0, r - inset));
+    c.clip();
+    const shine = c.createLinearGradient(0, y + inset, 0, y + h * 0.55);
+    shine.addColorStop(0, 'rgba(255,255,255,0.34)');
+    shine.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = shine;
+    c.fillRect(x + inset, y + inset, w - inset * 2, h * 0.5);
+    c.restore();
   }
 }
 
@@ -444,7 +739,7 @@ interface GateSlot {
 
 interface GateRowBinding {
   readonly id: number;
-  readonly d: number;
+  readonly absD: number;
   readonly slots: GateSlot[];
   resolved: boolean;
 }
@@ -472,12 +767,18 @@ interface EnemyKillPlan {
   readonly times: readonly number[];
 }
 
+interface EnemyLabelSlot {
+  readonly label: LabelSprite;
+  inUse: boolean;
+}
+
 interface EnemyGroupEntry {
   readonly lane: number;
   readonly level: number;
   killed: boolean;
-  readonly label: LabelSprite;
+  readonly labelSlot: EnemyLabelSlot;
   readonly labelOffset: number;
+  readonly labelY: number;
   readonly slots: EnemySlot[];
   plan: EnemyKillPlan | null;
 }
@@ -490,7 +791,7 @@ interface TrapSlot {
 
 interface HazardBinding {
   readonly id: number;
-  readonly d: number;
+  readonly absD: number;
   readonly enemies: EnemyGroupEntry[];
   readonly trap: { readonly lane: number; readonly slot: TrapSlot } | null;
   resolved: boolean;
@@ -506,7 +807,7 @@ interface GemSlot {
 
 interface GemBinding {
   readonly id: number;
-  readonly d: number;
+  readonly absD: number;
   readonly lane: number;
   readonly amount: number;
   taken: boolean;
@@ -515,8 +816,19 @@ interface GemBinding {
 
 interface BossBinding {
   readonly id: number;
-  readonly d: number;
+  readonly absD: number;
   readonly level: number;
+}
+
+/** 一个段（当前段或预载下一段）的全部事件绑定；base 为该段起点的绝对赛道距离 */
+interface SegmentBindings {
+  readonly key: string;
+  readonly base: number;
+  readonly segment: Segment;
+  readonly gateRows: GateRowBinding[];
+  readonly hazards: HazardBinding[];
+  readonly gemBindings: GemBinding[];
+  readonly bossBinding: BossBinding | null;
 }
 
 interface BossPart {
@@ -603,13 +915,18 @@ export class World {
   private readonly sceneries: ThemeScenery[] = [];
   private readonly pylons: Pylon[] = [];
   private readonly gateSlots: GateSlot[] = [];
-  private readonly gateRows: GateRowBinding[] = [];
   private readonly enemySlots: EnemySlot[] = [];
-  private readonly enemyLabels: LabelSprite[] = [];
-  private readonly hazards: HazardBinding[] = [];
+  private readonly enemyLabels: EnemyLabelSlot[] = [];
   private readonly trapSlots: TrapSlot[] = [];
   private readonly gemSlots: GemSlot[] = [];
-  private readonly gemBindings: GemBinding[] = [];
+  private currentBindings: SegmentBindings | null = null;
+  private preloadedBindings: SegmentBindings | null = null;
+  private currentKey: string | null = null;
+  private preloadedKey: string | null = null;
+  private currentBase = 0;
+  private currentLength = 0;
+  private currentIsBoss = false;
+  private lastAbsProgress = 0;
   private readonly bossParts: BossPart[] = [];
   private readonly slashes: SlashEffect[] = [];
   private readonly rings: RingEffect[] = [];
@@ -634,7 +951,6 @@ export class World {
   private readonly geoBlob: THREE.SphereGeometry;
   private readonly geoDisc: THREE.CircleGeometry;
   private readonly geoArch: THREE.TorusGeometry;
-  private readonly geoHornPair: THREE.BufferGeometry;
   private readonly geoTrap: THREE.BufferGeometry;
   private readonly shadowMat: THREE.MeshBasicMaterial;
 
@@ -643,11 +959,10 @@ export class World {
   private readonly gateArchMats: Record<GateTone, THREE.MeshBasicMaterial>;
   private readonly gatePlaneMats: Record<GateTone, THREE.MeshBasicMaterial>;
 
-  private readonly enemyBodyGeo: THREE.IcosahedronGeometry;
-  private readonly enemyEyeGeo: THREE.BoxGeometry;
-  private readonly enemyBodyMats: THREE.MeshStandardMaterial[];
-  private readonly enemyHornMat: THREE.MeshStandardMaterial;
-  private readonly enemyEyeMat: THREE.MeshBasicMaterial;
+  private readonly enemyNormalGeos: THREE.BufferGeometry[];
+  private readonly enemyEliteGeo: THREE.BufferGeometry;
+  private readonly enemyNormalMat: THREE.MeshPhysicalMaterial;
+  private readonly enemyEliteMat: THREE.MeshPhysicalMaterial;
   private readonly trapMat: THREE.MeshStandardMaterial;
 
   private readonly gemOuterGeo: THREE.OctahedronGeometry;
@@ -710,6 +1025,7 @@ export class World {
   private bossShattering = false;
   private bossShatterTime = 0;
   private bossRecoil = 0;
+  private bossDefeatedHidden = false;
   private baseFov = 58;
   private shake = 0;
   private fovKick = 0;
@@ -730,7 +1046,7 @@ export class World {
     this.roadTexture.wrapT = THREE.RepeatWrapping;
     this.roadTexture.repeat.set(1, ROAD_REPEAT);
 
-    this.fog = new THREE.Fog(0xffffff, 40, 125);
+    this.fog = new THREE.Fog(0xffffff, 56, 150);
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.5);
     this.sun = new THREE.DirectionalLight(0xffffff, 2.2);
     this.sun.position.set(-8, 18, 8);
@@ -744,7 +1060,6 @@ export class World {
     this.geoDisc = this.track(new THREE.CircleGeometry(1, 20));
     this.geoDisc.rotateX(-Math.PI / 2);
     this.geoArch = this.track(new THREE.TorusGeometry(1, 0.12, 6, 20, Math.PI));
-    this.geoHornPair = this.track(createHornPairGeometry());
     this.geoTrap = this.track(createTrapGeometry());
 
     this.shadowMat = this.track(
@@ -769,10 +1084,10 @@ export class World {
     road.position.set(0, 0, ROAD_CENTER_Z);
     this.root.add(road);
 
-    const groundGeo = this.track(new THREE.PlaneGeometry(160, 240));
+    const groundGeo = this.track(new THREE.PlaneGeometry(240, 320));
     const ground = new THREE.Mesh(groundGeo, this.groundMat);
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, -0.42, -60);
+    ground.position.set(0, -0.42, -100);
     this.root.add(ground);
 
     const railGeo = this.track(new THREE.BoxGeometry(0.16, 0.44, ROAD_LENGTH));
@@ -783,9 +1098,9 @@ export class World {
     }
 
     for (const side of [-1, 1]) {
-      for (let i = 0; i < 5; i += 1) {
+      for (let i = 0; i < PYLON_SLOTS_PER_SIDE; i += 1) {
         const mesh = new THREE.Mesh(this.geoSpike, this.pylonMat);
-        const z = 10 - i * 12 - (side > 0 ? 6 : 0);
+        const z = 10 - i * PYLON_SPACING - (side > 0 ? 6 : 0);
         mesh.position.set(side * (ROAD_HALF_WIDTH + 0.44), 0.8, z);
         mesh.scale.set(0.1, 1.6, 0.1);
         this.root.add(mesh);
@@ -820,37 +1135,37 @@ export class World {
     this.gateArchMats = archMats;
     this.gatePlaneMats = planeMats;
 
-    // 敌人共享几何与材质
-    this.enemyBodyGeo = this.track(new THREE.IcosahedronGeometry(0.42, 0));
-    this.enemyEyeGeo = this.track(new THREE.BoxGeometry(0.26, 0.08, 0.06));
-    const bodySpecs: readonly { color: number; emissive: number }[] = [
-      { color: 0xffa23c, emissive: 0xff5a1a },
-      { color: 0xff6f45, emissive: 0xc22a1a },
-      { color: 0xb06bff, emissive: 0x5a2aa8 },
+    // 敌人共享几何与材质：光滑果冻/软糖质感（普通三色暖橙 + 精英红恶魔）
+    this.enemyNormalGeos = [
+      this.track(buildJellyEnemyGeometry(0xff8a1e)),
+      this.track(buildJellyEnemyGeometry(0xff6a30)),
+      this.track(buildJellyEnemyGeometry(0xff9c22)),
     ];
-    this.enemyBodyMats = bodySpecs.map((spec) =>
-      this.track(
-        new THREE.MeshStandardMaterial({
-          color: spec.color,
-          emissive: spec.emissive,
-          emissiveIntensity: 0.38,
-          roughness: 0.38,
-          metalness: 0.12,
-          flatShading: true,
-        }),
-      ),
-    );
-    this.enemyHornMat = this.track(
-      new THREE.MeshStandardMaterial({
-        color: 0x6a2230,
-        emissive: 0x3a0a16,
-        emissiveIntensity: 0.3,
-        roughness: 0.5,
-        flatShading: true,
+    this.enemyEliteGeo = this.track(buildEliteEnemyGeometry());
+    this.enemyNormalMat = this.track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.34,
+        metalness: 0,
+        clearcoat: 0.55,
+        clearcoatRoughness: 0.28,
+        emissive: 0xff5a12,
+        emissiveIntensity: 0.13,
       }),
     );
-    this.enemyEyeMat = this.track(new THREE.MeshBasicMaterial({ color: 0xfff3a0 }));
-    this.enemyEyeMat.toneMapped = false;
+    this.enemyEliteMat = this.track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.32,
+        metalness: 0,
+        clearcoat: 0.55,
+        clearcoatRoughness: 0.26,
+        emissive: 0xff2a1a,
+        emissiveIntensity: 0.1,
+      }),
+    );
 
     this.trapMat = this.track(
       new THREE.MeshStandardMaterial({
@@ -1081,7 +1396,7 @@ export class World {
   }
 
   resetRun(): void {
-    this.clearBindings();
+    this.clearTrack();
     this.particles.clear();
     for (const fx of this.slashes) {
       fx.active = false;
@@ -1129,21 +1444,115 @@ export class World {
     this.playerLabel.setText(`${formatCompact(level)} level`);
   }
 
+  /**
+   * 加载当前段：
+   * - 首次加载在 base = 0 构建绑定；
+   * - 段切换时把 base 推进上一段有效长度（普通段 length，Boss 段按 BOSS_TRIGGER_D 结算），
+   *   若该段已预载则直接提升其绑定（不重建、不跳变），否则释放旧段并新建；
+   * - 旧段（含已通过事件、预载残留）在提升后统一释放。
+   */
   loadSegment(segment: Segment): void {
-    this.clearBindings();
-    let gateCursor = 0;
-    let enemyCursor = 0;
-    let labelCursor = 0;
-    let trapCursor = 0;
-    let gemCursor = 0;
+    const key = segmentKey(segment);
+    if (this.currentKey !== null) {
+      const nextBase = this.currentBase + (this.currentIsBoss ? BOSS_TRIGGER_D : this.currentLength);
+      if (this.preloadedBindings && this.preloadedKey === key) {
+        const promoted = this.preloadedBindings;
+        this.releaseBindings(this.currentBindings);
+        this.currentBindings = promoted;
+        this.preloadedBindings = null;
+        this.preloadedKey = null;
+        this.currentBase = promoted.base;
+      } else {
+        this.releaseBindings(this.currentBindings);
+        this.releaseBindings(this.preloadedBindings);
+        this.currentBindings = null;
+        this.preloadedBindings = null;
+        this.preloadedKey = null;
+        this.currentBase = nextBase;
+        this.currentBindings = this.buildBindings(segment, this.currentBase);
+      }
+    } else {
+      this.releaseBindings(this.preloadedBindings);
+      this.preloadedBindings = null;
+      this.preloadedKey = null;
+      this.currentBindings = this.buildBindings(segment, this.currentBase);
+    }
+    this.currentKey = key;
+    this.currentLength = segment.length;
+    this.currentIsBoss = segment.isBoss;
+  }
+
+  /** 预载下一段：绑定以“当前段起点 + 当前段有效长度”为绝对基准提前放进场景远端 */
+  preloadSegment(segment: Segment): void {
+    if (this.currentKey === null) return;
+    const key = segmentKey(segment);
+    if (this.preloadedKey === key) return;
+    const base = this.currentBase + (this.currentIsBoss ? BOSS_TRIGGER_D : this.currentLength);
+    this.releaseBindings(this.preloadedBindings);
+    this.preloadedBindings = this.buildBindings(segment, base);
+    this.preloadedKey = key;
+  }
+
+  /** 清空当前段、预载段与绝对基准（失败、重开、销毁时调用，避免残留） */
+  clearTrack(): void {
+    this.releaseBindings(this.currentBindings);
+    this.releaseBindings(this.preloadedBindings);
+    // 兜底清扫对象池，保证失败/重开/销毁后没有残留可见对象或占用标记
+    for (const slot of this.gateSlots) {
+      slot.active = false;
+      slot.passed = false;
+      slot.pulse = 0;
+      slot.group.visible = false;
+      slot.label.sprite.visible = false;
+    }
+    for (const slot of this.enemySlots) {
+      slot.active = false;
+      slot.dying = false;
+      slot.group.visible = false;
+    }
+    for (const item of this.enemyLabels) {
+      item.inUse = false;
+      item.label.sprite.visible = false;
+    }
+    for (const slot of this.trapSlots) {
+      slot.active = false;
+      slot.group.visible = false;
+    }
+    for (const slot of this.gemSlots) {
+      slot.active = false;
+      slot.taken = false;
+      slot.group.visible = false;
+    }
+    this.currentBindings = null;
+    this.preloadedBindings = null;
+    this.currentKey = null;
+    this.preloadedKey = null;
+    this.currentBase = 0;
+    this.currentLength = 0;
+    this.currentIsBoss = false;
+    this.lastAbsProgress = 0;
+    this.bossBinding = null;
+    this.bossGroup.visible = false;
+    this.bossLabel.sprite.visible = false;
+    this.bossShattering = false;
+    this.bossShatterTime = 0;
+    this.bossRecoil = 0;
+    this.bossDefeatedHidden = false;
+  }
+
+  private buildBindings(segment: Segment, base: number): SegmentBindings {
+    const gateRows: GateRowBinding[] = [];
+    const hazards: HazardBinding[] = [];
+    const gemBindings: GemBinding[] = [];
+    let bossBinding: BossBinding | null = null;
 
     for (const event of segment.events) {
+      const absD = base + event.d;
       if (event.kind === 'gate') {
         const slots: GateSlot[] = [];
         for (let lane = 0; lane < 3; lane += 1) {
           const gate = event.gates[lane];
-          const slot = this.gateSlots[gateCursor];
-          gateCursor += 1;
+          const slot = this.gateSlots.find((item) => !item.active) ?? this.gateSlots[0];
           slot.active = true;
           slot.passed = false;
           slot.pulse = 0;
@@ -1154,13 +1563,15 @@ export class World {
           slot.arch.rotation.set(0, 0, 0);
           slot.plane.scale.set(1, 1, 1);
           slot.plane.rotation.set(0, 0, 0);
+          slot.label.setPlate(null);
           slot.label.setText(gate.label);
-          slot.label.sprite.visible = true;
-          slot.group.position.set(LANE_X[lane], 0, -200);
-          slot.group.visible = true;
+          slot.label.sprite.visible = false;
+          slot.label.setOpacity(1);
+          slot.group.position.set(LANE_X[lane], 0, this.lastAbsProgress - absD);
+          slot.group.visible = false;
           slots.push(slot);
         }
-        this.gateRows.push({ id: event.id, d: event.d, resolved: false, slots });
+        gateRows.push({ id: event.id, absD, resolved: false, slots });
       } else if (event.kind === 'hazard') {
         const enemies: EnemyGroupEntry[] = [];
         let trap: { readonly lane: number; readonly slot: TrapSlot } | null = null;
@@ -1168,85 +1579,147 @@ export class World {
           const hazard = event.slots[lane];
           if (!hazard) continue;
           if (hazard.kind === 'enemy') {
-            const label = this.enemyLabels[labelCursor];
-            labelCursor += 1;
+            const labelSlot = this.enemyLabels.find((item) => !item.inUse) ?? this.enemyLabels[0];
+            labelSlot.inUse = true;
+            const label = labelSlot.label;
+            const elite = hazard.level >= ELITE_ENEMY_LEVEL;
+            label.setPlate(elite ? ELITE_BADGE_PLATE : NORMAL_BADGE_PLATE);
             label.setText(`Lv ${formatCompact(hazard.level)}`);
-            label.sprite.visible = true;
-            label.sprite.position.set(LANE_X[lane], 1.95, -200);
+            label.sprite.visible = false;
+            label.setOpacity(1);
             const slots: EnemySlot[] = [];
+            const paletteIndex = (event.id + lane) % this.enemyNormalGeos.length;
             for (let i = 0; i < hazard.count; i += 1) {
-              const slot = this.enemySlots[enemyCursor];
-              enemyCursor += 1;
+              const slot = this.enemySlots.find((item) => !item.active) ?? this.enemySlots[0];
               const formation = enemyColumnOffset(i, lane, event.id);
-              const scale = 0.86 + ((i * 7 + event.id + lane) % 5) * 0.02;
+              const scale = 0.86 + ((i * 7 + event.id + lane) % 7) * 0.02;
               slot.active = true;
               slot.dying = false;
               slot.timer = 0;
               slot.baseX = formation.x;
               slot.baseZOffset = formation.z;
-              slot.baseScale = scale;
+              slot.baseScale = scale * (elite ? 1.25 : 1);
               slot.phase = i * 1.7 + lane * 0.9 + event.id;
               slot.vx = 0;
               slot.vy = 0;
               slot.vz = 0;
               slot.spinX = 0;
               slot.spinZ = 0;
-              slot.body.material = this.enemyBodyMats[(event.id + lane) % this.enemyBodyMats.length];
-              slot.group.scale.setScalar(scale);
+              slot.body.geometry = elite ? this.enemyEliteGeo : this.enemyNormalGeos[paletteIndex];
+              slot.body.material = elite ? this.enemyEliteMat : this.enemyNormalMat;
+              slot.group.scale.setScalar(slot.baseScale);
               slot.group.rotation.set(0, 0, 0);
-              slot.group.position.set(slot.baseX, 0.48, -200);
-              slot.group.visible = true;
+              slot.group.position.set(slot.baseX, 0.04, this.lastAbsProgress - absD + slot.baseZOffset);
+              slot.group.visible = false;
               slots.push(slot);
             }
             enemies.push({
               lane,
               level: hazard.level,
               killed: false,
-              label,
+              labelSlot,
               labelOffset: Math.max(0, (hazard.count - 1) * ENEMY_COLUMN_SPACING * 0.42),
+              labelY: elite ? 3.0 : 2.3,
               slots,
               plan: null,
             });
           } else {
-            const slot = this.trapSlots[trapCursor];
-            trapCursor += 1;
+            const slot = this.trapSlots.find((item) => !item.active) ?? this.trapSlots[0];
             slot.active = true;
             slot.lane = lane;
-            slot.group.position.set(LANE_X[lane], 0, -200);
+            slot.group.position.set(LANE_X[lane], 0, this.lastAbsProgress - absD);
             slot.group.scale.setScalar(1);
             slot.group.rotation.set(0, 0, 0);
-            slot.group.visible = true;
+            slot.group.visible = false;
             trap = { lane, slot };
           }
         }
-        this.hazards.push({ id: event.id, d: event.d, enemies, trap, resolved: false });
+        hazards.push({ id: event.id, absD, enemies, trap, resolved: false });
       } else if (event.kind === 'gem') {
-        const slot = this.gemSlots[gemCursor];
-        gemCursor += 1;
+        const slot = this.gemSlots.find((item) => !item.active) ?? this.gemSlots[0];
         slot.active = true;
         slot.taken = false;
         slot.timer = 0;
         slot.phase = event.id * 1.3 + event.lane;
-        slot.group.position.set(LANE_X[event.lane], 1.0, -200);
+        slot.group.position.set(LANE_X[event.lane], 1.0, this.lastAbsProgress - absD);
         slot.group.scale.setScalar(1);
         slot.group.rotation.set(0, 0, 0);
-        slot.group.visible = true;
-        this.gemBindings.push({ id: event.id, d: event.d, lane: event.lane, amount: event.amount, taken: false, slot });
+        slot.group.visible = false;
+        gemBindings.push({ id: event.id, absD, lane: event.lane, amount: event.amount, taken: false, slot });
       } else {
         this.restoreBoss();
-        this.bossBinding = { id: event.id, d: event.d, level: event.level };
+        bossBinding = { id: event.id, absD, level: event.level };
+        this.bossBinding = bossBinding;
+        this.bossLabel.setPlate(null);
         this.bossLabel.setText(`Lv ${formatCompact(event.level)}`);
-        this.bossLabel.sprite.visible = true;
-        this.bossGroup.visible = true;
-        this.bossGroup.position.set(0, 0, -200);
+        this.bossLabel.sprite.visible = false;
+        this.bossLabel.setOpacity(1);
+        this.bossGroup.position.set(0, 0, this.lastAbsProgress - absD - BOSS_OFFSET);
+        this.bossGroup.visible = false;
       }
     }
+    return { key: segmentKey(segment), base, segment, gateRows, hazards, gemBindings, bossBinding };
+  }
+
+  private releaseBindings(bindings: SegmentBindings | null): void {
+    if (!bindings) return;
+    for (const row of bindings.gateRows) {
+      for (const slot of row.slots) {
+        slot.active = false;
+        slot.passed = false;
+        slot.pulse = 0;
+        slot.group.visible = false;
+        slot.label.sprite.visible = false;
+      }
+    }
+    for (const hazard of bindings.hazards) {
+      for (const entry of hazard.enemies) {
+        entry.plan = null;
+        entry.labelSlot.inUse = false;
+        entry.labelSlot.label.sprite.visible = false;
+        for (const slot of entry.slots) {
+          slot.active = false;
+          slot.dying = false;
+          slot.group.visible = false;
+        }
+      }
+      if (hazard.trap) {
+        hazard.trap.slot.active = false;
+        hazard.trap.slot.group.visible = false;
+      }
+    }
+    for (const gem of bindings.gemBindings) {
+      gem.slot.active = false;
+      gem.slot.taken = false;
+      gem.slot.group.visible = false;
+    }
+    if (bindings.bossBinding) {
+      if (this.bossBinding === bindings.bossBinding) this.bossBinding = null;
+      this.bossGroup.visible = false;
+      this.bossLabel.sprite.visible = false;
+      this.bossShattering = false;
+      this.bossShatterTime = 0;
+      this.bossRecoil = 0;
+      this.bossDefeatedHidden = false;
+    }
+  }
+
+  /** 标签随距离平滑淡出（与雾的 near/far 协调，雾外完全透明） */
+  private labelFade(z: number): number {
+    const dist = this.camera.position.z - z;
+    const near = this.fog.near + (this.fog.far - this.fog.near) * 0.15;
+    const far = this.fog.far - 10;
+    if (dist <= near) return 1;
+    if (dist >= far) return 0;
+    const t = (dist - near) / (far - near);
+    return 1 - t * t * (3 - 2 * t);
   }
 
   /* ---------------------------- 事件回调 ---------------------------- */
 
   onGatePassed(eventId: number, lane: number, tone: GateTone): void {
-    const row = this.gateRows.find((item) => item.id === eventId);
+    // 只查当前段，避免命中预载下一段的同 id 事件
+    const row = this.currentBindings?.gateRows.find((item) => item.id === eventId);
     if (!row) return;
     row.resolved = true;
     const slot = row.slots[clampLane(lane)];
@@ -1260,12 +1733,12 @@ export class World {
   }
 
   onEnemyKilled(eventId: number, lane: number, count: number, speed: number): void {
-    const hazard = this.hazards.find((item) => item.id === eventId);
+    const hazard = this.currentBindings?.hazards.find((item) => item.id === eventId);
     if (!hazard) return;
     const entry = hazard.enemies.find((item) => item.lane === lane);
     if (!entry || entry.killed) return;
     entry.killed = true;
-    entry.label.sprite.visible = false;
+    entry.labelSlot.label.sprite.visible = false;
     const safeSpeed = Math.max(1, speed);
     const times = entry.slots.map((_, index) => (index * ENEMY_COLUMN_SPACING) / safeSpeed);
     entry.plan = { elapsed: 0, nextIndex: 0, times };
@@ -1306,11 +1779,16 @@ export class World {
   }
 
   private updateKillPlans(dt: number): void {
-    for (const hazard of this.hazards) {
-      for (const entry of hazard.enemies) {
-        if (!entry.plan) continue;
-        entry.plan.elapsed += dt;
-        this.resolveKillPlan(entry);
+    const lists: SegmentBindings[] = [];
+    if (this.currentBindings) lists.push(this.currentBindings);
+    if (this.preloadedBindings) lists.push(this.preloadedBindings);
+    for (const bindings of lists) {
+      for (const hazard of bindings.hazards) {
+        for (const entry of hazard.enemies) {
+          if (!entry.plan) continue;
+          entry.plan.elapsed += dt;
+          this.resolveKillPlan(entry);
+        }
       }
     }
   }
@@ -1350,7 +1828,7 @@ export class World {
   }
 
   onGemTaken(eventId: number): void {
-    const gem = this.gemBindings.find((item) => item.id === eventId);
+    const gem = this.currentBindings?.gemBindings.find((item) => item.id === eventId);
     if (!gem || gem.taken) return;
     gem.taken = true;
     const slot = gem.slot;
@@ -1364,7 +1842,8 @@ export class World {
   }
 
   onBossStart(eventId: number): void {
-    if (!this.bossBinding || this.bossBinding.id !== eventId) return;
+    const binding = this.currentBindings?.bossBinding;
+    if (!binding || binding.id !== eventId) return;
     this.bossRecoil = 0.7;
     const z = this.bossGroup.position.z;
     this.spawnRing(0, 0.12, z + 1.5, 0xffb347, 1.0, 4.6, 0.55);
@@ -1373,7 +1852,7 @@ export class World {
   }
 
   onBossHit(hitIndex: number): void {
-    if (!this.bossBinding || this.bossShattering) return;
+    if (!this.bossBinding || this.bossBinding !== this.currentBindings?.bossBinding || this.bossShattering) return;
     this.bossRecoil = 1;
     const z = this.bossGroup.position.z;
     const color = hitIndex % 2 === 0 ? this.weaponGlow : 0xffd447;
@@ -1387,7 +1866,7 @@ export class World {
   }
 
   onBossDefeated(): void {
-    if (!this.bossBinding || this.bossShattering) return;
+    if (!this.bossBinding || this.bossBinding !== this.currentBindings?.bossBinding || this.bossShattering) return;
     this.bossShattering = true;
     this.bossShatterTime = 0;
     this.bossRecoil = 0;
@@ -1437,14 +1916,16 @@ export class World {
   /* ---------------------------- 每帧更新 ---------------------------- */
 
   update(dt: number, time: number, frame: WorldFrame): void {
+    const absProgress = this.currentBase + frame.progress;
+    this.lastAbsProgress = absProgress;
     this.roadTexture.offset.y = (this.roadTexture.offset.y + frame.scrollDelta / ROAD_TILE) % 1;
     this.updateScenery(time, frame.scrollDelta);
     this.updatePylons(frame.scrollDelta);
-    this.updateGateRows(dt, time, frame.progress);
-    this.updateHazards(time, frame.progress);
+    this.updateGateRows(dt, time, absProgress);
+    this.updateHazards(time, absProgress);
     this.updateKillPlans(dt);
-    this.updateGems(dt, time, frame.progress);
-    this.updateBoss(dt, time, frame.progress);
+    this.updateGems(dt, time, absProgress);
+    this.updateBoss(dt, time, absProgress);
     this.updateEnemyDeaths(dt);
     this.updatePlayer(dt, time, frame);
     this.updateSlashes(dt);
@@ -1457,7 +1938,7 @@ export class World {
   }
 
   dispose(): void {
-    this.clearBindings();
+    this.clearTrack();
     this.scene.remove(this.root, this.hemi, this.sun);
     if (this.scene.background === this.skyTexture) this.scene.background = null;
     if (this.scene.fog === this.fog) this.scene.fog = null;
@@ -1492,7 +1973,7 @@ export class World {
       cloudMat.fog = false;
 
       const props: SceneryProp[] = [];
-      for (let i = 0; i < 10; i += 1) {
+      for (let i = 0; i < PROP_SLOTS_PER_SIDE * 2; i += 1) {
         const side = i % 2 === 0 ? -1 : 1;
         const slot = Math.floor(i / 2);
         const x = side * (ROAD_HALF_WIDTH + 2.6 + (slot % 2) * 0.9 + (theme.id === 'sunset' ? 0.6 : 0));
@@ -1568,40 +2049,43 @@ export class World {
         far.add(mesh);
       };
 
+      // 远景剪影推到雾的边缘（fogFar 附近），让赛道中段保持通透、不浮在路中间
+      const farX = (i: number): number => (i < 4 ? -1 : 1) * (13 + (i % 4) * 10.5);
+
       if (theme.id === 'skyport') {
         for (let i = 0; i < 8; i += 1) {
-          const x = -42 + i * 12;
+          const x = farX(i);
           const h = 9 + ((i * 5) % 4) * 4.4;
-          addFar(this.geoBox, farMats[i % 3], x, h / 2, -104 - (i % 3) * 5, 6 + (i % 2) * 2, h, 5, 0, 0.15 * (i % 2));
+          addFar(this.geoBox, farMats[i % 3], x, h / 2, -118 - (i % 3) * 6, 6 + (i % 2) * 2, h, 5, 0, 0.15 * (i % 2));
         }
-        addFar(this.geoSpike, farMats[2], -27, 9, -102, 7, 5, 7, Math.PI, 0);
-        addFar(this.geoBox, farMats[1], -27, 11.7, -102, 10, 0.9, 9, 0, 0.2);
-        addFar(this.geoSpike, farMats[2], 28, 8, -104, 6, 4.5, 6, Math.PI, 0);
-        addFar(this.geoBox, farMats[1], 28, 10.4, -104, 9, 0.8, 8, 0, -0.2);
+        addFar(this.geoSpike, farMats[2], -27, 9, -116, 7, 5, 7, Math.PI, 0);
+        addFar(this.geoBox, farMats[1], -27, 11.7, -116, 10, 0.9, 9, 0, 0.2);
+        addFar(this.geoSpike, farMats[2], 28, 8, -118, 6, 4.5, 6, Math.PI, 0);
+        addFar(this.geoBox, farMats[1], 28, 10.4, -118, 9, 0.8, 8, 0, -0.2);
       } else if (theme.id === 'sunset') {
         for (let i = 0; i < 8; i += 1) {
-          const x = -42 + i * 12;
+          const x = farX(i);
           const h = 9 + ((i * 3) % 4) * 4.2;
           const r = 5 + (i % 2) * 2;
-          addFar(this.geoSpike, farMats[i % 3], x, h / 2, -106 - (i % 3) * 5, r, h, r, 0, i * 0.4);
+          addFar(this.geoSpike, farMats[i % 3], x, h / 2, -120 - (i % 3) * 6, r, h, r, 0, i * 0.4);
         }
-        addFar(this.geoRock, farMats[2], -20, 2.5, -100, 5, 3.5, 4, 0, 0.4);
-        addFar(this.geoRock, farMats[2], 23, 2.2, -101, 4.5, 3, 4, 0, 1.1);
+        addFar(this.geoRock, farMats[2], -20, 2.5, -116, 5, 3.5, 4, 0, 0.4);
+        addFar(this.geoRock, farMats[2], 23, 2.2, -117, 4.5, 3, 4, 0, 1.1);
       } else {
         for (let i = 0; i < 8; i += 1) {
-          const x = -42 + i * 12;
+          const x = farX(i);
           const h = 12 + ((i * 5) % 4) * 5;
-          addFar(this.geoSpike, farMats[i % 3], x, h / 2, -106 - (i % 3) * 5, 3.2 + (i % 2) * 1.4, h, 3.2, 0, i * 0.5);
+          addFar(this.geoSpike, farMats[i % 3], x, h / 2, -120 - (i % 3) * 6, 3.2 + (i % 2) * 1.4, h, 3.2, 0, i * 0.5);
         }
-        addFar(this.geoArch, farMats[2], -24, 0, -99, 9, 7, 3, 0, 0);
-        addFar(this.geoArch, farMats[2], 25, 0, -101, 8, 6.5, 3, 0, 0.1);
+        addFar(this.geoArch, farMats[2], -24, 0, -114, 9, 7, 3, 0, 0);
+        addFar(this.geoArch, farMats[2], 25, 0, -116, 8, 6.5, 3, 0, 0.1);
       }
 
       const clouds: SceneryCloud[] = [];
       const cloudData: readonly { readonly x: number; readonly y: number; readonly z: number; readonly sx: number; readonly sy: number; readonly sz: number }[] = [
-        { x: -17, y: 13, z: -74, sx: 5.2, sy: 1.6, sz: 2.4 },
-        { x: 16, y: 15, z: -80, sx: 4.2, sy: 1.3, sz: 2.0 },
-        { x: -3, y: 17, z: -88, sx: 3.4, sy: 1.0, sz: 1.8 },
+        { x: -17, y: 16, z: -120, sx: 7.2, sy: 2.2, sz: 3.2 },
+        { x: 16, y: 18, z: -134, sx: 5.8, sy: 1.8, sz: 2.8 },
+        { x: -3, y: 20, z: -148, sx: 4.6, sy: 1.4, sz: 2.4 },
       ];
       cloudData.forEach((data, index) => {
         const mesh = new THREE.Mesh(this.geoBlob, cloudMat);
@@ -1704,7 +2188,8 @@ export class World {
   }
 
   private buildGatePool(): void {
-    for (let i = 0; i < 12; i += 1) {
+    // 当前段最多 4 排 ×3 = 12，预载下一段最多 12；28 留足余量
+    for (let i = 0; i < 28; i += 1) {
       const group = new THREE.Group();
       const arch = new THREE.Mesh(this.gateArchGeo, this.gateArchMats.add);
       arch.scale.set(1.0, 1.75, 1.0);
@@ -1725,23 +2210,20 @@ export class World {
   }
 
   private buildEnemyPool(): void {
+    // 当前段 + 预载段最多各 2 列 → 4 个等级牌；6 留余量
     for (let i = 0; i < 6; i += 1) {
       const label = this.track(
-        new LabelSprite(320, 128, 2.2, 0.88, 62, '#fff3d0', '#4a1a12', 'rgba(255,150,60,0.9)'),
+        new LabelSprite(384, 144, 2.5, 0.94, 64, '#ffffff', '#0f3d20', 'rgba(120,255,140,0.55)', NORMAL_BADGE_PLATE),
       );
       label.sprite.visible = false;
       this.root.add(label.sprite);
-      this.enemyLabels.push(label);
+      this.enemyLabels.push({ label, inUse: false });
     }
-    for (let i = 0; i < 32; i += 1) {
+    // 当前段 + 预载段最多各 2 列 ×9 = 36 只；48 留余量
+    for (let i = 0; i < 48; i += 1) {
       const group = new THREE.Group();
-      const body = new THREE.Mesh(this.enemyBodyGeo, this.enemyBodyMats[i % this.enemyBodyMats.length]);
+      const body = new THREE.Mesh(this.enemyNormalGeos[i % this.enemyNormalGeos.length], this.enemyNormalMat);
       group.add(body);
-      const horns = new THREE.Mesh(this.geoHornPair, this.enemyHornMat);
-      group.add(horns);
-      const eye = new THREE.Mesh(this.enemyEyeGeo, this.enemyEyeMat);
-      eye.position.set(0, 0.08, 0.38);
-      group.add(eye);
       group.visible = false;
       this.root.add(group);
       this.enemySlots.push({
@@ -1764,7 +2246,8 @@ export class World {
   }
 
   private buildTrapPool(): void {
-    for (let i = 0; i < 2; i += 1) {
+    // 每段最多 2 个陷阱，当前段 + 预载段共 4
+    for (let i = 0; i < 4; i += 1) {
       const group = new THREE.Group();
       const mesh = new THREE.Mesh(this.geoTrap, this.trapMat);
       group.add(mesh);
@@ -1775,7 +2258,8 @@ export class World {
   }
 
   private buildGemPool(): void {
-    for (let i = 0; i < 3; i += 1) {
+    // 每段 2 个宝石点，当前段 + 预载段共 4；8 留余量
+    for (let i = 0; i < 8; i += 1) {
       const group = new THREE.Group();
       const outer = new THREE.Mesh(this.gemOuterGeo, this.gemOuterMat);
       outer.scale.set(1, 1.35, 1);
@@ -2077,69 +2561,6 @@ export class World {
 
   /* ---------------------------- 事件与角色更新 ---------------------------- */
 
-  private clearBindings(): void {
-    for (const row of this.gateRows) {
-      for (const slot of row.slots) {
-        slot.active = false;
-        slot.passed = false;
-        slot.pulse = 0;
-        slot.group.visible = false;
-        slot.label.sprite.visible = false;
-      }
-    }
-    this.gateRows.length = 0;
-    for (const slot of this.gateSlots) {
-      slot.active = false;
-      slot.passed = false;
-      slot.pulse = 0;
-      slot.group.visible = false;
-      slot.label.sprite.visible = false;
-    }
-    for (const hazard of this.hazards) {
-      for (const entry of hazard.enemies) {
-        entry.plan = null;
-        entry.label.sprite.visible = false;
-        for (const slot of entry.slots) {
-          slot.active = false;
-          slot.dying = false;
-          slot.group.visible = false;
-        }
-      }
-      if (hazard.trap) {
-        hazard.trap.slot.active = false;
-        hazard.trap.slot.group.visible = false;
-      }
-    }
-    this.hazards.length = 0;
-    for (const gem of this.gemBindings) {
-      gem.slot.active = false;
-      gem.slot.taken = false;
-      gem.slot.group.visible = false;
-    }
-    this.gemBindings.length = 0;
-    for (const slot of this.enemySlots) {
-      slot.active = false;
-      slot.dying = false;
-      slot.group.visible = false;
-    }
-    for (const label of this.enemyLabels) label.sprite.visible = false;
-    for (const slot of this.trapSlots) {
-      slot.active = false;
-      slot.group.visible = false;
-    }
-    for (const slot of this.gemSlots) {
-      slot.active = false;
-      slot.taken = false;
-      slot.group.visible = false;
-    }
-    this.bossBinding = null;
-    this.bossGroup.visible = false;
-    this.bossLabel.sprite.visible = false;
-    this.bossShattering = false;
-    this.bossShatterTime = 0;
-    this.bossRecoil = 0;
-  }
-
   private restoreBoss(): void {
     this.bossBody.position.set(0, 0, 0);
     this.bossBody.rotation.set(0, 0, 0);
@@ -2159,6 +2580,7 @@ export class World {
     this.bossShattering = false;
     this.bossShatterTime = 0;
     this.bossRecoil = 0;
+    this.bossDefeatedHidden = false;
   }
 
   private updateScenery(time: number, scrollDelta: number): void {
@@ -2183,104 +2605,123 @@ export class World {
     }
   }
 
-  private updateGateRows(dt: number, time: number, progress: number): void {
-    for (const row of this.gateRows) {
-      const z = progress - row.d;
-      for (let lane = 0; lane < 3; lane += 1) {
-        const slot = row.slots[lane];
-        if (!slot.active) continue;
-        if (z > 10) {
-          slot.group.visible = false;
-          continue;
-        }
-        slot.group.visible = true;
-        slot.group.position.set(LANE_X[lane], 0, z);
-        slot.label.sprite.visible = z > LABEL_CULL_Z;
-        if (slot.passed) {
-          slot.pulse = Math.max(0, slot.pulse - dt * 3.2);
-          const pop = Math.sin(slot.pulse * Math.PI) * 0.14;
-          slot.arch.scale.set(1.0 + pop, 1.75 + pop, 1.0 + pop);
-          slot.plane.scale.setScalar(1 + pop * 1.6);
-          slot.arch.rotation.y = slot.pulse * 0.6;
-        } else {
-          const wobble = Math.sin(time * 4.2 + lane * 1.7 + row.d);
-          slot.arch.scale.set(1.0, 1.75 + wobble * 0.025, 1.0);
-          slot.plane.scale.set(1 + wobble * 0.035, 1 + Math.sin(time * 5.2 + lane) * 0.03, 1);
-          slot.arch.rotation.y = 0;
+  private updateGateRows(dt: number, time: number, absProgress: number): void {
+    for (const bindings of [this.currentBindings, this.preloadedBindings]) {
+      if (!bindings) continue;
+      for (const row of bindings.gateRows) {
+        const z = absProgress - row.absD;
+        for (let lane = 0; lane < 3; lane += 1) {
+          const slot = row.slots[lane];
+          if (!slot.active) continue;
+          if (z > 10) {
+            slot.group.visible = false;
+            slot.label.sprite.visible = false;
+            continue;
+          }
+          slot.group.visible = true;
+          slot.group.position.set(LANE_X[lane], 0, z);
+          const labelZ = z + 0.04;
+          const showLabel = labelZ > LABEL_CULL_Z;
+          slot.label.sprite.visible = showLabel;
+          if (showLabel) slot.label.setOpacity(this.labelFade(labelZ));
+          if (slot.passed) {
+            slot.pulse = Math.max(0, slot.pulse - dt * 3.2);
+            const pop = Math.sin(slot.pulse * Math.PI) * 0.14;
+            slot.arch.scale.set(1.0 + pop, 1.75 + pop, 1.0 + pop);
+            slot.plane.scale.setScalar(1 + pop * 1.6);
+            slot.arch.rotation.y = slot.pulse * 0.6;
+          } else {
+            const wobble = Math.sin(time * 4.2 + lane * 1.7 + row.absD);
+            slot.arch.scale.set(1.0, 1.75 + wobble * 0.025, 1.0);
+            slot.plane.scale.set(1 + wobble * 0.035, 1 + Math.sin(time * 5.2 + lane) * 0.03, 1);
+            slot.arch.rotation.y = 0;
+          }
         }
       }
     }
   }
 
-  private updateHazards(time: number, progress: number): void {
-    for (const hazard of this.hazards) {
-      const z = progress - hazard.d;
-      const passed = z > 10;
-      for (const entry of hazard.enemies) {
-        const showLabel = !passed && !entry.killed && z > LABEL_CULL_Z;
-        entry.label.sprite.visible = showLabel;
-        if (showLabel) entry.label.sprite.position.set(LANE_X[entry.lane], 2.05, z - entry.labelOffset);
-        if (passed) {
-          for (const slot of entry.slots) {
-            if (!slot.dying) {
-              slot.active = false;
-              slot.group.visible = false;
+  private updateHazards(time: number, absProgress: number): void {
+    for (const bindings of [this.currentBindings, this.preloadedBindings]) {
+      if (!bindings) continue;
+      for (const hazard of bindings.hazards) {
+        const z = absProgress - hazard.absD;
+        const passed = z > 10;
+        for (const entry of hazard.enemies) {
+          const labelZ = z - entry.labelOffset;
+          const showLabel = !passed && !entry.killed && labelZ > LABEL_CULL_Z;
+          const label = entry.labelSlot.label;
+          label.sprite.visible = showLabel;
+          if (showLabel) {
+            label.sprite.position.set(LANE_X[entry.lane], entry.labelY, labelZ);
+            label.setOpacity(this.labelFade(labelZ));
+          }
+          if (passed) {
+            for (const slot of entry.slots) {
+              if (!slot.dying) {
+                slot.active = false;
+                slot.group.visible = false;
+              }
             }
+            continue;
+          }
+          for (const slot of entry.slots) {
+            if (!slot.active || slot.dying) continue;
+            const y = 0.04 + Math.sin(time * 5 + slot.phase) * 0.04;
+            slot.group.visible = true;
+            slot.group.position.set(slot.baseX, y, z + slot.baseZOffset);
+            slot.group.rotation.y = Math.sin(time * 3.1 + slot.phase) * 0.24;
+            slot.group.rotation.z = Math.sin(time * 4.3 + slot.phase) * 0.07;
+            slot.group.rotation.x = Math.sin(time * 3.7 + slot.phase * 1.3) * 0.05;
+          }
+        }
+        if (hazard.trap) {
+          const trap = hazard.trap;
+          const slot = trap.slot;
+          if (!slot.active) continue;
+          if (passed) {
+            slot.active = false;
+            slot.group.visible = false;
+            continue;
+          }
+          slot.group.visible = true;
+          slot.group.position.set(LANE_X[trap.lane], 0, z);
+          slot.group.scale.set(1, 1 + Math.sin(time * 6) * 0.025, 1);
+          slot.group.rotation.y = Math.sin(time * 2.5) * 0.03;
+        }
+      }
+    }
+  }
+
+  private updateGems(dt: number, time: number, absProgress: number): void {
+    for (const bindings of [this.currentBindings, this.preloadedBindings]) {
+      if (!bindings) continue;
+      for (const gem of bindings.gemBindings) {
+        const slot = gem.slot;
+        if (!slot.active) continue;
+        if (slot.taken) {
+          slot.timer += dt;
+          slot.group.position.y += dt * 3.2;
+          slot.group.rotation.y += dt * 12;
+          slot.group.scale.setScalar(1 + slot.timer * 3.2);
+          if (slot.timer > 0.2) {
+            slot.active = false;
+            slot.group.visible = false;
           }
           continue;
         }
-        for (const slot of entry.slots) {
-          if (!slot.active || slot.dying) continue;
-          const y = 0.48 + Math.sin(time * 5 + slot.phase) * 0.065;
-          slot.group.position.set(slot.baseX, y, z + slot.baseZOffset);
-          slot.group.rotation.y = Math.sin(time * 3.1 + slot.phase) * 0.24;
-          slot.group.rotation.z = Math.sin(time * 4.3 + slot.phase) * 0.07;
-          slot.group.rotation.x = Math.sin(time * 3.7 + slot.phase * 1.3) * 0.05;
-        }
-      }
-      if (hazard.trap) {
-        const trap = hazard.trap;
-        const slot = trap.slot;
-        if (!slot.active) continue;
-        if (passed) {
+        const z = absProgress - gem.absD;
+        if (z > 9) {
           slot.active = false;
           slot.group.visible = false;
           continue;
         }
         slot.group.visible = true;
-        slot.group.position.set(LANE_X[trap.lane], 0, z);
-        slot.group.scale.set(1, 1 + Math.sin(time * 6) * 0.025, 1);
-        slot.group.rotation.y = Math.sin(time * 2.5) * 0.03;
+        slot.group.position.set(LANE_X[gem.lane], 1.02 + Math.sin(time * 4.2 + slot.phase) * 0.12, z);
+        slot.group.rotation.y += dt * 2.4;
+        slot.group.rotation.x = Math.sin(time * 2.2 + slot.phase) * 0.18;
+        slot.group.scale.setScalar(1 + Math.sin(time * 5.4 + slot.phase) * 0.06);
       }
-    }
-  }
-
-  private updateGems(dt: number, time: number, progress: number): void {
-    for (const gem of this.gemBindings) {
-      const slot = gem.slot;
-      if (!slot.active) continue;
-      if (slot.taken) {
-        slot.timer += dt;
-        slot.group.position.y += dt * 3.2;
-        slot.group.rotation.y += dt * 12;
-        slot.group.scale.setScalar(1 + slot.timer * 3.2);
-        if (slot.timer > 0.2) {
-          slot.active = false;
-          slot.group.visible = false;
-        }
-        continue;
-      }
-      const z = progress - gem.d;
-      if (z > 9) {
-        slot.active = false;
-        slot.group.visible = false;
-        continue;
-      }
-      slot.group.visible = true;
-      slot.group.position.set(LANE_X[gem.lane], 1.02 + Math.sin(time * 4.2 + slot.phase) * 0.12, z);
-      slot.group.rotation.y += dt * 2.4;
-      slot.group.rotation.x = Math.sin(time * 2.2 + slot.phase) * 0.18;
-      slot.group.scale.setScalar(1 + Math.sin(time * 5.4 + slot.phase) * 0.06);
     }
   }
 
@@ -2303,10 +2744,10 @@ export class World {
     }
   }
 
-  private updateBoss(dt: number, time: number, progress: number): void {
+  private updateBoss(dt: number, time: number, absProgress: number): void {
     const binding = this.bossBinding;
     if (!binding) return;
-    const z = progress - binding.d - BOSS_OFFSET;
+    const z = absProgress - binding.absD - BOSS_OFFSET;
     this.bossGroup.position.set(0, 0, z);
     if (this.bossShattering) {
       this.bossShatterTime += dt;
@@ -2329,10 +2770,12 @@ export class World {
       if (this.bossShatterTime > 0.76) {
         this.bossShattering = false;
         this.bossGroup.visible = false;
+        this.bossDefeatedHidden = true;
       }
       return;
     }
-    if (!this.bossGroup.visible) return;
+    if (this.bossDefeatedHidden) return;
+    this.bossGroup.visible = true;
     this.bossRecoil = Math.max(0, this.bossRecoil - dt * 3.8);
     const recoil = Math.sin(this.bossRecoil * Math.PI);
     this.bossBody.position.set(0, Math.sin(time * 2) * 0.12, -recoil * 0.5);
@@ -2345,6 +2788,7 @@ export class World {
     this.bossRingB.scale.setScalar(1 + Math.sin(time * 3) * 0.03);
     this.bossShadow.visible = true;
     this.bossLabel.sprite.visible = true;
+    this.bossLabel.setOpacity(this.labelFade(z + 0.2));
   }
 
   private triggerSlash(duration = 0.36): void {

@@ -4,6 +4,7 @@ import type { GameContext, GameModule } from '@/mountGame';
 import {
   BOSS_SEGMENT_ROUND,
   GEM_SCORE,
+  ROUNDS_PER_STAGE,
   SHOP_ENTRIES,
   applyGateEffect,
   bossScore,
@@ -15,12 +16,14 @@ import {
   enterNextStage,
   formatScore,
   gateScore,
+  generateSegment,
   killEnemyLevel,
   loadSave,
   trySelectOrBuy,
   writeSave,
   type RunState,
   type SaveData,
+  type Segment,
   type ShopTab,
   type TrackEvent,
 } from './core';
@@ -314,6 +317,7 @@ export class BladeRush implements GameModule {
     this.world.setTheme(this.save.theme);
     this.world.setLoadout(this.save.skin, this.save.weapon);
     this.world.loadSegment(this.run.segment);
+    this.world.preloadSegment(this.nextSegmentFor(this.run.segment));
     this.world.setLevel(this.run.level);
     this.sfx.setMuted(this.save.muted);
     this.sfx.unlock();
@@ -643,6 +647,7 @@ export class BladeRush implements GameModule {
     this.deadSpeed = this.run.speed;
     this.visualProgress = this.run.progress;
     this.world.onPlayerFail();
+    this.world.clearTrack();
     this.world.addShake(0.95);
     this.world.kickFov(-6);
     this.flash('hit', 1);
@@ -652,10 +657,18 @@ export class BladeRush implements GameModule {
     this.ctx.end();
   }
 
+  /** 当前段之后的下一段（用于提前预载，保证事件从雾里连续驶近） */
+  private nextSegmentFor(segment: Segment): Segment {
+    if (segment.isBoss) return generateSegment(segment.stage + 1, 1);
+    if (segment.round < ROUNDS_PER_STAGE) return generateSegment(segment.stage, segment.round + 1);
+    return generateSegment(segment.stage, BOSS_SEGMENT_ROUND);
+  }
+
   private nextSegment(): void {
     const segment = enterNextSegment(this.run);
     this.visualProgress = 0;
     this.world.loadSegment(segment);
+    this.world.preloadSegment(this.nextSegmentFor(segment));
     if (this.run.round === BOSS_SEGMENT_ROUND) {
       this.showBanner(`第 ${this.run.stage} 关 · 首领`, 'boss');
       this.sfx.gate();
@@ -690,13 +703,14 @@ export class BladeRush implements GameModule {
       this.refreshHud();
     }
     if (this.bossTimer >= BOSS_END_TIME) {
-      enterNextStage(this.run);
+      const segment = enterNextStage(this.run);
       this.mode = 'run';
       this.bossTimer = 0;
       this.bossHitIndex = 0;
       this.bossDefeated = false;
       this.visualProgress = 0;
-      this.world.loadSegment(this.run.segment);
+      this.world.loadSegment(segment);
+      this.world.preloadSegment(this.nextSegmentFor(segment));
       this.world.setLevel(this.run.level);
     }
   }

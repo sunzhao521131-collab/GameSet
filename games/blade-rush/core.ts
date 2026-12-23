@@ -18,6 +18,8 @@ export const SPEED_STEP = 1;
 export const MAX_SPEED = 23;
 
 export const BASE_ENEMY_LEVELS: readonly number[] = [5, 25, 90, 280, 700];
+/** 敌群等级达到该阈值时切换为红色精英恶魔（外观分档，不影响数值与判定） */
+export const ELITE_ENEMY_LEVEL = 280;
 export const BOSS_BASE_LEVEL = 900;
 export const BASE_GATE_ADD: readonly number[] = [8, 20, 60, 200, 500];
 export const STAGE_SCALE_BASE = 2.4;
@@ -593,9 +595,9 @@ export const THEMES: readonly ThemeDef[] = [
     skyMid: 0x67ccff,
     skyHorizon: 0xe8fbff,
     skyBottom: 0x9fe6ff,
-    fog: 0xcdf2ff,
-    fogNear: 42,
-    fogFar: 125,
+    fog: 0xd9f5ff,
+    fogNear: 56,
+    fogFar: 150,
     road: 0xf2fbff,
     shoulder: 0xbfefff,
     laneLine: 0x7fd4f5,
@@ -623,9 +625,9 @@ export const THEMES: readonly ThemeDef[] = [
     skyMid: 0xff9a5f,
     skyHorizon: 0xffe0a6,
     skyBottom: 0xffb877,
-    fog: 0xffc58f,
-    fogNear: 38,
-    fogFar: 120,
+    fog: 0xffd7a3,
+    fogNear: 54,
+    fogFar: 146,
     road: 0xfff1d4,
     shoulder: 0xffc58a,
     laneLine: 0xffb36b,
@@ -653,9 +655,9 @@ export const THEMES: readonly ThemeDef[] = [
     skyMid: 0x4f58bd,
     skyHorizon: 0xa6f2e2,
     skyBottom: 0x6bc9c4,
-    fog: 0x8ddbd6,
-    fogNear: 40,
-    fogFar: 122,
+    fog: 0xa2e6de,
+    fogNear: 54,
+    fogFar: 148,
     road: 0xe4ddff,
     shoulder: 0xbcb0f0,
     laneLine: 0xb7a6ff,
