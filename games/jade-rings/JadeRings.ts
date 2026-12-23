@@ -75,11 +75,11 @@ const LIVE_SETTLE_HOLD_MS = 120;
  */
 const LIVE_SETTLE_QUICK_MS = 50;
 /**
- * R70 快速甩动经过判定：原始指针角速度 ≥ 0.3°/ms（300°/s）或单次指针事件角度跳变 ≥ 16°（跳过整个 ±8° 对准带）
- * 时视为快速掠过唯一可消除目标；慢速回归拖动约 2.5–3°/12–14ms（约 0.18–0.22°/ms、单事件≤3°）不会误判。
- * 线上实测快速事件（~15.6°/事件）在 45ms 调度间隔下仍约 0.35°/ms，故阈值留到 0.3°/ms。
+ * R70 快速甩动经过判定：原始指针角速度 ≥ 0.25°/ms（250°/s）或单次指针事件/同时间戳 coalesced 批次角度跳变 ≥ 16°
+ * （跳过整个 ±8° 对准带）时视为快速掠过唯一可消除目标；慢速回归拖动约 2.5–3°/12–14ms
+ * （约 0.18–0.22°/ms、单事件≤3°）不会误判。R72 起降低阈值以覆盖真实输入速度，并合并同时间戳样本。
  */
-const FAST_PASS_DPS = 0.3;
+const FAST_PASS_DPS = 0.25;
 const FAST_PASS_JUMP_DEG = 16;
 /** R70 速度滑动窗：汇总最近 60ms 内事件的平均角速度，避免单个事件时间戳抖动误判慢速/漏判快速 */
 const FAST_PASS_WINDOW_MS = 60;
@@ -3531,10 +3531,14 @@ export class JadeRings implements GameModule {
               const dtMs = evAt - prevAt;
               const deltaDeg = Math.abs(delta) * (180 / Math.PI);
               let fastSpeed = false;
-              if (dtMs >= 1 && dtMs <= 500) {
+              if (dtMs >= 0 && dtMs <= 500) {
                 const win = d.rawSpeedWindow ?? (d.rawSpeedWindow = []);
-                win.push({ from: prevAt, deg: deltaDeg });
-                while (win.length > 12) win.shift();
+                // R72：合并同一时间戳的 coalesced 样本（真实触摸 / 高回报率指针常共享帧时间戳，dt=0）。
+                // 旧逻辑要求 dt>=1ms 才记录角位移，会丢掉零间隔样本的位移，把快速甩动误判成慢速。
+                const lastWin = win[win.length - 1];
+                if (lastWin && lastWin.from === prevAt) lastWin.deg += deltaDeg;
+                else win.push({ from: prevAt, deg: deltaDeg });
+                while (win.length > 64) win.shift();
                 let sumDeg = 0;
                 let firstFrom = evAt;
                 let count = 0;
@@ -3546,7 +3550,14 @@ export class JadeRings implements GameModule {
                   count += 1;
                 }
                 const spanMs = evAt - firstFrom;
-                if (count > 0 && spanMs >= 1 && sumDeg / spanMs >= FAST_PASS_DPS) fastSpeed = true;
+                if (count > 0) {
+                  if (spanMs >= 1) {
+                    if (sumDeg / spanMs >= FAST_PASS_DPS) fastSpeed = true;
+                  } else if (sumDeg >= FAST_PASS_JUMP_DEG) {
+                    // 同时间戳 coalesced 批次内已扫过 ≥16°，等价于单事件大跳变
+                    fastSpeed = true;
+                  }
+                }
               }
               if (fastSpeed || deltaDeg >= FAST_PASS_JUMP_DEG) d.rawFast = true;
             }
