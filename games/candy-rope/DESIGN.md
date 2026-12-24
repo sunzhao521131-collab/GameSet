@@ -1,6 +1,6 @@
 # 牵绳取糖（candy-rope）策划实施方案
 
-> 这个文件提交进仓库，是开发合同。G4 已按 `levels.ts` / `CandyRope.ts` / `render.ts` / `style.css` 的最终实现同步，并在 2026-12-24 视觉改版轮与同日「视觉 R2 反馈轮」（风区重做 + 团仔重画，仅 `render.ts` 外观与缩略图）、「视觉 R3 反馈轮」（风区重做为卡通阵风飘带 + 卷曲风头，仅 `render.ts` 风区与缩略图）、「机制 R4 改版」（参考原版经典机关玩法、净室原创实现糖泡/成对星门/移动机关，扩至 4 章 24 关并发布 `d7e717f`）后更新机制、数值、视觉描述与文案；原版链接、截图索引等复核材料放在同目录的 `REVIEW.md`；原始截图只留在 `analysis/`。
+> 这个文件提交进仓库，是开发合同。G4 已按 `levels.ts` / `CandyRope.ts` / `render.ts` / `style.css` 的最终实现同步，并在 2026-12-24 视觉改版轮与同日「视觉 R2 反馈轮」（风区重做 + 团仔重画，仅 `render.ts` 外观与缩略图）、「视觉 R3 反馈轮」（风区重做为卡通阵风飘带 + 卷曲风头，仅 `render.ts` 风区与缩略图）、「机制 R4 改版」（参考原版经典机关玩法、净室原创实现糖泡/成对星门/移动机关，扩至 4 章 24 关并发布 `d7e717f`）、「选关 UI（R5）」（HUD「选关」按钮 + 4 章 24 关选关面板，仅 `CandyRope.ts` / `style.css` / `game.json` controls / 缩略图，发布 `94fa7e1`）后更新机制、数值、视觉描述、UI 操作与文案；原版链接、截图索引等复核材料放在同目录的 `REVIEW.md`；原始截图只留在 `analysis/`。
 
 ## 1. 背景与目标
 
@@ -38,6 +38,7 @@
   - 第 4 章参考原版经典机关玩法、净室原创实现：糖泡（接住上浮/悬停/点按点破）、成对双向星门（自动传送并保留速度）、正弦移动糖钉与移动尖刺。
   - 糖星收集、团仔嘴部过关、撞脸/尖刺/落地/出界（含顶部 `OUT_TOP=-80`）失败。
   - 5 颗「尝试糖」轻量循环、计分、最高分、localStorage 保存每关最高星数与已解锁关卡。
+  - HUD「选关」按钮与 4 章 24 关选关面板：查看解锁进度与历史糖星，选择已解锁关卡开始新一局；桌面/手机触控自适应。
   - 原创 Canvas2D 程序化美术与 WebAudio 程序化音效。
   - 桌面 1280×720、手机 390×844 竖屏与 844×390 横屏完整可玩。
 - **非目标**（明确不做）：
@@ -77,16 +78,16 @@
   - `score` = 本运行内去重后的糖星分（100/颗）+ 去重后的过关分（200/关），收集新星与首次过关时即时 `ctx.setScore(score)`；失败不扣分。最高分由外壳按 `gameset:candy-rope:best` 保存。
   - HUD「糖星」显示 `levelStars / 本关星数`，即**本关当前尝试已收集的星数（0–3）**，每次失败重置为 0；过关横幅也显示本次通关尝试的星数。
   - `localStorage['gameset:candy-rope:progress']` 结构 `{ unlocked: number, stars: Record<number, number> }`：`stars[level]` 取**历史最大星数**（`0–3`，只增不减，按过关尝试星数更新），与 HUD 的「本次尝试星数」是两个不同口径；`unlocked ∈ [1,24]` 顺序递增（过关 N 解锁 `min(24, max(unlocked, N+1))`）；旧进度迁移：`loadProgress()` 校验后若 `TOTAL_LEVELS > 18 && unlocked === 18 && (stars[18] ?? 0) > 0` 则自动 `unlocked = 19`（通关旧终章的老玩家可直接进入第 4 章）。
-  - **无选关 UI**，无独立「R 重开当前关」按键；外壳暂停面板只有「继续 / 再来一局」（`shared/strings.ts`），「再来一局」触发 `onStart()`，从当前已解锁最高关重新开始一局，分数与尝试糖归零。
+  - **选关 UI（R5，见第 4 节「选关界面（R5）」）**：HUD「选关」按钮打开 4 章 24 关面板，查看解锁进度与历史糖星，点选已解锁关卡关闭面板并以该关开始**新的一局**（重置本局得分/尝试糖/去重集合，不修改 `localStorage` 进度）；无独立「R 重开当前关」按键；外壳暂停面板只有「继续 / 再来一局」（`shared/strings.ts`），「再来一局」触发 `onStart()`，从当前已解锁最高关重新开始一局，分数与尝试糖归零。
 - 难度曲线：第 1 章 1–6 关基础 1–3 绳与摆动；第 2 章 7–12 关加入静态弹力糖钉，但经过 B6/B3/B4 类问题修正，糖钉主要作为可读危险/装饰，稳妥解法以直落或单绳摆动为主；第 3 章 13–18 关加入尖刺通道与风区；第 4 章 19–24 关加入糖泡接住上浮与点破、成对双向星门跃迁、正弦移动糖钉/尖刺，末两关依赖双向星门回穿完成路线。详见第 5、6 节。
 
 ## 4. 操作与移动端
 
-（按最终实现同步，解决 B5/B7；删除不存在的 `R` 重开与「选关/重玩已解锁关」表述。）
+（按最终实现同步，解决 B5/B7；R5 已新增 HUD「选关」按钮与 4 章 24 关选关面板，见下方「选关界面（R5）」；仍无 `R` 重开键与独立的「重开当前关」功能。）
 
-- 键盘：`P` / `Esc` 暂停由外壳 `shared/mountGame.ts` 提供（暂停面板「继续 / 再来一局」）；**没有 `R` 键、没有选关 UI、没有独立的「重开当前关」功能**。核心玩法完全不依赖键盘。
-- 鼠标：在 `ctx.canvas` 上**按住左键拖动**，划过绳子即切断；无需点锚点/糖果；一次连续拖动可依次切断多根绳；**糖泡托住软糖时点按糖泡即可点破**，星门自动传送无需操作；在过关/失败横幅上点按可提前继续/重试。
-- 手机触屏：**手指按住屏幕滑动**经过绳子即切断；手势与鼠标完全一致，一次滑动可连切多根；**糖泡托住软糖时轻点糖泡（或软糖附近）即可点破**。不使用 hover、右键或双击。
+- 键盘：`P` / `Esc` 暂停由外壳 `shared/mountGame.ts` 提供（暂停面板「继续 / 再来一局」）；选关面板打开期间 `Esc` / `P` 仅关闭面板、不触发外壳暂停（见下）；**没有 `R` 键、没有独立的「重开当前关」功能**。核心玩法完全不依赖键盘。
+- 鼠标：在 `ctx.canvas` 上**按住左键拖动**，划过绳子即切断；无需点锚点/糖果；一次连续拖动可依次切断多根绳；**糖泡托住软糖时点按糖泡即可点破**，星门自动传送无需操作；在过关/失败横幅上点按可提前继续/重试；点 HUD 右侧「选关」按钮打开选关面板。
+- 手机触屏：**手指按住屏幕滑动**经过绳子即切断；手势与鼠标完全一致，一次滑动可连切多根；**糖泡托住软糖时轻点糖泡（或软糖附近）即可点破**；轻点 HUD「选关」打开面板，在面板内滚动并按点已解锁关卡卡片。不使用 hover、右键或双击。
 - 输入实现（统一 Pointer Events，见 `CandyRope.ts`）：
   - 在 `ctx.canvas` 上监听 `pointerdown` / `pointermove` / `pointerup` / `pointercancel`，`pointerdown` 时尝试 `setPointerCapture(e.pointerId)`（失败静默忽略）；只取第一个活动指针（`activePointerId`），忽略鼠标非左键。
   - CSS `touch-action: none`（外壳舞台）并对 `touchmove` 调 `preventDefault()`，阻止页面滚动与双指缩放。
@@ -95,13 +96,29 @@
   - **切绳容差按 CSS px 设下限**：`cutTolerance = max(14, 12 / layout.scale)` 逻辑 px（等于 ≥ 12 CSS px + 14 逻辑 px 的宽松值），保证手机横屏 `844×390`（`scale ≈ 0.225`）也能可靠划断；桌面 `scale ≈ 0.50` 时约 24 逻辑 px。切绳触发切绳音效、两段炭灰回弹残段与灰阶纤维粒子、断口闪光及冷银灰滑动轨迹，并启动物理。
   - 坐标换算：`scale = min(availW / 720, availH / 1280)`，`originX = (width - 720*scale)/2`，`originY = topInset + (availH - 1280*scale)/2`；`logical = (clientX - rect.left - originX) / scale`。
 - 触控目标尺寸：外壳 `.gs-back` / `.gs-pause` 在 `style.css` 中保证 `min-width: 44px; min-height: 44px`；HUD 容器与 `.cr-hud` 为 `pointer-events: none`，不拦截划绳；绳子判定按 CSS px 容差 ≥ 12 px，等效触控宽度足够横屏滑动。
-- 手机 HUD / 布局：`ctx.hud` + `createStat()` 一行四项显示「关卡 N / 24」「尝试糖 ×k」「糖星 i / 3」「得分」；窄屏 `@media (max-width: 480px)` 字号 17 px / 10 px，`@media (max-height: 460px)` 字号 15 px / 9 px，避免遮挡舞台；暂停按钮用外壳顶栏自带按钮。
+- 手机 HUD / 布局：`ctx.hud` + `createStat()` 一行四项显示「关卡 N / 24」「尝试糖 ×k」「糖星 i / 3」「得分」，四项右侧新增 44px+「选关」按钮（`button.cr-levels-btn`，内联 4 格网格 SVG 图标 + 文本「选关」，`aria-label="选择关卡"`；`.cr-stat` 四个数值项结构与文案保持不变）；窄屏 `@media (max-width: 480px)` 字号 17 px / 10 px，`@media (max-height: 460px)` 字号 15 px / 9 px，避免遮挡舞台；暂停按钮用外壳顶栏自带按钮。
 - 竖屏 / 横屏（`render.ts` 的 `computeLayout`）：
   - **390×844 竖屏**：`topInset=104, bottomInset=44, sideInset=4`，舞台等比铺满可用宽度（约 382×679 CSS px），居中偏上，下方留拇指操作空间；HUD 在顶栏下。
   - **844×390 横屏**：`topInset=96, bottomInset=6, sideInset=12`，舞台等比 contain 居中（约 162×288 CSS px，`scale≈0.225`），左右留夜空/灯笼装饰，并在两侧绘制「竖屏游玩更甜」提示；**不裁切**锚点、糖星与团仔；切绳靠 CSS px 容差保证可划。
   - **1280×720 桌面**：`topInset=44, bottomInset=34, sideInset=16`，舞台等比居中（约 361×642 CSS px），两侧夜空背景；底部为外壳「按 P / Esc 暂停」提示留白。
 - 安全区（`style.css`）：`#app .gs-topbar` 与 `#app .gs-hud` 均使用 `env(safe-area-inset-*)` 叠加 `padding-top/left/right`，覆盖刘海屏与 home 指示条；`index.html` 已含 `viewport-fit=cover`。
 - 音频在用户手势后启动：`onStart()` 与画布 `pointerdown` 均调用 `sfx.unlock()` 创建/恢复 `AudioContext`；暂停/结束 `suspend()`，无循环音；触屏上不显示键盘提示（沿用外壳 `gs-toast` 约定）。
+
+### 选关界面（R5）
+
+（2026-12-24 新增，仅 `CandyRope.ts` + `style.css` + `game.json` controls + `thumbnail.png`；玩法、物理、关卡表、存档结构、渲染与音效合成未改；纯 DOM + CSS + 内联 SVG，无外部素材/依赖。）
+
+- **HUD「选关」按钮**：`button.cr-levels-btn` 位于 `.cr-hud` 内 4 个 `createStat()` 数值项右侧；内联 4 格网格 SVG 图标（`.cr-levels-btn-icon`，`aria-hidden="true"`）+ 文本「选关」，`aria-label="选择关卡"`；深紫半透明底 `rgba(24,16,58,0.72)`、暖奶油字 `#fff1d6`、淡金描边 `rgba(255,224,163,0.32)`、圆角 `12px`、`min-width/min-height: 44px`（实测最小 `64.97×44` 桌/横屏、`57.89×44` 竖屏 CSS px，≥44 触控）；hover 提亮、active 微缩 `0.96`、focus-visible 淡金描边；`pointer-events: auto`、`touch-action: manipulation`。`phase` 为 `ready` / `ended` 时点击忽略，其余每次打开面板播放 `sfx.play('ui')`。
+- **面板结构与层级**：`div.cr-levels[role=dialog][aria-modal=true][aria-label=选择关卡]` 追加在 `ctx.hud` 内，靠 DOM 顺序压在画布/顶栏之上且位于外壳 `.gs-modal` 之下（未用正 z-index）；全屏遮罩 `position: fixed; inset: 0`，暗紫径向渐变 + `backdrop-filter: blur(7px)` + safe-area padding。`.cr-levels-panel` 夜间紫渐变圆角 `22px` 面板（细金边、内高光、柔光、深阴影），`width: min(760px, 100%)`、`max-height: min(92vh, 720px)` 弹性列布局；打开时 `.cr-levels.is-open` 移除 `hidden` 并淡入 + 微抬升 `0.18s`（`prefers-reduced-motion: reduce` 关闭动画）。
+  - 头部 `.cr-levels-head`：`h2.cr-levels-title`「选择关卡」、`.cr-levels-summary`「已收集糖星 N / 72」（`N = 1..24` 关历史星数 clamp `0..3` 之和）、`44×44` 关闭按钮 `button.cr-levels-close`（「✕」，`aria-label="关闭选关"`）。
+  - 主体 `.cr-levels-body` 可滚动（`overflow-y: auto`、`overscroll-behavior: contain`、细滚动条）：4 个 `section.cr-chapter[data-chapter="1".."4"]`，章节强调色 `--ch-accent` 依次为金 `#ffe0a3` / 薄荷 `#9ef3d4` / 薰衣草 `#dcd6ff` / 粉 `#ffb3d1`；第 1 章 · 初尝甜味 1–6、第 2 章 · 弹弹糖星 7–12、第 3 章 · 星夜奇遇 13–18、第 4 章 · 糖泡星门 19–24。每章 `.cr-chapter-head` 含 `.cr-chapter-title`（前置强调色光点）+ `.cr-chapter-progress`「章内已得星 / 18」，下方 `.cr-level-grid` 为 6 张 `button.cr-level-card[data-level="1".."24"]`。
+  - 卡片：两位编号 `.cr-level-num`「01」…「24」、`.cr-level-name` 关卡名；已解锁卡显示 `.cr-level-stars` 3 个 `.cr-star`（已得 `.is-earned` 暖金 `#ffd96b` 发光，未得低透明），历史有星另加 `.is-cleared` 薄荷描边；当前关加 `.is-current`（金边柔光 + 右上「当前」角标 `::after`）；未解锁卡 `disabled` + `.is-locked` + `.cr-level-lock`（内联小锁 SVG `.cr-level-lock-icon` +「未解锁」，整体低透明 `0.55`、无 hover 抬升）。已解锁卡 `aria-label` 为「第 N 关 名称，已获得 S 颗糖星」，锁定卡为「第 N 关 名称，未解锁」。
+  - 底部 `.cr-levels-foot` 提示「点选已解锁关卡开始新挑战 · Esc 关闭」。
+- **打开与冻结**：`update()` 与 `onPointerDown` / `onPointerMove` 在 `menuOpen` 时早退（冻结物理/计时/特效/切绳输入并 `cancelPointer()` 取消当前指针），HUD 数值不变；每次打开按最新 `progress` 重建/刷新章节、锁定、星级与当前关，`levelsBody.scrollTop = 0`，焦点移入当前关卡（否则首个已解锁卡/关闭按钮）。
+- **关闭方式**：点关闭按钮、点遮罩（仅 `event.target === levelsRoot`）、按 `Escape` 或 `KeyP`（仅在打开期间以 `window` 捕获阶段监听，`preventDefault()` + `stopImmediatePropagation()`，**不会触发外壳暂停、不出现 `.gs-modal`**）；面板打开期间 `Tab` / `Shift+Tab` 在可聚焦按钮内循环。`onStart()` / `onPause()` / `onEnd()` 自动关闭面板（`closeLevels(false)`，不抢焦点）；`dispose()` 移除按钮/面板/键盘监听、清空 DOM 与焦点记录。
+- **选择关卡语义**：点已解锁卡片（含当前关卡片）→ `closeLevels(false)` + `startLevelFromMenu(id)` → 以该关开始**新的一局**：`score = 0`、尝试糖重置 `×5`、清空本局计分集合 `scoredStars` / `scoredClears`、`time = 0`、`particleCursor = 0`、`ctx.setScore(0)`、`cancelPointer()`、`loadLevel(id, true)` 显示该关 intro 横幅与提示、`updateHud(true)`、播放 `sfx.play('ui')`；**不修改 `localStorage` 进度（`unlocked` 与 `stars` 原样保留）**。锁定卡在 `disabled` 与 `id > getUnlockedMax()` 双重拦截下无效；点遮罩/关闭只关闭面板，不改变当前关卡与进度。
+- **焦点与无障碍**：`role="dialog"` / `aria-modal="true"` / `aria-label="选择关卡"`；打开前记录 `document.activeElement`，关闭后焦点还给「选关」按钮（若仍在 DOM 中，否则还原打开前焦点）；自动聚焦当前关卡避免键盘玩家从顶部重新找关；`focus-visible` 淡金高亮；按钮均 `type="button"` 且 ≥44 CSS px。
+- **手机竖屏 / 横屏适配**：宽 `≥641px` 6 列网格；`≤640px` 3 列；`≤480px` 压缩面板（`max-height: calc(100vh - 20px)`、圆角 18px）、标题 18px、卡片 `min-height: 78px`、按钮间距；高度 `≤460px` 横屏保持 6 列紧凑网格（卡片 `min-height: 64px`，≥44 触控，标题 17px、关闭按钮仍 44×44），`.cr-levels-body` 内部滚动可达全部 4 章。实测 `390×844` 竖屏面板 `362.6×807.5`、`844×390` 横屏面板 `744.8×370.4` 均在视口内，无横向溢出。
 
 ## 5. 内容与关卡
 
@@ -225,12 +242,12 @@
   | `peg` | 撞弹力糖钉 | 圆润三角波弹跳 240→430→240 Hz | 0.125 s / 0.34、0.28 |
   | `win` | 入嘴过关 | 三音上行琶音（523.25/659.25/783.99 Hz）+ 泛音 | 0.45 s / 0.3 |
   | `fail` | 失败 | 锯齿/正弦下行低音 + 轻噪声 | 0.30 s / 0.22–0.26 |
-  | `ui` | 点按继续/重试 | 短正弦轻点 880 Hz | 0.05 s / 0.2 |
+  | `ui` | 点按继续/重试/打开选关/选择关卡 | 短正弦轻点 880 Hz | 0.05 s / 0.2 |
   | `bubble` | variant 0 糖泡接住升起；variant 1 点破糖泡 | 0：柔和上升 bloop（正弦 380→640 Hz + 三角波 420→680 Hz）；1：短促「啵」（高通噪声 + 正弦 720→320 Hz） | 0：0.16 s / 0.2；1：0.09 s / 0.26 |
   | `portal` | 星门传送 | 空灵短 whoosh（噪声 700 Hz）+ 正弦 520→880 Hz + 三角波 880 Hz 双音闪烁 | 0.22 s / 0.16、0.12 |
   - 首次用户手势（`onStart()` 或画布 `pointerdown`）后创建/恢复 `AudioContext`；`onPause()` / `onEnd()` 调 `suspend()` 并停掉活动振荡器；`onResume()` 调 `resume()`；`dispose()` 调 `close()` 释放。无循环音，故不需要 Ogg 兜底逻辑；音频创建/播放失败时静默兜底不影响玩法。
 - 视觉反馈：切绳断口闪光 + 两段炭灰回弹残段 + 灰阶纤维粒子 + 冷银灰滑动轨迹；收星金色爆闪 + 飘 `+100`（仅新计分星）；弹钉挤压回弹 + 奶黄暖光涟漪；风区柔光气流雾底 + 宽波气流带 + 卷曲风头阵风飘带顺风循环淡入淡出 + 弯曲风丝/小旋涡/糖尘星屑（方向由 `wind.ax/ay` 决定）；入嘴团仔咀嚼弹性动画 + 糖屑粒子；失败屏幕轻抖 + 红色火花/弹字（团仔半垂眼睑、八字眉与小泪滴、嘴收小、牙齿收起）；糖泡接住/点破 `spawnBubbleBurst` 薄荷与奶油泡泡星屑；星门传送 `spawnPortalBurst` 入口/出口星门色粒子 + 两端 pulse 爆闪。粒子对象池上限 120。
-- 缩略图（G4 已完成，机制 R4 重生成）：`thumbnail.png` 由本作实机截图裁切为 960×540（16:9），R4 改由第 24 关终章截图 `analysis/visual4/desktop-level24.png` 重生成，已在 `game.json` 回填 `"thumbnail": "thumbnail.png"`。
+- 缩略图（G4 已完成，机制 R4 重生成，选关 UI R5 由重拍的同名画面重生成）：`thumbnail.png` 由本作实机截图裁切为 960×540（16:9），R4 改由第 24 关终章截图 `analysis/visual4/desktop-level24.png` 重生成，R5 再由含 HUD「选关」按钮的新版 `analysis/visual4/desktop-level24.png` 重生成，已在 `game.json` 回填 `"thumbnail": "thumbnail.png"`。
 
 ## 8. 技术方案
 
@@ -240,24 +257,25 @@
     main.ts          外壳入口（调用 mountGame）
     index.html       入口（lang="zh-CN"、viewport-fit=cover、#app、./main.ts）
     game.json        元数据（title/description/tags/order/controls/thumbnail）
-    CandyRope.ts     GameModule 实现：状态机、物理、计分、输入、HUD、进度存储、WebAudio 音效
+    CandyRope.ts     GameModule 实现：状态机、物理、计分、输入、HUD、选关弹层、进度存储、WebAudio 音效
     levels.ts        4 章 24 关原创关卡表与类型定义
     render.ts        Canvas2D 舞台绘制、布局计算与粒子
-    style.css        顶栏/HUD 安全区、44×44 触控尺寸与舞台叠层（touch-action:none）
+    style.css        顶栏/HUD 安全区、44×44 触控尺寸、舞台叠层（touch-action:none）与选关弹层样式/响应式
     DESIGN.md / REVIEW.md
     thumbnail.png    实机截图裁切 960×540
   ```
 - `GameModule` 生命周期（遵守 `shared/mountGame.ts` 契约）：
-  - `onStart()`：`sfx.unlock()`；`progress = loadProgress()`；重置 `score = 0`、`attempts = 5`、`scoredStars`/`scoredClears`、时间与粒子游标、`ctx.setScore(0)`、`cancelPointer()`；按已解锁关加载关卡并显示 0.8 s 提示；不重置 `localStorage` 进度。
-  - `update(dt, time)`：`dt` 限 ≤ 0.05 s；按固定步长推进物理（每帧最多 4 子步），处理收集/胜负/横幅计时，同步视图并重绘舞台叠层。
-  - `onPause()` / `onResume()`：`sfx.suspend()` / `resume()`，并 `cancelPointer()` 清空活动指针与轨迹；外壳暂停时不调用 `update`。
-  - `onEnd()`：`sfx.suspend()`、`cancelPointer()`、`phase = 'ended'`、清零各计时器/累加器，不再接受切绳。
-  - `dispose()`：移除所有 DOM 监听与 resize 订阅、`cancelPointer()`、移除舞台叠层与 HUD、清空各数组、`sfx.dispose()`（关闭 `AudioContext`）；只在页面销毁时调用。
+  - `onStart()`：若选关面板打开先 `closeLevels(false)`；`sfx.unlock()`；`progress = loadProgress()`；重置 `score = 0`、`attempts = 5`、`scoredStars`/`scoredClears`、时间与粒子游标、`ctx.setScore(0)`、`cancelPointer()`；按已解锁关加载关卡并显示 0.8 s 提示；不重置 `localStorage` 进度。
+  - `update(dt, time)`：`menuOpen` 时早退（冻结物理/计时/特效）；否则 `dt` 限 ≤ 0.05 s，按固定步长推进物理（每帧最多 4 子步），处理收集/胜负/横幅计时，同步视图并重绘舞台叠层。
+  - `onPause()` / `onResume()`：若面板打开先关闭；`sfx.suspend()` / `resume()`，并 `cancelPointer()` 清空活动指针与轨迹；外壳暂停时不调用 `update`。
+  - `onEnd()`：若面板打开先关闭；`sfx.suspend()`、`cancelPointer()`、`phase = 'ended'`、清零各计时器/累加器，不再接受切绳。
+  - `dispose()`：移除所有 DOM 监听（含选关按钮/关闭/遮罩/卡片与 `window` 捕获阶段 keydown）与 resize 订阅、`cancelPointer()`、移除选关弹层/舞台叠层与 HUD、清空各数组、`sfx.dispose()`（关闭 `AudioContext`）；只在页面销毁时调用。
   - `outro = 0`（失败/结束由本关横幅与外壳结束面板承接）。
 - 渲染架构：保留空 `THREE.Scene` / `THREE.Camera` 满足外壳契约；游戏画面绘制在独立 `<canvas class="cr-stage">` 叠层（`position:absolute; pointer-events:none`，盖在 `.gs-canvas` 之上、HUD/面板之下），避免每帧 `CanvasTexture` 上传在手机上掉帧；静态夜空/星点/灯笼/柜台/边框缓存到离屏画布，仅 `resize` 重画。叠层随 `ctx.on('resize')` 重算，DPR 取 `min(devicePixelRatio, 2)`。指针事件绑定在 `ctx.canvas`（叠层 `pointer-events:none` 不拦截）。
 - 资源加载：无外部资源，无异步加载，无 `new URL('/...')` 绝对路径；不引入新依赖。
 - 进度存储容错：`loadProgress()` 用 `try/catch` 包住 `localStorage.getItem` 与 `JSON.parse`，校验 `unlocked ∈ [1,24]` 与 `stars[id] ∈ [0,3]`（非法键/值跳过）；旧进度迁移：`TOTAL_LEVELS > 18 && unlocked === 18 && (stars[18] ?? 0) > 0` → `unlocked = 19`；`saveProgress()` 亦 `try/catch`，隐私模式下写入失败静默忽略，不与外壳 `readBest/writeBest` 冲突。
-- 输入与轨迹清理：指针按下捕获、抬起/取消释放；`cancelPointer()` 在 `onStart` / `onPause` / `onResume` / `onEnd` / `loadLevel` / `win` / `fail` 均调用，防止横幅滑动误切下一关；轨迹点最多 32 个并按 `TRAIL_LIFE = 0.18 s` 淡出。切绳容差按 CSS px 设下限（横屏可划）。
+- 输入与轨迹清理：指针按下捕获、抬起/取消释放；`cancelPointer()` 在 `onStart` / `onPause` / `onResume` / `onEnd` / `loadLevel` / `win` / `fail` 均调用，防止横幅滑动误切下一关；轨迹点最多 32 个并按 `TRAIL_LIFE = 0.18 s` 淡出。切绳容差按 CSS px 设下限（横屏可划）；打开选关面板亦调用 `cancelPointer()` 并在 `menuOpen` 时冻结 `update` / `onPointerDown` / `onPointerMove`。
+- 选关弹层实现（R5）：`CHAPTER_TITLES = ['初尝甜味','弹弹糖星','星夜奇遇','糖泡星门']`、`LEVELS_PER_CHAPTER = 6`，按 `LEVELS` 顺序每 6 关一章生成 `section.cr-chapter` 与 `button.cr-level-card`；`openLevels()` 按最新 `progress` 重建卡片、`renderLevels()` 计算全站 `N / 72` 与分章 `N / 18`；`startLevelFromMenu(id)` 重置本局状态并 `loadLevel(id, true)`，不写 `progress`；`onLevelsKeyDown` 仅在打开时挂 `window` 捕获阶段，拦截 `Escape` / `KeyP` 关闭面板并做 `Tab` 焦点循环，避免触发外壳暂停。
 - 物理与 CCD：固定步长 `1/120 s`、每帧 ≤4 子步；`physicsTime` 每子步推进并驱动移动糖钉/尖刺正弦位移；糖泡接住后泡内净上浮 `-650` + 额外阻尼 `0.8/0.8`（x/y `0.8/2.0`）+ `y=96` 悬停钳位；星门传送保留速度与糖泡态、每子步最多一次、同 pair 冷却 `0.35 s`；糖钉子步扫掠 CCD（碰撞距离 53 px，冷却 0.08 s 内仍推出表面）；每子步先判星门传送与星星，再判嘴胜（嘴半径 54 px）、身体撞脸（85 px）、尖刺（31 px）、地面（1200）与出界（含顶部 `OUT_TOP=-80`）。
 - 对象池：粒子固定数组 120 个循环复用；飘字 6、轨迹 32；绳（≤3）、星（3）、糖钉（≤3）、糖泡（≤1）、星门端点（≤4）、尖刺与移动机关运行期对象每关按关卡表重建，断绳残段 `0.35 s` 后移除。
 - 性能预算：桌面 60 fps、手机 ≥ 30 fps；每帧 ≤ 1 次动态舞台重绘 + ≤ 120 粒子 + ≤ 3 绳，无阴影贴图、无逐帧纹理上传。
@@ -270,11 +288,11 @@
 | 资产 | 内容 | 工具 | 是否原创 | 状态与备注 |
 | --- | --- | --- | --- | --- |
 | 模型 | 无（纯 2D 程序化绘制） | — | — | 已完成；不引入 GLB / Forma，手机加载最轻 |
-| 视觉 UI | 星夜甜品铺夜空/星点/暖灯笼/柜台、R2 重画团仔（梨形麻薯坐姿/大白眼宽嘴/细暖棕描边/四状态表情动画）、莓莓软糖、圆润立体糖星、奶油/珍珠冷灰纽扣锚点、炭灰/石墨灰粗圆弹力绳、弹力糖钉、尖刺、R3 柔光气流雾底+3 条宽波气流带+3 条卷曲风头阵风飘带+6 条风丝+5 个小旋涡+13 个糖尘星屑风区、R4 糖泡/包裹糖泡/旋转螺旋星门/移动机关虚线轨道、灰阶/金色/薄荷/薰衣草/淡金粒子、横幅、HUD | Canvas2D / DOM / CSS 代码生成 | 是 | 已完成；2026-12-24 视觉改版同步灰绳/圆润糖星，同日视觉 R2 反馈轮重做风区并重画团仔，视觉 R3 反馈轮重做风区为卡通阵风，机制 R4 新增糖泡/星门/移动机关视觉；全部程序化绘制，不使用原版名称/Logo/角色/牛皮纸风 |
+| 视觉 UI | 星夜甜品铺夜空/星点/暖灯笼/柜台、R2 重画团仔（梨形麻薯坐姿/大白眼宽嘴/细暖棕描边/四状态表情动画）、莓莓软糖、圆润立体糖星、奶油/珍珠冷灰纽扣锚点、炭灰/石墨灰粗圆弹力绳、弹力糖钉、尖刺、R3 柔光气流雾底+3 条宽波气流带+3 条卷曲风头阵风飘带+6 条风丝+5 个小旋涡+13 个糖尘星屑风区、R4 糖泡/包裹糖泡/旋转螺旋星门/移动机关虚线轨道、灰阶/金色/薄荷/薰衣草/淡金粒子、横幅、HUD、R5 选关界面（44px+ HUD「选关」按钮与星夜紫渐变圆角 22px 选关面板、4 章强调色、24 张关卡卡片含星级/当前角标/未解锁锁） | Canvas2D / DOM / CSS 代码生成 | 是 | 已完成；2026-12-24 视觉改版同步灰绳/圆润糖星，同日视觉 R2 反馈轮重做风区并重画团仔，视觉 R3 反馈轮重做风区为卡通阵风，机制 R4 新增糖泡/星门/移动机关视觉，选关 UI R5 新增纯 DOM/CSS/内联 SVG 选关弹层；全部程序化绘制，不使用原版名称/Logo/角色/牛皮纸风 |
 | 音效 | `cut`/`star`/`peg`/`win`/`fail`/`ui`/`bubble`/`portal` 共 8 个短音 | `CandyRope.ts` WebAudio 程序化合成 | 是 | 已完成；无外部音频文件、无循环音；**未做真人实听验收** |
 | 关卡数据 | 4 章 24 关（4 章 × 6 关 = 24 关）原创坐标、机关、提示与解法 | 手工设计 + 物理仿真/实机调参 | 是 | 已完成并同步 `levels.ts` 与本文件第 5 节；前 18 关数据不变，第 4 章 19–24 关新增糖泡/星门/移动机关 |
-| 文案 | 标题、描述、标签、玩法说明、胜负短句、新机制 hint 与点破/传送操作说明 | 自写；面板按钮沿用 `shared/strings.ts` | 是 | 已完成；不出现原版词与原版「哎呀/差一点/真棒/要继续吗」 |
-| 缩略图 | `thumbnail.png`，960×540（16:9） | 本作实机截图裁切 | 是 | 已完成；R4 由第 24 关截图 `analysis/visual4/desktop-level24.png` 重生成；`game.json` 已写 `"thumbnail": "thumbnail.png"`；不含原版素材 |
+| 文案 | 标题、描述、标签、玩法说明、胜负短句、新机制 hint 与点破/传送操作说明、R5 选关面板文案（「选择关卡」/「已收集糖星 N / 72」/分章进度/「当前」/「未解锁」/「点选已解锁关卡开始新挑战 · Esc 关闭」）与 `game.json` controls 的选关说明 | 自写；面板按钮沿用 `shared/strings.ts` | 是 | 已完成；不出现原版词与原版「哎呀/差一点/真棒/要继续吗」 |
+| 缩略图 | `thumbnail.png`，960×540（16:9） | 本作实机截图裁切 | 是 | 已完成；R4 由第 24 关截图 `analysis/visual4/desktop-level24.png` 重生成，R5 由含 HUD「选关」按钮的重拍 `analysis/visual4/desktop-level24.png` 重生成；`game.json` 已写 `"thumbnail": "thumbnail.png"`；不含原版素材 |
 
 ## 10. 实施步骤
 
@@ -284,6 +302,7 @@
 4. **G4 移动端打磨与文档同步**：390×844 竖屏、844×390 横屏、1280×720 桌面适配，safe-area、44×44 触控、连续重开 3 次无残留；`npm run smoke -- candy-rope --build` 三视口 + `check:game --gate G4`；同步 `DESIGN.md` 关卡表/数值/口径与 `game.json` 缩略图。【已完成】
 5. **机制 R4 扩编（第 4 章「糖泡星门」19–24 关）**：`levels.ts` 新增糖泡/成对星门/移动机关关卡数据与 hint，`CandyRope.ts` 实现接住上浮/悬停/点破、星门双向传送、正弦移动机关、顶部出界保护、bubble/portal 音效、旧进度迁移，`render.ts` 新增运行期类型与绘制，重生成 `thumbnail.png`；`test-g5.mjs` 7/7 逐关 3 星 500 分。【已完成，提交 `d7e717f`】
 6. **G5 发布**：`typecheck` → `build` → `smoke --build` → `check:game --gate G5 --local` → `check:dist` → 提交推送 `d7e717f` → Pages run `51553670017` success（代码提交当时构建 `candy-rope-BOe0UGIW.js` 75032B sha256 `96c454…`，线上 test-g3 13/13、test-g5 7/7）→ 文档/文案提交 `56d289c` 后 Pages run `51555049779` success（最终线上 `candy-rope-BLpfziEY.js` 75032B sha256 `e5ba0118…`，本地重建一致、线上 test-g3 13/13 与 test-g5 7/7 PASS、0 console error）。【已完成；本轮同步 `DESIGN.md` / `game.json` / `docs/ROADMAP.md` 第 13 行】
+7. **选关 UI（R5）**：`CandyRope.ts` 新增 HUD「选关」按钮与 4 章 24 关选关弹层（打开冻结、Esc/P 不触发外壳暂停、选择已解锁关卡开新一局且不写存档进度），`style.css` 新增按钮/面板/卡片样式与竖屏 3 列、横屏 6 列紧凑响应式，`game.json` 补 `controls` 选关说明，重生成 `thumbnail.png`；新建 `test-g6.mjs` 19/19 PASS 与 G5 本地/线上复验，提交 `94fa7e1`、Pages run `51562580647` success。【已完成；本轮同步 `DESIGN.md` / `docs/ROADMAP.md` 第 13 行】
 
 ## 11. 验收标准
 
@@ -296,7 +315,7 @@
 - [x] 计分与存档口径符合第 3 节：同一运行内同关同星只计一次分、失败保留已得分且重试不重复得同一星分、过关 +200 同关每次运行只加一次、HUD 糖星为本关当前尝试 0–3、`localStorage` `stars` 取历史最大、`unlocked` 顺序递增、最高分由外壳保存。
 - [x] 连续重开 3 次无残留（粒子/绳/星/监听器/音频节点/计时器/分数与尝试糖正确归零）。
 - [x] 净室检查：无原版名称、Logo、角色、文案、美术、音频、关卡数据；原版截图只在 `analysis/`；无外部素材/依赖。
-- [x] 设计复核 B1–B7 已处理：B1（第三锚点统一 `D`、糖果统一 `C`）、B2（§3 唯一计分/星级口径）、B3/B4（第 3 关改为宽窗口 2 切单绳摆动、第 2 关 1 切弧线收 3 星 >0.4s 窗口）、B5（横屏 contain 居中 + CSS px 切绳容差 + 「竖屏游玩更甜」 + safe-area）、B6（第 7 关改两钉夹道直落，不再近水平左弹）、B7（删除不存在的 `R` 键与选关/重玩已解锁关，按外壳「继续 / 再来一局」与 `onStart()` 语义写清）。
+- [x] 设计复核 B1–B7 已处理：B1（第三锚点统一 `D`、糖果统一 `C`）、B2（§3 唯一计分/星级口径）、B3/B4（第 3 关改为宽窗口 2 切单绳摆动、第 2 关 1 切弧线收 3 星 >0.4s 窗口）、B5（横屏 contain 居中 + CSS px 切绳容差 + 「竖屏游玩更甜」 + safe-area）、B6（第 7 关改两钉夹道直落，不再近水平左弹）、B7（当时删除不存在的 `R` 键与选关/重玩已解锁关，按外壳「继续 / 再来一局」与 `onStart()` 语义写清；R5 按第 4 节新增正式选关 UI，仍无 `R` 键）。
 - [ ] **未验证（见第 12 节）**：真机触控手感、iOS Safari 音频策略与实听、低端机帧率、原版式长时游玩、真人逐关 3 星手感窗口；线上 Pages 复验（G5）。
 
 ### 2026-12-24 视觉改版轮（用户反馈）
@@ -349,6 +368,22 @@
 - [x] **G5 本地与发布**：`SITE_REPO=GameSet npm run build`、`npm run smoke -- candy-rope --build`（1280×720 / 390×844 / 844×390 三视口通过）、`npm run check:game -- candy-rope --gate G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check` 全部 PASS。代码提交 `d7e717f`（仅 `levels.ts` + `CandyRope.ts` + `render.ts` + `thumbnail.png`）推 main，Pages run `51553670017` success，**代码提交当时构建** `assets/games/candy-rope-BOe0UGIW.js` 75032B sha256 `96c454e3dd3017f9482ed2990a7907d6ce11fb3e09cd23230c5bf36f361af26d`（线上与本地 dist 哈希一致，线上 `test-g3.mjs` 13/13 PASS、`test-g5.mjs` 7/7 PASS（L19–L24 全 3 星 500 分、最终结算）、0 console error）。随后文档与 `game.json` 文案提交 `56d289c`（`DESIGN.md` + `game.json` + `docs/ROADMAP.md` 第 13 行；`main.ts` 引入 `game.json` 元数据进包）后 Pages run `51555049779` success，**最终线上 bundle** 为 `assets/games/candy-rope-BLpfziEY.js` 75032B sha256 `e5ba01180764222a852fde56369cc9e119f2f5ae63bc0ed3eb10b98716f5985e`；最新 HEAD 本地 `SITE_REPO=GameSet npm run build` 重建 `dist/assets/games/candy-rope-BLpfziEY.js` 与该线上 bundle 逐字节一致（同 sha256）；线上页面 200，线上重新实跑 `test-g3.mjs` 13/13 PASS、`test-g5.mjs` 7/7 PASS（19–24 关全 3 星 500 分、L24 最终结算）、0 console error；线上首页数据块 `assets/game-DXXLe8wV.js` 已含新描述「4 章 24 关 / 糖泡托起软糖」。
 - [ ] **仍未验证**：真机触控（含点破糖泡的手指触感）、iOS Safari 音频（新增 `bubble`/`portal` 音效实听）、低端机帧率、新机关与 19–24 关真人逐关手感/难度曲线、旧存档迁移未用真实老存档数据实测（逻辑已静态核对）。
 
+### 2026-12-24 选关 UI（R5）
+
+本轮改动文件：`games/candy-rope/CandyRope.ts`（HUD「选关」按钮、`cr-levels` 弹层构建/打开/关闭/重建/卡片/焦点陷阱/选关开新一局、`update` 与指针 `menuOpen` 冻结、生命周期自动关闭与 `dispose` 清理）、`games/candy-rope/style.css`（按钮与弹层全部样式、章节配色、卡片状态、竖屏 3 列/横屏 6 列紧凑响应式与 `prefers-reduced-motion`）、`games/candy-rope/game.json`（仅 `controls` 补选关说明）、`games/candy-rope/thumbnail.png`（由含 HUD 选关按钮的重拍 `analysis/visual4/desktop-level24.png` 重生成 960×540），并同步本文件 `DESIGN.md` 与 `docs/ROADMAP.md` 第 13 行；玩法、物理、关卡表、存档结构、渲染与音效合成未改，`levels.ts` / `render.ts` / `REVIEW.md` / `.zcode` / `shared` / `package.json` 本轮未改。功能要点详见第 4 节「选关界面（R5）」。
+
+| 日期 | 项目 | 跑了什么 | 结果 |
+| --- | --- | --- | --- |
+| 2026-12-24 | 视觉截图 | `games/candy-rope/analysis/visual5/` 3 张选关面板（`level-select-desktop.png`、`level-select-portrait.png`、`level-select-landscape.png`）；`analysis/visual4/` 12 张重拍游戏画面（HUD 含选关按钮） | 0 console error；目检通过（章节配色、卡片星级/当前角标/未解锁锁，桌面 6 列、竖屏 3 列、横屏紧凑 6 列清晰美观；选关按钮在三视口均正常显示不拥挤） |
+| 2026-12-24 | 类型检查 | `npm run typecheck`（ZCode 独立执行） | 全仓 PASS，0 错误 |
+| 2026-12-24 | 选关 UI 实玩 | 本地 CDP 真实输入新建 `test-g6.mjs`（脚本 `.zcode/tmp/` 不提交）：桌面 A1–A10（按钮可见/≥44px、4 章 24 卡与 `6 / 72` 汇总、解锁/锁定/星级/当前关、锁定卡点击无效、Esc 关闭且不触发外壳暂停、关闭按钮/遮罩关闭、选择关卡 3 重开一局 HUD 3/24 ×5 0/3 得分 0 且进度不变、当前卡/KeyP 关闭不暂停、全解锁 72/72 选 24 关、新玩家仅第 1 关解锁）；竖屏 B11–B14（44px 按钮/无横向溢出、触控打开面板在视口内且可滚动、触控选卡 2 切换并保留进度、滚动到第 4 章触控关闭）；横屏 C15–C17（无溢出、面板在视口内可滚动、滚动后触控选卡 19 重置且保留进度）；D18 控制台 | 19/19 PASS，0 console error |
+| 2026-12-24 | 旧回归 | 本地 CDP `test-g3.mjs` / `test-g4.mjs` / `test-g5.mjs` | 13/13、18/18、7/7 全 PASS，0 error |
+| 2026-12-24 | G5 本地 | `SITE_REPO=GameSet npm run build`、`npm run smoke -- candy-rope --build`（1280×720 / 390×844 / 844×390）、`npm run check:game -- candy-rope --gate G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check` | 全部 PASS；bundle `assets/games/candy-rope-9o4VeBC-.js` 82924B，sha256 `1d89e27311a6b54ba2cbda53062904d72d37cba6833180dfefe79e6bb37d623a` |
+| 2026-12-24 | 发布与线上复验 | 提交 `94fa7e1`（`CandyRope.ts` + `style.css` + `game.json` + `thumbnail.png`）已推 main；Pages run `51562580647` success；线上页面 HTTP 200、bundle 名/字节/sha256 比对；线上全新无头 Chrome 跑 `test-g6.mjs`、`test-g3.mjs`、`test-g5.mjs` | 线上 bundle `assets/games/candy-rope-9o4VeBC-.js` 82924B sha256 `1d89e27311a6b54ba2cbda53062904d72d37cba6833180dfefe79e6bb37d623a` 与本地最新 dist 逐字节一致；线上 `test-g6.mjs` 19/19 PASS、`test-g3.mjs` 13/13 PASS、`test-g5.mjs` 7/7 PASS，0 console error |
+
+- [x] 选关按钮、面板结构/4 章 24 关分组/卡片状态/配色与响应式、打开冻结、关闭方式（含 Esc/P 不触发外壳暂停）、选择关卡重置本局且不改存档进度、焦点与无障碍、手机竖屏/横屏适配均按第 4 节实现并通过本地与线上实玩验证。
+- [ ] **仍未验证**：真机触控选关/滚动/点按手感与多指、iOS Safari 音频与滚动惯性、低端机帧率（弹层 `backdrop-filter` 与新 DOM 绘制开销）、真人逐关选关体验（另见第 12 节）；CDP 为脚本化路径，不等于真人手感验收。
+
 ## 12. 风险与未决问题
 
 - **验收边界（必须如实说明）**：CDP 为脚本化切绳路径，不是真人完整逐关手感验收；`smoke` 是无头 Chrome 的视口/触摸模拟，不覆盖真机触控、音频策略和性能。以下仍未验证：
@@ -357,12 +392,13 @@
   - 低端机真实帧率；固定步长每帧最多 4 子步，在 <30 fps 的极低端机上仿真时间会略慢于真实时间。若实测掉帧则降低粒子上限或简化静态背景，不改物理数值。
   - 24 关难度曲线（含第 4 章糖泡点破时机、双向星门回穿与移动机关节奏）未做真人调参，前 18 关与第 19–24 关虽经脚本化路径 18/18 与 7/7 通过，但真人手感下各关容错仍需评估；真机触控点破糖泡、旧存档迁移真实数据实测亦未做。
   - 长时连续游玩（多局、跨天、隐私模式存档）与 G5 线上 Pages 复验。
+  - 选关 UI（R5）：真机触控选关/滚动/点按手感与多指、iOS Safari 音频与滚动惯性、低端机帧率（弹层 `backdrop-filter` 与新 DOM 绘制开销）、真人逐关选关体验；CDP 与无头触控模拟不覆盖上述真机项。
 - 技术风险：
   - 高速滑动切绳依赖 `getCoalescedEvents()` 与 CSS px 容差兜底；真机极端快滑仍需实测。
   - 糖钉 CCD 与冷却期推出已消除穿钉风险，但第 2/3 章机关对真人切绳时机仍较敏感。
 - 玩法风险：若真人反馈某关过难，调参顺序固定为：① 调整糖钉/锚点偏移与 `slack`；② 微调糖星位置；③ 调整风区加速度（保持 `|a| ∈ [300, 450] px/s²`）；④ 必要时调整团仔嘴心坐标。每次调整同步回写第 5 节坐标表与 `levels.ts`，不得改物理常量来「硬凑」单关。
 - 资产与发布风险：无外部资产，无版权与 404 风险；缩略图为本作实机截图；G5 由发布负责人按流程构建、审计并线上复验。
-- 已冻结决策（无需用户再拍板）：第 3 章机关为尖刺/风区，第 4 章为糖泡/成对星门/移动机关（均不含移动锚点）；尝试糖过关不消耗、失败 -1、归零结束本局；第 24 关通关视为一局完成；无选关 UI、无 `R` 重开键，重开通过外壳「再来一局」从当前解锁关开始；旧进度 `unlocked=18 且 stars[18]>0` 自动迁移到 `19`。
+- 已冻结决策（无需用户再拍板）：第 3 章机关为尖刺/风区，第 4 章为糖泡/成对星门/移动机关（均不含移动锚点）；尝试糖过关不消耗、失败 -1、归零结束本局；第 24 关通关视为一局完成；R5 已提供选关 UI（点已解锁关开新一局、不改存档进度），无 `R` 重开键，重开也可通过外壳「再来一局」从当前解锁关开始；旧进度 `unlocked=18 且 stars[18]>0` 自动迁移到 `19`。
 
 ## 13. 原创性与合规检查
 
@@ -446,3 +482,18 @@
 | 2026-12-24 | 文案更新与最终线上复验 | 文档/文案提交 `56d289c`（`DESIGN.md` + `game.json` + `docs/ROADMAP.md` 第 13 行，`main.ts` 引入 `game.json` 元数据进包）；Pages run `51555049779` success；最新 HEAD 本地重建 dist 与线上 bundle sha256 比对；线上页面 200、首页数据块 `assets/game-DXXLe8wV.js` 检查；线上重跑 `test-g3.mjs` / `test-g5.mjs` | 最终线上 bundle `assets/games/candy-rope-BLpfziEY.js` 75032B sha256 `e5ba01180764222a852fde56369cc9e119f2f5ae63bc0ed3eb10b98716f5985e`，与本地重建逐字节一致；线上 `test-g3.mjs` 13/13 PASS、`test-g5.mjs` 7/7 PASS（19–24 关全 3 星 500 分、L24 最终结算）、0 console error；首页数据块已含「4 章 24 关 / 糖泡托起软糖」 |
 
 > 未验证项：真机触控（含点破糖泡的手指触感）、iOS Safari 音频（新增 `bubble`/`portal` 音效实听）、低端机帧率、新机关与 19–24 关真人逐关手感/难度曲线、旧存档迁移未用真实老存档数据实测（逻辑已静态核对）；CDP 为脚本化路径，不等于真人手感验收。
+
+### 2026-12-24 选关 UI（R5）
+
+本轮改动文件：`games/candy-rope/CandyRope.ts`（HUD「选关」按钮、`cr-levels` 选关弹层、打开冻结与指针守卫、关闭/焦点/选关开新一局、生命周期自动关闭与 `dispose` 清理）、`games/candy-rope/style.css`（按钮/面板/卡片样式与竖屏 3 列、横屏 6 列紧凑响应式）、`games/candy-rope/game.json`（`controls` 补选关说明）、`games/candy-rope/thumbnail.png`（由含 HUD 选关按钮的重拍 `analysis/visual4/desktop-level24.png` 重生成 960×540）+ 本轮文档 `DESIGN.md` / `docs/ROADMAP.md` 第 13 行；玩法、物理、关卡表、存档结构、渲染与音效合成未改，`levels.ts` / `render.ts` / `REVIEW.md` / `.zcode` / `shared` / `package.json` 本轮未改。功能要点：HUD 44px+「选关」按钮；星夜紫渐变圆角 22px 弹层（4 章分组初尝甜味/弹弹糖星/星夜奇遇/糖泡星门，24 张卡片含两位编号/名称/3 星已得状态/当前关金边角标/未解锁锁图标，顶部「已收集糖星 N / 72」与分章「N / 18」）；打开时冻结 `update` 与切绳输入，关闭按钮/遮罩/Esc 或 P 关闭且不触发外壳暂停；点已解锁关卡关闭面板并以该关开始新一局（得分清零、尝试糖重置 5、清空本局计分集合、显示 intro 提示，不改动 `localStorage` 解锁/星级）。
+
+| 日期 | 阶段 | 跑了什么 | 结果 |
+| --- | --- | --- | --- |
+| 2026-12-24 | 选关 UI 截图 | `games/candy-rope/analysis/visual5/` 3 张选关面板（`level-select-desktop.png`、`level-select-portrait.png`、`level-select-landscape.png`）；`analysis/visual4/` 12 张重拍游戏画面（含 HUD 选关按钮） | 0 console error；目检通过（章节配色、卡片星级/当前角标/未解锁锁，桌面 6 列、竖屏 3 列、横屏紧凑 6 列清晰美观；HUD 选关按钮在三视口均正常显示不拥挤） |
+| 2026-12-24 | 类型检查 | `npm run typecheck`（ZCode 独立执行） | 全仓 PASS，0 错误 |
+| 2026-12-24 | 选关 UI 实玩 | 本地 CDP 真实输入新建 `test-g6.mjs`（桌面 A1–A10 / 竖屏 B11–B14 / 横屏 C15–C17 / D18 控制台，脚本 `.zcode/tmp/` 不提交） | 19/19 PASS，0 console error |
+| 2026-12-24 | 旧回归 | 本地 CDP `test-g3.mjs` / `test-g4.mjs` / `test-g5.mjs` | 13/13、18/18、7/7 全 PASS，0 error |
+| 2026-12-24 | G5 本地 | `SITE_REPO=GameSet npm run build`、`npm run smoke -- candy-rope --build`（1280×720 / 390×844 / 844×390）、`npm run check:game -- candy-rope --gate G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check` | 全部 PASS；bundle `assets/games/candy-rope-9o4VeBC-.js` 82924B，sha256 `1d89e27311a6b54ba2cbda53062904d72d37cba6833180dfefe79e6bb37d623a` |
+| 2026-12-24 | 发布与线上复验 | 提交 `94fa7e1`（`CandyRope.ts` + `style.css` + `game.json` + `thumbnail.png`）已推 main；Pages run `51562580647` success；线上页面 HTTP 200、bundle 名/字节/sha256 比对；线上全新无头 Chrome 跑 `test-g6.mjs`、`test-g3.mjs`、`test-g5.mjs` | 线上 bundle `assets/games/candy-rope-9o4VeBC-.js` 82924B sha256 `1d89e27311a6b54ba2cbda53062904d72d37cba6833180dfefe79e6bb37d623a` 与本地最新 dist 逐字节一致；线上 `test-g6.mjs` 19/19 PASS、`test-g3.mjs` 13/13 PASS、`test-g5.mjs` 7/7 PASS，0 console error |
+
+> 未验证项：真机触控选关/滚动/点按手感与多指、iOS Safari 音频与滚动惯性、低端机帧率（弹层 `backdrop-filter` 与新 DOM 绘制开销）、真人逐关选关体验（另见第 12 节）；CDP 为脚本化路径，不等于真人手感验收。
