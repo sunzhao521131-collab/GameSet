@@ -346,11 +346,16 @@ export function generateSegment(stage: number, round: number): Segment {
   return normalSegment(safeStage, clamp(Math.floor(round), 1, ROUNDS_PER_STAGE));
 }
 
+/** 进入新关卡等级归 0，首关开局 1 级 */
+export function stageStartLevel(stage: number): number {
+  return stage <= 1 ? 1 : 0;
+}
+
 export function createRun(): RunState {
   return {
     stage: 1,
     round: 1,
-    level: 1,
+    level: stageStartLevel(1),
     score: 0,
     hp: MAX_HP,
     progress: 0,
@@ -379,10 +384,11 @@ export function enterNextSegment(run: RunState): Segment {
   return run.segment;
 }
 
-/** Boss 击败后进入下一关：等级、得分、宝石、生命值全部保留 */
+/** Boss 击败后进入下一关：等级归 0（首关开局 1 级），得分、宝石、生命值全部保留 */
 export function enterNextStage(run: RunState): Segment {
   run.stage += 1;
   run.round = 1;
+  run.level = stageStartLevel(run.stage);
   run.progress = 0;
   run.speed = speedForStage(run.stage);
   run.segment = generateSegment(run.stage, 1);
@@ -412,7 +418,7 @@ export function validateStage(stage: number): StageValidation {
   const segments: Segment[] = [];
   for (let round = 1; round <= BOSS_SEGMENT_ROUND; round += 1) segments.push(generateSegment(stage, round));
 
-  let level = 1;
+  let level = stageStartLevel(stage);
   let bossLevel = 0;
   let maxLevelAtBoss = 0;
 

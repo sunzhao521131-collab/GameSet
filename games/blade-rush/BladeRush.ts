@@ -55,9 +55,9 @@ type FlashTone = 'up' | 'gem' | 'boss' | 'hit';
 type BannerTone = 'normal' | 'clear' | 'boss';
 
 const ICON_GEM =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10l4 6-9 12L3 9z" fill="#b794ff"/><path d="M3 9h18M7 3l2 6 3 12 3-12 2-6" fill="none" stroke="#f3e8ff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+  '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 4h14l6 8-13 16L3 12z" fill="#ff4fa3" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M9 4h14l6 8H3z" fill="#ff8ccb"/><path d="M3 12h10l3 16z" fill="#ff3d9a"/><path d="M13 12h7l-4 16z" fill="#ff5fb0"/><path d="M20 12h9l-13 16z" fill="#d61c7a"/><path d="M10.5 5.5h6.5l-3 5.2H6.8z" fill="#fff" opacity=".9"/><circle cx="12.4" cy="10.2" r="1.5" fill="#fff"/></svg>';
 const ICON_BOSS =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3c-1.8 2-1.6 5 .4 6.8.8.7 1.9.2 1.9-.9V5.4C6.3 4.2 5.2 3.4 4 3zm16 0c1.8 2 1.6 5-.4 6.8-.8.7-1.9.2-1.9-.9V5.4c0-1.2 1.1-2 2.3-2.4z" fill="#ffb347"/><path d="M6 10.5C6 6.6 8.7 4.5 12 4.5s6 2.1 6 6c0 2.5-.8 3.9-2 4.8V19h-2.2v-2.2h-1.3V19h-1v-2.2H10.2V19H8v-3.7c-1.2-.9-2-2.3-2-4.8z" fill="#fff3d6"/><circle cx="9.4" cy="10.8" r="1.5" fill="#3a1f4f"/><circle cx="14.6" cy="10.8" r="1.5" fill="#3a1f4f"/><path d="M11 14.2h2l-1 1.4z" fill="#3a1f4f"/></svg>';
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.6c-1.6 2.2-1.3 5 .7 6.7.8.7 1.8.2 1.8-.9V5.2C6.5 4 5.3 3.1 4 2.6z" fill="#ffb347" stroke="#3a1640" stroke-width="1.2" stroke-linejoin="round"/><path d="M20 2.6c1.6 2.2 1.3 5-.7 6.7-.8.7-1.8.2-1.8-.9V5.2c0-1.2 1.2-2.1 2.5-2.6z" fill="#ffb347" stroke="#3a1640" stroke-width="1.2" stroke-linejoin="round"/><path d="M6 10.6C6 6.6 8.7 4.6 12 4.6s6 2 6 6c0 2.4-.8 3.8-2 4.7v3.6h-2.3v-2.2h-1.4v2.2H11.3v-2.2H9.9v2.2H7.6v-3.6c-1.2-.9-2-2.3-2-4.7z" fill="#ffe8c4" stroke="#3a1640" stroke-width="1.2" stroke-linejoin="round"/><path d="M8.2 9.2l2.6 1.2M15.8 9.2l-2.6 1.2" stroke="#3a1640" stroke-width="1.6" stroke-linecap="round"/><circle cx="9.6" cy="11.4" r="1.3" fill="#3a1640"/><circle cx="14.4" cy="11.4" r="1.3" fill="#3a1640"/><path d="M10.8 14.4h2.4l-1.2 1.6z" fill="#3a1640"/></svg>';
 const ICON_SOUND =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="br-wave" d="M16 8c2 2 2 6 0 8M18.5 5.5c3.5 3.5 3.5 9.5 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="br-mute-slash" d="M5 5l14 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 const ICON_CLOSE =
@@ -66,6 +66,13 @@ const ICON_ARROW_LEFT =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_ARROW_RIGHT =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_HEART =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.8S4.7 16.4 2.9 11.9C1.5 8.4 3.6 4.8 7.2 4.8c2 0 3.8 1.1 4.8 2.9 1-1.8 2.8-2.9 4.8-2.9 3.6 0 5.7 3.6 4.3 7.1C19.3 16.4 12 20.8 12 20.8z" fill="currentColor" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><ellipse cx="8.2" cy="8.7" rx="2.2" ry="1.4" transform="rotate(-28 8.2 8.7)" fill="#fff" opacity=".7"/></svg>';
+const ICON_FINGER =
+  '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M25 30V15c0-4.2 2.7-6.8 5.8-6.8S36.5 10.8 36.5 15v11.2l1.6-.3c3.2-.6 5.8 1.1 6.4 4l.5 2.2c.7-.2 1.4-.3 2.2-.3 2.8 0 4.9 1.8 5.4 4.5l1.3 8.2c1.2 7.4-3.8 13.5-11.2 13.5h-8.4c-5.4 0-9.8-2.6-12.3-7.2l-6.6-12.4c-1.6-3.1-.5-6.7 2.6-7.8 2.5-.9 5 .3 6.4 2.6l2.6 4.2z" fill="#fff" stroke="#152b68" stroke-width="3.6" stroke-linejoin="round"/><path d="M25 30V15c0-4.2 2.7-6.8 5.8-6.8S36.5 10.8 36.5 15v13" fill="none" stroke="#9fdcff" stroke-width="2.6" stroke-linecap="round"/><path d="M43 30.2c1.8-1.2 3.8-1.2 5.4.1M38 39.5c2.4-1.4 5-1.6 7.6-.7" fill="none" stroke="#152b68" stroke-width="2.4" stroke-linecap="round" opacity=".55"/><path d="M19 35.5l-3 1.2M16 30l-3 .6" stroke="#ffd93d" stroke-width="2.8" stroke-linecap="round"/></svg>';
+const ICON_SKIN_URL = new URL('./assets/icon-skin.svg', import.meta.url).href;
+const ICON_WEAPON_URL = new URL('./assets/icon-weapon.svg', import.meta.url).href;
+const ICON_COLOR_URL = new URL('./assets/icon-color.svg', import.meta.url).href;
 
 /** 解锁面板的角色剪影（净室原创双刃战士，颜色由 CSS 变量驱动） */
 const HERO_PORTRAIT_SVG =
@@ -232,7 +239,8 @@ export class BladeRush implements GameModule {
     this.hpEl.setAttribute('role', 'img');
     this.hpEl.setAttribute('aria-label', `生命值 ${MAX_HP}/${MAX_HP}`);
     for (let i = 0; i < MAX_HP; i += 1) {
-      const heart = el('span', 'br-heart', '♥');
+      const heart = el('span', 'br-heart');
+      heart.innerHTML = ICON_HEART;
       heart.setAttribute('aria-hidden', 'true');
       this.hpEl.append(heart);
       this.hearts.push(heart);
@@ -258,9 +266,8 @@ export class BladeRush implements GameModule {
 
     const tools = el('div', 'br-tools');
     const gemPill = el('div', 'br-gems');
-    gemPill.append(iconSpan(ICON_GEM));
     this.gemValue = el('span', undefined, '0');
-    gemPill.append(this.gemValue);
+    gemPill.append(this.gemValue, iconSpan(ICON_GEM, 'br-ico br-gem-ico'));
 
     this.shopBtn = el('button', 'br-btn br-shop-btn', '外观');
     this.shopBtn.type = 'button';
@@ -276,6 +283,31 @@ export class BladeRush implements GameModule {
     top.append(scoreBox, stage, tools);
     this.hudRoot.append(top);
 
+    // 右侧竖排大按钮：皮肤 / 武器 / 颜色
+    const side = el('div', 'br-side');
+    const sideDefs: readonly { readonly tab: ShopTab; readonly label: string; readonly icon: string }[] = [
+      { tab: 'skins', label: '皮肤', icon: ICON_SKIN_URL },
+      { tab: 'weapons', label: '武器', icon: ICON_WEAPON_URL },
+      { tab: 'themes', label: '颜色', icon: ICON_COLOR_URL },
+    ];
+    for (const def of sideDefs) {
+      const btn = el('button', 'br-side-btn');
+      btn.type = 'button';
+      btn.dataset.tab = def.tab;
+      btn.setAttribute('aria-label', `打开${def.label}外观`);
+      const img = el('img', 'br-side-ico');
+      img.src = def.icon;
+      img.alt = '';
+      img.draggable = false;
+      btn.append(img, el('span', 'br-side-label', def.label));
+      btn.addEventListener('click', () => {
+        btn.blur();
+        this.openShop(def.tab);
+      });
+      side.append(btn);
+    }
+    this.hudRoot.append(side);
+
     this.bannerEl = el('div', 'br-banner');
     this.bannerEl.dataset.tone = 'normal';
     this.hudRoot.append(this.bannerEl);
@@ -283,7 +315,13 @@ export class BladeRush implements GameModule {
     this.tutorialEl = el('div', 'br-tutorial');
     const leftArrow = iconSpan(ICON_ARROW_LEFT, 'br-ico br-arrow br-arrow-left');
     const rightArrow = iconSpan(ICON_ARROW_RIGHT, 'br-ico br-arrow br-arrow-right');
-    this.tutorialEl.append(leftArrow, el('span', 'br-tutorial-text', '左右滑动 · 换道斩敌'), rightArrow);
+    this.tutorialEl.append(
+      leftArrow,
+      el('span', 'br-tutorial-text', '滑动奔跑!'),
+      rightArrow,
+      iconSpan(ICON_FINGER, 'br-ico br-tutorial-finger'),
+      el('span', 'br-tutorial-sub', '左右滑动 · 换道斩敌'),
+    );
     this.hudRoot.append(this.tutorialEl);
 
     this.flashEl = el('div', 'br-flash');
@@ -355,9 +393,8 @@ export class BladeRush implements GameModule {
     const head = el('div', 'br-shop-head');
     head.append(el('h3', 'br-shop-title', '外观工坊'));
     const shopGems = el('div', 'br-shop-gems');
-    shopGems.append(iconSpan(ICON_GEM));
     this.shopGemValue = el('span', undefined, '0');
-    shopGems.append(this.shopGemValue);
+    shopGems.append(this.shopGemValue, iconSpan(ICON_GEM, 'br-ico br-gem-ico'));
     this.shopCloseBtn = el('button', 'br-btn br-shop-close');
     this.shopCloseBtn.type = 'button';
     this.shopCloseBtn.setAttribute('aria-label', '关闭外观商店');
@@ -1242,10 +1279,11 @@ export class BladeRush implements GameModule {
     this.updateMuteButton();
   }
 
-  private openShop(): void {
+  private openShop(tab?: ShopTab): void {
     if (this.mode !== 'run' || this.ended || this.shopOpen) return;
     // 让 HUD 按钮失焦，避免关闭商店后方向键被按钮焦点吞掉
     this.shopBtn.blur();
+    if (tab) this.activeTab = tab;
     this.shopOpen = true;
     this.wasPointerDown = false;
     this.swipeAccum = 0;
