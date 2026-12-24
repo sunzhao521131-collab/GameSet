@@ -38,6 +38,8 @@ const PYLON_SPAN = 204;
 const PYLON_SLOTS_PER_SIDE = 17;
 const PYLON_SPACING = 12;
 const BOSS_OFFSET = 4.6;
+/** 撞到障碍物后的受击踉跄持续时间（秒） */
+const HURT_TIME = 0.5;
 /** 标签剔除面放到雾外（fogFar 最大 150 + 相机 z 最大约 16） */
 const LABEL_CULL_Z = -190;
 
@@ -1020,6 +1022,8 @@ export class World {
   private armSpread = 0;
   private playerDead = false;
   private deathTimer = 0;
+  private hurtTimer = 0;
+  private hurtSide = 0;
   private trailTimer = 0;
   private bossBinding: BossBinding | null = null;
   private bossShattering = false;
@@ -1423,6 +1427,8 @@ export class World {
     this.armSpread = 0;
     this.playerDead = false;
     this.deathTimer = 0;
+    this.hurtTimer = 0;
+    this.hurtSide = 0;
     this.trailTimer = 0;
     this.shake = 0;
     this.fovKick = 0;
@@ -1538,6 +1544,8 @@ export class World {
     this.bossShatterTime = 0;
     this.bossRecoil = 0;
     this.bossDefeatedHidden = false;
+    this.hurtTimer = 0;
+    this.hurtSide = 0;
   }
 
   private buildBindings(segment: Segment, base: number): SegmentBindings {
@@ -1895,6 +1903,8 @@ export class World {
   onPlayerFail(): void {
     this.playerDead = true;
     this.deathTimer = 0;
+    this.hurtTimer = 0;
+    this.hurtSide = 0;
     this.slashTimer = 0;
     this.chainTimer = 0;
     this.chainTrailTimer = 0;
@@ -1903,6 +1913,39 @@ export class World {
     this.spawnFlash(x, 1.2, 0.6, 0xff5a6e, 1.0, 3.0, 0.35);
     this.burst(x, 1.2, 0.4, 0xff5a6e, 18, 5, 0.55, 0.24, 6);
     this.burst(x, 1.2, 0.4, 0xffd0d6, 8, 3.5, 0.45, 0.2, 4);
+  }
+
+  /** 撞到障碍物但未死亡：进入受击踉跄并生成受击粒子 / 地面环 */
+  onPlayerHurt(lane: number): void {
+    const safeLane = clampLane(lane);
+    const x = LANE_X[safeLane];
+    this.hurtTimer = HURT_TIME;
+    this.hurtSide = safeLane === 0 ? -1 : safeLane === 2 ? 1 : 0;
+    this.slashTimer = 0;
+    this.chainTimer = 0;
+    this.chainTrailTimer = 0;
+    this.spawnRing(x, 0.12, 0.2, 0xff5a6e, 0.7, 2.8, 0.4);
+    this.spawnFlash(x, 1.15, 0.5, 0xff7a8a, 0.8, 2.3, 0.22);
+    this.burst(x, 1.05, 0.35, 0xff5a6e, 12, 4.2, 0.45, 0.2, 6);
+    this.burst(x, 1.05, 0.35, 0xffd0d6, 6, 3.2, 0.36, 0.16, 4);
+  }
+
+  /** 撞碎当前段的陷阱：隐藏槽位并生成碎片、闪光与小环（不重复触发） */
+  onTrapBroken(eventId: number, lane: number): void {
+    const hazard = this.currentBindings?.hazards.find((item) => item.id === eventId);
+    const trap = hazard?.trap;
+    if (!trap) return;
+    const slot = trap.slot;
+    if (!slot.active) return;
+    const x = LANE_X[clampLane(lane)];
+    const z = slot.group.position.z;
+    slot.active = false;
+    slot.group.visible = false;
+    this.spawnRing(x, 0.12, z, 0xffb08a, 0.55, 2.4, 0.34);
+    this.spawnFlash(x, 0.72, z + 0.08, 0xfff1c8, 0.7, 2.0, 0.18);
+    this.burst(x, 0.55, z, 0xff5a3c, 14, 5.4, 0.5, 0.2, 10);
+    this.burst(x, 0.55, z, 0xffc07a, 9, 4.4, 0.42, 0.17, 8);
+    this.burst(x, 0.55, z, 0xffffff, 5, 3.6, 0.3, 0.14, 6);
   }
 
   addShake(amount: number): void {
@@ -2815,6 +2858,49 @@ export class World {
       this.playerRig.rotation.y = damp(this.playerRig.rotation.y, 0, 9, dt);
       this.playerRig.position.y = damp(this.playerRig.position.y, -0.16, 9, dt);
       this.playerShadow.scale.set(0.62, 1, 0.62);
+      return;
+    }
+
+    if (this.hurtTimer > 0) {
+      // 受击踉跄：后仰 / 侧倾 / 下沉，双臂张开、披风围巾甩动；与死亡姿态互斥
+      this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+      const hurtT = clamp(1 - this.hurtTimer / HURT_TIME, 0, 1);
+      const punch = Math.sin(hurtT * Math.PI);
+      const side = this.hurtSide;
+      this.chainTimer = 0;
+      this.slashTimer = 0;
+      this.lean = damp(this.lean, 0, 14, dt);
+      this.armSpread = damp(this.armSpread, 1, 20, dt);
+      const armBase = 0.38 + this.armSpread * 1.05;
+      this.playerRig.position.y = damp(this.playerRig.position.y, -0.1 * punch, 20, dt);
+      this.playerRig.rotation.z = damp(
+        this.playerRig.rotation.z,
+        this.lean + side * 0.34 * punch - 0.06 * punch,
+        16,
+        dt,
+      );
+      this.playerRig.rotation.x = damp(this.playerRig.rotation.x, 0.04 - 0.36 * punch, 16, dt);
+      this.playerRig.rotation.y = damp(this.playerRig.rotation.y, side * 0.22 * punch, 14, dt);
+      this.legL.rotation.x = damp(this.legL.rotation.x, 0.32 * punch, 18, dt);
+      this.legR.rotation.x = damp(this.legR.rotation.x, -0.24 * punch, 18, dt);
+      this.armL.rotation.x = damp(this.armL.rotation.x, -0.85 * punch, 18, dt);
+      this.armR.rotation.x = damp(this.armR.rotation.x, -0.7 * punch, 18, dt);
+      this.armL.rotation.z = -armBase;
+      this.armR.rotation.z = armBase;
+      for (let i = 0; i < this.blades.length; i += 1) {
+        const hand = this.blades[i];
+        const handSide = i === 0 ? -1 : 1;
+        hand.pivot.rotation.y = handSide * this.armSpread * 0.55;
+        hand.pivot.rotation.z = -handSide * this.armSpread * 0.7;
+      }
+      this.capeGroup.rotation.x = -(0.3 + punch * 0.72 + Math.sin(time * 14) * 0.14);
+      this.capeGroup.rotation.z = side * 0.38 * punch + Math.sin(time * 12) * 0.08;
+      this.scarfL.rotation.x = -(0.8 + punch * 0.55 + Math.sin(time * 14) * 0.2);
+      this.scarfR.rotation.x = -(0.8 + punch * 0.55 + Math.sin(time * 14 + 1.3) * 0.2);
+      this.scarfL.rotation.z = 0.16 + punch * 0.38;
+      this.scarfR.rotation.z = -0.16 - punch * 0.38;
+      this.playerShadow.scale.set(0.62 + punch * 0.1, 1, 0.62 + punch * 0.1);
+      this.playerLabel.sprite.position.y = 2.95 + punch * 0.12;
       return;
     }
 

@@ -165,6 +165,22 @@ export class Sfx {
     });
   }
 
+  /** 撞到障碍物受击（扣血但未死亡） */
+  hurt(): void {
+    const c = this.acquire();
+    if (!c) return;
+    this.tone(c, { type: 'square', freq: 260, endFreq: 92, duration: 0.2, gain: 0.2, attack: 0.003 });
+    this.tone(c, { type: 'triangle', freq: 420, endFreq: 150, duration: 0.16, gain: 0.14, attack: 0.003 });
+    this.noise(c, {
+      duration: 0.22,
+      gain: 0.26,
+      filterType: 'bandpass',
+      filterFreq: 1400,
+      filterEndFreq: 320,
+      q: 1.1,
+    });
+  }
+
   /** Boss 登场 */
   bossIntro(): void {
     const c = this.acquire();

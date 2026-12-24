@@ -4,12 +4,15 @@ import type { GameContext, GameModule } from '@/mountGame';
 import {
   BOSS_SEGMENT_ROUND,
   GEM_SCORE,
+  HIT_STAGGER_TIME,
+  MAX_HP,
   ROUNDS_PER_STAGE,
   SHOP_ENTRIES,
   applyGateEffect,
   bossScore,
   clampLane,
   createRun,
+  damageRun,
   enemyChainDuration,
   enemyScore,
   enterNextSegment,
@@ -98,6 +101,8 @@ export class BladeRush implements GameModule {
   /** 连斩演出期间锁住换道输入（与 World 的连斩动画/逐个击杀同步），期间输入进入缓冲 */
   private chainTimer = 0;
   private queuedShift = 0;
+  /** 撞到障碍物后的短暂停顿计时（真实时间），期间不前进、不接受换道输入 */
+  private staggerTimer = 0;
   private comboHideTimer = 0;
   private flashAlpha = 0;
   private tutorialActive = false;
@@ -110,10 +115,14 @@ export class BladeRush implements GameModule {
   private shownStage = -1;
   private shownRound = -1;
   private shownGems = -1;
+  private shownHp = -1;
+  private hpHitTimer = 0;
 
   private readonly unsubResize: () => void;
   private readonly hudRoot: HTMLDivElement;
   private readonly scoreValue: HTMLElement;
+  private readonly hpEl: HTMLDivElement;
+  private readonly hearts: HTMLSpanElement[] = [];
   private readonly stageNumber: HTMLElement;
   private readonly stageNodes: HTMLElement[] = [];
   private readonly bossNode: HTMLElement;
@@ -159,6 +168,17 @@ export class BladeRush implements GameModule {
     scoreBox.append(el('small', undefined, strings.score));
     this.scoreValue = el('b', undefined, '0');
     scoreBox.append(this.scoreValue);
+
+    this.hpEl = el('div', 'br-hp');
+    this.hpEl.setAttribute('role', 'img');
+    this.hpEl.setAttribute('aria-label', `生命值 ${MAX_HP}/${MAX_HP}`);
+    for (let i = 0; i < MAX_HP; i += 1) {
+      const heart = el('span', 'br-heart', '♥');
+      heart.setAttribute('aria-hidden', 'true');
+      this.hpEl.append(heart);
+      this.hearts.push(heart);
+    }
+    scoreBox.append(this.hpEl);
 
     const stage = el('div', 'br-stage');
     const stageTitle = el('div', 'br-stage-title');
@@ -297,7 +317,9 @@ export class BladeRush implements GameModule {
     this.visualProgress = 0;
     this.chainTimer = 0;
     this.queuedShift = 0;
+    this.staggerTimer = 0;
     this.clearCombo();
+    this.clearHpHit();
     this.flashAlpha = 0;
     this.flashEl.style.opacity = '0';
     this.flashEl.dataset.tone = 'up';
@@ -312,6 +334,7 @@ export class BladeRush implements GameModule {
     this.shownStage = -1;
     this.shownRound = -1;
     this.shownGems = -1;
+    this.shownHp = -1;
 
     this.world.resetRun();
     this.world.setTheme(this.save.theme);
@@ -360,6 +383,7 @@ export class BladeRush implements GameModule {
     window.removeEventListener('keydown', this.onWindowKeyDown);
     this.ctx.canvas.removeEventListener('pointerdown', this.onCanvasPointerDown);
     this.clearCombo();
+    this.clearHpHit();
     this.hudRoot.remove();
     this.world.dispose();
     this.sfx.dispose();
@@ -373,7 +397,7 @@ export class BladeRush implements GameModule {
 
   update(dt: number, time: number): void {
     if (this.shopOpen) return;
-    if (this.mode === 'run' && this.chainTimer > 0) {
+    if (this.mode === 'run' && this.chainTimer > 0 && this.staggerTimer <= 0) {
       this.chainTimer = Math.max(0, this.chainTimer - dt * CHAIN_SLOW);
       if (this.chainTimer <= 0) {
         while (this.queuedShift !== 0) {
@@ -415,6 +439,13 @@ export class BladeRush implements GameModule {
     }
 
     this.handleInput(dt);
+
+    if (this.staggerTimer > 0) {
+      this.staggerTimer = Math.max(0, this.staggerTimer - dt);
+      this.updateStaggerFrame(dt, time);
+      return;
+    }
+
     this.updateTutorial(dt);
 
     // 连斩期间轻微慢动作：刀光/击飞/连斩数字看得更清楚，进度与演出仍严格同步
@@ -452,6 +483,12 @@ export class BladeRush implements GameModule {
       return;
     }
 
+    // 本帧刚撞到陷阱：立刻进入停顿帧，避免撞击后继续向前滚动
+    if (this.staggerTimer > 0) {
+      this.updateStaggerFrame(dt, time);
+      return;
+    }
+
     if (this.run.round !== BOSS_SEGMENT_ROUND && this.run.progress >= this.run.segment.length) {
       this.nextSegment();
     }
@@ -469,6 +506,20 @@ export class BladeRush implements GameModule {
     this.updateFlash(dt);
   }
 
+  /** 受击停顿帧：进度/场景不滚动，只让受击姿态、震屏、FOV 冲击、闪屏与粒子衰减 */
+  private updateStaggerFrame(dt: number, time: number): void {
+    this.world.setLevel(this.run.level);
+    this.ctx.setScore(Math.floor(this.run.score));
+    this.refreshHud();
+    this.world.update(dt, time, {
+      progress: this.run.progress,
+      scrollDelta: 0,
+      speed: 0,
+      targetLane: this.lane,
+    });
+    this.updateFlash(dt);
+  }
+
   /* ---------------------------- 输入 ---------------------------- */
 
   private handleResize(): void {
@@ -477,7 +528,8 @@ export class BladeRush implements GameModule {
 
   private handleInput(dt: number): void {
     const input = this.ctx.input;
-    const playing = this.mode === 'run' && !this.shopOpen && !this.ended;
+    const playing =
+      this.mode === 'run' && !this.shopOpen && !this.ended && this.staggerTimer <= 0;
     const canControl = playing && this.chainTimer <= 0;
     const queue = (direction: -1 | 1): void => {
       this.queuedShift = Math.max(-2, Math.min(2, this.queuedShift + direction));
@@ -532,7 +584,15 @@ export class BladeRush implements GameModule {
   }
 
   private shiftLane(direction: -1 | 1): void {
-    if (this.mode !== 'run' || this.ended || this.shopOpen || this.chainTimer > 0) return;
+    if (
+      this.mode !== 'run' ||
+      this.ended ||
+      this.shopOpen ||
+      this.chainTimer > 0 ||
+      this.staggerTimer > 0
+    ) {
+      return;
+    }
     const next = clampLane(this.lane + direction);
     if (next === this.lane) return;
     this.lane = next;
@@ -581,7 +641,7 @@ export class BladeRush implements GameModule {
     event.resolved = true;
     if (!slot) return;
     if (slot.kind === 'trap') {
-      this.fail();
+      this.takeTrapHit(event.id);
       return;
     }
     if (this.run.level >= slot.level) {
@@ -600,6 +660,27 @@ export class BladeRush implements GameModule {
     } else {
       this.fail();
     }
+  }
+
+  /** 撞到尖刺/路障：扣 1 点血并短暂停顿；血量归零才进入失败结算 */
+  private takeTrapHit(eventId: number): void {
+    const dead = damageRun(this.run);
+    this.refreshHud();
+    this.pulseHp();
+    this.world.onTrapBroken(eventId, this.lane);
+    if (dead) {
+      this.fail();
+      return;
+    }
+    this.staggerTimer = HIT_STAGGER_TIME;
+    this.chainTimer = 0;
+    this.queuedShift = 0;
+    this.clearCombo();
+    this.world.onPlayerHurt(this.lane);
+    this.world.addShake(0.55);
+    this.world.kickFov(-2.8);
+    this.flash('hit', 0.6);
+    this.sfx.hurt();
   }
 
   private handleGem(event: Extract<TrackEvent, { kind: 'gem' }>): void {
@@ -643,6 +724,7 @@ export class BladeRush implements GameModule {
     this.mode = 'dead';
     this.chainTimer = 0;
     this.queuedShift = 0;
+    this.staggerTimer = 0;
     this.clearCombo();
     this.deadSpeed = this.run.speed;
     this.visualProgress = this.run.progress;
@@ -737,6 +819,42 @@ export class BladeRush implements GameModule {
       this.gemValue.textContent = gemText;
       this.shopGemValue.textContent = gemText;
     }
+    if (force || this.run.hp !== this.shownHp) {
+      this.shownHp = this.run.hp;
+      this.updateHearts();
+    }
+  }
+
+  private updateHearts(): void {
+    const hp = Math.max(0, Math.min(MAX_HP, Math.floor(this.run.hp)));
+    this.hearts.forEach((heart, index) => {
+      heart.classList.toggle('is-empty', index >= hp);
+    });
+    this.hpEl.setAttribute('aria-label', `生命值 ${hp}/${MAX_HP}`);
+  }
+
+  /** 扣血时重播爱心受击动画（容器抖动 + 失去的那颗爱心碎裂变灰） */
+  private pulseHp(): void {
+    window.clearTimeout(this.hpHitTimer);
+    this.hpEl.classList.remove('is-hit');
+    for (const heart of this.hearts) heart.classList.remove('is-hit');
+    const lostIndex = Math.max(0, Math.min(MAX_HP - 1, Math.floor(this.run.hp)));
+    const lostHeart = this.hearts[lostIndex];
+    void this.hpEl.offsetWidth;
+    this.hpEl.classList.add('is-hit');
+    if (lostHeart) lostHeart.classList.add('is-hit');
+    this.hpHitTimer = window.setTimeout(() => {
+      this.hpEl.classList.remove('is-hit');
+      for (const heart of this.hearts) heart.classList.remove('is-hit');
+      this.hpHitTimer = 0;
+    }, 460);
+  }
+
+  private clearHpHit(): void {
+    window.clearTimeout(this.hpHitTimer);
+    this.hpHitTimer = 0;
+    this.hpEl.classList.remove('is-hit');
+    for (const heart of this.hearts) heart.classList.remove('is-hit');
   }
 
   private updateStageNodes(): void {

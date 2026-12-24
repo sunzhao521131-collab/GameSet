@@ -17,6 +17,11 @@ export const BASE_SPEED = 15;
 export const SPEED_STEP = 1;
 export const MAX_SPEED = 23;
 
+/** 每局初始 / 最大生命值：撞到陷阱扣 1 点，归零才失败 */
+export const MAX_HP = 3;
+/** 撞到陷阱后的停顿时间（秒，真实时间） */
+export const HIT_STAGGER_TIME = 0.45;
+
 export const BASE_ENEMY_LEVELS: readonly number[] = [5, 25, 90, 280, 700];
 /** 敌群等级达到该阈值时切换为红色精英恶魔（外观分档，不影响数值与判定） */
 export const ELITE_ENEMY_LEVEL = 280;
@@ -78,6 +83,8 @@ export interface RunState {
   round: number;
   level: number;
   score: number;
+  /** 当前剩余生命值（跨小关 / Boss / 下一关保留，仅每局开始或重开重置） */
+  hp: number;
   progress: number;
   speed: number;
   segment: Segment;
@@ -316,10 +323,18 @@ export function createRun(): RunState {
     round: 1,
     level: 1,
     score: 0,
+    hp: MAX_HP,
     progress: 0,
     speed: speedForStage(1),
     segment: generateSegment(1, 1),
   };
+}
+
+/** 扣除生命值并返回是否死亡（hp 归零） */
+export function damageRun(run: RunState, amount = 1): boolean {
+  const damage = Math.max(0, Math.floor(amount));
+  run.hp = Math.max(0, run.hp - damage);
+  return run.hp <= 0;
 }
 
 /** 进入当前关的下一段（普通小关 1→2→…→5→Boss） */
@@ -335,7 +350,7 @@ export function enterNextSegment(run: RunState): Segment {
   return run.segment;
 }
 
-/** Boss 击败后进入下一关：等级、得分、宝石全部保留 */
+/** Boss 击败后进入下一关：等级、得分、宝石、生命值全部保留 */
 export function enterNextStage(run: RunState): Segment {
   run.stage += 1;
   run.round = 1;
