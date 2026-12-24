@@ -514,7 +514,7 @@ export interface TargetsView {
   progress: number;
 }
 
-/** 拖动预览：松手后会被转开的锁扣（第 i 枚玉环 adj 下标 k 处）；转动过程中只高亮，不结算 */
+/** 拖动预览：松手后会被转开的锁扣 / 玉簪（第 i 枚玉环 adj 下标 k 处，k<0 为玉簪）；R77 起只有玉簪有预览高亮 */
 export interface PreviewView {
   i: number;
   /** 会被转开的锁扣在 adj[i] 里的下标；-1 表示对准的是玉簪 */
@@ -571,7 +571,7 @@ export interface DrawFrame {
   /** 杆件拉出消除后的原地渐隐条目：t=elapsed/dur 0→1，alpha=smoothFade(t)（t=0 全不透明、t=1 完全透明） */
   pinFades?: Array<{ i: number; t: number; dx: number; dy: number }>;
   looseFades?: Array<{ k: number; t: number; rot: number; dx?: number; dy?: number }>;
-  /** 拖动预览：缺口正对着“松手就能转开”的锁扣 / 玉簪时高亮它 */
+  /** 拖动预览：缺口正对着“松手就能转开”的锁扣 / 玉簪；R77 起仅玉簪显示拖动预览高亮，锁扣不再有光圈/金边 */
   preview?: PreviewView | null;
   /** 连锁飘字 */
   texts?: FloatTextView[];
@@ -1359,7 +1359,7 @@ export class BoardRenderer {
    * 另一端仍存活时，整把锁完整留在盘上，死端银箍也画实色并常驻；两端都不再夹着玉环时调用方整条淡出）。
    * alphaI / alphaJ：两侧银箍各自的不透明度（已松开的一端变淡、随玉环脱落淡出；双通道锁的死端保持实色），
    * alphaCore 为锁芯不透明度。
-   * aimI / aimJ：拖动预览——松手就能转开的那一端银箍描一圈金边。
+   * R77：锁扣不再有拖动预览光圈/金边（玉簪预览保留）。
    */
   drawBuckle(
     x: number,
@@ -1371,8 +1371,6 @@ export class BoardRenderer {
     alphaI: number,
     alphaJ: number,
     alphaCore: number,
-    aimI: boolean,
-    aimJ: boolean,
   ): void {
     const { ctx } = this;
     const R0 = this.layout.R;
@@ -1387,24 +1385,6 @@ export class BoardRenderer {
     if (showI && alphaI > 0) this.drawCollar(-rim, 0, cw, chh, alphaI);
     if (showJ && alphaJ > 0) this.drawCollar(rim, 0, cw, chh, alphaJ);
     this.drawRosette(0, 0, (this.modern ? 0.24 : 0.27) * R, alphaCore);
-    // 拖动预览：被对准的那只银箍描金边
-    if (aimI) this.strokeAimBox(-rim, 1, cw, chh, chh * 0.5);
-    if (aimJ) this.strokeAimBox(rim, 1, cw, chh, chh * 0.5);
-    ctx.restore();
-  }
-
-  /** 在已平移/旋转到锁扣局部坐标的 ctx 上描一只银箍的预览金边（调用方负责 save/restore 外层变换） */
-  private strokeAimBox(cxLocal: number, alpha: number, cw: number, chh: number, radius: number): void {
-    const { ctx } = this;
-    const R = this.layout.R;
-    ctx.save();
-    ctx.globalAlpha *= alpha || 1;
-    ctx.shadowColor = 'rgba(255, 196, 92, 0.9)';
-    ctx.shadowBlur = R * 0.3;
-    ctx.strokeStyle = '#ffd27a';
-    ctx.lineWidth = Math.max(1.6, R * 0.07);
-    rr(ctx, cxLocal - cw - R * 0.07, -chh - R * 0.07, cw * 2 + R * 0.14, chh * 2 + R * 0.14, radius);
-    ctx.stroke();
     ctx.restore();
   }
 
@@ -1416,7 +1396,7 @@ export class BoardRenderer {
       : Math.max(0.06 * R, dist / 2 - R);
   }
 
-  /** 拖动预览高亮：在锁扣 / 玉簪的银箍后面垫一圈暖金光 */
+  /** 拖动预览高亮：在玉簪的银箍后面垫一圈暖金光（R77 起仅用于玉簪） */
   private drawAimGlow(x: number, y: number, radius: number): void {
     const { ctx } = this;
     const g = ctx.createRadialGradient(x, y, radius * 0.15, x, y, radius);
@@ -1664,7 +1644,7 @@ export class BoardRenderer {
   }
 
   /** 通道单锁：银箍 + 短直杆，套在玉环环身上，不固定玉环 */
-  private drawSingleChannel(cx: number, cy: number, dir: number, alpha: number, aim: boolean, colorIndex?: number): void {
+  private drawSingleChannel(cx: number, cy: number, dir: number, alpha: number, colorIndex?: number): void {
     const { ctx } = this;
     const R = this.layout.R;
     const ang = -Math.PI / 2 + (dir * Math.PI) / 2;
@@ -1721,9 +1701,7 @@ export class BoardRenderer {
     ctx.moveTo(x0 + 2, -thick * 0.2);
     ctx.lineTo(x1 - 2, -thick * 0.2);
     ctx.stroke();
-    if (aim) this.drawAimGlow(R * 1.02, 0, R * 0.95);
     this.drawCollar(R * 1.02, 0, R * 0.2, R * 0.34, 1);
-    if (aim) this.strokeAimBox(R * 1.02, 1, R * 0.2, R * 0.34, R * 0.14);
     ctx.restore();
   }
 
@@ -1736,7 +1714,6 @@ export class BoardRenderer {
     showAxis: boolean,
     alphaChannel: number,
     alphaAxis: number,
-    aimChannel: boolean,
   ): void {
     const { ctx } = this;
     const R0 = this.layout.R;
@@ -1773,7 +1750,6 @@ export class BoardRenderer {
     ctx.restore();
     if (showChannel && alphaChannel > 0) this.drawCollar(cx, 0, cw, chh, alphaChannel);
     if (showAxis && alphaAxis > 0) this.drawRosette(ax, 0, (this.modern ? 0.24 : 0.28) * R, alphaAxis);
-    if (aimChannel) this.strokeAimBox(cx, alphaChannel, cw, chh, chh * 0.5);
     ctx.restore();
   }
 
@@ -1784,25 +1760,6 @@ export class BoardRenderer {
       gapValue = lerp(frame.rotate.from, frame.rotate.to, easeOutCubic(frame.rotate.t));
     }
     return ((gapValue - this.prepared.rings[idx].gap) * Math.PI) / 2;
-  }
-
-  /** 只读的锁扣淡出系数（预览叠加用，不写 lockOpenAt） */
-  private openFadeReadOnly(
-    key: string,
-    now: number,
-    dyingA: DeathView | undefined,
-    dyingB: DeathView | undefined,
-    visA: boolean,
-    visB: boolean,
-    fadeOf: (r: number) => number,
-  ): number {
-    const since = this.lockOpenAt.get(key);
-    const fadeMs = since === undefined ? 1 : clamp(1 - (now - since) / LOCK_OPEN_MS, 0, 1);
-    let dyingFade = 1;
-    if (dyingA) dyingFade = Math.min(dyingFade, fadeOf(dyingA.i));
-    if (dyingB) dyingFade = Math.min(dyingFade, fadeOf(dyingB.i));
-    if (!visA && !visB) dyingFade = 0;
-    return Math.min(fadeMs, dyingFade);
   }
 
   /** 玉簪预览高亮：根部暖金光晕（画在玉簪下层） */
@@ -1838,12 +1795,10 @@ export class BoardRenderer {
   private drawChannelLocks(
     frame: DrawFrame,
     centers: Array<{ x: number; y: number }>,
-    R: number,
     dying: Record<number, DeathView>,
     isVis: (i: number) => boolean,
     fadeOf: (r: number) => number,
     now: number,
-    preview: PreviewView | null,
     forCache: boolean,
   ): void {
     const { prepared } = this;
@@ -1888,13 +1843,7 @@ export class BoardRenderer {
             this.lockOpenAt.delete(key);
           }
           const alpha = fadeOf(i) * open;
-          const aim = !!preview && preview.i === i && preview.k === k && active;
-          if (aim) {
-            const c = centers[i];
-            const ang = -Math.PI / 2 + (edge.dir * Math.PI) / 2;
-            this.drawAimGlow(c.x + Math.cos(ang) * R * 1.02, c.y + Math.sin(ang) * R * 1.02, R * 0.95);
-          }
-          this.drawSingleChannel(centers[i].x, centers[i].y, edge.dir, alpha, aim, edge.color);
+          this.drawSingleChannel(centers[i].x, centers[i].y, edge.dir, alpha, edge.color);
           return;
         }
         if (j <= i) return;
@@ -1911,7 +1860,6 @@ export class BoardRenderer {
           const channelIsI = edge.isChannel;
           const cIdx = channelIsI ? i : j;
           const aIdx = channelIsI ? j : i;
-          const kC = channelIsI ? k : kj;
           // 通道+轴锁扣留在轴侧环上：通道侧脱离只松开通道端并解锁轴侧环，通道端松开后仍实色、整锁完整留在轴侧环上，锁扣随轴侧环离开盘面淡出
           if (!isVis(aIdx)) return;
           const alphaA = fadeOf(aIdx);
@@ -1922,31 +1870,20 @@ export class BoardRenderer {
           // released 后轴侧环才可转，此时锁扣跟手。通道+轴+通道锁不随环转（见下方分支）。
           const axisPoint = centers[aIdx];
           const channelPoint = rotAround(centers[cIdx], axisPoint, ringRot(aIdx));
-          const aRot = channelIsI ? channelPoint : axisPoint;
-          const bRot = channelIsI ? axisPoint : channelPoint;
-          const adx = bRot.x - aRot.x;
-          const ady = bRot.y - aRot.y;
-          const adist = Math.hypot(adx, ady);
-          const aimChannel =
-            !!preview &&
-            preview.i === cIdx &&
-            preview.k === kC &&
-            !!frame.alive[cIdx] &&
-            !!frame.alive[aIdx] &&
-            !(released[cIdx] && released[cIdx][kC]);
-          if (aimChannel) {
-            const ch = channelPoint;
-            const other = axisPoint;
-            const ux = adist > 0 ? (other.x - ch.x) / adist : 0;
-            const uy = adist > 0 ? (other.y - ch.y) / adist : 0;
-            this.drawAimGlow(ch.x + ux * R, ch.y + uy * R, R * 1.15);
-          }
-          this.drawChannelAxisLock(aRot, bRot, channelIsI, true, true, alphaChannel, alphaAxis, aimChannel);
+          this.drawChannelAxisLock(
+            channelIsI ? channelPoint : axisPoint,
+            channelIsI ? axisPoint : channelPoint,
+            channelIsI,
+            true,
+            true,
+            alphaChannel,
+            alphaAxis,
+          );
           return;
         }
 
         if (edge.kind === 'channelAxisChannel') {
-          // 逻辑夹持：只有存活且本端未松开的环才夹着锁（用于 open 淡出判断与拖动预览）。
+          // 逻辑夹持：只有存活且本端未松开的环才夹着锁（用于 open 淡出判断）。
           const aliveI = !!frame.alive[i];
           const aliveJ = !!frame.alive[j];
           const relI = !!(released[i] && released[i][k]);
@@ -1971,8 +1908,6 @@ export class BoardRenderer {
           const alphaJ = deadJ ? open : fadeOf(j) * (gripJ ? 1 : 0.3) * open;
           const coreAlpha =
             (frame.alive[i] || frame.alive[j] ? 1 : Math.min(visI ? fadeOf(i) : 1, visJ ? fadeOf(j) : 1)) * open;
-          const aimI = !!preview && preview.i === i && preview.k === k && gripI;
-          const aimJ = !!preview && preview.i === j && preview.k === kj && gripJ;
           // 双通道锁两端是夹在环缘上的功能性夹扣，锁方向固定（engine 中锁位不随环转）：
           // 未松开的一端需要玉环转动缺口对准固定锁位，因此这里使用固定的环心几何，
           // 锁扣不随玉环旋转（否则“缺口对准固定方向才解锁、但夹扣已转到别处”会不一致）。
@@ -1982,13 +1917,6 @@ export class BoardRenderer {
           const dy = b.y - a.y;
           const dist = Math.hypot(dx, dy);
           const angle = Math.atan2(dy, dx);
-          const rim = this.buckleRim(dist);
-          if (aimI || aimJ) {
-            const mx = (a.x + b.x) / 2;
-            const my = (a.y + b.y) / 2;
-            if (aimI) this.drawAimGlow(mx + (dx / dist) * -rim, my + (dy / dist) * -rim, R * 1.2);
-            if (aimJ) this.drawAimGlow(mx + (dx / dist) * rim, my + (dy / dist) * rim, R * 1.2);
-          }
           this.drawBuckle(
             (a.x + b.x) / 2,
             (a.y + b.y) / 2,
@@ -1999,8 +1927,6 @@ export class BoardRenderer {
             alphaI,
             alphaJ,
             coreAlpha,
-            aimI,
-            aimJ,
           );
         }
       });
@@ -2224,7 +2150,7 @@ export class BoardRenderer {
     parts.push((frame.looseRemoved || []).map((v) => (v ? '1' : '0')).join(''));
     parts.push((frame.pinOffsets || []).map((o) => (o ? `${o.dx},${o.dy}` : '')).join(';'));
     parts.push((frame.looseRots || []).map((v) => `${v}`).join(','));
-    // preview 不再进 key：预览高亮在 blit 缓存后动态叠加
+    // preview 不再进 key：R77 仅玉簪预览高亮，在 blit 缓存前动态叠加
     return parts.join('|');
   }
 
@@ -2246,10 +2172,10 @@ export class BoardRenderer {
     //    连主环的锁扣始终夹着主环，要等主环结算时才消失。
     const released = frame.released || [];
     const onBoard = (r: number): boolean => isVis(r);
-    // 静态缓存不烘焙预览高亮：预览改为 blit 后动态叠加；缓存也不含通道+轴锁（单独精灵/动态绘制）
+    // R77：锁扣不再有拖动预览高亮；静态缓存不烘焙玉簪预览高亮（改为 blit 前动态叠加），缓存也不含通道+轴锁（单独精灵/动态绘制）
     const preview = forCache ? null : frame.preview || null;
     if (prepared.lockMode === 'channelAxis') {
-      this.drawChannelLocks(frame, centers, R, dying, isVis, fadeOf, now, preview, forCache);
+      this.drawChannelLocks(frame, centers, dying, isVis, fadeOf, now, forCache);
     } else {
       prepared.adj.forEach((list, i) => {
       list.forEach((edge, k) => {
@@ -2291,7 +2217,6 @@ export class BoardRenderer {
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy);
         const angle = Math.atan2(dy, dx); // 从环 i 指向环 j
-        const rim = this.buckleRim(dist);
         // 某一端的玉环正在脱落时，另一端已顺势松开的银箍从实色渐变到淡色，而不是瞬间变淡
         const settleI = looseI ? Math.max(0.3, visJ ? fadeOf(j) : 0) : 1;
         const settleJ = looseJ ? Math.max(0.3, visI ? fadeOf(i) : 0) : 1;
@@ -2309,16 +2234,7 @@ export class BoardRenderer {
           coreAlpha = lockFade;
         }
 
-        // 拖动预览高亮：被按住的玉环缺口正对着这处“松手就能转开”的锁扣
-        const aimI = !!preview && preview.i === i && preview.k === k && !looseI;
-        const aimJ = !!preview && preview.i === j && preview.k === kj && !looseJ;
-        if (aimI || aimJ) {
-          const mx = (a.x + b.x) / 2;
-          const my = (a.y + b.y) / 2;
-          if (aimI) this.drawAimGlow(mx + (dx / dist) * -rim, my + (dy / dist) * -rim, R * 1.2);
-          if (aimJ) this.drawAimGlow(mx + (dx / dist) * rim, my + (dy / dist) * rim, R * 1.2);
-        }
-        this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, angle, dist, visI, visJ, alphaI, alphaJ, coreAlpha, aimI, aimJ);
+        this.drawBuckle((a.x + b.x) / 2, (a.y + b.y) / 2, angle, dist, visI, visJ, alphaI, alphaJ, coreAlpha);
       });
     });
     }
@@ -2369,9 +2285,8 @@ export class BoardRenderer {
   }
 
   /**
-   * 拖动预览高亮（不进静态缓存，随帧叠加）：
-   * under=true 画锁扣/玉簪下层的暖金光晕与玉簪金边；under=false 画锁扣银箍的描金边。
-   * 条件与几何和 drawPropsContent 完全一致，但只读 lockOpenAt（不改淡出计时）。
+   * 玉簪拖动预览高亮（不进静态缓存，在 propsLayer blit 之前叠加）：
+   * R77：锁扣不再有拖动预览光圈/金边；仅玉簪保留暖金光晕与根部金边。
    */
   private drawPreviewHighlights(
     frame: DrawFrame,
@@ -2379,178 +2294,12 @@ export class BoardRenderer {
     R: number,
     dying: Record<number, DeathView>,
     isVis: (i: number) => boolean,
-    fadeOf: (r: number) => number,
-    now: number,
-    under: boolean,
   ): void {
     const preview = frame.preview;
     if (!preview) return;
-    const { ctx, prepared } = this;
-    const released = frame.released || [];
-    const drawBuckleAim = (a: { x: number; y: number }, b: { x: number; y: number }, aimI: boolean, aimJ: boolean): void => {
-      if (!aimI && !aimJ) return;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const dist = Math.hypot(dx, dy);
-      const rim = this.buckleRim(dist);
-      const mx = (a.x + b.x) / 2;
-      const my = (a.y + b.y) / 2;
-      if (under) {
-        if (aimI) this.drawAimGlow(mx + (dx / dist) * -rim, my + (dy / dist) * -rim, R * 1.2);
-        if (aimJ) this.drawAimGlow(mx + (dx / dist) * rim, my + (dy / dist) * rim, R * 1.2);
-        return;
-      }
-      const angle = Math.atan2(dy, dx);
-      const cw = (this.modern ? 0.24 : 0.33) * R;
-      const chh = (this.modern ? 0.31 : 0.37) * R;
-      ctx.save();
-      ctx.translate(mx, my);
-      ctx.rotate(angle);
-      if (aimI) this.strokeAimBox(-rim, 1, cw, chh, chh * 0.5);
-      if (aimJ) this.strokeAimBox(rim, 1, cw, chh, chh * 0.5);
-      ctx.restore();
-    };
+    const { prepared } = this;
 
-    if (prepared.lockMode === 'channelAxis') {
-      prepared.adj.forEach((list, i) => {
-        list.forEach((edge, k) => {
-          const j = edge.j;
-          if (j < 0) {
-            if (!isVis(i)) return;
-            const key = `${i}:${k}`;
-            const active = !!frame.alive[i] && !(released[i] && released[i][k]);
-            let open = 1;
-            if (!active) {
-              open = this.openFadeReadOnly(key, now, dying[i], undefined, true, false, fadeOf);
-              if (open <= 0) return;
-            }
-            const aim = preview.i === i && preview.k === k && active;
-            if (!aim) return;
-            const c = centers[i];
-            const ang = -Math.PI / 2 + (edge.dir * Math.PI) / 2;
-            if (under) {
-              const gx = c.x + Math.cos(ang) * R * 1.02;
-              const gy = c.y + Math.sin(ang) * R * 1.02;
-              // 外层光晕 + drawSingleChannel 内部银箍前的同位置光晕
-              this.drawAimGlow(gx, gy, R * 0.95);
-              this.drawAimGlow(gx, gy, R * 0.95);
-            } else {
-              const alpha = fadeOf(i) * open;
-              ctx.save();
-              ctx.translate(c.x, c.y);
-              ctx.rotate(ang);
-              ctx.globalAlpha *= alpha;
-              this.strokeAimBox(R * 1.02, 1, R * 0.2, R * 0.34, R * 0.14);
-              ctx.restore();
-            }
-            return;
-          }
-          if (j <= i) return;
-          const kj = this.adjRev[i][k];
-          if (kj < 0) return;
-          const visI = isVis(i);
-          const visJ = isVis(j);
-          if (!visI && !visJ) return;
-          const key = `${i}:${k}`;
-
-          if (edge.kind === 'channelAxis') {
-            const channelIsI = edge.isChannel;
-            const cIdx = channelIsI ? i : j;
-            const aIdx = channelIsI ? j : i;
-            const kC = channelIsI ? k : kj;
-            if (!isVis(aIdx)) return;
-            const aimChannel =
-              preview.i === cIdx &&
-              preview.k === kC &&
-              !!frame.alive[cIdx] &&
-              !!frame.alive[aIdx] &&
-              !(released[cIdx] && released[cIdx][kC]);
-            if (!aimChannel) return;
-            const axisPoint = centers[aIdx];
-            const cp = centers[cIdx];
-            const ang = this.ringRotation(frame, aIdx);
-            let chx = cp.x;
-            let chy = cp.y;
-            if (ang) {
-              const cos = Math.cos(ang);
-              const sin = Math.sin(ang);
-              const px = cp.x - axisPoint.x;
-              const py = cp.y - axisPoint.y;
-              chx = axisPoint.x + px * cos - py * sin;
-              chy = axisPoint.y + px * sin + py * cos;
-            }
-            if (under) {
-              const dx = axisPoint.x - chx;
-              const dy = axisPoint.y - chy;
-              const dist = Math.hypot(dx, dy);
-              const ux = dist > 0 ? dx / dist : 0;
-              const uy = dist > 0 ? dy / dist : 0;
-              this.drawAimGlow(chx + ux * R, chy + uy * R, R * 1.15);
-            } else {
-              const channelPoint = { x: chx, y: chy };
-              const aRot = channelIsI ? channelPoint : axisPoint;
-              const bRot = channelIsI ? axisPoint : channelPoint;
-              const adx = bRot.x - aRot.x;
-              const ady = bRot.y - aRot.y;
-              const dist = Math.hypot(adx, ady);
-              const rim = this.buckleRim(dist);
-              const cw = (this.modern ? 0.24 : 0.33) * R;
-              const chh = (this.modern ? 0.31 : 0.37) * R;
-              const cxLocal = channelIsI ? -rim : rim;
-              const alphaChannel = fadeOf(aIdx);
-              ctx.save();
-              ctx.translate((aRot.x + bRot.x) / 2, (aRot.y + bRot.y) / 2);
-              ctx.rotate(Math.atan2(ady, adx));
-              this.strokeAimBox(cxLocal, alphaChannel, cw, chh, chh * 0.5);
-              ctx.restore();
-            }
-            return;
-          }
-
-          if (edge.kind === 'channelAxisChannel') {
-            const aliveI = !!frame.alive[i];
-            const aliveJ = !!frame.alive[j];
-            const relI = !!(released[i] && released[i][k]);
-            const relJ = !!(released[j] && released[j][kj]);
-            const gripI = aliveI && !relI;
-            const gripJ = aliveJ && !relJ;
-            if (!gripI && !gripJ) {
-              const open = this.openFadeReadOnly(key, now, dying[i], dying[j], visI, visJ, fadeOf);
-              if (open <= 0) return;
-            }
-            const aimI = preview.i === i && preview.k === k && gripI;
-            const aimJ = preview.i === j && preview.k === kj && gripJ;
-            drawBuckleAim(centers[i], centers[j], aimI, aimJ);
-          }
-        });
-      });
-    } else {
-      prepared.adj.forEach((list, i) => {
-        list.forEach((edge, k) => {
-          const j = edge.j;
-          if (j <= i) return;
-          const kj = this.adjRev[i][k];
-          if (kj < 0) return;
-          const visI = isVis(i);
-          const visJ = isVis(j);
-          if (!visI && !visJ) return;
-          const looseI = prepared.rings[i].type === 0 && !!(released[i] && released[i][k]);
-          const looseJ = prepared.rings[j].type === 0 && !!(released[j] && released[j][kj]);
-          const gripI = !!frame.alive[i] && !looseI;
-          const gripJ = !!frame.alive[j] && !looseJ;
-          if (!gripI && !gripJ) {
-            const open = this.openFadeReadOnly(`${i}:${k}`, now, dying[i], dying[j], visI, visJ, fadeOf);
-            if (open <= 0) return;
-          }
-          const aimI = preview.i === i && preview.k === k && !looseI;
-          const aimJ = preview.i === j && preview.k === kj && !looseJ;
-          drawBuckleAim(centers[i], centers[j], aimI, aimJ);
-        });
-      });
-    }
-
-    // 玉簪预览：光晕与根部金边都在玉簪下层（与原绘制顺序一致），只在 under 阶段画
-    if (!under) return;
+    // 玉簪预览：光晕与根部金边都在玉簪下层（与原绘制顺序一致）
     const persistentPin = prepared.lockMode === 'channelAxis';
     const boardVisible = frame.alive.some(Boolean) || !!(frame.deaths && frame.deaths.length > 0);
     prepared.rings.forEach((ring, i) => {
@@ -2605,7 +2354,7 @@ export class BoardRenderer {
       const a = lock.channelIsI ? channelPoint : axisPoint;
       const b = lock.channelIsI ? axisPoint : channelPoint;
       if (moving) {
-        this.drawChannelAxisLock(a, b, lock.channelIsI, true, true, alphaChannel, alphaAxis, false);
+        this.drawChannelAxisLock(a, b, lock.channelIsI, true, true, alphaChannel, alphaAxis);
         continue;
       }
       const key = `${ang}|${alphaChannel}`;
@@ -2626,14 +2375,14 @@ export class BoardRenderer {
         const halfW = cosA * halfL + sinA * halfP;
         const halfH = sinA * halfL + cosA * halfP;
         sprite = this.renderSprite(prev, key, (a.x + b.x) / 2, (a.y + b.y) / 2, halfW, halfH, () => {
-          this.drawChannelAxisLock(a, b, lock.channelIsI, true, true, alphaChannel, alphaAxis, false);
+          this.drawChannelAxisLock(a, b, lock.channelIsI, true, true, alphaChannel, alphaAxis);
         });
         this.axisLockSprites[idx] = sprite;
       }
       if (sprite) {
         this.ctx.drawImage(sprite.canvas, sprite.dx, sprite.dy, sprite.dw, sprite.dh);
       } else {
-        this.drawChannelAxisLock(a, b, lock.channelIsI, true, true, alphaChannel, alphaAxis, false);
+        this.drawChannelAxisLock(a, b, lock.channelIsI, true, true, alphaChannel, alphaAxis);
       }
     }
   }
@@ -2689,12 +2438,11 @@ export class BoardRenderer {
       }
       this.propsKey = key;
     }
-    // 预览高亮与随动残留锁不进静态缓存：缓存前画下层光晕/玉簪高亮与通道+轴锁，blit 后再叠锁扣描金边
-    this.drawPreviewHighlights(frame, centers, R, dying, isVis, fadeOf, now, true);
+    // R77：玉簪预览高亮与随动残留锁不进静态缓存，在 propsLayer blit 之前绘制（保持玉簪下层语义）
+    this.drawPreviewHighlights(frame, centers, R, dying, isVis);
     this.drawChannelAxisLocksCached(frame, centers, R, rotateI, isVis, fadeOf);
     const propsLayer = this.propsLayer;
     if (propsLayer) this.blitLayer(propsLayer);
-    this.drawPreviewHighlights(frame, centers, R, dying, isVis, fadeOf, now, false);
   }
 
   draw(frame: DrawFrame): void {
