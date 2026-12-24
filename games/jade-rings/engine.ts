@@ -635,9 +635,42 @@ function detachRing(prepared: Prepared, state: GameState, i: number, byHammer = 
   state.pinReleased[i] = true;
 }
 
+/**
+ * R76：legacy 主环 i 的所有相邻环是否都已死亡 / 消失（adj 非空且不含 j<0 的通道单锁）。
+ * 供 resolve 的孤立主环消除与 JadeRings.loadSession 的存档校验共用同一口径。
+ */
+export function legacyMainNeighborsGone(prepared: Prepared, state: GameState, i: number): boolean {
+  if (prepared.lockMode === 'channelAxis') return false;
+  const ring = prepared.rings[i];
+  if (!ring || ring.type !== RING_MAIN) return false;
+  const list = prepared.adj[i];
+  if (!list || list.length === 0) return false;
+  for (let k = 0; k < list.length; k += 1) {
+    const j = list[k].j;
+    if (j < 0 || state.alive[j]) return false;
+  }
+  return true;
+}
+
+/** R76：legacy 存活主环是否已孤立（相邻环全消失），可随残锁自行消除 */
+export function isLegacyMainIsolated(prepared: Prepared, state: GameState, i: number): boolean {
+  return state.alive[i] && legacyMainNeighborsGone(prepared, state, i);
+}
+
+/** R76：定向清除 legacy 孤立主环，返回被清除的主环索引；供 resolve 与 loadSession 共用，不触碰普通玉环 */
+export function clearIsolatedLegacyMains(prepared: Prepared, state: GameState): number[] {
+  if (prepared.lockMode === 'channelAxis') return [];
+  const cleared = prepared.mainIds.filter((i) => isLegacyMainIsolated(prepared, state, i));
+  cleared.forEach((i) => {
+    state.alive[i] = false;
+    detachRing(prepared, state, i);
+  });
+  return cleared;
+}
+
 /** 第 i 枚玉环是否已经把自己这一侧所有锁扣端都松开、玉簪也松开（可以脱落）。
  *  channelAxis 关卡里的闭合环 / 菱形框（type === RING_MAIN）自己这一侧锁扣端全部松开时也可自动脱落；
- *  旧关卡（legacy）的主环保持不能自动脱落，要等普通玉环清空后统一解开。 */
+ *  旧关卡（legacy）的主环保持不能自动脱落，要等普通玉环清空后统一解开（R76 起孤立主环由 resolve 单独结算）。 */
 export function isRingClear(prepared: Prepared, state: GameState, i: number): boolean {
   const ring = prepared.rings[i];
   if (!state.alive[i]) return false;
@@ -671,6 +704,7 @@ export function isRingClear(prepared: Prepared, state: GameState, i: number): bo
  * channelAxis 关卡的闭合环 / 菱形框满足同样条件时也一并脱落（reason: 'free'）。
  * 玉环脱落后松开夹在邻环身上的锁扣端（不再夹着任何玉环的锁扣随之消失），邻环可能因此连锁脱落；
  * 普通玉环清空后主环自动解开（旧关卡的主环逻辑不变；channelAxis 里仍被锁住的闭合元素也走此兜底）。
+ * R76：legacy 主环若自己的所有相邻环都已消失，则无需等整盘普通玉环清空，先作为 reason:'main' 波次自行消除。
  */
 export function resolve(prepared: Prepared, state: GameState): Wave[] {
   const waves: Wave[] = [];
@@ -710,6 +744,13 @@ export function resolve(prepared: Prepared, state: GameState): Wave[] {
           state.alive[i] = false;
         });
         waves.push({ rings: mains, reason: 'main' });
+      }
+    } else {
+      // R76：legacy 主环的所有相邻环都已消失时，自身连同残锁一起消除，不再孤零零留在盘上
+      const isolatedMains = clearIsolatedLegacyMains(prepared, state);
+      if (isolatedMains.length) {
+        waves.push({ rings: isolatedMains, reason: 'main' });
+        continue;
       }
     }
     break;

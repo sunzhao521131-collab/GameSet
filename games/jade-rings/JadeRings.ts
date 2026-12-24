@@ -6,6 +6,7 @@ import {
   RING_MAIN,
   aliveCount,
   channelAxisBlockedByDoubleChannel,
+  clearIsolatedLegacyMains,
   cloneState,
   computeStars,
   createState,
@@ -14,6 +15,7 @@ import {
   isRingBlocked,
   isRingClear,
   isSolved,
+  legacyMainNeighborsGone,
   normalizeChannelState,
   openClipCount,
   parMoves,
@@ -981,9 +983,16 @@ export class JadeRings implements GameModule {
         state.released[i] = row.map((v) => v === true);
         state.pinReleased[i] = ring.pin < 0 ? true : pinReleased[i] === true;
         if (ring.type === RING_MAIN) {
-          // 旧关卡的主环只会在普通玉环清空时解开；还有别的玉环存活却已经脱落的主环视为损坏存档。
+          // R76：legacy 主环可在所有相邻环消失后提前消除；若仍有存活相邻环却已脱落则视为损坏存档。
           // channelAxis 关卡的闭合环 / 菱形框可以在其余环仍存活时提前自动消除，不能据此判损坏。
-          if (prepared.lockMode !== 'channelAxis' && !state.alive[i] && state.alive.some((v, k) => k !== i && v)) return null;
+          if (
+            prepared.lockMode !== 'channelAxis' &&
+            !state.alive[i] &&
+            state.alive.some((v, k) => k !== i && v) &&
+            !legacyMainNeighborsGone(prepared, state, i)
+          ) {
+            return null;
+          }
         } else {
           const gap = Number(gaps[i]);
           if (!Number.isInteger(gap) || gap < 0 || gap > 3) return null;
@@ -1032,6 +1041,8 @@ export class JadeRings implements GameModule {
       }
       // A2 顺序归一：把旧档里提前松开的下锁恢复为未松，再按当前缺口重算 latch / 脱落
       if (normalizeChannelState(prepared, state)) normalized = true;
+      // R76 旧档迁移：仅定向清除孤立 legacy 主环（不调用全量 resolve，避免静默清掉普通玉环绕过下方损坏校验）
+      if (clearIsolatedLegacyMains(prepared, state).length > 0) normalized = true;
       let viewGaps: number[] | undefined;
       if (Array.isArray(data.viewGaps) && data.viewGaps.length === n) {
         viewGaps = new Array<number>(n);
