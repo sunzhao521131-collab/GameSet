@@ -10,14 +10,14 @@
 - 复核包：`REVIEW.md`
 - 我们要保留的体验：自动向前奔跑 + 换道择路；等级门（`+N` / `×2` / `×3` / `+N 宝石`）驱动雪球成长；按等级压制敌群、等级不足则死；躲陷阱；关底巨型 Boss 检验成长；宝石与外观收集。
 - 差异化：净室原创角色「蓝晶刃行者」、敌群「琥珀小怪」、Boss「熔核巨像」、主题「晴空港 / 赤霞谷 / 碧晶涧」；全部 three.js 程序化低多边形几何与 WebAudio 合成音效；桌面键鼠完整支持与手机触屏优先；公平性可离线校验的关卡生成器；无广告 / 无内购 / 无账号 / 无排行 / 无联机。
-- 目标单局时长：单大关约 45 秒（第 1 关 654 m ÷ 15 m/s + 2.05 s Boss 演出 ≈ 45.7 s），一局可连续打多关，失败才结算，典型一局 1–4 分钟。
+- 目标单局时长：单大关约 45 秒（第 1 关 654 m ÷ 15 m/s + 2.05 s Boss 演出 ≈ 45.7 s），Boss 击败后显示新角色解锁进度面板，玩家点击「继续下一关」或按 Enter / 空格才进入下一关；一局可连续打多关，失败才结算，典型一局 1–4 分钟。
 - 目标平台：**桌面 + 手机触屏**（手机是发布门槛，不是可选项）；验收视口 390×844 与 844×390。
 - 源码可见性：公开（与仓库一致）。
 - 发布方式：A 同仓库 Pages（`games/blade-rush/` 子路径自动可用）。
 
 ## 2. 范围与非目标
 
-- 本次做什么：完整可玩的单机 3D 跑酷，含自动前进与 3 道换道、确定性关卡生成、等级门、敌群、陷阱、宝石、关底 Boss、无尽关卡推进、得分与最高分、外观商店与持久存档、WebAudio 合成音效、桌面键盘与手机触屏、外壳开始/暂停/结算/重开面板。
+- 本次做什么：完整可玩的单机 3D 跑酷，含自动前进与 3 道换道、确定性关卡生成、等级门、敌群、陷阱、跳台 / 高架平台与空中宝石串、宝石、关底 Boss、通关后新角色解锁进度面板与无尽关卡推进、得分与最高分、外观商店与持久存档、WebAudio 合成音效、桌面键盘与手机触屏、外壳开始/暂停/结算/重开面板。
 - 明确不做什么（非目标）：联机、排行榜、账号登录、内购、广告、复活续命、完整车库/数值养成、原版剧情与「救村庄」叙事、外部模型/贴图/音频文件、循环 BGM、自实现开始/暂停/结束面板。
 
 ## 3. 核心循环与规则
@@ -26,15 +26,15 @@
 
 1. 外壳显示开始面板；玩家点击开始 → `onStart()` 重置全部本局状态：关卡 `stage = 1`、段 `round = 1`、玩家等级 `level = 1`、生命 `hp = MAX_HP = 3`、得分 `0`、段内进度 `progress = 0`、当前道 `lane = 1`（中央）、`mode = 'run'`、`ended = false`、`shopOpen = false`、Boss 演出计时与受击停顿 `staggerTimer` 清零、输入手势状态与 HUD 受击动画清零；按存档装备主题与外观，`world.resetRun()` 后加载 `generateSegment(1, 1)`，`ctx.setScore(0)`，横幅显示「第 1 段」；若 `save.tutorialSeen === false` 显示底部教学条。
 2. 玩家以 `v(stage) = min(23, 15 + (stage - 1))` m/s 自动向前奔跑；赛道按 `d` 排出现事件，玩家通过键盘或触屏在 3 条道（0/1/2，中心 x = -2.3 / 0 / +2.3）间换道。
-3. 穿过等级门立即生效（`+N` 加等级，`×2` / `×3` 乘等级并四舍五入，`+N 宝石` 加宝石余额与得分）；拾取宝石点增加宝石余额与得分；撞敌群按等级判定（`level >= slot.level` 则触发**连斩**：得分/升级在首次接触时一次性结算，播放约 `enemyChainDuration(count, speed)` 秒的连续旋斩演出并逐个击飞整列敌人；`level < slot.level` 则失败）；撞陷阱（尖刺/路障）则扣 1 点血并停顿 `HIT_STAGGER_TIME = 0.45` s，撞碎隐藏该陷阱，`hp` 归零才失败。
-4. 每个普通小关长 `ROUND_LENGTH = 120` m；`progress >= 120` 时 `enterNextSegment()` 进入下一段，依次跑完第 1–5 段后进入第 6 段（Boss 段，`BOSS_LENGTH = 60` m，Boss 位于 `BOSS_TRIGGER_D = 54` m，前面有 3 排等级门）。一段由 **4 排门 + 2 排 hazard/敌/陷阱排 + 2 个宝石点** 组成；Boss 段为 **3 排门 + Boss**。一大关到 Boss 触发共 `5 × 120 + 54 = 654` m。
-5. 到达 Boss：若 `level >= bossLevel`，锁定 `progress = 54` 并进入 `mode = 'boss'`，播放连斩演出（5 次命中时刻 `0.15 / 0.38 / 0.61 / 0.84 / 1.07` s，`BOSS_DEFEAT_TIME = 1.25` s 时 `+500 × stage` 分并显示「第 N 关 通过!」，`BOSS_END_TIME = 2.05` s 时 `enterNextStage()`：`stage += 1`、`round = 1`、`progress = 0`，保留等级/宝石/得分/生命值、速度按公式 +1 m/s 直至上限 23，**主题不随关卡轮换，仍由商店装备决定**）；若 `level < bossLevel`，失败。
-6. 失败时 `fail()` 受 `ended` 保护，`ctx.end()` **只调用一次**，设置 `mode = 'dead'`、`staggerTimer = 0`，播放 `outro = 0.65` 秒受击/倒地动画后由外壳显示结算面板（最高分由外壳保存）。重开回到第 1 关、等级 1、生命 3、得分 0；持久宝石余额、已解锁/已装备外观、教学已看标记、静音设置保留。
+3. 穿过等级门立即生效（`+N` 加等级，`×2` / `×3` 乘等级并四舍五入，`+N 宝石` 加宝石余额与得分）；拾取宝石点增加宝石余额与得分；踩上跳台（`d = 43`，位于 `d = 50` 陷阱道）立即 `+5` 宝石 / `+10` 分并进入约 14 m 的空中/高台奔跑，期间无视该排陷阱与敌群（含高等级敌群），未踩到无惩罚；撞敌群按等级判定（`level >= slot.level` 则触发**连斩**：得分/升级在首次接触时一次性结算，播放约 `enemyChainDuration(count, speed)` 秒的连续旋斩演出并逐个击飞整列敌人；`level < slot.level` 则失败）；撞陷阱（尖刺/路障）则扣 1 点血并停顿 `HIT_STAGGER_TIME = 0.45` s，撞碎隐藏该陷阱，`hp` 归零才失败。
+4. 每个普通小关长 `ROUND_LENGTH = 120` m；`progress >= 120` 时 `enterNextSegment()` 进入下一段，依次跑完第 1–5 段后进入第 6 段（Boss 段，`BOSS_LENGTH = 60` m，Boss 位于 `BOSS_TRIGGER_D = 54` m，前面有 3 排等级门）。一段由 **4 排门 + 2 排 hazard/敌/陷阱排 + 2 个宝石点 + 1 个跳台** 组成；Boss 段为 **3 排门 + Boss**。一大关到 Boss 触发共 `5 × 120 + 54 = 654` m。
+5. 到达 Boss：若 `level >= bossLevel`，锁定 `progress = 54` 并进入 `mode = 'boss'`，播放连斩演出（5 次命中时刻 `0.15 / 0.38 / 0.61 / 0.84 / 1.07` s，`BOSS_DEFEAT_TIME = 1.25` s 时 `+500 × stage` 分、调用 `recordStageClear(save)` + `writeSave(save)` 推进新角色解锁进度并显示「第 N 关 通过!」；`BOSS_END_TIME = 2.05` s 时不再自动进入下一关，而是进入 `mode = 'clear'`、`world.clearTrack()` 并展示新角色解锁进度面板，`UNLOCK_READY_DELAY = 0.45` s 后按钮可用）。玩家点击「继续下一关」或按 Enter / 空格触发 `continueAfterClear()` → `enterNextStage(run)`：`stage += 1`、`round = 1`、`progress = 0`，保留等级/宝石/得分/生命值、速度按公式 +1 m/s 直至上限 23，**主题不随关卡轮换，仍由商店装备决定**；若 `level < bossLevel`，失败。
+6. 失败时 `fail()` 受 `ended` 保护，`ctx.end()` **只调用一次**，设置 `mode = 'dead'`、`staggerTimer = 0`、`jumpTimer = 0`，播放 `outro = 0.65` 秒受击/倒地动画后由外壳显示结算面板（最高分由外壳保存）。重开回到第 1 关、等级 1、生命 3、得分 0；持久宝石余额、已解锁/已装备外观、通关解锁进度 `unlockProgress`、教学已看标记、静音设置保留。
 
 ### 3.2 胜负条件
 
-- 失败条件（三选一即结算）：撞上 `敌群 Lv > 玩家等级` 的敌群；撞陷阱令 `hp` 归 0；Boss 处 `玩家等级 < Boss 等级`。
-- 过关条件：按等级斩杀沿途敌群并抵达 Boss 且 `玩家等级 >= Boss 等级`。
+- 失败条件（三选一即结算）：撞上 `敌群 Lv > 玩家等级` 的敌群（跳跃/高台期间除外）；撞陷阱令 `hp` 归 0（跳跃/高台期间除外）；Boss 处 `玩家等级 < Boss 等级`。
+- 过关条件：按等级斩杀沿途敌群并抵达 Boss 且 `玩家等级 >= Boss 等级`；击败 Boss 后必须先在新角色解锁进度面板确认「继续下一关」才推进下一关。
 - 生命与受击常量 / 公式：
   - `MAX_HP = 3`：每局初始 / 最大生命值，仅 `createRun()`（开始 / 重开）回满 3；`enterNextSegment()`（跨小关、Boss 段）与 `enterNextStage()`（下一关）**保留 hp，不回血**。
   - `HIT_STAGGER_TIME = 0.45` s（真实时间）：撞陷阱后的停顿时长。
@@ -44,14 +44,15 @@
 
 ### 3.3 状态机
 
-实现内 `Mode = 'run' | 'boss' | 'dead'`，另有两个布尔量 `shopOpen`（商店打开冻结）与 `ended`（本局已结算），以及 `staggerTimer > 0`（撞陷阱停顿）；外壳负责 `idle` / `paused` / `over` 面板与暂停、重开。
+实现内 `Mode = 'run' | 'boss' | 'clear' | 'dead'`，另有两个布尔量 `shopOpen`（商店打开冻结）与 `ended`（本局已结算），以及 `staggerTimer > 0`（撞陷阱停顿）、`jumpTimer > 0`（踩跳台后的空中/高台时间）；外壳负责 `idle` / `paused` / `over` 面板与暂停、重开。
 
 | 状态 / 标志 | 说明 |
 | --- | --- |
-| `run` | 正常自动前进 + 输入 + 事件判定 + 得分上报；`playing = mode === 'run' && !shopOpen && !ended && staggerTimer <= 0`，`canControl = playing && chainTimer <= 0`；连斩期间（`chainTimer > 0`）进度与 World 更新按 `CHAIN_SLOW = 0.62` 慢动作推进、换道输入进入 2 格缓冲 `queuedShift`，连斩结束立即执行缓冲换道 |
+| `run` | 正常自动前进 + 输入 + 事件判定 + 得分上报；`playing = mode === 'run' && !shopOpen && !ended && staggerTimer <= 0`，`canControl = playing && chainTimer <= 0 && jumpTimer <= 0`；连斩期间（`chainTimer > 0`）进度与 World 更新按 `CHAIN_SLOW = 0.62` 慢动作推进、换道输入进入 2 格缓冲 `queuedShift`，连斩结束立即执行缓冲换道 |
+| `jumpTimer > 0` | 踩跳台后的空中/高台状态（`duration = JUMP_DISTANCE / max(1, run.speed)`，与进度同基 `simDt` 递减）；`canControl` 排除 jump、`shiftLane` 守卫拦截，键盘/滑动/轻点换道仍进入 `queuedShift`（上限 ±2），落地且 `chainTimer <= 0` 时 `flushQueuedShifts()` 立即执行；`handleHazard()` 在 `event.resolved = true` 后若 `jumpTimer > 0` 直接 return，无视该排陷阱与敌群（含高等级敌群），不扣血、不连斩、不失败；`onStart()` / `fail()` / `continueAfterClear()` 清零 |
 | `staggerTimer > 0` | 撞陷阱但未死亡后的停顿（`HIT_STAGGER_TIME = 0.45` s，真实时间）；`update()` 走 `updateStaggerFrame()`：`run.progress` 不推进，`world.update` 传 `progress` 不变、`scrollDelta = 0`、`speed = 0`（路面/道具/立柱/预载事件/陷阱全部静止），但仍传 `dt` 让受击姿态、粒子、闪屏、环、震屏与 FOV 正常衰减；`handleInput(dt)` 仍调用以复位指针手势状态，但 `playing`/`canControl` 排除 stagger 且 `shiftLane` 守卫拦截，换道全部无效、不排队；0.45 s 后自动恢复跑动与输入 |
-| `boss` | 到达可击败 Boss 后的连斩演出（`BOSS_END_TIME = 2.05` s）；冻结前进与输入，`world.update` 仍渲染特效，结束进入下一关 |
-| `dead` | `fail()` 后 `ctx.end()` 已调用；速度以阻尼衰减到 0，播放 `outro = 0.65` s 受击/倒地动画，由外壳接管结算 |
+| `boss` | 到达可击败 Boss 后的连斩演出（`BOSS_DEFEAT_TIME = 1.25` s 结算、解锁进度 +1，`BOSS_END_TIME = 2.05` s 进入 `clear`）；冻结前进与输入，`world.update` 仍渲染特效 |
+| `clear` | 关卡通过 / 新角色解锁进度面板（`mode = 'clear'`）：`updateClearFrame()` 保持 `world.update` 的 `progress` 不变、`scrollDelta = 0`、`speed = 0`，场景与角色静止，仅粒子/闪光/震屏衰减；`unlockReadyTimer = UNLOCK_READY_DELAY = 0.45` s 内按钮 `.is-waiting` 禁用且忽略继续输入防误触，倒计时结束可通过 `.br-unlock-continue` 点击或 Enter / 空格调用 `continueAfterClear()` 进入下一关；`openShop()` 仅 `mode === 'run'` 可用，暂停/返回首页仍由外壳处理 |
 | `shopOpen = true` | 游戏内「外观工坊」面板打开，`update()` 首行直接 return 冻结全部玩法推进，也不接受换道；仅 `mode === 'run' && !ended` 时允许打开，关闭后回到原状态 |
 | `paused` / `over` | 完全由外壳负责（P/Esc、切后台、结算与重开）；`onPause()` 先 `closeShop(false)`、清手势残留并 `writeSave()`，`onResume()` 清手势残留并 `sfx.unlock()`，`onEnd()` 置 `ended`、关商店并 `writeSave()` |
 
@@ -66,10 +67,11 @@
 | 穿过 `+N 宝石` 门 | `+N × 2` | 持久宝石余额 `+= N` |
 | 击杀敌群 | `敌等级 × 2 + 20`（整组计一次，按头顶 `Lv N`） | `level += max(1, round(敌等级 × 0.15))`（上限 `MAX_LEVEL = 9_999_999_999_999`） |
 | 拾取宝石点（每点 `GEM_PICKUP = 5` 颗） | `+GEM_SCORE = +10`（固定值） | 持久宝石余额 `+= 5` |
+| 踩跳台（`JUMP_GEM_REWARD = GEM_PICKUP = 5` 颗，仅限所在道） | `+GEM_SCORE = +10`（固定值） | 持久宝石余额 `+= 5`，进入 14 m 空中/高台并免疫该排 hazard；未踩到无惩罚 |
 | 通过小关 | `+0`（无小关过关加分，仅切换段与显示横幅） | `round += 1` |
-| 击败 Boss | `+500 × stage`（`BOSS_DEFEAT_TIME = 1.25` s 时一次性） | `stage += 1`，保留等级/宝石/得分/生命值 |
+| 击败 Boss | `+500 × stage`（`BOSS_DEFEAT_TIME = 1.25` s 时一次性） | `recordStageClear(save)` 推进解锁进度并写存档；`BOSS_END_TIME = 2.05` s 展示解锁面板，玩家确认后 `stage += 1`，保留等级/宝石/得分/生命值 |
 
-撞陷阱（尖刺/路障）不加分，扣 `1` 点生命并停顿 `0.45` s，陷阱撞碎隐藏；`hp` 归零才进入结算。`ctx.setScore()` 在得分变化后立即上报；最高分由外壳 `localStorage` 保存。
+撞陷阱（尖刺/路障）不加分，扣 `1` 点生命并停顿 `0.45` s，陷阱撞碎隐藏；跳跃/高台期间直接跳过该排 hazard，不扣血、不加分；`hp` 归零才进入结算。`ctx.setScore()` 在得分变化后立即上报；最高分由外壳 `localStorage` 保存。
 
 ### 3.5 难度曲线与关卡生成（冻结合同）
 
@@ -85,9 +87,10 @@
   - 两排 hazard（每排恰好 1 条敌道，恒留空道）：敌群按**长列**排布，`ENEMY_COUNT_MIN = 8`、`ENEMY_COUNT_MAX = 9`、`ENEMY_COLUMN_SPACING = 1.15` m（沿赛道向后延伸，列内左右 ±0.28m 蛇形错开、前后 ±0.03m 微抖，同一列使用同一套材质颜色）；`d = 22` 只有 1 条敌道 + 2 条空道，敌数 `ENEMY_COUNT_MIN + floor(rng() × 2)`（8–9 只）；`d = 50` 为 1 条敌道 + 1 条陷阱道 + 1 条空道（陷阱道 = `(敌道 + 1 + floor(rng() × 2)) % 3`，必不与敌道重合），敌数固定 `ENEMY_COUNT_MAX = 9` 只；敌列实际长度 8.05–9.2 m，列尾不越过下一排事件。
   - 敌等级基准 `L_b = BASE_ENEMY_LEVELS[round - 1] × S`，`BASE_ENEMY_LEVELS = [5, 25, 90, 280, 700]`；两排敌等级各自独立按 `max(1, round(L_b × (0.9 + rng() × 0.2)))` 生成，即 **±10% 浮动**。
   - 两个宝石点：`d = 64` 与 `d = 92`，各 `GEM_PICKUP = 5` 颗，所在道由 PRNG 决定。
-- Boss 段 `bossSegment(stage)`：门基准 `base = 500 × S`；`d = 10`：`[+base, ×2, +6宝石]`；`d = 24`：`[+base × 2.5, ×3, +10宝石]`；`d = 38`：`[+base × 4, ×2, +12宝石]`；`d = 54`：`bossLevel = max(1, round(BOSS_BASE_LEVEL × S))`，`BOSS_BASE_LEVEL = 900`。
+  - 一个跳台：`d = JUMP_PAD_D = 43`，`lane = trapLane`（即 `d = 50` 陷阱道），`gems = JUMP_GEM_REWARD = 5`；踩台后覆盖 `JUMP_DISTANCE = 14` m 到高架平台终点 `43 + 14 = 57` m，越过 50 m 的陷阱/敌群排。普通段共 9 个事件，按 `d` 与 id 顺序为：`1 gate 8 → 2 hazard 22 → 3 gate 36 → 4 jump 43 → 5 hazard 50 → 6 gem 64 → 7 gate 78 → 8 gem 92 → 9 gate 106`。
+- Boss 段 `bossSegment(stage)`：门基准 `base = 500 × S`；`d = 10`：`[+base, ×2, +6宝石]`；`d = 24`：`[+base × 2.5, ×3, +10宝石]`；`d = 38`：`[+base × 4, ×2, +12宝石]`；`d = 54`：`bossLevel = max(1, round(BOSS_BASE_LEVEL × S))`，`BOSS_BASE_LEVEL = 900`；Boss 段事件与结构不变（无跳台）。
 - 离线公平性校验 `validateStage(stage)`（`core.ts` 导出函数，生成 1–6 段后按贪心最优路线模拟，返回 `{ ok, issues, bossLevel, maxLevelAtBoss }`）：
-  1. 相邻事件间距 `≥ 10` m，且 `event.d <= segment.length - 4`；
+  1. 相邻非 jump 事件间距 `≥ 10` m，且 `event.d <= segment.length - 4`；`jump` 事件不参与 10 m 间距及门/障碍排数统计，但单独校验 `d <= segment.length - 4`、`lane ∈ {0, 1, 2}`、`gems > 0`；
   2. 每排门覆盖 3 条道且至少含一个 `add` / `mult` 成长选项，取 `max(applyGateEffect(level, gate.effect))` 作为贪心等级；
   3. 每排 hazard 占用道数 `< 3`，且至少一条道可通过（空道或 `level >= slot.level` 的敌群），敌群 `1 <= level` 且 `1 <= count <= ENEMY_COUNT_MAX`，可斩敌群按 `killEnemyLevel` 增加等级；
   4. 宝石点 `amount > 0`；
@@ -100,16 +103,16 @@
 
 **第 1 关（S = 1）`generateSegment(1, 1..6)` 确定性输出表**
 
-门排位置与数值、宝石点位置、Boss 等级均为固定值；敌等级 ±10% 浮动、敌群数量与具体所在道由种子决定，故敌等级以下表整数范围给出（不编造单次种子结果）。
+门排位置与数值、宝石点位置、Boss 等级均为固定值；跳台固定在 43m 的陷阱道且奖励 5 颗宝石；敌等级 ±10% 浮动、敌群数量与具体所在道由种子决定，故敌等级以下表整数范围给出（不编造单次种子结果）。
 
-| 段 | 门排（d，道 0 / 1 / 2 固定顺序） | 障碍排（d） | 宝石点（d） | 贪心最优路线（选最高等级收益） |
-| --- | --- | --- | --- | --- |
-| 小关 1 | 8m `+8 / ×2 / +5宝石`；36m `+20 / ×2 / +8宝石`；78m `+12 / ×3 / +6宝石`；106m `+32 / ×2 / +10宝石` | 22m 敌 Lv5–6（8–9 只长列）+ 2 空道；50m 敌 Lv5–6（9 只长列）+ 1 陷阱道 + 1 空道 | 64m、92m 各 5 颗 | 1 → 9（`+8`）→ 10（斩 5–6）→ 30（`+20`）→ 31 → 93（`×3`）→ 186（`×2`） |
-| 小关 2 | 8m `+20 / ×2 / +5宝石`；36m `+50 / ×2 / +8宝石`；78m `+30 / ×2 / +6宝石`；106m `+80 / ×2 / +10宝石` | 22m 敌 Lv23–28（8–9 只长列）+ 2 空道；50m 敌 Lv23–28（9 只长列）+ 1 陷阱道 + 1 空道 | 同 | 首排即选 `×2`（372 优于 `+20`），段末约 3.0×10³ |
-| 小关 3 | 8m `+60 / ×2 / +5宝石`；36m `+150 / ×2 / +8宝石`；78m `+90 / ×2 / +6宝石`；106m `+240 / ×2 / +10宝石` | 22m 敌 Lv81–99；50m 敌 Lv81–99 + 1 陷阱道 | 同 | 每排选 `×2`，段末约 4.8×10⁴ |
-| 小关 4 | 8m `+200 / ×2 / +5宝石`；36m `+500 / ×2 / +8宝石`；78m `+300 / ×3 / +6宝石`；106m `+800 / ×2 / +10宝石` | 22m 敌 Lv252–308；50m 敌 Lv252–308 + 1 陷阱道 | 同 | 78m 选 `×3`，段末约 1.16×10⁶ |
-| 小关 5 | 8m `+500 / ×2 / +5宝石`；36m `+1250 / ×2 / +8宝石`；78m `+750 / ×2 / +6宝石`；106m `+2000 / ×2 / +10宝石` | 22m 敌 Lv630–770；50m 敌 Lv630–770 + 1 陷阱道 | 同 | 每排选 `×2`，段末约 1.86×10⁷ |
-| Boss 段（6） | 10m `+500 / ×2 / +6宝石`；24m `+1250 / ×3 / +10宝石`；38m `+2000 / ×2 / +12宝石` | 54m Boss `Lv900`（无其它障碍） | 无 | 三排选 `×2 / ×3 / ×2`，Boss 前约 2.2×10⁸ ≫ 900 |
+| 段 | 门排（d，道 0 / 1 / 2 固定顺序） | 障碍排（d） | 宝石点（d） | 跳台（d=43） | 贪心最优路线（选最高等级收益） |
+| --- | --- | --- | --- | --- | --- |
+| 小关 1 | 8m `+8 / ×2 / +5宝石`；36m `+20 / ×2 / +8宝石`；78m `+12 / ×3 / +6宝石`；106m `+32 / ×2 / +10宝石` | 22m 敌 Lv5–6（8–9 只长列）+ 2 空道；50m 敌 Lv5–6（9 只长列）+ 1 陷阱道 + 1 空道 | 64m、92m 各 5 颗 | 陷阱道 · 5 宝石 | 1 → 9（`+8`）→ 10（斩 5–6）→ 30（`+20`）→ 31 → 93（`×3`）→ 186（`×2`） |
+| 小关 2 | 8m `+20 / ×2 / +5宝石`；36m `+50 / ×2 / +8宝石`；78m `+30 / ×2 / +6宝石`；106m `+80 / ×2 / +10宝石` | 22m 敌 Lv23–28（8–9 只长列）+ 2 空道；50m 敌 Lv23–28（9 只长列）+ 1 陷阱道 + 1 空道 | 同 | 同 | 首排即选 `×2`（372 优于 `+20`），段末约 3.0×10³ |
+| 小关 3 | 8m `+60 / ×2 / +5宝石`；36m `+150 / ×2 / +8宝石`；78m `+90 / ×2 / +6宝石`；106m `+240 / ×2 / +10宝石` | 22m 敌 Lv81–99；50m 敌 Lv81–99 + 1 陷阱道 | 同 | 同 | 每排选 `×2`，段末约 4.8×10⁴ |
+| 小关 4 | 8m `+200 / ×2 / +5宝石`；36m `+500 / ×2 / +8宝石`；78m `+300 / ×3 / +6宝石`；106m `+800 / ×2 / +10宝石` | 22m 敌 Lv252–308；50m 敌 Lv252–308 + 1 陷阱道 | 同 | 同 | 78m 选 `×3`，段末约 1.16×10⁶ |
+| 小关 5 | 8m `+500 / ×2 / +5宝石`；36m `+1250 / ×2 / +8宝石`；78m `+750 / ×2 / +6宝石`；106m `+2000 / ×2 / +10宝石` | 22m 敌 Lv630–770；50m 敌 Lv630–770 + 1 陷阱道 | 同 | 同 | 每排选 `×2`，段末约 1.86×10⁷ |
+| Boss 段（6） | 10m `+500 / ×2 / +6宝石`；24m `+1250 / ×3 / +10宝石`；38m `+2000 / ×2 / +12宝石` | 54m Boss `Lv900`（无其它障碍） | 无 | 无 | 三排选 `×2 / ×3 / ×2`，Boss 前约 2.2×10⁸ ≫ 900 |
 
 **分关卡曲线**
 
@@ -127,12 +130,13 @@
 
 - 键盘：`←` / `→` 或 `A` / `D` 换道，**每次一格，边沿触发**（`input.pressed('ArrowLeft' | 'KeyA' | 'ArrowRight' | 'KeyD')`），不要求按住，长按不连续换道；`P` / `Esc` 暂停由外壳负责。按钮焦点会主动 `blur()`（打开商店时 `shopBtn.blur()`、静音切换时 `muteBtn.blur()`、关闭商店时清除商店内焦点），避免方向键被按钮吞掉。
 - 鼠标：在画布上按下并左右拖动等同触屏滑动；HUD 按钮独立 `pointer-events: auto`，不触发画布换道。
-- 手机触屏：`SWIPE_THRESHOLD = 28` CSS px；按下首帧跳过累计以消除上一次手势残留，此后累计 `pointer.dx`，每达到 28 px 向对应方向换一格（长滑动可在一次手势内连续换多格，最终由 `clampLane` 限制在 0–2）；松手时若 `tapTime < 0.28` s 且累计位移 `tapDist < 14` px，按 `pointer.x < 0`（画布左半屏）换左一格、否则换右一格。商店打开、Boss 演出、受击停顿（`staggerTimer > 0`）或死亡时忽略换道输入；停顿期间键盘/滑动/轻点均无效且不排队，恢复后手势状态已复位。
-- 触控目标尺寸：HUD「外观」「静音」按钮、商店页签与商品按钮、商店关闭按钮均 ≥ 44×44 CSS px（`.br-btn` / `.br-tab` / `.br-shop-close` / `.br-item`）。
+- 手机触屏：`SWIPE_THRESHOLD = 28` CSS px；按下首帧跳过累计以消除上一次手势残留，此后累计 `pointer.dx`，每达到 28 px 向对应方向换一格（长滑动可在一次手势内连续换多格，最终由 `clampLane` 限制在 0–2）；松手时若 `tapTime < 0.28` s 且累计位移 `tapDist < 14` px，按 `pointer.x < 0`（画布左半屏）换左一格、否则换右一格。商店打开、Boss 演出、受击停顿（`staggerTimer > 0`）、跳跃/高台（`jumpTimer > 0`）、解锁面板（`mode === 'clear'`）或死亡时忽略换道输入；停顿期间键盘/滑动/轻点均无效且不排队，恢复后手势状态已复位；跳跃/高台期间换道输入进入 `queuedShift`（上限 ±2），落地立即执行。
+- 通关后继续：解锁面板按钮 `.br-unlock-continue`「继续下一关」在 `UNLOCK_READY_DELAY = 0.45` s 内禁用（`.is-waiting`、提示「准备中…」），倒计时结束后可点击或按 Enter / 空格继续；0.45 s 内忽略继续输入防误触。
+- 触控目标尺寸：HUD「外观」「静音」按钮、商店页签与商品按钮、商店关闭按钮、解锁面板「继续下一关」按钮均 ≥ 44×44 CSS px（`.br-btn` / `.br-tab` / `.br-shop-close` / `.br-item` / `.br-unlock-continue`）。
 - 手机 HUD / 按钮布局：`.br-top` 使用 CSS Grid，顶部距 `58px + env(safe-area-inset-top)`；竖屏（`max-width: 600px`）两行——第一行左「得分」（数字下方含 3 颗生命爱心 `.br-hp`）右「宝石 + 外观 + 静音」（`.br-score` / `.br-tools`），第二行居中「第 N 关」+ 1–5 + Boss 节点（`.br-stage` / `.br-nodes`）；窄屏（`max-width: 360px`）与矮屏（`max-height: 480px`）进一步压缩字号与内边距，仍保持 44 px 按钮。顶部渐变遮罩 `.br-scrim` 在外壳顶栏区域保持透明。生命爱心在竖屏 `max-width: 600px` 为 16px / gap 2px / margin-top 3px，横屏/矮屏 `max-height: 480px` 为 15px / gap 2px / margin-top 2px；三视口（1280×720 / 390×844 / 844×390）均不与得分或关卡节点重叠。
 - 首次进入教学：底部 `.br-tutorial` 显示「左右滑动 · 换道斩敌」+ 左右箭头，`TUTORIAL_SECONDS = 4` s 后或首次换道后消失并写 `tutorialSeen`；过程中 `.br-banner` 显示段/过关横幅，`.br-flash` 显示边缘闪光。
 - 竖屏（390×844）：相机拉高拉远（FOV 62°，见第 7 节），确保 3 条道与前方赛道在画面内；HUD 位于顶部紧凑区域。
-- 横屏（844×390）：FOV 58°，相机适当靠近；HUD 压缩，商店卡片宽度放宽至 640 px、商品列表 `.br-shop-list` 可纵向滚动，按钮仍 ≥ 44 px。
+- 横屏（844×390）：FOV 58°，相机适当靠近；HUD 压缩，商店卡片宽度放宽至 640 px、商品列表 `.br-shop-list` 可纵向滚动，解锁面板采用横向紧凑卡片（宽 `min(720px, 100vw - 24px)`、按钮 `min-width: 160px` / `min-height: 44px`），按钮仍 ≥ 44 px。
 - 安全区（`env(safe-area-inset-*)`）：`.br-hud` 的 `--br-top/left/right/bottom`、`.br-shop` 四边 padding，以及 `#app .gs-topbar` / `.gs-toast` / `.gs-modal` 均使用安全区变量；`index.html` 已有 `viewport-fit=cover`。
 - 音频在用户手势后启动：窗口 `keydown`、画布 `pointerdown`、`onStart()`、`onResume()` 与任一音效 `acquire()` 时创建或 `resume()` `AudioContext`（含 `webkitAudioContext` 兜底）；未解锁前不报错、不排队补播。
 - 触屏上不显示「按 P / Esc」等键盘提示；外壳自带提示由外壳控制，本游戏不额外绘制键盘提示。
@@ -145,9 +149,10 @@
   - 预载时序：`onStart()` / 重开加载当前段并预载下一段；`nextSegment()` 进入下一段时 `loadSegment(该段)` 并预载其下一段（1→2→…→5→Boss）；Boss 段开始（`loadSegment(boss)`）时预载下一关 round 1；Boss 演出结束 `enterNextStage()` 后提升已预载的下一关 round 1 并预载其 round 2。Boss 在 round 5 就已预载在场景远端，随进度平滑驶近，`BOSS_TRIGGER_D = 54` 触发不变。
   - 基准推进：普通段切换时 `base += length(120)`；Boss 段在 `BOSS_TRIGGER_D = 54` 触发演出，切换下一关时 `base += 54`（不按 60），保证 `progress 54 → 0` 重置瞬间世界坐标 `base + progress` 连续、下一关事件无跳变；预载段 `base = 当前段 base + 当前段有效长度`。
   - 提升/释放：`loadSegment()` 若目标段与预载段 key 一致（`stage:round`）则直接提升预载绑定并释放旧当前段（含已通过事件与击杀计划）；否则释放旧当前段与预载段后重建。`clearTrack()` 在 `resetRun()` / `fail()` / `dispose()` 中清空当前段、预载段、base 与 Boss 状态，连续重开不残留。
-  - id 冲突隔离：`core.ts` 每段 event.id 从 1 开始；`World` 把绑定分成 `currentBindings` 与 `preloadedBindings`，`onGatePassed` / `onEnemyKilled` / `onGemTaken` / `onBossStart` / `onBossHit` / `onBossDefeated` 只查 `currentBindings`（Boss 回调同时校验绑定归属），预载段同 id 事件不会被误触发或误标记；`processEvents()` 只遍历 `run.segment.events`（当前段）。
+  - id 冲突隔离：`core.ts` 每段 event.id 从 1 开始；`World` 把绑定分成 `currentBindings` 与 `preloadedBindings`，`onGatePassed` / `onEnemyKilled` / `onGemTaken` / `onJumpStart` / `onBossStart` / `onBossHit` / `onBossDefeated` 只查 `currentBindings`（Boss 回调同时校验绑定归属），预载段同 id 事件不会被误触发或误标记；`processEvents()` 只遍历 `run.segment.events`（当前段）。
+  - 跳台绑定：`jumpEntries` 记录 `id / absD / lane / gems / slot`，与门/障碍一样按 `absProgress - absD` 定位并随预载段从雾中驶近，`z > 10` 隐藏；`releaseBindings()` / `clearTrack()` / `resetRun()` 正确回收跳台槽位与跳跃可视状态。
   - 标签可见性：`LabelSprite` 启用 `SpriteMaterial.fog = true` 并叠加按距离的平滑不透明度淡出（`labelFade`，在 `fogNear` 后段到 `fogFar` 外淡到 0），`LABEL_CULL_Z = -190` 放到雾外；玩家自身等级牌不参与淡出始终可见；门牌/敌牌/Boss 牌在预载与驶近过程中平滑淡入淡出，不突然出现/消失；标签开启深度测试，被前方 Boss/物体自然遮挡。
-  - 对象池按“当前段 + 预载段”最大同屏量扩容：门 28（两段最多 24）、敌等级牌 6（最多 4）、敌单体 48（最多 36）、陷阱 4（最多 4）、宝石 8（最多 4）；已通过/回收逻辑只释放当前段内已越过 `z > 10`（宝石 `z > 9`）的对象，不影响预载段。
+  - 对象池按“当前段 + 预载段”最大同屏量扩容：门 28（两段最多 24）、敌等级牌 6（最多 4）、敌单体 48（最多 36）、陷阱 4（最多 4）、宝石 8（最多 4）、跳台 4（当前段 + 预载段最多 2 个，留余量）；已通过/回收逻辑只释放当前段内已越过 `z > 10`（宝石 `z > 9`）的对象，不影响预载段。
 - 敌人 / 障碍：
   - 敌群「琥珀小怪」：**8–9 只沿赛道排成一长列**（前后间距 `1.15` m、道内左右 ±0.28 m 蛇形错开、个体缩放 0.86–0.98、同一列同色，列间轮换琥珀橙 / 珊瑚橙红 / 金黄三套暖橙顶点色板）。造型为净室原创光滑果冻/软糖人形：圆头 + 圆润躯干 + 一条举起前伸的手臂 + 一条下垂前摆的手臂 + 两条短腿，脚底在 y = 0，整体高约 1.5–1.65 m；几何体用 `mergeColoredGeos` 合并为单块带顶点色几何（普通三色各一份 + 精英一份），材质为 `MeshPhysicalMaterial`（`roughness ≈ 0.34`、`metalness = 0`、`clearcoat ≈ 0.55`、轻微暖色 emissive），每个敌人 1 个 mesh、1 次 draw call，48 只同屏也流畅。
   - 精英阈值：`core.ts` 导出 `ELITE_ENEMY_LEVEL = 280`；当敌群 `hazard.level >= 280` 时切换为红色光滑恶魔：红色身体 + 米黄色弯双角（胶囊段 + 圆锥尖端）+ 白色骷髅脸（黑色眼窝、鼻孔、锯齿牙），整体缩放 ×1.25，仍按 8–9 只长列排布；低于阈值的敌群保持橙色果冻人形长列。
@@ -157,44 +162,58 @@
 - 道具：
   - 等级门：半圆拱柱 + 半透明门板 + Canvas 标签（`+N` / `×2` / `×3` / `+N 宝石`），按类型着色 `add` 青蓝 `0x35d6ff` / `mult` 金 `0xffd447` / `gems` 紫 `0xc084ff`；穿过即生效。
   - 宝石：双层紫色八面体晶石，每小关 64 m / 92 m 两个宝石点，各 5 颗。
+  - 跳台 / 高架平台 / 空中宝石串（第 5 轮新关卡机制）：
+    - 触发：每个普通段 `d = JUMP_PAD_D = 43` 放置 1 个跳台，`lane = trapLane`（`d = 50` 陷阱道）；玩家所在道 == `jump.lane` 且 `jumpTimer <= 0` 时触发，`duration = JUMP_DISTANCE / max(1, run.speed)`（速度 15–23 m/s → 约 0.93–0.61 s，恰好覆盖 14 m）；`+5` 宝石（`addGems(event.gems)`）+ `+10` 分（`GEM_SCORE`），调用 `world.onJumpStart(event.id, lane, duration)`、`sfx.jump()`、`world.addShake(0.18)`、`world.kickFov(2.4)`、`flash('gem', 0.22)`；未踩到（不同道）无惩罚、不触发。
+    - 弹簧台视觉：深色底座 + 3 根深色线圈弹簧（每根 3 圈）+ 蓝色台面（浅蓝描边、渐变蓝底 + 3 个黄色上箭头 CanvasTexture 牌面，256×256）；`onJumpStart()` 触发约 `JUMP_PAD_ANIM = 0.3` s 台面压缩回弹、宝石串逐个收集爆闪、蓝/金粒子与环。
+    - 高架平台视觉：从跳台后 `+1.5 m` 到 `+13.5 m`（前 10 m 平台 + 远端约 2 m 斜坡），顶面高 `JUMP_PLATFORM_HEIGHT = 1.9 m`，浅蓝白平台板 + 青色边缘 + 蓝灰支撑柱/桁架（避开 d=50 陷阱位置避免穿模），宽度覆盖所在道约 1.9 m；配色在 3 套主题下均清晰。
+    - 空中宝石串：5 颗紫色宝石沿平台上空 `y ≈ 2.9 m`（`JUMP_GEM_HEIGHT`）排列（局部 z 偏移 `-2.4 / -4.7 / -7.0 / -9.3 / -11.6`），自转/浮动；踩台触发后按 `i × 0.06` s 依次缩小上浮消失并爆出闪光/粒子。
+    - 玩家跳跃曲线（`world.ts` `jumpHeightAt` + `updatePlayer`）：`t = 1 - jumpTimer / jumpDuration`；`t < 0.18` 用 smoothstep 从 0 升到 1.9 m，0.18–0.82 保持 1.9 m 平台高度（跑步摆臂/迈步、身体前倾、披风围巾上扬），`t > 0.82` 用 smoothstep 降回 0；玩家整体（`playerRoot`）随高度上升，阴影留在地面并随高度缩小/变淡；落地 `handleJumpLanding()` 生成小环/闪光/微震；与 `playerDead` / 受击踉跄互斥；`resetRun()` / `clearTrack()` / `onPlayerFail()` 清零。
 - 外观商店（「外观工坊」弹窗，3 页签，仅改变视觉、不影响数值）：
-  - 皮肤：晴空行者 0 / 赤霞游侠 80 / 碧晶剑客 150 / 星夜刃主 220 宝石。
+  - 皮肤：晴空行者 0 / 赤霞游侠 80 / 碧晶剑客 150 / 星夜刃主 220 宝石；另有 2 个通关解锁原创角色（见下文「通关解锁与存档规则」，不可用宝石购买）。
   - 武器：双月弯刃 0 / 长虹双刃 100 / 星辉晶刃 180 宝石。
   - 配色（主题）：晴空港 0 / 赤霞谷 120 / 碧晶涧 200 宝石；装备后通过 `world.setTheme()` 立即生效，关卡推进不自动轮换。
+  - 未拥有的 `unlockOnly` 皮肤卡片显示「通关解锁 current/3」「未解锁」（`.is-unlock-locked`，虚线粉边、无宝石价格），点击只提示「新角色解锁：通关任意关卡推进进度（当前 X/3）」；`trySelectOrBuy` 返回 `{ result: 'locked', cost: 0, missing: 0 }`，不扣宝石、不改存档；解锁后正常显示「点击装备 / 已装备」并可立即装备。
+- 通关解锁与存档规则（第 5 轮）：
+  - 两位通关解锁原创皮肤（`unlockOnly: true`、`price: 0`）：`sakura`「绯樱剑客」（「通关解锁：绯樱晶甲与花瓣披风，刃光如落樱。」，body `0xff7fb2` / emissive `0xa82a64` / cape `0xffd0e4` / scarf `0xffe08a` / mask `0x5a1238` / trim `0xfff0f6`）；`aurora`「极光刃使」（「通关解锁：极光青紫甲与星辉披风。」，body `0x4fe0e8` / emissive `0x1a6f9a` / cape `0xa98cff` / scarf `0xff9ce0` / mask `0x101a54` / trim `0x8ff7ff`）。`SkinId` 增加两 id，`ShopEntry` 增加 `unlockOnly: boolean`。
+  - `UNLOCK_STAGES_PER_CHARACTER = 3`；`SaveData.unlockProgress` 默认 0，`loadSave()` 容错取整并夹在 `[0, 6]`（旧存档缺字段回退 0），`writeSave()` 持久化。
+  - 纯函数 `StageUnlockResult` / `UnlockStatus`、`unlockStatusFor(save)`、`recordStageClear(save)`：每通关 +1（封顶 6），第 1–3 次推进 sakura（1/3、2/3、3/3 时加入 `owned.skins`），第 4–6 次推进 aurora 同理，第 7 次起 `progress = 6`、`allDone = true`、`unlockedNow = null`。
+  - Boss 通过面板（`mode = 'clear'`，`.br-unlock` 覆盖层 / `.br-unlock-card` 近不透明深色卡片）：`tag`「第 N 关 通过!」；`title` 按状态显示「新角色解锁进度 / 新角色解锁！/ 全部新角色已解锁！」；角色区 `.br-unlock-hero`（CSS/SVG 原创双刃角色立绘 `HERO_PORTRAIT_SVG`，由该角色 body/cape/scarf/mask/trim 配色驱动 + 名称 + 描述）；进度区 `.br-unlock-progress` 3 个 `.br-unlock-pip`（已填充 `.is-filled`）+ 文本「解锁进度 X/3 / 已解锁 3/3」；徽章「已解锁！可在「外观」中装备」/「全部新角色已收集完成！」；`.br-unlock-continue`「继续下一关」（等待时 `.is-waiting` 禁用，0.45 s 后启用）；提示「点击或按 Enter / 空格继续」/等待「准备中…」。卡片淡入、进度点亮与解锁徽章动效遵循 `prefers-reduced-motion`。
+  - 面板布局三视口：1280×720 卡片 `min(520px, 100vw - 32px)`；390×844 竖屏卡片约 `366×355`、按钮 `min(280px, 100%)` × 48；844×390 横屏两列紧凑卡片（宽 `min(720px, 100vw - 24px)`、按钮 `min-width: 160px` × 44），均完整显示不溢出。
 - AI / Boss：「熔核巨像」巨型角肩机甲/石像 Boss，占赛道中央（相对触发线再前进 `BOSS_OFFSET = 4.6` m），带发光熔核胸甲、双光环与 `Lv N` 牌；到达时登场震动与低吼，等级足够则 5 段连斩（0.15/0.38/0.61/0.84/1.07 s）、1.25 s 碎裂并加分过关，等级不足则被反击并进入失败 outro。
-- 数量、生成规则、回收规则、对象池：每段按第 3.5 节一次性确定性生成事件并映射至固定上限对象池——门槽 28、敌等级牌 6、敌单体 48、陷阱 4、宝石 8、粒子 360（单个 `THREE.Points` + `ShaderMaterial`）、斩击弧光 12、扩散环 8、径向闪光 8；敌群一次连斩的击杀时间表 `EnemyKillPlan` 随 hazard 绑定存在、逐帧按 `elapsed` 触发并清空；门/敌/陷阱越过玩家后方 `z > 10` 隐藏回收，宝石 `z > 9` 回收，等级标签在 `z > -190`（`LABEL_CULL_Z`，雾外）剔除并随距离淡出；路边景物按 `PROP_SPAN = 220`（每主题 20 个）、灯柱按 `PYLON_SPAN = 204`（每侧 17 根）循环；切换段时提升预载段并释放旧段绑定/击杀计划，失败/重开/`dispose()` 调用 `clearTrack()` 清空当前段、预载段与绝对基准，`dispose()` 释放池内几何/材质/纹理。
-- 受击与撞碎反馈（`world.ts`）：`onPlayerHurt(lane)` 设 `HURT_TIME = 0.5` s 受击踉跄姿态（后仰/侧倾/下沉、双臂张开、披风围巾甩动，按 `hurtSide` 区分左右道，与 `playerDead` 死亡姿态互斥）并生成红色受击粒子、闪光与地面环；`onTrapBroken(eventId, lane)` 只在 `currentBindings.hazards` 中查找当前段对应 event 的 trap，隐藏 slot 并生成红/橙/白碎片粒子、闪光与小环，不遮挡角色、不影响预载段与对象池回收；`resetRun()` / `onPlayerFail()` / `clearTrack()` 清零 `hurtTimer` / `hurtSide`。
+- 数量、生成规则、回收规则、对象池：每段按第 3.5 节一次性确定性生成事件并映射至固定上限对象池——门槽 28、敌等级牌 6、敌单体 48、陷阱 4、宝石 8、跳台 4、粒子 360（单个 `THREE.Points` + `ShaderMaterial`）、斩击弧光 12、扩散环 8、径向闪光 8；敌群一次连斩的击杀时间表 `EnemyKillPlan` 随 hazard 绑定存在、逐帧按 `elapsed` 触发并清空；门/敌/陷阱越过玩家后方 `z > 10` 隐藏回收，宝石 `z > 9` 回收，等级标签在 `z > -190`（`LABEL_CULL_Z`，雾外）剔除并随距离淡出；路边景物按 `PROP_SPAN = 220`（每主题 20 个）、灯柱按 `PYLON_SPAN = 204`（每侧 17 根）循环；切换段时提升预载段并释放旧段绑定/击杀计划，失败/重开/`dispose()` 调用 `clearTrack()` 清空当前段、预载段与绝对基准，`dispose()` 释放池内几何/材质/纹理。
+- 受击与撞碎反馈（`world.ts`）：`onPlayerHurt(lane)` 设 `HURT_TIME = 0.5` s 受击踉跄姿态（后仰/侧倾/下沉、双臂张开、披风围巾甩动，按 `hurtSide` 区分左右道，与 `playerDead` 死亡姿态互斥）并生成红色受击粒子、闪光与地面环；`onTrapBroken(eventId, lane)` 只在 `currentBindings.hazards` 中查找当前段对应 event 的 trap，隐藏 slot 并生成红/橙/白碎片粒子、闪光与小环，不遮挡角色、不影响预载段与对象池回收；`onJumpStart()` 与 `handleJumpLanding()` 分别负责踩台压缩回弹/宝石串收集爆闪/蓝金粒子与环、落地小环/闪光/微震；`resetRun()` / `onPlayerFail()` / `clearTrack()` 清零 `hurtTimer` / `hurtSide` 与 `jumpTimer` / `jumpDuration` / `jumpLane`。
 
 ## 6. 数值与难度
 
 - 玩家速度：`v(stage) = min(23, 15 + max(0, stage - 1))` m/s；自动匀速，无加速度，换道与旋斩不减速；第 1 关 654 m 约 45.7 s，第 5 关约 36.5 s，第 9 关起封顶 23 m/s（约 30.5 s）。
 - 敌人 / AI 速度：敌群、陷阱与 Boss 静止（仅有视觉呼吸/摆动，不参与碰撞位移）；碰撞仅按沿 z 轴到达事件线与所在道判定。
-- 生成间隔或密度：普通段事件位于 `8 / 22 / 36 / 50 / 64 / 78 / 92 / 106` m（相邻间距 14 m，满足 `validateStage` 的 ≥ 10 m 要求）；Boss 段门在 `10 / 24 / 38` m，Boss 在 `54` m。
-- 伤害 / 血量 / 冷却 / 无敌：每局 `MAX_HP = 3` 点生命（`createRun()` 回满，跨小关/Boss/下一关保留）；撞尖刺/路障 `damageRun(run, 1)` 扣 1 血，事件置 `resolved` 且陷阱撞碎隐藏（无重复扣血、无穿模），`hp > 0` 时停顿 `HIT_STAGGER_TIME = 0.45` s（真实时间；路面/道具/预载事件静止，仅受击姿态与特效衰减，输入无效不排队），`hp = 0` 才走 `fail()` 结算；高等级敌群与 Boss 等级不足仍直接 `fail()`。无无敌帧、无回血道具；换道由 `damp(playerX, targetX, 15, dt)` 平滑（约 0.14–0.2 s 视觉过渡），逻辑换道即时，无额外冷却；普通旋斩/ Boss 命中视觉时长 0.36 s；敌列连斩时长 `clamp((count-1)×1.15/speed + 0.12, 0.32, 0.85)` s（模拟时间；`CHAIN_SLOW = 0.62` 慢动作下真实时长约 0.52–1.37 s），锁输入/慢动作比视觉收尾早 0.08 s 结束，期间缓冲最近 2 格输入并在结束时立即执行；Boss 连斩演出 2.05 s，失败 outro 0.65 s，受击踉跄姿态 `HURT_TIME = 0.5` s。实测时序：撞陷阱后到下一个门得分间隔约 2.316 s，正常约 1.867 s，差值约 0.45 s。
-- 得分权重：见第 3.4 节（门 `+5` / `+10` / `+宝石数×2`、击杀 `敌等级×2+20`（整列一次）、宝石点 `+10`、小关 `+0`、Boss `+500×关数`）。
+- 生成间隔或密度：普通段事件位于 `8 / 22 / 36 / 43 / 50 / 64 / 78 / 92 / 106` m（其中 `43` m 为跳台，其余相邻间距 14 m，满足 `validateStage` 的 ≥ 10 m 要求）；Boss 段门在 `10 / 24 / 38` m，Boss 在 `54` m。
+- 伤害 / 血量 / 冷却 / 无敌：每局 `MAX_HP = 3` 点生命（`createRun()` 回满，跨小关/Boss/下一关保留）；撞尖刺/路障 `damageRun(run, 1)` 扣 1 血，事件置 `resolved` 且陷阱撞碎隐藏（无重复扣血、无穿模），`hp > 0` 时停顿 `HIT_STAGGER_TIME = 0.45` s（真实时间；路面/道具/预载事件静止，仅受击姿态与特效衰减，输入无效不排队），`hp = 0` 才走 `fail()` 结算；高等级敌群与 Boss 等级不足仍直接 `fail()`。跳台触发后 `jumpTimer = JUMP_DISTANCE / max(1, run.speed)`（速度 15–23 m/s → 约 0.93–0.61 s），跳跃/高台期间无视整排陷阱与敌群、锁换道但缓冲输入（±2 格，落地立即执行）。无无敌帧、无回血道具；换道由 `damp(playerX, targetX, 15, dt)` 平滑（约 0.14–0.2 s 视觉过渡），逻辑换道即时，无额外冷却；普通旋斩/ Boss 命中视觉时长 0.36 s；敌列连斩时长 `clamp((count-1)×1.15/speed + 0.12, 0.32, 0.85)` s（模拟时间；`CHAIN_SLOW = 0.62` 慢动作下真实时长约 0.52–1.37 s），锁输入/慢动作比视觉收尾早 0.08 s 结束，期间缓冲最近 2 格输入并在结束时立即执行；Boss 连斩演出 2.05 s（`1.25` s 结算并显示通过，`2.05` s 显示解锁面板，0.45 s 后等待玩家继续），失败 outro 0.65 s，受击踉跄姿态 `HURT_TIME = 0.5` s。实测时序：撞陷阱后到下一个门得分间隔约 2.316 s，正常约 1.867 s，差值约 0.45 s。
+- 得分权重：见第 3.4 节（门 `+5` / `+10` / `+宝石数×2`、击杀 `敌等级×2+20`（整列一次）、宝石点 `+10`、踩跳台 `+10`、小关 `+0`、Boss `+500×关数`）。
 - 分阶段难度参数：`S = 2.4^(stage-1)` 驱动 `BASE_GATE_ADD` 门加值、`BASE_ENEMY_LEVELS` 敌等级、`BOSS_BASE_LEVEL` Boss 等级；速度每关 +1 m/s 至 23 上限；主题只由商店装备决定，Boss 每关均为「熔核巨像」并随 `S` 提升等级。
 
 ## 7. 视觉与音频
 
-- 配色：沿用外壳 `tokens.css` 的 `--gs-bg` / `--gs-bg-soft` / `--gs-fg` / `--gs-muted` / `--gs-accent` / `--gs-panel` / `--gs-border` 与 `--gs-font`；本游戏 `style.css` 为 HUD、横幅、教学、闪光与商店定义 `.br-*` 前缀样式与 CSS 变量 `--br-top/left/right/bottom`（安全区偏移），3 套主题只改变天空/路面/雾/光照/景物材质，不改 HUD 对比度。生命值 HUD 位于左上 `.br-score` 得分数字下方：`.br-hp`（`role="img"`、`aria-label="生命值 N/3"`）含 3 个 `♥` 字符 `.br-heart`（`aria-hidden="true"`）；满血 `#ff5f7a` 粉红光晕 + 描边阴影，失去的 `.br-heart.is-empty` 为 `rgba(255,255,255,0.28)` 灰暗；扣血时 `pulseHp()` 重触发 `.br-hp.is-hit` 抖动（`br-hp-hit` 0.42 s）与失去那颗 `.br-heart.is-hit` 碎裂动画（`br-heart-lost` 0.42 s），460 ms 后移除 class；`refreshHud()` 按 `shownHp` 缓存，只在变化时更新；`prefers-reduced-motion` 下两类动画降到 `0.01ms`。
+- 配色：沿用外壳 `tokens.css` 的 `--gs-bg` / `--gs-bg-soft` / `--gs-fg` / `--gs-muted` / `--gs-accent` / `--gs-panel` / `--gs-border` 与 `--gs-font`；本游戏 `style.css` 为 HUD、横幅、教学、闪光、商店与通关解锁面板定义 `.br-*` 前缀样式与 CSS 变量 `--br-top/left/right/bottom`（安全区偏移），3 套主题只改变天空/路面/雾/光照/景物材质，不改 HUD 与解锁面板对比度（`.br-unlock-card` 使用近不透明深色渐变 `#162652 → #0c1430`）。生命值 HUD 位于左上 `.br-score` 得分数字下方：`.br-hp`（`role="img"`、`aria-label="生命值 N/3"`）含 3 个 `♥` 字符 `.br-heart`（`aria-hidden="true"`）；满血 `#ff5f7a` 粉红光晕 + 描边阴影，失去的 `.br-heart.is-empty` 为 `rgba(255,255,255,0.28)` 灰暗；扣血时 `pulseHp()` 重触发 `.br-hp.is-hit` 抖动（`br-hp-hit` 0.42 s）与失去那颗 `.br-heart.is-hit` 碎裂动画（`br-heart-lost` 0.42 s），460 ms 后移除 class；`refreshHud()` 按 `shownHp` 缓存，只在变化时更新；`prefers-reduced-motion` 下两类动画降到 `0.01ms`。
 - 镜头：`new THREE.PerspectiveCamera(58, 1, 0.1, 320)`，`world.resize()` 按 `camera.aspect < 1` 切换：竖屏 FOV 62°，相机 `(0, 10.8, 15.8)` 看向 `(0, 1.25, -7.5)`；横屏 FOV 58°，相机 `(0, 6.2, 11.4)` 看向 `(0, 1.5, -9.5)`。换道时相机 x 跟随 `playerX × 0.14`、视点 x 跟随 `playerX × 0.07`；撞击/过门/Boss 命中叠加短促屏震与 `fovKick`（总 FOV 限幅 30–100°）。
 - 模型清单（全部 three.js 程序化低多边形，无外部文件）：
-  - 玩家「蓝晶刃行者」：胶囊躯干 + 球形头 + 面罩/头环 + 双晶刃 + 披风 + 围巾，奔跑摆臂/摆腿、换道侧倾；连斩时双臂展开并反向剪切摆动、身体 720° 高速自转、轻微腾空/前倾、披风围巾大幅甩开、双刃随手臂外展；撞障碍未死亡时进入 `HURT_TIME = 0.5` s 受击踉跄姿态（后仰/侧倾/下沉、双臂张开、披风围巾甩动，与死亡姿态互斥）；皮肤/武器由 `setLoadout()` 即时切换。
+  - 玩家「蓝晶刃行者」：胶囊躯干 + 球形头 + 面罩/头环 + 双晶刃 + 披风 + 围巾，奔跑摆臂/摆腿、换道侧倾；连斩时双臂展开并反向剪切摆动、身体 720° 高速自转、轻微腾空/前倾、披风围巾大幅甩开、双刃随手臂外展；撞障碍未死亡时进入 `HURT_TIME = 0.5` s 受击踉跄姿态（后仰/侧倾/下沉、双臂张开、披风围巾甩动，与死亡姿态互斥）；踩跳台时沿 `jumpHeightAt(t)` 升到 1.9 m 高台并保持奔跑姿态（身体前倾、披风围巾上扬、地面阴影缩小变淡），落地微震；皮肤/武器由 `setLoadout()` 即时切换（含两位通关解锁皮肤）。
   - 敌群「琥珀小怪」：8–9 只长列；普通为光滑果冻人形（圆头 + 圆润躯干 + 双臂一高一低 + 短腿，脚底 y = 0，高约 1.5–1.65 m，琥珀橙 / 珊瑚橙红 / 金黄三套暖橙顶点色，单 mesh 合并几何 + `MeshPhysicalMaterial` clearcoat 高光），精英（`enemyLevel >= 280`）切换红色光滑恶魔（红色身体 + 米黄弯双角 + 白色骷髅脸黑眼窝/鼻孔/锯齿牙，体型 ×1.25）；同列同色，蛇形错位，逐只击飞；头顶胶囊等级牌（普通绿底深色描边白字、精英红底白字）。
   - 陷阱：合并几何的四尖刺锥与底座；撞上后隐藏槽位并爆出红/橙/白碎片粒子、闪光与小环。
   - 等级门：半圆拱柱 + 半透明 additive 门板 + Canvas 文字标签。
-  - 宝石：双层八面体晶石。
+  - 宝石：双层八面体晶石；跳台上方另有 5 颗紫色宝石串（自转浮动、触发后逐个收集爆闪）。
+  - 跳台 / 高架平台：深色底座 + 3 根 3 圈深色弹簧 + 蓝色台面（浅蓝描边、3 个黄色上箭头牌面）；平台顶面 y = 1.9 m，浅蓝白板 + 青色边缘 + 蓝灰支撑柱/桁架。
   - Boss「熔核巨像」：十二面体装甲 + 金色胸甲 + 发光熔核 + 双角肩 + 双旋转光环 + `Lv N` 牌，碎裂时各部件按初速度抛飞。
   - 特效：12 个斩击弧光环片（连斩拖尾 + 逐敌双弧光 + 收尾爆发）、8 个扩散环、8 个径向闪光 Sprite、360 个池化点粒子（ShaderMaterial 加法混合）、DOM 边缘闪光 `.br-flash`，以及连斩浮字 `.br-combo`（「连斩 ×N」金白描边弹入上浮淡出）；受击另有红色粒子/闪光/地面环，撞碎陷阱另有红/橙/白碎片粒子、闪光与小环。
-- 音效清单（`Sfx.ts`，WebAudio 合成，**全部一次性，无循环音**）：`unlock` / `setMuted` / `isMuted` / `whoosh`（换道）/ `slash`（旋斩）/ `levelUp`（倍率门）/ `gem`（宝石）/ `gate`（加值门与进入 Boss 段）/ `hurt`（撞障碍扣血但未死亡：square 260→92 Hz + triangle 420→150 Hz + bandpass noise）/ `hit`（死亡/失败）/ `bossIntro` / `bossHit` / `bossDown` / `stageClear` / `click` / `buy` / `error`（宝石不足）/ `dispose`。主音量 `MASTER_VOLUME = 0.5`，静音通过 master GainNode 切换；暂停/结束/切后台无循环音残留；不支持 WebAudio 时静默降级。
+- 音效清单（`Sfx.ts`，WebAudio 合成，**全部一次性，无循环音**）：`unlock` / `setMuted` / `isMuted` / `whoosh`（换道）/ `slash`（旋斩）/ `levelUp`（倍率门）/ `gem`（宝石）/ `gate`（加值门与进入 Boss 段、解锁面板无新角色解锁时）/ `jump`（踩跳台：triangle 240→880 Hz + sine 480→1320 Hz + square 150→420 Hz + bandpass noise 700→1900 Hz，音高上扫 + 轻弹跳感）/ `hurt`（撞障碍扣血但未死亡：square 260→92 Hz + triangle 420→150 Hz + bandpass noise）/ `hit`（死亡/失败）/ `bossIntro` / `bossHit` / `bossDown` / `stageClear` / `click` / `buy`（解锁面板解锁新角色时）/ `error`（宝石不足）/ `dispose`。主音量 `MASTER_VOLUME = 0.5`，静音通过 master GainNode 切换；暂停/结束/切后台无循环音残留；不支持 WebAudio 时静默降级。
 - 缩略图：`thumbnail.webp`（1280×720，16:9，由实机截图生成），已在 `game.json` 登记为 `thumbnail`。
 
 ## 8. 技术方案
 
-- 文件结构：`main.ts`（入口，调用 `mountGame`）、`index.html`、`game.json`、`thumbnail.webp`、`BladeRush.ts`（主类 / 输入 / HUD / 商店 / 主循环）、`core.ts`（纯规则、确定性关卡生成、商店与存档，可单测）、`world.ts`（程序化场景/角色/敌群/Boss/特效与对象池）、`Sfx.ts`（WebAudio 合成）、`style.css`（`.br-*` HUD/商店/教学响应式与 safe-area）。
+- 文件结构：`main.ts`（入口，调用 `mountGame`）、`index.html`、`game.json`、`thumbnail.webp`、`BladeRush.ts`（主类 / 输入 / HUD / 商店 / 通关解锁面板 / 主循环）、`core.ts`（纯规则、确定性关卡生成、商店与存档、通关解锁纯函数，可单测）、`world.ts`（程序化场景/角色/敌群/跳台高台/Boss/特效与对象池）、`Sfx.ts`（WebAudio 合成）、`style.css`（`.br-*` HUD/商店/教学/解锁面板响应式与 safe-area）。
 - `GameModule` 生命周期：外壳 `shared/mountGame.ts` 自管开始/暂停/结束/重开/最高分；本游戏实现 `scene`、`camera`、`update(dt, time)`、`onStart()`、`onPause()`、`onResume()`、`onEnd()`、`outro = 0.65`、`dispose()`；不自行实现开始/暂停/结算面板。`onStart()` 重置全部本局状态；`ctx.setScore()` 只上报整数分；`ctx.end()` 每局只调一次；`update` 的 `dt` 已由外壳限制 ≤ 0.05 s。
 - 资源加载：零外部资源；不加载 GLB / 贴图 / 音频文件，不写死 `/` 开头路径，不引入新依赖；天空/路面/等级与门标签纹理全部运行时 Canvas 创建并复用。
-- 存档：`SAVE_KEY = 'gameset:blade-rush:save'`，`SaveData` 字段为 `gems`（持久宝石余额）、`skin` / `weapon` / `theme`（当前装备 id）、`owned`（`{ skins, weapons, themes }` 已解锁 id 列表）、`tutorialSeen`（教学已看）、`muted`（静音）；`loadSave()` 在字段缺失/损坏或 `localStorage` 不可用时回退默认（`azure` / `twin` / `skyport`），`writeSave()` 在宝石变化、教学结束、静音切换、商店购买/装备、暂停与结算时写入。
+- 存档：`SAVE_KEY = 'gameset:blade-rush:save'`，`SaveData` 字段为 `gems`（持久宝石余额）、`skin` / `weapon` / `theme`（当前装备 id）、`owned`（`{ skins, weapons, themes }` 已解锁 id 列表）、`tutorialSeen`（教学已看）、`muted`（静音）、`unlockProgress`（通关解锁进度，默认 0，上限 6）；`loadSave()` 在字段缺失/损坏或 `localStorage` 不可用时回退默认（`azure` / `twin` / `skyport`，旧存档 `unlockProgress` 回退 0），`writeSave()` 在宝石变化、教学结束、静音切换、商店购买/装备、Boss 通关解锁进度推进、暂停与结算时写入。
 - 对象池：见第 5 节具体上限；共享几何体与材质，粒子用单个 `BufferGeometry` + `ShaderMaterial` 循环写入，避免每帧新建 Mesh/Material。
 - 性能预算：中端手机 390×844 与 844×390 稳定 30 fps+；`renderer.setPixelRatio(Math.min(devicePixelRatio, 2))` 由外壳控制；共享几何与材质、标签纹理仅在文本变化时重绘。
 - 暂停 / 恢复：`onPause()` 关闭商店、清手势残留并写存档；`onResume()` 清手势残留并解锁音频；切后台由外壳触发暂停。
@@ -204,9 +223,9 @@
 
 | 资产 | 内容 | 工具 | 是否原创 | 备注 |
 | --- | --- | --- | --- | --- |
-| 模型 | 蓝晶刃行者、琥珀小怪、熔核巨像、等级门、陷阱、宝石、三套场景装饰 | three.js 程序化低多边形（`world.ts`） | 是 | 无 GLB / 外部贴图文件 |
-| 音效 | 换道 / 斩击 / 升级 / 宝石 / 过门 / 障碍受击 / 失败 / Boss 低吼、命中与击破 / 过关 / UI 点击、购买与宝石不足 | WebAudio 合成（`Sfx.ts`） | 是 | 全部一次性，无循环音 |
-| UI | HUD、生命值爱心、关卡节点、等级牌、商店面板、教学条、静音按钮 | DOM + CSS + Canvas 文字（`BladeRush.ts` / `style.css`） | 是 | 中文原创文案，触控目标 ≥ 44×44 |
+| 模型 | 蓝晶刃行者、琥珀小怪、熔核巨像、等级门、陷阱、宝石、弹簧跳台 / 高架平台 / 空中宝石串、三套场景装饰 | three.js 程序化低多边形 + Canvas 纹理（`world.ts`） | 是 | 无 GLB / 外部贴图文件 |
+| 音效 | 换道 / 斩击 / 升级 / 宝石 / 过门 / 跳台弹跳 / 障碍受击 / 失败 / Boss 低吼、命中与击破 / 过关 / UI 点击、购买与宝石不足 | WebAudio 合成（`Sfx.ts`） | 是 | 全部一次性，无循环音 |
+| UI | HUD、生命值爱心、关卡节点、等级牌、商店面板、通关解锁进度面板与原创双刃立绘、教学条、静音按钮 | DOM + CSS + SVG + Canvas 文字（`BladeRush.ts` / `style.css`） | 是 | 中文原创文案，触控目标 ≥ 44×44 |
 | 缩略图 | 实机截图 16:9 裁切 `thumbnail.webp` | 实机截图 | 是 | 1280×720，已在 `game.json` 登记 |
 
 ## 10. 实施步骤
@@ -216,6 +235,7 @@
 3. 内容与难度：Boss 段与过关推进、无尽关卡、商店主题装备、难度曲线与示例数值表核对。
 4. 模型与音效：`world.ts` 程序化角色/场景/特效与 `Sfx.ts` WebAudio 合成音效。
 5. 移动端与打磨：390×844 / 844×390 布局、外观商店与 `localStorage` 存档、首次手势音频、教学、对象池与 `dispose()`、typecheck / build / smoke / G4 / G5 验证。
+6. 第 5 轮内容迭代：普通段加入跳台 / 高架平台与空中宝石串（43m 触发、跨越 50m 陷阱排、跳跃期间锁换道并缓冲输入）；Boss 通关后改为新角色解锁进度面板 + 玩家确认继续；新增两位通关解锁原创角色与 `unlockProgress` 存档/商店锁定规则。
 
 ## 11. 验收标准
 
@@ -248,6 +268,21 @@
 - [x] `Sfx.ts` 新增 `hurt()`（square 260→92 Hz + triangle 420→150 Hz + bandpass noise），扣血未死亡时调用；`fail()` 死亡仍用 `hit()`。
 - [x] 自动化与浏览器实测：`npm run typecheck` 0 error；`validateStage(1..10)` 10/10；`SITE_REPO=GameSet npm run build` 成功（`blade-rush-B7sk7Pgm.js` 93,138 B）；`smoke --angle d3d11` 三视口通过；浏览器 1280×720 与 390×844 模拟实测 3/3 → 撞陷阱 2/3 且停顿约 0.45 s → 继续 → 第二段 1/3 → 第三段 0/3 死亡结算；重开回 3/3、得分 0；0 console error/warn；三视口 smoke 截图确认爱心在左上得分框内布局正常；撞陷阱后到下一个门得分间隔约 2.316 s vs 正常 1.867 s（差约 0.45 s）。
 
+**第 5 轮用户反馈迭代验收清单（跳台 / 高架平台 + 通关后新角色解锁进度面板）**
+
+- [x] 跳台事件：`core.ts` 新增 `JUMP_PAD_D = 43`、`JUMP_DISTANCE = 14`、`JUMP_PLATFORM_HEIGHT = 1.9`、`JUMP_GEM_REWARD = GEM_PICKUP = (5)` 与 `TrackEvent` 的 `'jump'` 分支（`id / d / lane / gems / resolved`）；`normalSegment()` 在 `d = 43` 生成 1 个 jump 事件，`lane = trapLane`（d=50 陷阱道）、`gems = 5`，普通段事件顺序/id 为 `gate 8 → hazard 22 → gate 36 → jump 43 → hazard 50 → gem 64 → gate 78 → gem 92 → gate 106`；Boss 段不变。
+- [x] `validateStage()`：jump 事件不参与 10 m 间距与门/障碍排数统计（仍 4 门 + 2 障碍排、其他事件 14 m 间距），但校验 `d` 不超段尾、`lane ∈ {0,1,2}`、`gems > 0`；`validateStage(1..10)` 10/10。
+- [x] 触发与规则（`BladeRush.ts` `handleJump`）：所在道 == `jump.lane` 且未在跳跃时触发；`duration = JUMP_DISTANCE / max(1, run.speed)`（速度 15–23 → 约 0.93–0.61 s，恰好覆盖 14 m）；`+5` 宝石与 `+10` 分；调用 `world.onJumpStart()`、`sfx.jump()`、`addShake(0.18)`、`kickFov(2.4)`、`flash('gem', 0.22)`；未踩到无惩罚。
+- [x] 跳跃/高台期间输入与免伤：`handleInput(dt)` 仍运行以复位指针状态，`canControl` 排除 jump、`shiftLane` 守卫拦截，键盘/滑动/轻点进入 `queuedShift`（上限 ±2），落地且 `chainTimer <= 0` 时 `flushQueuedShifts()` 立即执行；`handleHazard()` 在 `event.resolved = true` 后若 `jumpTimer > 0` 直接 return（无视该排陷阱与敌群，含高等级敌群，不扣血、不连斩、不失败）；跳跃计时与进度同基 `simDt` 递减，`onStart()` / `fail()` / `continueAfterClear()` 清零。
+- [x] `world.ts` 视觉与对象池：跳台对象池 4 个 slot（当前段 + 预载段最多 2 个），`jumpEntries` 绑定含 id/absD/lane/gems/slot，按 `absProgress - absD` 定位并随预载段从雾中驶近，`z > 10` 隐藏；`releaseBindings` / `clearTrack` / `resetRun` 正确回收。弹簧台（深色底座 + 3 根 3 圈线圈弹簧 + 蓝色台面/浅蓝描边/3 个黄色上箭头 CanvasTexture 牌面）、0.3 s 压缩回弹与宝石串逐个收集爆闪/粒子/环；高架平台（跳台 +1.5m 到 +13.5m，前 10m 平台 + 约 2m 远端斜坡，顶面 `y = 1.9`，浅蓝白板 + 青色边缘 + 蓝灰支撑柱/桁架避开 d=50 陷阱，宽约 1.9m，三主题清晰）；5 颗紫色空中宝石（`y ≈ 2.9`，局部 z `-2.4/-4.7/-7.0/-9.3/-11.6`，自转浮动，触发后依次缩小上浮消失）。
+- [x] 玩家跳跃姿态/高度曲线：`jumpHeightAt(t)` 前 18% smoothstep 升到 1.9m、0.18–0.82 保持、后 18% smoothstep 回落；跑步摆臂/迈步、身体前倾、披风围巾上扬；`playerRoot` 随高度上升、阴影留在地面并缩小/变淡；落地小环/闪光/微震；与 `playerDead` / 受击踉跄互斥，`resetRun()` / `clearTrack()` / `onPlayerFail()` 清零。
+- [x] `Sfx.ts` 新增 `jump()`：WebAudio 合成弹簧弹跳音效（音高上扫 + 轻弹跳感），踩台时调用。
+- [x] 通关解锁角色与存档：`core.ts` 新增 `sakura`「绯樱剑客」与 `aurora`「极光刃使」两位原创解锁角色（`unlockOnly: true`、`price: 0`），`SkinId` 与 `ShopEntry.unlockOnly` 扩展；`UNLOCK_STAGES_PER_CHARACTER = 3`、`SaveData.unlockProgress`（默认 0，`loadSave()` 容错取整并夹在 `[0, 6]`，旧存档回退 0，`writeSave()` 持久化）；纯函数 `unlockStatusFor()` / `recordStageClear()` 每次通关 +1（封顶 6），第 1–3 关推进 sakura、第 4–6 关推进 aurora，第 7 关起 `progress = 6`、`allDone = true`、`unlockedNow = null`；`trySelectOrBuy` 对未拥有 unlockOnly 皮肤返回 `locked` 且不扣宝石不改存档，已拥有可正常装备。
+- [x] Boss 通过面板与继续流程：`Mode` 增加 `'clear'`，`BOSS_DEFEAT_TIME = 1.25` s 时 `recordStageClear()` + `writeSave()` 并记录 `pendingUnlock` / `clearedStage`；`BOSS_END_TIME = 2.05` s 时不再自动 `enterNextStage()`，改为 `mode = 'clear'`、重置计时/输入/连斩/跳跃、`world.clearTrack()`、展示解锁面板并设 `unlockReadyTimer = 0.45`，解锁播 `sfx.buy()` 否则 `sfx.gate()`；`updateClearFrame()` 静止场景/角色（progress 不变、scrollDelta 0、speed 0）、衰减粒子/闪光，0.45 s 后按 Enter / 空格或点击 `.br-unlock-continue` 调 `continueAfterClear()`（stage+1、round=1，保留等级/得分/宝石/生命，world.resetRun + loadSegment + preloadSegment、lane=1、隐藏面板、横幅「第 1 段」）；面板期间 `openShop()` 不可用，暂停/返回首页由外壳处理；`onStart()` / `onEnd()` / `dispose()` 清理面板与监听。
+- [x] 面板 DOM / CSS 与商店 UI：`.br-unlock` 覆盖层、`.br-unlock-card` 近不透明深色卡片、`tag`「第 N 关 通过!」、`title` 三态、`.br-unlock-hero`（CSS/SVG 原创双刃立绘，按角色配色 + 名称 + 描述）、`.br-unlock-progress` 3 个 `.br-unlock-pip`（`.is-filled`）+ 进度文本、徽章、`.br-unlock-continue`「继续下一关」（等待 `.is-waiting` 禁用 / 0.45 s 后启用）与提示文案；淡入/进度/解锁动效遵循 `prefers-reduced-motion`；1280×720 / 390×844（卡片约 366×355、按钮 280×48）/ 844×390（横向紧凑卡片 750×180、按钮 160×44）均完整显示不溢出。商店未解锁卡片显示「通关解锁 current/3」「未解锁」（`.is-unlock-locked`），无宝石价格且点击仅提示、不扣宝石。
+- [x] 自动化验证：`npm run typecheck` 0 error；`validateStage(1..10)` 10/10；`recordStageClear` 连续 7 次为 `1/3 → 2/3 → 3/3 解锁 sakura → aurora 1/3 → 2/3 → 3/3 解锁 aurora（allDone）→ 第 7 次封顶 6 allDone`；`unlockStatusFor` 一致；`trySelectOrBuy` 对未解锁 unlockOnly 皮肤返回 locked 且不扣宝石；`smoke --angle d3d11` 三视口通过；`G5 --local` / `check:dist` / `check` 全过。
+- [x] 浏览器实测（1280×720、390×844、844×390）：踩跳台 t≈3.2 s 时 +5 宝石、+10 分、血仍 3/3；d=50 陷阱被跳过未扣血；跳跃中按下的右方向键落地后生效（随后走 lane1 拿到 gem64）；角色站上 1.9 m 高台可见平台/支撑/宝石串；连续通关后解锁面板依次显示 1/3、2/3、3/3「新角色解锁！绯樱剑客」、下一角色极光刃使 1/3；点击「继续下一关」与按 Enter 均进入下一关（第 2/3 关），得分/血量/等级保留，面板隐藏；localStorage `unlockProgress` 递增（1→2→3→4），3/3 时 `owned.skins` 加入 `sakura`；商店中极光刃使显示「通关解锁 1/3 未解锁」，点击只提示不扣宝石（宝石 130 不变），绯樱剑客点击装备后 `skin = sakura`；0 console error；面板在三视口均完整显示不溢出。
+
 **功能与内容验收**
 
 - [x] 桌面完整玩一局；开始 / 暂停 / 结束 / 重开正常，`onStart()` 重置等级与得分。
@@ -256,10 +291,10 @@
 - [x] 键盘 ←/→、A/D 边沿触发换道，长按不连跳；P/Esc 暂停由外壳生效；按钮点击后主动失焦不吞方向键。
 - [x] 等级门 `+N` / `×2` / `×3` / `+N 宝石` 穿过即生效并按 `gateScore` 加分；敌群按等级判定斩杀或失败；陷阱扣 1 血 + 0.45 s 停顿、3 血归零才失败；宝石点 +5 颗/+10 分入余额。
 - [x] 敌群按 8–9 只长列排布（前后间距 1.15m、同列同色、蛇形错位）；等级足够时触发 720° 连斩慢动作、逐只击飞、双刀光/闪光/火花/收尾环与「连斩 ×N」浮字；连斩期间换道输入缓冲 2 格并在结束后立即执行。
-- [x] 一关 5 小关 + Boss，Boss 前 3 排门；等级足够击败 Boss 并进入下一关且保留等级/宝石/得分；等级不足失败。
-- [x] `validateStage` 检查间距 ≥ 10 m、4+2 排数、至少一条可通过道、Boss 不超过贪心可达等级。
+- [x] 一关 5 小关 + Boss，Boss 前 3 排门；等级足够击败 Boss 并显示解锁进度面板，确认后进入下一关且保留等级/宝石/得分/生命；等级不足失败。
+- [x] `validateStage` 检查间距 ≥ 10 m、4+2 排数、至少一条可通过道、Boss 不超过贪心可达等级；jump 事件例外（不参与间距与排数统计，单独校验段尾/车道/宝石数）。
 - [x] 得分公式与 `ctx.setScore()` 实时一致；最高分刷新页面后仍保留。
-- [x] 外观商店 3 页签（皮肤 0/80/150/220、武器 0/100/180、配色 0/120/200）打开冻结游戏，购买/装备/宝石不足提示正确并持久保存；主题仅由商店装备决定，不影响数值。
+- [x] 外观商店 3 页签（皮肤 0/80/150/220 + 2 位通关解锁角色、武器 0/100/180、配色 0/120/200）打开冻结游戏，购买/装备/宝石不足/通关解锁锁定提示正确并持久保存；主题仅由商店装备决定，不影响数值。
 - [x] HUD 不挡视线；按钮与触控目标 ≥ 44×44 CSS px；safe-area 生效；不显示键盘提示。
 - [x] 音频在首次用户手势后播放；静音开关生效；暂停/结束/切后台无循环音残留。
 - [x] 无控制台报错 / 404（`smoke` 0 error）；连续重开 3 次无对象与监听器残留。
@@ -271,6 +306,7 @@
 - [ ] iOS Safari 首次手势音频解锁策略与静音开关行为。
 - [ ] 低端机实际帧率与长时间游玩内存稳定性（30 fps+ 为预算目标，未在真机实测）。
 - [ ] 第 4 轮障碍扣血/停顿的真机手感（Android / iOS 实际停顿节奏、受击动画与爱心可读性、连续受击是否误判）；原版是否有血量、血量数量与停顿手感【待验证】，当前 `3` 血 / 每次 −1 / `0.45` s 停顿为我方自洽回退数值。
+- [ ] 第 5 轮跳台 / 高台与解锁面板的真机手感（Android / iOS 踩台弹跳节奏、跳跃期间缓冲换道手感、面板按钮触控与低帧率下的 0.45 s 防误触体验）；原版跳台精确规则与解锁进度界面样式【待验证】，当前数值为我方自洽回退。
 - [ ] G5 线上 Pages 复验（`dist/` 已通过构建，线上链接待发布后复验）。
 
 ## 12. 风险与未决问题
@@ -278,8 +314,9 @@
 - 技术风险：高关数等级数字指数增长可能溢出展示 → 已由 `formatCompact`（K/M/B/T）与 `MAX_LEVEL` 缓解；竖屏 390×844 3 道可视范围与 HUD 冲突 → 通过动态 FOV/相机距离与紧凑顶部网格控制，已由 smoke 三视口截图核对；左上 `.br-score` 下方新增 3 颗爱心后与得分/关卡节点重叠 → 三视口（1280×720 / 390×844 / 844×390）smoke 截图确认不重叠，并按窄屏/矮屏压缩字号与间距。
 - 玩法风险：×2 / ×3 门叠加击杀成长使等级雪球极快，第 1 关推荐等级远超 Boss 900 → 敌等级按 `BASE_ENEMY_LEVELS × S` 与 ±10% 浮动标定以维持关内相对难度；连斩慢动作（`CHAIN_SLOW = 0.62`）会增加约 0.38 s/次的真实时间但不改变 14m 事件间距与进度距离，输入缓冲 2 格吸收锁输入手感风险；需在真机试玩中校准节奏与「只看等级牌就能决策」的可读性。
 - 玩法风险（第 4 轮）：按用户反馈「碰到障碍物应该是停顿，减少血量，而不是直接死亡」，把陷阱从「撞到即死」改为 `MAX_HP = 3` / 每次 −1 / `HIT_STAGGER_TIME = 0.45` s 停顿；原版精确血量机制【待验证】，3 血与 0.45 s 停顿是自洽回退数值，可能与原版不同；停顿期间完全冻结场景与输入、无无敌帧，需真机确认停顿手感与连续受击节奏（高等级敌群与 Boss 等级不足仍直接失败）。
+- 玩法风险（第 5 轮）：按用户反馈「关卡结束后直接开始下一关不好，参考原版显示新角色解锁进度；关卡里复刻跳台等新机制」，我方实现了跳台/高架平台/空中宝石串与通关解锁面板；原版跳台精确规则（触发方式、跳跃时长/高度、是否锁换道、奖励宝石数、高台长度）、原版解锁界面样式/所需通关次数/可解锁角色数量、原版其他新机制（gp-06 分叉高台与钥匙、gp-07 圆形图标门等）均未实机核对【待验证】；我方 `JUMP_PAD_D = 43 / JUMP_DISTANCE = 14 / JUMP_PLATFORM_HEIGHT = 1.9 / 5 宝石 / 每 3 关解锁 1 个角色` 为自洽回退数值，可能与原版不同。跳跃期间锁换道但缓冲 ±2 格输入以吸收手感风险；面板 0.45 s 防误触延迟需真机确认。
 - 资产风险：纯程序化几何在低端机上的材质/纹理开销 → 共享几何与材质、Canvas 标签纹理仅在文本变化时重绘、对象池与 30 fps 预算验收。
-- 未决问题：是否需要新增第 4 套主题；是否需要调整商店外观价格；发布后的真机触控手感与音频策略复核；原版血量/停顿机制与实际手感复核。
+- 未决问题：是否需要新增第 4 套主题；是否需要调整商店外观价格；发布后的真机触控手感与音频策略复核；原版血量/停顿机制与实际手感复核；原版跳台与解锁进度界面实机核对后是否调整回退数值与视觉细节。
 - 真机未决：iOS Safari 首次手势音频策略、Android 真机滑动阈值手感、低端机实际帧率（smoke 的无头触摸模拟不覆盖真机）。
 
 ## 13. 原创性与合规检查
@@ -289,3 +326,4 @@
 - [x] 没有使用原版名称、Logo、截图、音频、关卡数据
 - [x] `REVIEW.md` 已记录和原版的差异
 - [x] 第 4 轮 3 颗爱心生命 HUD、受击踉跄、陷阱撞碎粒子与 `hurt()` 音效均为我方原创实现；原版是否有血量及其数值仍属【待验证】
+- [x] 第 5 轮跳台/高架平台/弹簧台/上箭头牌面/空中宝石串、通关解锁进度面板与 CSS/SVG 原创双刃角色立绘、两位通关解锁原创角色「绯樱剑客」「极光刃使」与 `jump()` 音效均为我方原创实现；仅借鉴原版可见的跳台与通关解锁概念，原版精确规则与界面样式仍属【待验证】

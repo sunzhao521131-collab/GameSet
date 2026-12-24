@@ -32,6 +32,13 @@ export const MAX_LEVEL = 9_999_999_999_999;
 
 export const GEM_PICKUP = 5;
 export const GEM_SCORE = 10;
+/** 跳台机制：跳台距段起点距离（米）、踩台后空中/高台覆盖距离（米）、高台高度（米） */
+export const JUMP_PAD_D = 43;
+export const JUMP_DISTANCE = 14;
+export const JUMP_PLATFORM_HEIGHT = 1.9;
+export const JUMP_GEM_REWARD = GEM_PICKUP;
+/** 每通关 1 关推进的新角色解锁进度（每 3 关解锁 1 个角色） */
+export const UNLOCK_STAGES_PER_CHARACTER = 3;
 export const BOSS_SCORE_PER_STAGE = 500;
 export const SAVE_KEY = 'gameset:blade-rush:save';
 /** 敌群沿赛道排成一长列：最少 / 最多数量、前后间距（米） */
@@ -67,6 +74,7 @@ export type TrackEvent =
   | { readonly id: number; readonly kind: 'gate'; readonly d: number; readonly gates: GateTuple; resolved: boolean }
   | { readonly id: number; readonly kind: 'hazard'; readonly d: number; readonly slots: HazardTuple; resolved: boolean }
   | { readonly id: number; readonly kind: 'gem'; readonly d: number; readonly lane: LaneIndex; readonly amount: number; resolved: boolean }
+  | { readonly id: number; readonly kind: 'jump'; readonly d: number; readonly lane: LaneIndex; readonly gems: number; resolved: boolean }
   | { readonly id: number; readonly kind: 'boss'; readonly d: number; readonly level: number; resolved: boolean };
 
 export interface Segment {
@@ -287,6 +295,8 @@ function normalSegment(stage: number, round: number): Segment {
     { id: ++id, kind: 'gate', d: 8, gates: gates[0], resolved: false },
     { id: ++id, kind: 'hazard', d: 22, slots: hazardRow(h1Lane, h1Level, h1Count, null), resolved: false },
     { id: ++id, kind: 'gate', d: 36, gates: gates[1], resolved: false },
+    // 跳台落在 d=50 陷阱道之前：踩台可越过该排陷阱，没踩到也没有惩罚
+    { id: ++id, kind: 'jump', d: JUMP_PAD_D, lane: clampLane(trapLane), gems: JUMP_GEM_REWARD, resolved: false },
     { id: ++id, kind: 'hazard', d: 50, slots: hazardRow(h2EnemyLane, h2Level, h2Count, trapLane), resolved: false },
     { id: ++id, kind: 'gem', d: 64, lane: gem1Lane, amount: GEM_PICKUP, resolved: false },
     { id: ++id, kind: 'gate', d: 78, gates: gates[2], resolved: false },
@@ -395,6 +405,19 @@ export function validateStage(stage: number): StageValidation {
 
     for (let index = 0; index < sorted.length; index += 1) {
       const event = sorted[index];
+      if (event.kind === 'jump') {
+        // 跳台可插在门与障碍排之间（d=43），不参与 10m 间距与门/障碍排数统计
+        if (event.d > segment.length - 4) {
+          issues.push(`第 ${stage} 关第 ${segment.round} 段：事件 ${event.id} 超过段尾`);
+        }
+        if (event.lane !== 0 && event.lane !== 1 && event.lane !== 2) {
+          issues.push(`第 ${stage} 关第 ${segment.round} 段：跳台车道非法`);
+        }
+        if (!(event.gems > 0)) {
+          issues.push(`第 ${stage} 关第 ${segment.round} 段：跳台宝石数量非法`);
+        }
+        continue;
+      }
       if (index > 0 && event.d - previousD < 10) {
         issues.push(`第 ${stage} 关第 ${segment.round} 段：事件 ${event.id} 间距不足 10m`);
       }
@@ -457,7 +480,7 @@ export function validateStage(stage: number): StageValidation {
 /* ------------------------------------------------------------------ */
 
 export type ThemeId = 'skyport' | 'sunset' | 'jade';
-export type SkinId = 'azure' | 'coral' | 'mint' | 'royal';
+export type SkinId = 'azure' | 'coral' | 'mint' | 'royal' | 'sakura' | 'aurora';
 export type WeaponId = 'twin' | 'long' | 'nova';
 export type ShopTab = 'skins' | 'weapons' | 'themes';
 
@@ -466,6 +489,8 @@ export interface SkinDef {
   readonly name: string;
   readonly desc: string;
   readonly price: number;
+  /** 通关解锁角色：不可用宝石购买，只能在关卡通过时推进解锁进度 */
+  readonly unlockOnly?: boolean;
   readonly body: number;
   readonly emissive: number;
   readonly cape: number;
@@ -564,6 +589,32 @@ export const SKINS: readonly SkinDef[] = [
     scarf: 0x66f0ff,
     mask: 0x1b1142,
     trim: 0xffe08a,
+  },
+  {
+    id: 'sakura',
+    name: '绯樱剑客',
+    desc: '通关解锁：绯樱晶甲与花瓣披风，刃光如落樱。',
+    price: 0,
+    unlockOnly: true,
+    body: 0xff7fb2,
+    emissive: 0xa82a64,
+    cape: 0xffd0e4,
+    scarf: 0xffe08a,
+    mask: 0x5a1238,
+    trim: 0xfff0f6,
+  },
+  {
+    id: 'aurora',
+    name: '极光刃使',
+    desc: '通关解锁：极光青紫甲与星辉披风。',
+    price: 0,
+    unlockOnly: true,
+    body: 0x4fe0e8,
+    emissive: 0x1a6f9a,
+    cape: 0xa98cff,
+    scarf: 0xff9ce0,
+    mask: 0x101a54,
+    trim: 0x8ff7ff,
   },
 ];
 
@@ -714,6 +765,8 @@ export interface ShopEntry {
   readonly name: string;
   readonly desc: string;
   readonly price: number;
+  /** 仅通关解锁（不可用宝石购买） */
+  readonly unlockOnly: boolean;
   readonly swatch: readonly string[];
 }
 
@@ -723,6 +776,7 @@ export const SHOP_ENTRIES: Record<ShopTab, readonly ShopEntry[]> = {
     name: skin.name,
     desc: skin.desc,
     price: skin.price,
+    unlockOnly: skin.unlockOnly === true,
     swatch: [hexColor(skin.body), hexColor(skin.cape), hexColor(skin.scarf), hexColor(skin.trim)],
   })),
   weapons: WEAPONS.map((weapon) => ({
@@ -730,6 +784,7 @@ export const SHOP_ENTRIES: Record<ShopTab, readonly ShopEntry[]> = {
     name: weapon.name,
     desc: weapon.desc,
     price: weapon.price,
+    unlockOnly: false,
     swatch: [hexColor(weapon.blade), hexColor(weapon.glow), hexColor(weapon.edge)],
   })),
   themes: THEMES.map((theme) => ({
@@ -737,6 +792,7 @@ export const SHOP_ENTRIES: Record<ShopTab, readonly ShopEntry[]> = {
     name: theme.name,
     desc: theme.desc,
     price: theme.price,
+    unlockOnly: false,
     swatch: [hexColor(theme.skyTop), hexColor(theme.skyHorizon), hexColor(theme.road), hexColor(theme.accent)],
   })),
 };
@@ -757,12 +813,39 @@ export interface SaveData {
   };
   tutorialSeen: boolean;
   muted: boolean;
+  /** 通关解锁进度：每通过 1 关 +1，封顶为可解锁角色数 × 3 */
+  unlockProgress: number;
 }
 
 export interface ShopResult {
-  readonly result: 'equipped' | 'bought' | 'insufficient' | 'unknown';
+  readonly result: 'equipped' | 'bought' | 'insufficient' | 'unknown' | 'locked';
   readonly cost: number;
   readonly missing: number;
+}
+
+export interface StageUnlockResult {
+  readonly progress: number;
+  readonly targetIndex: number;
+  readonly targetSkinId: string | null;
+  readonly current: number;
+  readonly need: number;
+  readonly unlockedNow: string | null;
+  readonly allDone: boolean;
+  readonly totalOwned: number;
+  readonly totalCount: number;
+}
+
+export interface UnlockStatus {
+  readonly targetSkinId: string | null;
+  readonly current: number;
+  readonly need: number;
+  readonly allDone: boolean;
+  readonly totalOwned: number;
+  readonly totalCount: number;
+}
+
+function unlockableSkins(): readonly SkinDef[] {
+  return SKINS.filter((skin) => skin.unlockOnly === true);
 }
 
 export function defaultSave(): SaveData {
@@ -778,6 +861,7 @@ export function defaultSave(): SaveData {
     },
     tutorialSeen: false,
     muted: false,
+    unlockProgress: 0,
   };
 }
 
@@ -828,6 +912,9 @@ export function loadSave(storage: ReadStorage | null = defaultStorage()): SaveDa
   };
 
   const gemsRaw = typeof data.gems === 'number' && Number.isFinite(data.gems) ? data.gems : 0;
+  const unlockRaw =
+    typeof data.unlockProgress === 'number' && Number.isFinite(data.unlockProgress) ? data.unlockProgress : 0;
+  const maxUnlock = unlockableSkins().length * UNLOCK_STAGES_PER_CHARACTER;
   const skin = typeof data.skin === 'string' && owned.skins.includes(data.skin) ? data.skin : fallback.skin;
   const weapon =
     typeof data.weapon === 'string' && owned.weapons.includes(data.weapon) ? data.weapon : fallback.weapon;
@@ -841,6 +928,7 @@ export function loadSave(storage: ReadStorage | null = defaultStorage()): SaveDa
     owned,
     tutorialSeen: data.tutorialSeen === true,
     muted: data.muted === true,
+    unlockProgress: clamp(Math.floor(unlockRaw), 0, maxUnlock),
   };
 }
 
@@ -865,9 +953,99 @@ function ownedListFor(save: SaveData, tab: ShopTab): string[] {
   return save.owned.themes;
 }
 
+/** 读取当前解锁进度状态，不修改存档；供商店卡片与通过面板使用 */
+export function unlockStatusFor(save: SaveData): UnlockStatus {
+  const unlockable = unlockableSkins();
+  const need = UNLOCK_STAGES_PER_CHARACTER;
+  const totalCount = unlockable.length;
+  const max = totalCount * need;
+  const raw = Number.isFinite(save.unlockProgress) ? Math.floor(save.unlockProgress) : 0;
+  const progress = clamp(raw, 0, max);
+  const totalOwned = unlockable.filter((skin) => save.owned.skins.includes(skin.id)).length;
+  const allDone = totalCount > 0 && totalOwned >= totalCount;
+  if (allDone) {
+    return {
+      targetSkinId: unlockable[totalCount - 1]?.id ?? null,
+      current: need,
+      need,
+      allDone: true,
+      totalOwned,
+      totalCount,
+    };
+  }
+  if (totalCount === 0) {
+    return { targetSkinId: null, current: 0, need, allDone: false, totalOwned: 0, totalCount: 0 };
+  }
+  const targetIndex = progress === 0 ? 0 : Math.min(Math.floor((progress - 1) / need), totalCount - 1);
+  const current = progress === 0 ? 0 : Math.min(need, progress - targetIndex * need);
+  return {
+    targetSkinId: unlockable[targetIndex].id,
+    current,
+    need,
+    allDone: false,
+    totalOwned,
+    totalCount,
+  };
+}
+
+/**
+ * 通过一个关卡：推进解锁进度（封顶），进度满 3 时把对应角色加入已拥有列表。
+ * 纯函数式修改传入的 save，返回本次推进结果。
+ */
+export function recordStageClear(save: SaveData): StageUnlockResult {
+  const unlockable = unlockableSkins();
+  const need = UNLOCK_STAGES_PER_CHARACTER;
+  const totalCount = unlockable.length;
+  const max = totalCount * need;
+  const prevRaw = Number.isFinite(save.unlockProgress) ? Math.floor(save.unlockProgress) : 0;
+  const prev = clamp(prevRaw, 0, max);
+  const progress = Math.min(max, prev + 1);
+  save.unlockProgress = progress;
+
+  let targetIndex = 0;
+  let current = 0;
+  let targetSkinId: string | null = null;
+  if (totalCount > 0 && progress > 0) {
+    targetIndex = Math.min(Math.floor((progress - 1) / need), totalCount - 1);
+    current = Math.min(need, progress - targetIndex * need);
+    targetSkinId = unlockable[targetIndex].id;
+  }
+
+  let unlockedNow: string | null = null;
+  if (totalCount > 0 && current >= need) {
+    const skin = unlockable[targetIndex];
+    if (skin && !save.owned.skins.includes(skin.id)) {
+      save.owned.skins.push(skin.id);
+      unlockedNow = skin.id;
+    }
+  }
+
+  const totalOwned = unlockable.filter((skin) => save.owned.skins.includes(skin.id)).length;
+  const allDone = totalCount > 0 && totalOwned >= totalCount;
+  if (allDone) {
+    targetSkinId = unlockable[totalCount - 1]?.id ?? targetSkinId;
+    current = need;
+  } else if (targetSkinId === null && totalCount > 0) {
+    targetSkinId = unlockable[0].id;
+  }
+
+  return {
+    progress,
+    targetIndex,
+    targetSkinId,
+    current,
+    need,
+    unlockedNow,
+    allDone,
+    totalOwned,
+    totalCount,
+  };
+}
+
 /**
  * 点商店里的一个项目：
  * - 已拥有：直接装备；
+ * - 仅通关解锁且未拥有：返回 locked，不扣宝石、不改存档；
  * - 未拥有但宝石够：扣宝石、加入已拥有并装备；
  * - 宝石不够：返回差额，不改动存档。
  */
@@ -879,6 +1057,7 @@ export function trySelectOrBuy(save: SaveData, tab: ShopTab, id: string): ShopRe
     equipItem(save, tab, id);
     return { result: 'equipped', cost: 0, missing: 0 };
   }
+  if (entry.unlockOnly) return { result: 'locked', cost: 0, missing: 0 };
   if (save.gems >= entry.price) {
     save.gems -= entry.price;
     owned.push(id);

@@ -5,9 +5,11 @@ import {
   BOSS_SEGMENT_ROUND,
   GEM_SCORE,
   HIT_STAGGER_TIME,
+  JUMP_DISTANCE,
   MAX_HP,
   ROUNDS_PER_STAGE,
   SHOP_ENTRIES,
+  UNLOCK_STAGES_PER_CHARACTER,
   applyGateEffect,
   bossScore,
   clampLane,
@@ -20,14 +22,19 @@ import {
   formatScore,
   gateScore,
   generateSegment,
+  getSkin,
+  hexColor,
   killEnemyLevel,
   loadSave,
+  recordStageClear,
   trySelectOrBuy,
+  unlockStatusFor,
   writeSave,
   type RunState,
   type SaveData,
   type Segment,
   type ShopTab,
+  type StageUnlockResult,
   type TrackEvent,
 } from './core';
 import { World, type WorldFrame } from './world';
@@ -40,8 +47,10 @@ const TUTORIAL_SECONDS = 4;
 const BOSS_HIT_TIMES: readonly number[] = [0.15, 0.38, 0.61, 0.84, 1.07];
 const BOSS_DEFEAT_TIME = 1.25;
 const BOSS_END_TIME = 2.05;
+/** 解锁面板出现后忽略继续输入的时间（防误触/连按） */
+const UNLOCK_READY_DELAY = 0.45;
 
-type Mode = 'run' | 'boss' | 'dead';
+type Mode = 'run' | 'boss' | 'dead' | 'clear';
 type FlashTone = 'up' | 'gem' | 'boss' | 'hit';
 type BannerTone = 'normal' | 'clear' | 'boss';
 
@@ -57,6 +66,20 @@ const ICON_ARROW_LEFT =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_ARROW_RIGHT =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+/** 解锁面板的角色剪影（净室原创双刃战士，颜色由 CSS 变量驱动） */
+const HERO_PORTRAIT_SVG =
+  '<svg viewBox="0 0 100 100" aria-hidden="true">' +
+  '<path class="br-hero-cape" d="M22 34 L78 34 L88 88 L64 80 L50 92 L36 80 L12 88 Z"/>' +
+  '<path class="br-hero-scarf" d="M36 42 L16 30 L20 40 L40 50 Z M64 42 L84 30 L80 40 L60 50 Z"/>' +
+  '<rect class="br-hero-body" x="35" y="38" width="30" height="34" rx="12"/>' +
+  '<circle class="br-hero-body" cx="50" cy="30" r="14"/>' +
+  '<rect class="br-hero-mask" x="36" y="26" width="28" height="9" rx="4"/>' +
+  '<path class="br-hero-trim" d="M50 12 L57 23 L50 20 L43 23 Z"/>' +
+  '<path class="br-hero-blade" d="M26 58 L10 44 L13 40 L31 52 Z"/>' +
+  '<path class="br-hero-blade" d="M74 58 L90 44 L87 40 L69 52 Z"/>' +
+  '<rect class="br-hero-trim" x="39" y="58" width="22" height="4" rx="2"/>' +
+  '</svg>';
 
 const TAB_ORDER: readonly ShopTab[] = ['skins', 'weapons', 'themes'];
 
@@ -103,6 +126,12 @@ export class BladeRush implements GameModule {
   private queuedShift = 0;
   /** 撞到障碍物后的短暂停顿计时（真实时间），期间不前进、不接受换道输入 */
   private staggerTimer = 0;
+  /** 踩跳台后的空中/高台计时（与进度同基的模拟时间，秒） */
+  private jumpTimer = 0;
+  /** 通过面板状态 */
+  private pendingUnlock: StageUnlockResult | null = null;
+  private clearedStage = 0;
+  private unlockReadyTimer = 0;
   private comboHideTimer = 0;
   private flashAlpha = 0;
   private tutorialActive = false;
@@ -140,9 +169,25 @@ export class BladeRush implements GameModule {
   private readonly shopList: HTMLDivElement;
   private readonly shopHint: HTMLElement;
   private readonly shopCloseBtn: HTMLButtonElement;
+  private readonly unlockEl: HTMLDivElement;
+  private readonly unlockTag: HTMLElement;
+  private readonly unlockTitle: HTMLElement;
+  private readonly unlockHero: HTMLDivElement;
+  private readonly unlockName: HTMLElement;
+  private readonly unlockDesc: HTMLElement;
+  private readonly unlockPips: HTMLSpanElement[] = [];
+  private readonly unlockProgressText: HTMLElement;
+  private readonly unlockBadge: HTMLElement;
+  private readonly unlockContinueBtn: HTMLButtonElement;
+  private readonly unlockHint: HTMLElement;
 
   private readonly onWindowKeyDown = (): void => {
     this.sfx.unlock();
+  };
+
+  private readonly onUnlockContinue = (): void => {
+    this.unlockContinueBtn.blur();
+    this.continueAfterClear();
   };
 
   private readonly onCanvasPointerDown = (): void => {
@@ -237,6 +282,55 @@ export class BladeRush implements GameModule {
     this.comboEl.append(this.comboNum);
     this.hudRoot.append(this.comboEl);
 
+    // ---------- 关卡通过 / 新角色解锁进度面板 ----------
+    this.unlockEl = el('div', 'br-unlock');
+    this.unlockEl.hidden = true;
+    this.unlockEl.setAttribute('role', 'dialog');
+    this.unlockEl.setAttribute('aria-modal', 'true');
+    this.unlockEl.setAttribute('aria-label', '关卡通过');
+    const unlockCard = el('div', 'br-unlock-card');
+    const unlockHead = el('div', 'br-unlock-head');
+    this.unlockTag = el('span', 'br-unlock-tag', '关卡通过');
+    this.unlockTitle = el('h3', 'br-unlock-title', '新角色解锁进度');
+    unlockHead.append(this.unlockTag, this.unlockTitle);
+
+    const unlockBody = el('div', 'br-unlock-body');
+    this.unlockHero = el('div', 'br-unlock-hero');
+    const portrait = el('div', 'br-unlock-portrait');
+    portrait.innerHTML = HERO_PORTRAIT_SVG;
+    const unlockInfo = el('div', 'br-unlock-info');
+    this.unlockName = el('div', 'br-unlock-name', '');
+    this.unlockDesc = el('div', 'br-unlock-desc', '');
+    unlockInfo.append(this.unlockName, this.unlockDesc);
+    this.unlockHero.append(portrait, unlockInfo);
+
+    const unlockProgress = el('div', 'br-unlock-progress');
+    const progressRow = el('div', 'br-unlock-progress-row');
+    const pips = el('div', 'br-unlock-pips');
+    for (let i = 0; i < UNLOCK_STAGES_PER_CHARACTER; i += 1) {
+      const pip = el('span', 'br-unlock-pip');
+      pip.setAttribute('aria-hidden', 'true');
+      pips.append(pip);
+      this.unlockPips.push(pip);
+    }
+    this.unlockProgressText = el('span', 'br-unlock-progress-text', '');
+    progressRow.append(pips, this.unlockProgressText);
+    this.unlockBadge = el('div', 'br-unlock-badge');
+    this.unlockBadge.hidden = true;
+    unlockProgress.append(progressRow, this.unlockBadge);
+    unlockBody.append(this.unlockHero, unlockProgress);
+
+    const unlockActions = el('div', 'br-unlock-actions');
+    this.unlockContinueBtn = el('button', 'br-unlock-continue', '继续下一关');
+    this.unlockContinueBtn.type = 'button';
+    this.unlockContinueBtn.addEventListener('click', this.onUnlockContinue);
+    this.unlockHint = el('div', 'br-unlock-hint', '点击或按 Enter / 空格继续');
+    unlockActions.append(this.unlockContinueBtn, this.unlockHint);
+
+    unlockCard.append(unlockHead, unlockBody, unlockActions);
+    this.unlockEl.append(unlockCard);
+    this.hudRoot.append(this.unlockEl);
+
     // ---------- 商店 ----------
     this.shopEl = el('div', 'br-shop');
     this.shopEl.hidden = true;
@@ -318,6 +412,11 @@ export class BladeRush implements GameModule {
     this.chainTimer = 0;
     this.queuedShift = 0;
     this.staggerTimer = 0;
+    this.jumpTimer = 0;
+    this.pendingUnlock = null;
+    this.clearedStage = 0;
+    this.unlockReadyTimer = 0;
+    this.hideUnlockPanel();
     this.clearCombo();
     this.clearHpHit();
     this.flashAlpha = 0;
@@ -374,6 +473,7 @@ export class BladeRush implements GameModule {
 
   onEnd(): void {
     this.ended = true;
+    this.hideUnlockPanel();
     this.closeShop(false);
     writeSave(this.save);
   }
@@ -382,6 +482,7 @@ export class BladeRush implements GameModule {
     this.unsubResize();
     window.removeEventListener('keydown', this.onWindowKeyDown);
     this.ctx.canvas.removeEventListener('pointerdown', this.onCanvasPointerDown);
+    this.unlockContinueBtn.removeEventListener('click', this.onUnlockContinue);
     this.clearCombo();
     this.clearHpHit();
     this.hudRoot.remove();
@@ -399,13 +500,7 @@ export class BladeRush implements GameModule {
     if (this.shopOpen) return;
     if (this.mode === 'run' && this.chainTimer > 0 && this.staggerTimer <= 0) {
       this.chainTimer = Math.max(0, this.chainTimer - dt * CHAIN_SLOW);
-      if (this.chainTimer <= 0) {
-        while (this.queuedShift !== 0) {
-          const dir = this.queuedShift > 0 ? 1 : -1;
-          this.queuedShift -= dir;
-          this.shiftLane(dir);
-        }
-      }
+      if (this.chainTimer <= 0) this.flushQueuedShifts();
     }
 
     if (this.mode === 'dead') {
@@ -422,6 +517,11 @@ export class BladeRush implements GameModule {
       return;
     }
 
+    if (this.mode === 'clear') {
+      this.updateClearFrame(dt, time);
+      return;
+    }
+
     if (this.mode === 'boss') {
       this.updateBossCinematic(dt);
       if (this.currentMode() === 'boss') {
@@ -434,6 +534,10 @@ export class BladeRush implements GameModule {
         this.ctx.setScore(Math.floor(this.run.score));
         this.refreshHud();
         this.updateFlash(dt);
+        return;
+      }
+      if (this.currentMode() === 'clear') {
+        this.updateClearFrame(dt, time);
         return;
       }
     }
@@ -454,6 +558,11 @@ export class BladeRush implements GameModule {
     this.run.progress += step;
     this.visualProgress = this.run.progress;
     this.processEvents();
+
+    // 跳跃计时与进度同基递减（world.update 用同一 simDt 递减），落地后立即 flush 缓冲输入
+    const wasJumping = this.jumpTimer > 0;
+    if (this.jumpTimer > 0) this.jumpTimer = Math.max(0, this.jumpTimer - simDt);
+    if (wasJumping && this.jumpTimer <= 0) this.flushQueuedShifts();
 
     if (this.currentMode() === 'boss') {
       this.world.setLevel(this.run.level);
@@ -530,7 +639,8 @@ export class BladeRush implements GameModule {
     const input = this.ctx.input;
     const playing =
       this.mode === 'run' && !this.shopOpen && !this.ended && this.staggerTimer <= 0;
-    const canControl = playing && this.chainTimer <= 0;
+    // 跳跃期间锁换道：输入仍会进入 queuedShift 缓冲，落地后立即执行
+    const canControl = playing && this.chainTimer <= 0 && this.jumpTimer <= 0;
     const queue = (direction: -1 | 1): void => {
       this.queuedShift = Math.max(-2, Math.min(2, this.queuedShift + direction));
     };
@@ -589,6 +699,7 @@ export class BladeRush implements GameModule {
       this.ended ||
       this.shopOpen ||
       this.chainTimer > 0 ||
+      this.jumpTimer > 0 ||
       this.staggerTimer > 0
     ) {
       return;
@@ -598,6 +709,23 @@ export class BladeRush implements GameModule {
     this.lane = next;
     this.finishTutorial();
     this.sfx.whoosh();
+  }
+
+  /** 执行缓冲的换道输入（连斩 / 跳跃 / 受击停顿期间不执行，保留缓冲） */
+  private flushQueuedShifts(): void {
+    while (
+      this.queuedShift !== 0 &&
+      this.mode === 'run' &&
+      !this.ended &&
+      !this.shopOpen &&
+      this.chainTimer <= 0 &&
+      this.jumpTimer <= 0 &&
+      this.staggerTimer <= 0
+    ) {
+      const dir = this.queuedShift > 0 ? 1 : -1;
+      this.queuedShift -= dir;
+      this.shiftLane(dir);
+    }
   }
 
   /* ---------------------------- 事件处理 ---------------------------- */
@@ -613,7 +741,9 @@ export class BladeRush implements GameModule {
         this.handleHazard(event);
       } else if (event.kind === 'gem') {
         this.handleGem(event);
-      } else {
+      } else if (event.kind === 'jump') {
+        this.handleJump(event);
+      } else if (event.kind === 'boss') {
         this.handleBoss(event);
       }
       if (this.mode === 'dead' || this.mode === 'boss') break;
@@ -639,6 +769,8 @@ export class BladeRush implements GameModule {
   private handleHazard(event: Extract<TrackEvent, { kind: 'hazard' }>): void {
     const slot = event.slots[this.lane];
     event.resolved = true;
+    // 空中/高台期间无视整排陷阱与敌群（含高等级敌群），不扣血不连斩
+    if (this.jumpTimer > 0) return;
     if (!slot) return;
     if (slot.kind === 'trap') {
       this.takeTrapHit(event.id);
@@ -695,6 +827,22 @@ export class BladeRush implements GameModule {
     this.sfx.gem();
   }
 
+  private handleJump(event: Extract<TrackEvent, { kind: 'jump' }>): void {
+    event.resolved = true;
+    // 没踩到跳台不触发、无惩罚
+    if (event.lane !== this.lane || this.jumpTimer > 0) return;
+    const duration = JUMP_DISTANCE / Math.max(1, this.run.speed);
+    this.jumpTimer = duration;
+    this.addGems(event.gems);
+    this.run.score += GEM_SCORE;
+    this.world.onJumpStart(event.id, this.lane, duration);
+    this.sfx.jump();
+    this.world.addShake(0.18);
+    this.world.kickFov(2.4);
+    this.flash('gem', 0.22);
+    this.refreshHud();
+  }
+
   private handleBoss(event: Extract<TrackEvent, { kind: 'boss' }>): void {
     event.resolved = true;
     if (this.run.level >= event.level) {
@@ -725,6 +873,11 @@ export class BladeRush implements GameModule {
     this.chainTimer = 0;
     this.queuedShift = 0;
     this.staggerTimer = 0;
+    this.jumpTimer = 0;
+    this.pendingUnlock = null;
+    this.clearedStage = 0;
+    this.unlockReadyTimer = 0;
+    this.hideUnlockPanel();
     this.clearCombo();
     this.deadSpeed = this.run.speed;
     this.visualProgress = this.run.progress;
@@ -774,6 +927,10 @@ export class BladeRush implements GameModule {
       this.bossDefeated = true;
       const cleared = this.run.stage;
       this.run.score += bossScore(cleared);
+      const unlock = recordStageClear(this.save);
+      writeSave(this.save);
+      this.pendingUnlock = unlock;
+      this.clearedStage = cleared;
       this.sfx.bossDown();
       this.sfx.stageClear();
       this.world.onBossDefeated();
@@ -785,16 +942,144 @@ export class BladeRush implements GameModule {
       this.refreshHud();
     }
     if (this.bossTimer >= BOSS_END_TIME) {
-      const segment = enterNextStage(this.run);
-      this.mode = 'run';
+      const unlock = this.pendingUnlock;
+      this.mode = 'clear';
       this.bossTimer = 0;
       this.bossHitIndex = 0;
       this.bossDefeated = false;
-      this.visualProgress = 0;
-      this.world.loadSegment(segment);
-      this.world.preloadSegment(this.nextSegmentFor(segment));
-      this.world.setLevel(this.run.level);
+      this.visualProgress = this.run.progress;
+      this.unlockReadyTimer = UNLOCK_READY_DELAY;
+      this.jumpTimer = 0;
+      this.chainTimer = 0;
+      this.staggerTimer = 0;
+      this.queuedShift = 0;
+      this.wasPointerDown = false;
+      this.swipeAccum = 0;
+      this.world.clearTrack();
+      this.clearCombo();
+      this.showUnlockPanel(this.clearedStage, unlock);
+      if (unlock?.unlockedNow) this.sfx.buy();
+      else this.sfx.gate();
     }
+  }
+
+  /** 关卡通过面板期间的静止帧：场景/角色停住，只衰减特效并等待继续输入 */
+  private updateClearFrame(dt: number, time: number): void {
+    this.unlockReadyTimer = Math.max(0, this.unlockReadyTimer - dt);
+    this.updateUnlockReadyState();
+    this.world.setLevel(this.run.level);
+    this.world.update(dt, time, {
+      progress: this.run.progress,
+      scrollDelta: 0,
+      speed: 0,
+      targetLane: this.lane,
+    });
+    this.ctx.setScore(Math.floor(this.run.score));
+    this.refreshHud();
+    this.updateFlash(dt);
+    if (this.unlockReadyTimer <= 0) {
+      const input = this.ctx.input;
+      if (input.pressed('Enter') || input.pressed('Space')) this.continueAfterClear();
+    }
+  }
+
+  /** 解锁面板上点击/按键继续：进入下一关（保留等级/得分/宝石/生命值） */
+  private continueAfterClear(): void {
+    if (this.mode !== 'clear' || this.unlockReadyTimer > 0 || this.ended) return;
+    this.hideUnlockPanel();
+    this.pendingUnlock = null;
+    this.clearedStage = 0;
+    this.unlockReadyTimer = 0;
+    const segment = enterNextStage(this.run);
+    this.visualProgress = 0;
+    this.mode = 'run';
+    this.lane = 1;
+    this.bossTimer = 0;
+    this.bossHitIndex = 0;
+    this.bossDefeated = false;
+    this.chainTimer = 0;
+    this.staggerTimer = 0;
+    this.queuedShift = 0;
+    this.jumpTimer = 0;
+    this.wasPointerDown = false;
+    this.swipeAccum = 0;
+    this.world.resetRun();
+    this.world.loadSegment(segment);
+    this.world.preloadSegment(this.nextSegmentFor(segment));
+    this.world.setLevel(this.run.level);
+    this.showBanner(`第 ${this.run.round} 段`, 'normal');
+    this.sfx.gate();
+    this.refreshHud(true);
+  }
+
+  private showUnlockPanel(stage: number, unlock: StageUnlockResult | null): void {
+    const status = unlockStatusFor(this.save);
+    const info: StageUnlockResult = unlock ?? {
+      progress: Math.max(0, Math.min(this.save.unlockProgress, status.totalCount * status.need)),
+      targetIndex: 0,
+      targetSkinId: status.targetSkinId,
+      current: status.current,
+      need: status.need,
+      unlockedNow: null,
+      allDone: status.allDone,
+      totalOwned: status.totalOwned,
+      totalCount: status.totalCount,
+    };
+    const need = info.need > 0 ? info.need : UNLOCK_STAGES_PER_CHARACTER;
+    const skin = getSkin(info.unlockedNow ?? info.targetSkinId ?? 'sakura');
+
+    this.unlockTag.textContent = `第 ${stage} 关 通过!`;
+    this.unlockTitle.textContent = info.unlockedNow
+      ? '新角色解锁！'
+      : info.allDone
+        ? '全部新角色已解锁！'
+        : '新角色解锁进度';
+
+    this.unlockHero.style.setProperty('--hero-body', hexColor(skin.body));
+    this.unlockHero.style.setProperty('--hero-cape', hexColor(skin.cape));
+    this.unlockHero.style.setProperty('--hero-scarf', hexColor(skin.scarf));
+    this.unlockHero.style.setProperty('--hero-mask', hexColor(skin.mask));
+    this.unlockHero.style.setProperty('--hero-trim', hexColor(skin.trim));
+    this.unlockName.textContent = skin.name;
+    this.unlockDesc.textContent = skin.desc;
+
+    const done = info.unlockedNow !== null || info.allDone || info.current >= need;
+    const filled = done ? need : Math.max(0, Math.min(need, info.current));
+    this.unlockPips.forEach((pip, index) => {
+      pip.classList.toggle('is-filled', index < filled);
+    });
+    this.unlockProgressText.textContent = done
+      ? `已解锁 ${need}/${need}`
+      : `解锁进度 ${filled}/${need}`;
+
+    let badge = '';
+    if (info.unlockedNow && info.allDone) badge = '已解锁！可在「外观」中装备 · 全部角色收集完成';
+    else if (info.unlockedNow) badge = '已解锁！可在「外观」中装备';
+    else if (info.allDone) badge = '全部新角色已收集完成！';
+    this.unlockBadge.textContent = badge;
+    this.unlockBadge.hidden = badge === '';
+
+    this.unlockContinueBtn.textContent = '继续下一关';
+    this.updateUnlockReadyState();
+    this.unlockEl.hidden = false;
+    this.unlockEl.classList.remove('is-show');
+    void this.unlockEl.offsetWidth;
+    this.unlockEl.classList.add('is-show');
+  }
+
+  private hideUnlockPanel(): void {
+    this.unlockEl.classList.remove('is-show');
+    this.unlockEl.hidden = true;
+    this.unlockContinueBtn.disabled = true;
+    this.unlockContinueBtn.classList.add('is-waiting');
+    if (document.activeElement === this.unlockContinueBtn) this.unlockContinueBtn.blur();
+  }
+
+  private updateUnlockReadyState(): void {
+    const ready = this.mode === 'clear' && this.unlockReadyTimer <= 0;
+    this.unlockContinueBtn.disabled = !ready;
+    this.unlockContinueBtn.classList.toggle('is-waiting', !ready);
+    this.unlockHint.textContent = ready ? '点击或按 Enter / 空格继续' : '准备中…';
   }
 
   /* ---------------------------- HUD / 商店 ---------------------------- */
@@ -985,16 +1270,20 @@ export class BladeRush implements GameModule {
           : this.save.owned.themes;
     const equippedId =
       this.activeTab === 'skins' ? this.save.skin : this.activeTab === 'weapons' ? this.save.weapon : this.save.theme;
+    const unlockEntries = SHOP_ENTRIES.skins.filter((item) => item.unlockOnly);
+    const unlockStatus = unlockStatusFor(this.save);
 
     for (const entry of entries) {
       const ownedItem = owned.includes(entry.id);
       const equipped = equippedId === entry.id;
+      const lockedUnlock = entry.unlockOnly && !ownedItem;
       const card = el('button', 'br-item');
       card.type = 'button';
       card.dataset.id = entry.id;
       card.classList.toggle('is-equipped', equipped);
       card.classList.toggle('is-owned', ownedItem);
       card.classList.toggle('is-locked', !ownedItem);
+      card.classList.toggle('is-unlock-locked', lockedUnlock);
 
       const swatch = el('span', 'br-swatch');
       for (const color of entry.swatch) {
@@ -1009,6 +1298,19 @@ export class BladeRush implements GameModule {
         foot.append(el('span', 'br-item-state', '已装备'));
       } else if (ownedItem) {
         foot.append(el('span', 'br-item-state', '点击装备'));
+      } else if (lockedUnlock) {
+        const unlockIndex = unlockEntries.findIndex((item) => item.id === entry.id);
+        const need = unlockStatus.need;
+        const progress = Math.max(
+          0,
+          Math.min(unlockStatus.totalCount * need, this.save.unlockProgress),
+        );
+        const current =
+          unlockIndex < 0 ? 0 : Math.max(0, Math.min(need, progress - unlockIndex * need));
+        foot.append(
+          el('span', 'br-item-lock', `通关解锁 ${current}/${need}`),
+          el('span', 'br-item-state', '未解锁'),
+        );
       } else {
         const price = el('span', 'br-item-price');
         price.append(iconSpan(ICON_GEM, 'br-ico br-ico-sm'), document.createTextNode(formatScore(entry.price)));
@@ -1025,6 +1327,17 @@ export class BladeRush implements GameModule {
     if (!entry) return;
     const result = trySelectOrBuy(this.save, tab, id);
     if (result.result === 'unknown') return;
+    if (result.result === 'locked') {
+      this.sfx.click();
+      const unlockEntries = SHOP_ENTRIES.skins.filter((item) => item.unlockOnly);
+      const status = unlockStatusFor(this.save);
+      const index = unlockEntries.findIndex((item) => item.id === id);
+      const need = status.need;
+      const progress = Math.max(0, Math.min(status.totalCount * need, this.save.unlockProgress));
+      const current = index < 0 ? 0 : Math.max(0, Math.min(need, progress - index * need));
+      this.shopHint.textContent = `新角色解锁：通关任意关卡推进进度（当前 ${current}/${need}）`;
+      return;
+    }
     if (result.result === 'insufficient') {
       this.sfx.error();
       this.shopHint.textContent = `宝石不足，还差 ${formatScore(result.missing)} 颗`;

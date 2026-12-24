@@ -150,6 +150,23 @@ export class Sfx {
     });
   }
 
+  /** 踩上弹跳台：快速上扫 + 轻弹跳感 */
+  jump(): void {
+    const c = this.acquire();
+    if (!c) return;
+    this.tone(c, { type: 'triangle', freq: 240, endFreq: 880, duration: 0.2, gain: 0.2, attack: 0.006 });
+    this.tone(c, { type: 'sine', freq: 480, endFreq: 1320, start: 0.03, duration: 0.18, gain: 0.12, attack: 0.005 });
+    this.tone(c, { type: 'square', freq: 150, endFreq: 420, duration: 0.12, gain: 0.08, attack: 0.004 });
+    this.noise(c, {
+      duration: 0.14,
+      gain: 0.09,
+      filterType: 'bandpass',
+      filterFreq: 700,
+      filterEndFreq: 1900,
+      q: 1.4,
+    });
+  }
+
   /** 撞击 / 失败 */
   hit(): void {
     const c = this.acquire();

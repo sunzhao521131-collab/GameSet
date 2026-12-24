@@ -1180,3 +1180,497 @@
     transition-duration: 0.01ms;
   }
 }
+
+/* ------------------------------------------------------------ 关卡通过 / 新角色解锁进度面板 */
+
+.br-unlock {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(64px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+.br-unlock-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow: hidden;
+  padding: 18px 20px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 22px;
+  background: linear-gradient(180deg, #162652, #0c1430);
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: #fff;
+  opacity: 0;
+  pointer-events: auto;
+  transform: translateY(16px) scale(0.96);
+}
+
+.br-unlock.is-show .br-unlock-card {
+  opacity: 1;
+  transform: none;
+  animation: br-unlock-in 0.38s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+@keyframes br-unlock-in {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.br-unlock-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+}
+
+.br-unlock-tag {
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(255, 226, 122, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 226, 122, 0.55);
+  color: #ffe27a;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.br-unlock-title {
+  margin: 0;
+  font-size: clamp(20px, 3.6vw, 28px);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+.br-unlock-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.br-unlock-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.03));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.br-unlock-portrait {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 88px;
+  height: 88px;
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 50% 26%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 62%),
+    linear-gradient(160deg, var(--hero-cape, #74dcff), var(--hero-body, #3d8bff));
+  box-shadow:
+    inset 0 0 0 2px var(--hero-trim, #a8f0ff),
+    0 8px 20px rgba(0, 0, 0, 0.3);
+}
+
+.br-unlock-portrait svg {
+  display: block;
+  width: 78%;
+  height: 78%;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
+}
+
+.br-hero-body {
+  fill: var(--hero-body, #3d8bff);
+}
+
+.br-hero-cape {
+  fill: var(--hero-cape, #74dcff);
+  opacity: 0.92;
+}
+
+.br-hero-scarf {
+  fill: var(--hero-scarf, #ffd166);
+}
+
+.br-hero-mask {
+  fill: var(--hero-mask, #12275e);
+}
+
+.br-hero-trim {
+  fill: var(--hero-trim, #a8f0ff);
+}
+
+.br-hero-blade {
+  fill: #f4fbff;
+  stroke: var(--hero-trim, #a8f0ff);
+  stroke-width: 1.2;
+}
+
+.br-unlock-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.br-unlock-name {
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.br-unlock-desc {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.br-unlock-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.br-unlock-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.br-unlock-pips {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+}
+
+.br-unlock-pip {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.22);
+  transform: rotate(45deg);
+  transition:
+    background 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.25s ease;
+}
+
+.br-unlock-pip.is-filled {
+  background: linear-gradient(135deg, #ffe27a, #ff9d3c);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.85),
+    0 0 14px rgba(255, 200, 80, 0.75);
+}
+
+.br-unlock-progress-text {
+  color: #ffe27a;
+  font-size: 14px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.br-unlock-badge {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 226, 122, 0.95), rgba(255, 176, 58, 0.95));
+  box-shadow: 0 0 16px rgba(255, 200, 80, 0.45);
+  color: #3d2600;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.5;
+  animation: br-unlock-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes br-unlock-pulse {
+  from {
+    box-shadow: 0 0 8px rgba(255, 200, 80, 0.35);
+  }
+  to {
+    box-shadow: 0 0 22px rgba(255, 200, 80, 0.8);
+  }
+}
+
+.br-unlock-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.br-unlock-continue {
+  min-width: 180px;
+  min-height: 48px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffe27a, #ffb03a);
+  box-shadow:
+    0 6px 18px rgba(255, 170, 50, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  color: #3d2600;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.12s ease,
+    filter 0.15s ease,
+    opacity 0.2s ease;
+}
+
+.br-unlock-continue:hover {
+  filter: brightness(1.06);
+}
+
+.br-unlock-continue:active {
+  transform: scale(0.97);
+}
+
+.br-unlock-continue:disabled,
+.br-unlock-continue.is-waiting {
+  opacity: 0.55;
+  filter: saturate(0.7);
+  cursor: default;
+}
+
+.br-unlock-hint {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  text-align: center;
+}
+
+/* 商店：通关解锁角色卡片的锁定进度 */
+.br-item.is-unlock-locked {
+  border-style: dashed;
+  border-color: rgba(255, 190, 220, 0.4);
+  background: linear-gradient(180deg, rgba(255, 160, 210, 0.09), rgba(255, 255, 255, 0.04));
+}
+
+.br-item.is-unlock-locked .br-item-foot {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.br-item-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #ffd0e4;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.br-item.is-unlock-locked .br-item-state {
+  background: rgba(255, 160, 210, 0.16);
+  color: #ffe6f2;
+}
+
+@media (max-width: 600px) {
+  .br-unlock {
+    padding: calc(64px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+      calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  }
+
+  .br-unlock-card {
+    width: calc(100vw - 24px);
+    gap: 10px;
+    padding: 14px 14px 12px;
+    border-radius: 18px;
+  }
+
+  .br-unlock-title {
+    font-size: 22px;
+  }
+
+  .br-unlock-hero {
+    gap: 10px;
+    padding: 9px 10px;
+  }
+
+  .br-unlock-portrait {
+    width: 72px;
+    height: 72px;
+    border-radius: 15px;
+  }
+
+  .br-unlock-name {
+    font-size: 16px;
+  }
+
+  .br-unlock-desc {
+    font-size: 11px;
+  }
+
+  .br-unlock-progress {
+    padding: 9px 10px;
+  }
+
+  .br-unlock-pip {
+    width: 21px;
+    height: 21px;
+  }
+
+  .br-unlock-continue {
+    width: min(280px, 100%);
+    min-height: 48px;
+  }
+}
+
+@media (max-height: 480px) {
+  .br-unlock {
+    padding: calc(48px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+      calc(8px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  }
+
+  .br-unlock-card {
+    gap: 7px;
+    width: min(720px, calc(100vw - 24px));
+    max-height: calc(100vh - 58px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 58px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 9px 14px 9px;
+    border-radius: 16px;
+  }
+
+  .br-unlock-head {
+    flex-direction: row;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .br-unlock-tag {
+    padding: 2px 10px;
+    font-size: 11px;
+  }
+
+  .br-unlock-title {
+    font-size: 19px;
+  }
+
+  .br-unlock-body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .br-unlock-hero {
+    gap: 10px;
+    padding: 8px;
+    border-radius: 13px;
+  }
+
+  .br-unlock-portrait {
+    width: 62px;
+    height: 62px;
+    border-radius: 13px;
+  }
+
+  .br-unlock-name {
+    font-size: 15px;
+  }
+
+  .br-unlock-desc {
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+
+  .br-unlock-progress {
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 13px;
+  }
+
+  .br-unlock-pips {
+    gap: 8px;
+    padding: 3px 5px;
+  }
+
+  .br-unlock-pip {
+    width: 19px;
+    height: 19px;
+    border-radius: 6px;
+  }
+
+  .br-unlock-progress-text {
+    font-size: 13px;
+  }
+
+  .br-unlock-badge {
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+
+  .br-unlock-actions {
+    flex-direction: row;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .br-unlock-continue {
+    min-width: 160px;
+    min-height: 44px;
+    padding: 0 20px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .br-unlock.is-show .br-unlock-card,
+  .br-unlock-badge {
+    animation: none !important;
+  }
+
+  .br-unlock-card {
+    opacity: 1;
+    transform: none;
+  }
+
+  .br-unlock-pip,
+  .br-unlock-continue {
+    transition: none;
+  }
+}

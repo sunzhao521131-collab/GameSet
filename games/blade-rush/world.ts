@@ -3,6 +3,7 @@ import {
   BOSS_TRIGGER_D,
   ELITE_ENEMY_LEVEL,
   ENEMY_COLUMN_SPACING,
+  JUMP_PLATFORM_HEIGHT,
   LANE_X,
   ROAD_HALF_WIDTH,
   THEMES,
@@ -40,6 +41,15 @@ const PYLON_SPACING = 12;
 const BOSS_OFFSET = 4.6;
 /** 撞到障碍物后的受击踉跄持续时间（秒） */
 const HURT_TIME = 0.5;
+/** 跳台 / 高架平台视觉参数 */
+const JUMP_PAD_ANIM = 0.3;
+const JUMP_GEM_HEIGHT = 2.9;
+const JUMP_GEM_LOCAL_Z: readonly number[] = [-2.4, -4.7, -7.0, -9.3, -11.6];
+const JUMP_GEM_COUNT = 5;
+const JUMP_PLATFORM_START = 1.5;
+const JUMP_PLATFORM_END = 13.5;
+const JUMP_RISE_PORTION = 0.18;
+const JUMP_HOLD_END = 0.82;
 /** 标签剔除面放到雾外（fogFar 最大 150 + 相机 z 最大约 16） */
 const LABEL_CULL_Z = -190;
 
@@ -372,6 +382,75 @@ function createRadialTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/** 跳台台面：蓝色底 + 3 个黄色/白色向上箭头（纹理顶部对应赛道前方） */
+function createJumpPadTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const c = canvas.getContext('2d');
+  if (c) {
+    const grad = c.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#2b7cf0');
+    grad.addColorStop(1, '#1a55c8');
+    c.fillStyle = grad;
+    c.fillRect(0, 0, 256, 256);
+
+    // 浅蓝描边
+    c.strokeStyle = '#a8ecff';
+    c.lineWidth = 12;
+    c.strokeRect(10, 10, 236, 236);
+    c.strokeStyle = 'rgba(255,255,255,0.4)';
+    c.lineWidth = 4;
+    c.strokeRect(24, 24, 208, 208);
+
+    // 3 个向上箭头（chevron）
+    const drawArrow = (cy: number): void => {
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.save();
+      c.shadowColor = 'rgba(255,255,255,0.85)';
+      c.shadowBlur = 10;
+      c.strokeStyle = '#ffe066';
+      c.lineWidth = 22;
+      c.beginPath();
+      c.moveTo(74, cy + 22);
+      c.lineTo(128, cy - 20);
+      c.lineTo(182, cy + 22);
+      c.stroke();
+      c.restore();
+      c.strokeStyle = '#fffbe8';
+      c.lineWidth = 9;
+      c.beginPath();
+      c.moveTo(78, cy + 19);
+      c.lineTo(128, cy - 20);
+      c.lineTo(178, cy + 19);
+      c.stroke();
+    };
+    drawArrow(66);
+    drawArrow(128);
+    drawArrow(190);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+function smoothstep01(t: number): number {
+  const x = clamp(t, 0, 1);
+  return x * x * (3 - 2 * x);
+}
+
+/** 跳跃高度曲线：前 18% 升到平台高度，18%~82% 保持，最后 18% 落回地面 */
+function jumpHeightAt(t: number): number {
+  if (t <= 0 || t >= 1) return 0;
+  if (t < JUMP_RISE_PORTION) return JUMP_PLATFORM_HEIGHT * smoothstep01(t / JUMP_RISE_PORTION);
+  if (t <= JUMP_HOLD_END) return JUMP_PLATFORM_HEIGHT;
+  return JUMP_PLATFORM_HEIGHT * (1 - smoothstep01((t - JUMP_HOLD_END) / (1 - JUMP_HOLD_END)));
 }
 
 /* ------------------------------------------------------------------ */
@@ -816,6 +895,31 @@ interface GemBinding {
   readonly slot: GemSlot;
 }
 
+interface JumpGemSlot {
+  readonly group: THREE.Group;
+  collected: boolean;
+  timer: number;
+}
+
+interface JumpSlot {
+  readonly group: THREE.Group;
+  readonly padTop: THREE.Group;
+  readonly gems: JumpGemSlot[];
+  active: boolean;
+  compressTimer: number;
+  collectActive: boolean;
+  collectTimer: number;
+}
+
+interface JumpBinding {
+  readonly id: number;
+  readonly absD: number;
+  readonly lane: number;
+  readonly gems: number;
+  resolved: boolean;
+  readonly slot: JumpSlot;
+}
+
 interface BossBinding {
   readonly id: number;
   readonly absD: number;
@@ -830,6 +934,7 @@ interface SegmentBindings {
   readonly gateRows: GateRowBinding[];
   readonly hazards: HazardBinding[];
   readonly gemBindings: GemBinding[];
+  readonly jumpEntries: JumpBinding[];
   readonly bossBinding: BossBinding | null;
 }
 
@@ -921,6 +1026,7 @@ export class World {
   private readonly enemyLabels: EnemyLabelSlot[] = [];
   private readonly trapSlots: TrapSlot[] = [];
   private readonly gemSlots: GemSlot[] = [];
+  private readonly jumpSlots: JumpSlot[] = [];
   private currentBindings: SegmentBindings | null = null;
   private preloadedBindings: SegmentBindings | null = null;
   private currentKey: string | null = null;
@@ -971,6 +1077,18 @@ export class World {
   private readonly gemInnerGeo: THREE.OctahedronGeometry;
   private readonly gemOuterMat: THREE.MeshStandardMaterial;
   private readonly gemInnerMat: THREE.MeshBasicMaterial;
+
+  private readonly jumpPadTex: THREE.CanvasTexture;
+  private readonly jumpPadFaceGeo: THREE.PlaneGeometry;
+  private readonly jumpCoilGeo: THREE.TorusGeometry;
+  private readonly jumpPadMat: THREE.MeshStandardMaterial;
+  private readonly jumpPadTrimMat: THREE.MeshStandardMaterial;
+  private readonly jumpPadDarkMat: THREE.MeshStandardMaterial;
+  private readonly jumpPadFaceMat: THREE.MeshBasicMaterial;
+  private readonly jumpPlatformMat: THREE.MeshStandardMaterial;
+  private readonly jumpPlatformEdgeMat: THREE.MeshStandardMaterial;
+  private readonly jumpSupportMat: THREE.MeshStandardMaterial;
+  private readonly playerShadowMat: THREE.MeshBasicMaterial;
 
   private readonly bladeMats: THREE.MeshBasicMaterial[];
   private readonly playerBodyMat: THREE.MeshStandardMaterial;
@@ -1024,6 +1142,9 @@ export class World {
   private deathTimer = 0;
   private hurtTimer = 0;
   private hurtSide = 0;
+  private jumpTimer = 0;
+  private jumpDuration = 0;
+  private jumpLane = 1;
   private trailTimer = 0;
   private bossBinding: BossBinding | null = null;
   private bossShattering = false;
@@ -1071,6 +1192,11 @@ export class World {
     );
     this.shadowMat.toneMapped = false;
     this.shadowMat.fog = false;
+    this.playerShadowMat = this.track(
+      new THREE.MeshBasicMaterial({ color: 0x0a1430, transparent: true, opacity: 0.26, depthWrite: false }),
+    );
+    this.playerShadowMat.toneMapped = false;
+    this.playerShadowMat.fog = false;
 
     this.roadMat = this.track(new THREE.MeshBasicMaterial({ map: this.roadTexture }));
     this.roadMat.toneMapped = false;
@@ -1197,6 +1323,67 @@ export class World {
     );
     this.gemInnerMat = this.track(new THREE.MeshBasicMaterial({ color: 0x9ff7ff }));
     this.gemInnerMat.toneMapped = false;
+
+    // 跳台 / 高架平台共享几何与材质（均带雾，远处从雾里平滑驶近）
+    this.jumpPadTex = this.track(createJumpPadTexture());
+    this.jumpPadFaceGeo = this.track(new THREE.PlaneGeometry(1.72, 1.46));
+    this.jumpCoilGeo = this.track(new THREE.TorusGeometry(0.15, 0.042, 6, 12));
+    this.jumpPadMat = this.track(
+      new THREE.MeshStandardMaterial({
+        color: 0x2f8bff,
+        emissive: 0x1450c8,
+        emissiveIntensity: 0.35,
+        roughness: 0.35,
+        metalness: 0.25,
+      }),
+    );
+    this.jumpPadTrimMat = this.track(
+      new THREE.MeshStandardMaterial({
+        color: 0x9fe8ff,
+        emissive: 0x2a9fd8,
+        emissiveIntensity: 0.35,
+        roughness: 0.3,
+        metalness: 0.2,
+      }),
+    );
+    this.jumpPadDarkMat = this.track(
+      new THREE.MeshStandardMaterial({
+        color: 0x1b2338,
+        emissive: 0x0a1020,
+        emissiveIntensity: 0.2,
+        roughness: 0.45,
+        metalness: 0.55,
+      }),
+    );
+    this.jumpPadFaceMat = this.track(new THREE.MeshBasicMaterial({ map: this.jumpPadTex }));
+    this.jumpPadFaceMat.toneMapped = false;
+    this.jumpPlatformMat = this.track(
+      new THREE.MeshStandardMaterial({
+        color: 0xe4f7ff,
+        emissive: 0x4fa6d8,
+        emissiveIntensity: 0.16,
+        roughness: 0.4,
+        metalness: 0.15,
+      }),
+    );
+    this.jumpPlatformEdgeMat = this.track(
+      new THREE.MeshStandardMaterial({
+        color: 0x35c9ff,
+        emissive: 0x1670b8,
+        emissiveIntensity: 0.5,
+        roughness: 0.3,
+        metalness: 0.25,
+      }),
+    );
+    this.jumpSupportMat = this.track(
+      new THREE.MeshStandardMaterial({
+        color: 0x5a7fb8,
+        emissive: 0x18305a,
+        emissiveIntensity: 0.2,
+        roughness: 0.5,
+        metalness: 0.35,
+      }),
+    );
 
     // 角色材质
     this.bladeMats = WEAPONS.map((weapon) => {
@@ -1329,6 +1516,7 @@ export class World {
     this.buildEnemyPool();
     this.buildTrapPool();
     this.buildGemPool();
+    this.buildJumpPool();
     this.buildBoss();
 
     this.currentTheme = getTheme('skyport');
@@ -1430,11 +1618,15 @@ export class World {
     this.hurtTimer = 0;
     this.hurtSide = 0;
     this.trailTimer = 0;
+    this.jumpTimer = 0;
+    this.jumpDuration = 0;
+    this.jumpLane = 1;
     this.shake = 0;
     this.fovKick = 0;
     this.playerRoot.position.set(this.playerX, 0, 0);
     this.playerShadow.position.set(this.playerX, 0.03, 0);
     this.playerShadow.scale.set(0.62, 1, 0.62);
+    this.playerShadowMat.opacity = 0.26;
     this.playerRig.position.set(0, 0, 0);
     this.playerRig.rotation.set(0, 0, 0);
     this.armL.rotation.set(0, 0, -0.38);
@@ -1529,6 +1721,15 @@ export class World {
       slot.taken = false;
       slot.group.visible = false;
     }
+    for (const slot of this.jumpSlots) {
+      this.resetJumpSlot(slot);
+    }
+    this.jumpTimer = 0;
+    this.jumpDuration = 0;
+    this.jumpLane = 1;
+    this.playerRoot.position.y = 0;
+    this.playerShadowMat.opacity = 0.26;
+    this.playerShadow.scale.set(0.62, 1, 0.62);
     this.currentBindings = null;
     this.preloadedBindings = null;
     this.currentKey = null;
@@ -1552,6 +1753,7 @@ export class World {
     const gateRows: GateRowBinding[] = [];
     const hazards: HazardBinding[] = [];
     const gemBindings: GemBinding[] = [];
+    const jumpEntries: JumpBinding[] = [];
     let bossBinding: BossBinding | null = null;
 
     for (const event of segment.events) {
@@ -1654,7 +1856,33 @@ export class World {
         slot.group.rotation.set(0, 0, 0);
         slot.group.visible = false;
         gemBindings.push({ id: event.id, absD, lane: event.lane, amount: event.amount, taken: false, slot });
-      } else {
+      } else if (event.kind === 'jump') {
+        const slot = this.jumpSlots.find((item) => !item.active) ?? this.jumpSlots[0];
+        slot.active = true;
+        slot.compressTimer = 0;
+        slot.collectActive = false;
+        slot.collectTimer = 0;
+        slot.padTop.position.y = 0;
+        slot.padTop.scale.set(1, 1, 1);
+        slot.gems.forEach((gem, index) => {
+          gem.collected = false;
+          gem.timer = 0;
+          gem.group.position.set(0, JUMP_GEM_HEIGHT, JUMP_GEM_LOCAL_Z[index]);
+          gem.group.rotation.set(0, 0, 0);
+          gem.group.scale.setScalar(1);
+          gem.group.visible = false;
+        });
+        slot.group.position.set(LANE_X[event.lane], 0, this.lastAbsProgress - absD);
+        slot.group.visible = false;
+        jumpEntries.push({
+          id: event.id,
+          absD,
+          lane: event.lane,
+          gems: event.gems,
+          resolved: false,
+          slot,
+        });
+      } else if (event.kind === 'boss') {
         this.restoreBoss();
         bossBinding = { id: event.id, absD, level: event.level };
         this.bossBinding = bossBinding;
@@ -1666,7 +1894,23 @@ export class World {
         this.bossGroup.visible = false;
       }
     }
-    return { key: segmentKey(segment), base, segment, gateRows, hazards, gemBindings, bossBinding };
+    return { key: segmentKey(segment), base, segment, gateRows, hazards, gemBindings, jumpEntries, bossBinding };
+  }
+
+  private resetJumpSlot(slot: JumpSlot): void {
+    slot.active = false;
+    slot.compressTimer = 0;
+    slot.collectActive = false;
+    slot.collectTimer = 0;
+    slot.group.visible = false;
+    slot.padTop.position.y = 0;
+    slot.padTop.scale.set(1, 1, 1);
+    for (const gem of slot.gems) {
+      gem.collected = false;
+      gem.timer = 0;
+      gem.group.scale.setScalar(1);
+      gem.group.visible = false;
+    }
   }
 
   private releaseBindings(bindings: SegmentBindings | null): void {
@@ -1700,6 +1944,9 @@ export class World {
       gem.slot.active = false;
       gem.slot.taken = false;
       gem.slot.group.visible = false;
+    }
+    for (const jump of bindings.jumpEntries) {
+      this.resetJumpSlot(jump.slot);
     }
     if (bindings.bossBinding) {
       if (this.bossBinding === bindings.bossBinding) this.bossBinding = null;
@@ -1849,6 +2096,32 @@ export class World {
     this.burst(p.x, p.y, p.z, 0x9ff7ff, 8, 3.0, 0.4, 0.18, 2);
   }
 
+  onJumpStart(eventId: number, lane: number, duration: number): void {
+    // 只查当前段，避免命中预载下一段的同 id 事件
+    const jump = this.currentBindings?.jumpEntries.find((item) => item.id === eventId);
+    if (!jump) return;
+    jump.resolved = true;
+    const safeLane = clampLane(lane);
+    this.jumpDuration = Math.max(0.01, duration);
+    this.jumpTimer = this.jumpDuration;
+    this.jumpLane = safeLane;
+    const slot = jump.slot;
+    slot.compressTimer = JUMP_PAD_ANIM;
+    slot.collectActive = true;
+    slot.collectTimer = 0;
+    for (const gem of slot.gems) {
+      gem.collected = false;
+      gem.timer = 0;
+      gem.group.scale.setScalar(1);
+    }
+    const x = LANE_X[safeLane];
+    const z = slot.group.position.z;
+    this.spawnRing(x, 0.16, z, 0x57d8ff, 0.7, 3.1, 0.4);
+    this.spawnFlash(x, 0.95, z, 0xd8f6ff, 0.95, 2.5, 0.24);
+    this.burst(x, 0.7, z, 0x57d8ff, 16, 4.6, 0.5, 0.2, 4);
+    this.burst(x, 0.7, z, 0xffe27a, 8, 3.6, 0.42, 0.17, 3);
+  }
+
   onBossStart(eventId: number): void {
     const binding = this.currentBindings?.bossBinding;
     if (!binding || binding.id !== eventId) return;
@@ -1905,9 +2178,14 @@ export class World {
     this.deathTimer = 0;
     this.hurtTimer = 0;
     this.hurtSide = 0;
+    this.jumpTimer = 0;
+    this.jumpDuration = 0;
     this.slashTimer = 0;
     this.chainTimer = 0;
     this.chainTrailTimer = 0;
+    this.playerRoot.position.y = 0;
+    this.playerShadowMat.opacity = 0.26;
+    this.playerShadow.scale.set(0.62, 1, 0.62);
     const x = this.playerX;
     this.spawnRing(x, 0.12, 0.2, 0xff5a6e, 0.8, 3.4, 0.5);
     this.spawnFlash(x, 1.2, 0.6, 0xff5a6e, 1.0, 3.0, 0.35);
@@ -1968,8 +2246,12 @@ export class World {
     this.updateHazards(time, absProgress);
     this.updateKillPlans(dt);
     this.updateGems(dt, time, absProgress);
+    this.updateJumpSlots(dt, time, absProgress);
     this.updateBoss(dt, time, absProgress);
     this.updateEnemyDeaths(dt);
+    const wasJumping = this.jumpTimer > 0;
+    if (this.jumpTimer > 0) this.jumpTimer = Math.max(0, this.jumpTimer - dt);
+    if (wasJumping && this.jumpTimer <= 0) this.handleJumpLanding();
     this.updatePlayer(dt, time, frame);
     this.updateSlashes(dt);
     this.updateRings(dt);
@@ -2224,7 +2506,7 @@ export class World {
     this.playerLabel.sprite.position.set(0, 2.95, 0.12);
     this.playerRoot.add(this.playerLabel.sprite);
 
-    this.playerShadow = new THREE.Mesh(this.geoDisc, this.shadowMat);
+    this.playerShadow = new THREE.Mesh(this.geoDisc, this.playerShadowMat);
     this.playerShadow.position.set(0, 0.03, 0);
     this.playerShadow.scale.set(0.62, 1, 0.62);
     this.root.add(this.playerShadow);
@@ -2313,6 +2595,120 @@ export class World {
       group.visible = false;
       this.root.add(group);
       this.gemSlots.push({ group, active: false, taken: false, timer: 0, phase: 0 });
+    }
+  }
+
+  private buildJumpPool(): void {
+    const addBox = (
+      parent: THREE.Object3D,
+      mat: THREE.Material,
+      sx: number,
+      sy: number,
+      sz: number,
+      x: number,
+      y: number,
+      z: number,
+      rx = 0,
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(this.geoBox, mat);
+      mesh.position.set(x, y, z);
+      mesh.scale.set(sx, sy, sz);
+      if (rx !== 0) mesh.rotation.x = rx;
+      parent.add(mesh);
+      return mesh;
+    };
+
+    // 当前段 + 预载段最多各 1 个跳台；4 个槽位留余量
+    for (let i = 0; i < 4; i += 1) {
+      const group = new THREE.Group();
+      group.visible = false;
+      this.root.add(group);
+
+      // ---- 弹簧台：蓝色台面 + 3 根深色线圈弹簧 + 3 个上箭头牌面 ----
+      addBox(group, this.jumpPadDarkMat, 1.76, 0.1, 1.5, 0, 0.05, 0);
+      for (const x of [-0.55, 0, 0.55]) {
+        for (let ring = 0; ring < 3; ring += 1) {
+          const coil = new THREE.Mesh(this.jumpCoilGeo, this.jumpPadDarkMat);
+          coil.position.set(x, 0.14 + ring * 0.11, 0);
+          coil.rotation.x = Math.PI / 2;
+          group.add(coil);
+        }
+      }
+      const padTop = new THREE.Group();
+      padTop.position.set(0, 0.48, 0);
+      group.add(padTop);
+      addBox(padTop, this.jumpPadTrimMat, 1.94, 0.08, 1.68, 0, 0.04, 0);
+      addBox(padTop, this.jumpPadMat, 1.8, 0.14, 1.54, 0, 0.13, 0);
+      const face = new THREE.Mesh(this.jumpPadFaceGeo, this.jumpPadFaceMat);
+      face.rotation.x = -Math.PI / 2;
+      face.position.set(0, 0.205, 0);
+      padTop.add(face);
+
+      // ---- 高架平台：从 +1.5m 到 +13.5m（前 10m 平台 + 2m 斜坡），顶面 y=1.9 ----
+      const deckStart = JUMP_PLATFORM_START;
+      const deckEnd = JUMP_PLATFORM_END - 2;
+      const deckLen = deckEnd - deckStart;
+      const deckCenterZ = -(deckStart + deckEnd) / 2;
+      const platform = group;
+      addBox(platform, this.jumpPlatformMat, 1.9, 0.24, deckLen, 0, JUMP_PLATFORM_HEIGHT - 0.12, deckCenterZ);
+      for (const side of [-1, 1]) {
+        addBox(
+          platform,
+          this.jumpPlatformEdgeMat,
+          0.12,
+          0.12,
+          deckLen,
+          side * 0.89,
+          JUMP_PLATFORM_HEIGHT + 0.02,
+          deckCenterZ,
+        );
+      }
+      addBox(platform, this.jumpPlatformEdgeMat, 1.9, 0.12, 0.12, 0, JUMP_PLATFORM_HEIGHT + 0.02, -deckStart - 0.04);
+      addBox(platform, this.jumpPlatformMat, 1.9, 0.2, 2.53, 0, 1.05, -12.5, -0.659);
+
+      // 支撑柱与桁架（避开 d=50 陷阱位置，不穿模）
+      const legs: readonly { readonly z: number; readonly h: number }[] = [
+        { z: -2.6, h: 1.66 },
+        { z: -5.2, h: 1.66 },
+        { z: -9.2, h: 1.66 },
+        { z: -12.2, h: 0.72 },
+      ];
+      for (const leg of legs) {
+        for (const side of [-1, 1]) {
+          addBox(platform, this.jumpSupportMat, 0.14, leg.h, 0.14, side * 0.78, leg.h / 2, leg.z);
+        }
+      }
+      for (const side of [-1, 1]) {
+        addBox(platform, this.jumpSupportMat, 0.1, 0.1, deckLen - 0.8, side * 0.78, 0.78, deckCenterZ);
+        addBox(platform, this.jumpSupportMat, 0.08, 0.08, 2.6, side * 0.78, 0.86, -3.9, 0.62);
+        addBox(platform, this.jumpSupportMat, 0.08, 0.08, 2.6, side * 0.78, 0.86, -7.2, -0.62);
+        addBox(platform, this.jumpSupportMat, 0.08, 0.08, 2.2, side * 0.78, 0.86, -10.6, 0.58);
+      }
+
+      // ---- 空中宝石串：5 颗紫色宝石沿平台上空 y≈2.9 排列 ----
+      const gems: JumpGemSlot[] = [];
+      for (let g = 0; g < JUMP_GEM_COUNT; g += 1) {
+        const gemGroup = new THREE.Group();
+        const outer = new THREE.Mesh(this.gemOuterGeo, this.gemOuterMat);
+        outer.scale.set(0.84, 1.12, 0.84);
+        const inner = new THREE.Mesh(this.gemInnerGeo, this.gemInnerMat);
+        inner.scale.set(0.84, 1.12, 0.84);
+        gemGroup.add(outer, inner);
+        gemGroup.position.set(0, JUMP_GEM_HEIGHT, JUMP_GEM_LOCAL_Z[g]);
+        gemGroup.visible = false;
+        group.add(gemGroup);
+        gems.push({ group: gemGroup, collected: false, timer: 0 });
+      }
+
+      this.jumpSlots.push({
+        group,
+        padTop,
+        gems,
+        active: false,
+        compressTimer: 0,
+        collectActive: false,
+        collectTimer: 0,
+      });
     }
   }
 
@@ -2768,6 +3164,84 @@ export class World {
     }
   }
 
+  private updateJumpSlots(dt: number, time: number, absProgress: number): void {
+    for (const bindings of [this.currentBindings, this.preloadedBindings]) {
+      if (!bindings) continue;
+      for (const jump of bindings.jumpEntries) {
+        const slot = jump.slot;
+        if (!slot.active) continue;
+        const z = absProgress - jump.absD;
+        if (z > 10) {
+          slot.group.visible = false;
+          continue;
+        }
+        const lane = clampLane(jump.lane);
+        const x = LANE_X[lane];
+        slot.group.visible = true;
+        slot.group.position.set(x, 0, z);
+
+        // 弹簧台压缩回弹（约 0.3s）
+        if (slot.compressTimer > 0) {
+          slot.compressTimer = Math.max(0, slot.compressTimer - dt);
+          const elapsed = JUMP_PAD_ANIM - slot.compressTimer;
+          const k = Math.sin(clamp(elapsed / JUMP_PAD_ANIM, 0, 1) * Math.PI);
+          slot.padTop.position.y = -0.22 * k;
+          slot.padTop.scale.set(1 + 0.06 * k, 1 - 0.18 * k, 1 + 0.06 * k);
+        } else {
+          slot.padTop.position.y = 0;
+          slot.padTop.scale.set(1, 1, 1);
+        }
+
+        const gemCount = Math.max(0, Math.min(slot.gems.length, jump.gems));
+        if (slot.collectActive) {
+          slot.collectTimer += dt;
+          for (let i = 0; i < slot.gems.length; i += 1) {
+            const gem = slot.gems[i];
+            if (i >= gemCount) {
+              gem.group.visible = false;
+              continue;
+            }
+            if (!gem.collected && slot.collectTimer >= i * 0.06) {
+              gem.collected = true;
+              gem.timer = 0;
+              const gy = gem.group.position.y;
+              const gz = z + gem.group.position.z;
+              this.spawnFlash(x, gy, gz, 0xd7b3ff, 0.45, 1.35, 0.16);
+              this.burst(x, gy, gz, 0xc9a8ff, 7, 3.4, 0.36, 0.16, 2);
+              this.burst(x, gy, gz, 0x9ff7ff, 4, 2.6, 0.3, 0.14, 2);
+            }
+            if (gem.collected) {
+              gem.timer += dt;
+              const k = clamp(gem.timer / 0.16, 0, 1);
+              gem.group.scale.setScalar(Math.max(0.01, 1 - k));
+              gem.group.position.y = JUMP_GEM_HEIGHT + k * 0.9;
+              gem.group.rotation.y += dt * 14;
+              if (k >= 1) gem.group.visible = false;
+              else gem.group.visible = true;
+            } else {
+              gem.group.visible = true;
+              gem.group.position.y = JUMP_GEM_HEIGHT + Math.sin(time * 3.4 + i * 0.7 + jump.id) * 0.1;
+              gem.group.rotation.y += dt * 2.2;
+              gem.group.scale.setScalar(1 + Math.sin(time * 4.6 + i) * 0.05);
+            }
+          }
+        } else {
+          for (let i = 0; i < slot.gems.length; i += 1) {
+            const gem = slot.gems[i];
+            if (i >= gemCount) {
+              gem.group.visible = false;
+              continue;
+            }
+            gem.group.visible = true;
+            gem.group.position.y = JUMP_GEM_HEIGHT + Math.sin(time * 3.4 + i * 0.7 + jump.id) * 0.1;
+            gem.group.rotation.y += dt * 2.2;
+            gem.group.scale.setScalar(1 + Math.sin(time * 4.6 + i) * 0.05);
+          }
+        }
+      }
+    }
+  }
+
   private updateEnemyDeaths(dt: number): void {
     for (const slot of this.enemySlots) {
       if (!slot.active || !slot.dying) continue;
@@ -2858,6 +3332,8 @@ export class World {
       this.playerRig.rotation.y = damp(this.playerRig.rotation.y, 0, 9, dt);
       this.playerRig.position.y = damp(this.playerRig.position.y, -0.16, 9, dt);
       this.playerShadow.scale.set(0.62, 1, 0.62);
+      this.playerShadowMat.opacity = 0.26;
+      this.playerRoot.position.y = 0;
       return;
     }
 
@@ -2900,10 +3376,54 @@ export class World {
       this.scarfL.rotation.z = 0.16 + punch * 0.38;
       this.scarfR.rotation.z = -0.16 - punch * 0.38;
       this.playerShadow.scale.set(0.62 + punch * 0.1, 1, 0.62 + punch * 0.1);
+      this.playerShadowMat.opacity = 0.26;
+      this.playerRoot.position.y = 0;
       this.playerLabel.sprite.position.y = 2.95 + punch * 0.12;
       return;
     }
 
+    if (this.jumpTimer > 0) {
+      // 跳跃 / 高台奔跑：前 18% 升到平台，18%~82% 保持 1.9m，最后 18% 落地
+      const t = clamp(1 - this.jumpTimer / Math.max(0.01, this.jumpDuration), 0, 1);
+      const height = jumpHeightAt(t);
+      const hNorm = clamp(height / JUMP_PLATFORM_HEIGHT, 0, 1);
+      this.playerRoot.position.y = height;
+      const shadowScale = 0.62 * (1 - hNorm * 0.42);
+      this.playerShadow.scale.set(shadowScale, 1, shadowScale);
+      this.playerShadowMat.opacity = 0.26 * (1 - hNorm * 0.55);
+      this.lean = damp(this.lean, 0, 12, dt);
+      this.armSpread = damp(this.armSpread, 0.55, 14, dt);
+      const armBase = 0.38 + this.armSpread * 1.05;
+      const stride = Math.sin(time * 12) * 0.62;
+      this.playerRig.position.y = damp(this.playerRig.position.y, 0, 16, dt);
+      this.playerRig.rotation.z = this.lean + Math.sin(time * 6) * 0.03;
+      this.playerRig.rotation.x = damp(this.playerRig.rotation.x, -0.16, 10, dt);
+      this.playerRig.rotation.y = damp(this.playerRig.rotation.y, 0, 12, dt);
+      this.legL.rotation.x = stride - 0.18;
+      this.legR.rotation.x = -stride + 0.18;
+      this.armL.rotation.x = -0.45 + Math.sin(time * 8) * 0.12;
+      this.armR.rotation.x = -0.45 - Math.sin(time * 8) * 0.12;
+      this.armL.rotation.z = -armBase - 0.25;
+      this.armR.rotation.z = armBase + 0.25;
+      for (let i = 0; i < this.blades.length; i += 1) {
+        const hand = this.blades[i];
+        const side = i === 0 ? -1 : 1;
+        hand.pivot.rotation.y = side * this.armSpread * 0.55;
+        hand.pivot.rotation.z = -side * this.armSpread * 0.7;
+      }
+      this.capeGroup.rotation.x = -(0.55 + Math.sin(time * 11) * 0.16 + hNorm * 0.2);
+      this.capeGroup.rotation.z = Math.sin(time * 7) * 0.08;
+      this.scarfL.rotation.x = -(1.05 + Math.sin(time * 13) * 0.2 + hNorm * 0.15);
+      this.scarfR.rotation.x = -(1.05 + Math.sin(time * 13 + 1.3) * 0.2 + hNorm * 0.15);
+      this.scarfL.rotation.z = 0.22 + Math.sin(time * 9) * 0.08;
+      this.scarfR.rotation.z = -0.22 - Math.sin(time * 9 + 0.8) * 0.08;
+      this.playerLabel.sprite.position.y = 2.95 + Math.sin(time * 8) * 0.06;
+      return;
+    }
+
+    this.playerRoot.position.y = 0;
+    this.playerShadowMat.opacity = 0.26;
+    this.playerShadow.scale.set(0.62, 1, 0.62);
     const leanTarget = -clamp(lateralVel / 18, -1, 1) * 0.36;
     this.lean = damp(this.lean, leanTarget, 12, dt);
 
@@ -2959,9 +3479,10 @@ export class World {
     const spreadTarget = slashArm > 0.5 ? 1 : this.slashTimer > 0 ? 0.5 : 0;
     this.armSpread = damp(this.armSpread, spreadTarget, 18, dt);
     const speedNorm = clamp((frame.speed - 12) / 10, 0, 1);
+    const moving = frame.speed > 0.001;
     const runRate = 10 + speedNorm * 5;
-    const swing = Math.sin(time * runRate) * (1 - this.armSpread * 0.72);
-    const bob = Math.abs(Math.sin(time * runRate)) * 0.065 + 0.02;
+    const swing = moving ? Math.sin(time * runRate) * (1 - this.armSpread * 0.72) : 0;
+    const bob = moving ? Math.abs(Math.sin(time * runRate)) * 0.065 + 0.02 : 0.02;
     const hop = Math.sin(Math.min(1, chainT) * Math.PI) * 0.18;
     const armBase = 0.38 + this.armSpread * 1.05;
     const armTilt = -slashArm * 0.95 - this.armSpread * 0.5;
@@ -2993,24 +3514,38 @@ export class World {
     this.playerLabel.sprite.position.y = 2.95 + bob * 0.5 + hop * 0.8;
 
     // 身后拖出的速度尾迹
-    this.trailTimer -= dt;
-    while (this.trailTimer <= 0) {
-      this.trailTimer += 0.04;
-      const px = this.playerX + (Math.random() - 0.5) * 0.8;
-      this.emitParticle(
-        px,
-        0.25 + Math.random() * 0.8,
-        0.7 + Math.random() * 0.7,
-        (Math.random() - 0.5) * 1.2,
-        0.4 + Math.random() * 0.8,
-        2.2 + Math.random() * 2.2,
-        0.32,
-        0.11 + Math.random() * 0.08,
-        this.currentTheme.accent2,
-        0.5,
-        0.8,
-      );
+    if (moving) {
+      this.trailTimer -= dt;
+      while (this.trailTimer <= 0) {
+        this.trailTimer += 0.04;
+        const px = this.playerX + (Math.random() - 0.5) * 0.8;
+        this.emitParticle(
+          px,
+          0.25 + Math.random() * 0.8,
+          0.7 + Math.random() * 0.7,
+          (Math.random() - 0.5) * 1.2,
+          0.4 + Math.random() * 0.8,
+          2.2 + Math.random() * 2.2,
+          0.32,
+          0.11 + Math.random() * 0.08,
+          this.currentTheme.accent2,
+          0.5,
+          0.8,
+        );
+      }
     }
+  }
+
+  /** 跳跃落地：回到地面并生成落地小环 / 闪光 / 微震 */
+  private handleJumpLanding(): void {
+    this.playerRoot.position.y = 0;
+    const x = LANE_X[clampLane(this.jumpLane)];
+    this.playerShadow.scale.set(0.62, 1, 0.62);
+    this.playerShadowMat.opacity = 0.26;
+    this.spawnRing(x, 0.12, 0.15, 0x9fe8ff, 0.5, 2.2, 0.3);
+    this.spawnFlash(x, 0.85, 0.25, 0xd8f6ff, 0.7, 1.9, 0.2);
+    this.addShake(0.16);
+    this.kickFov(-1.0);
   }
 
   private applyCamera(): void {
