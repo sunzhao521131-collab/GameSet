@@ -149,47 +149,113 @@ const ROPE_COLORS = [
 const SIDES = [-1, 1] as const;
 const BUDDY_OUTLINE = '#7a3d36';
 const BUDDY_LINE = '#8a4a3c';
-const WIND_STREAM_OFFSETS = [-0.66, -0.34, 0, 0.34, 0.66] as const;
-const WIND_STREAM_GLOW = [
-  'rgba(158,243,212,0.085)',
-  'rgba(214,224,255,0.075)',
-  'rgba(255,246,228,0.08)',
-  'rgba(190,190,255,0.075)',
-  'rgba(158,243,212,0.07)',
-] as const;
-const WIND_STREAM_CORE = [
-  'rgba(214,255,242,0.36)',
-  'rgba(238,238,255,0.32)',
-  'rgba(255,250,236,0.34)',
-  'rgba(224,220,255,0.30)',
-  'rgba(206,255,240,0.34)',
-] as const;
-const WIND_STREAM_DASHES: readonly (readonly [number, number])[] = [
-  [22, 42],
-  [14, 36],
-  [18, 40],
-  [12, 34],
-  [20, 44],
+interface WindBand {
+  readonly off: number;
+  readonly seed: number;
+  readonly len: number;
+  readonly thick: number;
+  readonly amp: number;
+  readonly alpha: number;
+}
+const WIND_BANDS: readonly WindBand[] = [
+  { off: -0.42, seed: 0.1, len: 0.86, thick: 0.34, amp: 0.06, alpha: 0.9 },
+  { off: 0.08, seed: 0.47, len: 0.78, thick: 0.42, amp: 0.075, alpha: 0.8 },
+  { off: 0.5, seed: 0.79, len: 0.7, thick: 0.28, amp: 0.05, alpha: 0.78 },
 ];
-interface WindMote {
+
+interface WindGust {
+  readonly off: number;
+  readonly seed: number;
+  readonly speed: number;
+  readonly len: number;
+  readonly travel: number;
+  readonly bend: number;
+  readonly wobble: number;
+  readonly sway: number;
+}
+const WIND_GUSTS: readonly WindGust[] = [
+  { off: -0.5, seed: 0.02, speed: 0.145, len: 0.62, travel: 0.64, bend: 0.18, wobble: 5.5, sway: 1.9 },
+  { off: 0.05, seed: 0.35, speed: 0.12, len: 0.56, travel: 0.68, bend: -0.16, wobble: 6.5, sway: 2.3 },
+  { off: 0.48, seed: 0.68, speed: 0.165, len: 0.58, travel: 0.6, bend: 0.2, wobble: 4.5, sway: 1.7 },
+];
+
+interface WindWisp {
+  readonly off: number;
+  readonly seed: number;
+  readonly speed: number;
+  readonly len: number;
+  readonly bend: number;
+  readonly color: number;
+  readonly dash: number[] | null;
+  readonly hook: boolean;
+  readonly width: number;
+  readonly alpha: number;
+}
+const WIND_WISPS: readonly WindWisp[] = [
+  { off: -0.72, seed: 0.05, speed: 0.115, len: 0.34, bend: 0.14, color: 1, dash: [36, 60], hook: false, width: 4.2, alpha: 0.62 },
+  { off: 0.66, seed: 0.22, speed: 0.095, len: 0.42, bend: -0.16, color: 0, dash: null, hook: true, width: 4.6, alpha: 0.7 },
+  { off: -0.28, seed: 0.41, speed: 0.13, len: 0.28, bend: 0.12, color: 2, dash: [32, 52], hook: false, width: 3.6, alpha: 0.56 },
+  { off: 0.18, seed: 0.58, speed: 0.105, len: 0.38, bend: -0.13, color: 0, dash: [44, 70], hook: false, width: 4.0, alpha: 0.64 },
+  { off: -0.52, seed: 0.73, speed: 0.12, len: 0.25, bend: -0.1, color: 1, dash: null, hook: true, width: 4.4, alpha: 0.68 },
+  { off: 0.78, seed: 0.88, speed: 0.09, len: 0.45, bend: 0.15, color: 2, dash: [40, 66], hook: false, width: 4.8, alpha: 0.6 },
+];
+const WIND_WISP_COLORS = ['#fff6e0', '#b9f7e2', '#dcd6ff'] as const;
+
+interface WindSwirl {
+  readonly off: number;
+  readonly seed: number;
+  readonly speed: number;
+  readonly radius: number;
+  readonly turns: number;
+  readonly color: number;
+  readonly spin: number;
+  readonly alpha: number;
+}
+const WIND_SWIRLS: readonly WindSwirl[] = [
+  { off: -0.62, seed: 0.12, speed: 0.085, radius: 15, turns: 1.1, color: 1, spin: 0.35, alpha: 0.6 },
+  { off: 0.54, seed: 0.33, speed: 0.07, radius: 12, turns: 0.95, color: 0, spin: -0.28, alpha: 0.55 },
+  { off: -0.14, seed: 0.51, speed: 0.1, radius: 10, turns: 1.0, color: 2, spin: 0.42, alpha: 0.5 },
+  { off: 0.78, seed: 0.72, speed: 0.06, radius: 13.5, turns: 1.15, color: 1, spin: -0.3, alpha: 0.52 },
+  { off: -0.78, seed: 0.9, speed: 0.095, radius: 9.5, turns: 0.85, color: 0, spin: 0.38, alpha: 0.46 },
+];
+const WIND_SWIRL_COLORS = ['#fff6e0', '#b9f7e2', '#dcd6ff'] as const;
+
+interface WindParticle {
   readonly off: number;
   readonly seed: number;
   readonly speed: number;
   readonly size: number;
+  /** 0 = 四角星 / 闪光十字；1 = 糖珠；2 = 糖叶 / 糖瓣 */
   readonly kind: 0 | 1 | 2;
   readonly color: number;
+  readonly spin: number;
+  readonly tail: boolean;
 }
-const WIND_MOTES: readonly WindMote[] = [
-  { off: -0.72, seed: 0.06, speed: 0.11, size: 2.4, kind: 0, color: 0 },
-  { off: 0.58, seed: 0.31, speed: 0.09, size: 3.0, kind: 1, color: 1 },
-  { off: -0.18, seed: 0.53, speed: 0.14, size: 2.0, kind: 2, color: 2 },
-  { off: 0.24, seed: 0.77, speed: 0.1, size: 2.6, kind: 0, color: 3 },
-  { off: -0.52, seed: 0.18, speed: 0.13, size: 2.2, kind: 2, color: 0 },
-  { off: 0.76, seed: 0.42, speed: 0.08, size: 2.8, kind: 0, color: 1 },
-  { off: 0.04, seed: 0.66, speed: 0.12, size: 3.2, kind: 1, color: 0 },
-  { off: -0.88, seed: 0.9, speed: 0.1, size: 2.0, kind: 0, color: 2 },
+const WIND_PARTICLES: readonly WindParticle[] = [
+  { off: -0.68, seed: 0.04, speed: 0.1, size: 6.5, kind: 0, color: 0, spin: 0.6, tail: true },
+  { off: 0.42, seed: 0.27, speed: 0.085, size: 5.5, kind: 0, color: 1, spin: -0.5, tail: false },
+  { off: -0.2, seed: 0.46, speed: 0.115, size: 4.5, kind: 0, color: 0, spin: 0.8, tail: true },
+  { off: 0.72, seed: 0.63, speed: 0.075, size: 6.0, kind: 0, color: 1, spin: -0.7, tail: false },
+  { off: 0.08, seed: 0.84, speed: 0.105, size: 5.0, kind: 0, color: 0, spin: 0.55, tail: true },
+  { off: -0.78, seed: 0.14, speed: 0.09, size: 3.2, kind: 1, color: 2, spin: 0, tail: false },
+  { off: 0.28, seed: 0.38, speed: 0.12, size: 3.8, kind: 1, color: 0, spin: 0, tail: false },
+  { off: -0.45, seed: 0.57, speed: 0.08, size: 2.6, kind: 1, color: 3, spin: 0, tail: false },
+  { off: 0.62, seed: 0.76, speed: 0.1, size: 3.5, kind: 1, color: 2, spin: 0, tail: false },
+  { off: -0.58, seed: 0.2, speed: 0.11, size: 4.8, kind: 2, color: 2, spin: 2.4, tail: false },
+  { off: 0.36, seed: 0.44, speed: 0.095, size: 4.2, kind: 2, color: 1, spin: -2.0, tail: false },
+  { off: -0.1, seed: 0.66, speed: 0.125, size: 5.2, kind: 2, color: 4, spin: 2.8, tail: false },
+  { off: 0.8, seed: 0.91, speed: 0.07, size: 3.8, kind: 2, color: 3, spin: -2.2, tail: false },
 ];
-const WIND_MOTE_COLORS = ['#fff4dc', '#9ef3d4', '#ffe0a3', '#dcd6ff'] as const;
+const WIND_PARTICLE_COLORS = ['#fff4dc', '#ffe0a3', '#9ef3d4', '#dcd6ff', '#f0c8ff'] as const;
+
+/** 风区采样 scratch（固定长度，避免每帧分配数组） */
+const WIND_SAMPLE_N = 24;
+const WIND_X = new Float64Array(WIND_SAMPLE_N);
+const WIND_Y = new Float64Array(WIND_SAMPLE_N);
+const WIND_NX = new Float64Array(WIND_SAMPLE_N);
+const WIND_NY = new Float64Array(WIND_SAMPLE_N);
+const WIND_CX = new Float64Array(WIND_SAMPLE_N);
+const WIND_CY = new Float64Array(WIND_SAMPLE_N);
 const CANDY_DOTS: readonly (readonly [number, number, number])[] = [
   [13, -12, 1.5],
   [-4, 16, 1.3],
@@ -299,6 +365,29 @@ function roundRectPath(
   ctx.lineTo(x, y + radius);
   ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
+}
+
+/** 风区小卷螺旋路径：半径 r0 渐缩到 r1，从 startAngle 扫过 sweep 弧度 */
+function windSpiralPath(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r0: number,
+  r1: number,
+  startAngle: number,
+  sweep: number,
+  segments: number,
+): void {
+  ctx.beginPath();
+  for (let i = 0; i <= segments; i++) {
+    const s = i / segments;
+    const r = r0 + (r1 - r0) * s;
+    const a = startAngle + sweep * s;
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
 }
 
 /** 胖乎乎圆角五角星路径（星角与内凹都用二次贝塞尔圆滑） */
@@ -943,7 +1032,7 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  /** 流动风带：柔和雾带 + 平滑贝塞尔流线 + 顺风糖尘，不画硬边框 */
+  /** 糖霜风区：柔光雾底 + 波浪气流带 + 阵风飘带与卷曲风头 + 风丝 / 小旋涡 + 糖尘星屑 */
   private drawWind(
     ctx: CanvasRenderingContext2D,
     wind: { readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly ax: number; readonly ay: number },
@@ -970,17 +1059,23 @@ export class CanvasRenderer {
     if (Math.abs(px) > 1e-4) perpSpan = Math.min(perpSpan, halfW / Math.abs(px));
     if (Math.abs(py) > 1e-4) perpSpan = Math.min(perpSpan, halfH / Math.abs(py));
     if (!Number.isFinite(perpSpan) || perpSpan <= 0) perpSpan = Math.min(halfW, halfH);
+    const chord = span * 2;
+    const angle = Math.atan2(dy, dx);
+    const corner = Math.min(40, Math.min(w, h) * 0.12);
 
     ctx.save();
+    // 全部风元素裁剪在风区圆角矩形内
+    roundRectPath(ctx, x1, y1, w, h, corner);
+    ctx.clip();
 
-    // 大面积极柔和椭圆雾带（中心淡薄荷 → 边缘淡薰衣草 → 透明）
+    // 大面积极柔和椭圆雾底（淡薄荷 → 淡蓝紫 → 透明，无硬边）
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(halfW, halfH);
     const fog = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    fog.addColorStop(0, 'rgba(158,243,212,0.11)');
-    fog.addColorStop(0.5, 'rgba(176,196,236,0.065)');
-    fog.addColorStop(0.82, 'rgba(183,180,255,0.03)');
+    fog.addColorStop(0, 'rgba(158,243,212,0.125)');
+    fog.addColorStop(0.48, 'rgba(176,196,236,0.07)');
+    fog.addColorStop(0.8, 'rgba(183,180,255,0.04)');
     fog.addColorStop(1, 'rgba(183,180,255,0)');
     ctx.fillStyle = fog;
     ctx.beginPath();
@@ -988,148 +1083,342 @@ export class CanvasRenderer {
     ctx.fill();
     ctx.restore();
 
-    // 沿风向的两条极淡雾光
-    const angle = Math.atan2(dy, dx);
-    for (let b = 0; b < 2; b++) {
-      const off = (b === 0 ? -0.36 : 0.34) * perpSpan;
-      const bandLen = span * (b === 0 ? 0.84 : 0.7);
-      const bandThick = perpSpan * (b === 0 ? 0.24 : 0.18);
-      ctx.save();
-      ctx.translate(cx + px * off, cy + py * off);
-      ctx.rotate(angle);
-      ctx.scale(bandLen, bandThick);
-      const a = b === 0 ? 0.075 : 0.055;
-      const mist = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-      mist.addColorStop(0, `rgba(206,244,228,${a})`);
-      mist.addColorStop(0.55, `rgba(196,214,250,${(a * 0.55).toFixed(3)})`);
-      mist.addColorStop(1, 'rgba(196,214,250,0)');
-      ctx.fillStyle = mist;
+    // 以下在顺风局部坐标系绘制：局部 x = 风向，局部 y = 垂直方向
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // ---------- 1) 宽而柔的波浪气流带（极光 / 柔软空气） ----------
+    for (let b = 0; b < WIND_BANDS.length; b++) {
+      const band = WIND_BANDS[b];
+      const len = chord * band.len;
+      const drift = Math.sin(time * 0.21 + band.seed * TAU) * chord * 0.035;
+      const breathe = 0.82 + 0.18 * Math.sin(time * 0.33 + band.seed * 5.3);
+      const halfT = perpSpan * band.thick * 0.5;
+      const amp = perpSpan * band.amp;
+      const wavePhase = time * 0.42 + band.seed * TAU;
+      const n = 18;
+      for (let i = 0; i <= n; i++) {
+        const u = i / n;
+        const lx = (u - 0.5) * len + drift;
+        const env = Math.pow(Math.sin(Math.PI * u), 0.65);
+        const wave =
+          Math.sin(u * TAU * 1.35 + wavePhase) * amp +
+          Math.sin(u * TAU * 0.7 - wavePhase * 0.6) * amp * 0.45;
+        const yc = band.off * perpSpan + wave;
+        const th = halfT * env;
+        WIND_X[i] = lx;
+        WIND_Y[i] = yc - th;
+        WIND_NX[i] = lx;
+        WIND_NY[i] = yc + th;
+      }
+      const grad = ctx.createLinearGradient(-len * 0.5 + drift, 0, len * 0.5 + drift, 0);
+      grad.addColorStop(0, 'rgba(158,243,212,0)');
+      grad.addColorStop(0.16, 'rgba(158,243,212,0.1)');
+      grad.addColorStop(0.42, 'rgba(255,246,224,0.085)');
+      grad.addColorStop(0.68, 'rgba(158,243,212,0.07)');
+      grad.addColorStop(0.86, 'rgba(183,180,255,0.075)');
+      grad.addColorStop(1, 'rgba(183,180,255,0)');
+      ctx.globalAlpha = band.alpha * breathe;
+      ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(0, 0, 1, 0, TAU);
+      for (let i = 0; i <= n; i++) {
+        if (i === 0) ctx.moveTo(WIND_X[i], WIND_Y[i]);
+        else ctx.lineTo(WIND_X[i], WIND_Y[i]);
+      }
+      for (let i = n; i >= 0; i--) ctx.lineTo(WIND_NX[i], WIND_NY[i]);
+      ctx.closePath();
       ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // ---------- 2) 主角：3 条大号阵风飘带（带卷曲风头） ----------
+    const gustW = clamp(perpSpan * 0.065, 9, 22);
+    const curlR = clamp(perpSpan * 0.11, 14, 26);
+    const curlW = clamp(perpSpan * 0.019, 4.5, 6);
+    const coreW = clamp(perpSpan * 0.0085, 2.1, 3);
+    const gn = 18;
+    for (let g = 0; g < WIND_GUSTS.length; g++) {
+      const gust = WIND_GUSTS[g];
+      const t = (((time * gust.speed + gust.seed) % 1) + 1) % 1;
+      const rawEnv = Math.sin(Math.PI * t);
+      const env = rawEnv * rawEnv * (3 - 2 * rawEnv);
+      if (env <= 0.015) continue;
+      const gx = (t - 0.5) * chord * gust.travel;
+      const gy = gust.off * perpSpan + Math.sin(time * gust.sway + gust.seed * 11) * gust.wobble;
+      const len = chord * gust.len;
+      const amp = perpSpan * gust.bend;
+      const x0 = gx - len / 2;
+      const x3 = gx + len / 2;
+      const c1x = gx - len / 6;
+      const c1y = gy + amp;
+      const c2x = gx + len / 6;
+      const c2y = gy - amp;
+
+      for (let i = 0; i <= gn; i++) {
+        const u = i / gn;
+        const iu = 1 - u;
+        const bx = iu * iu * iu * x0 + 3 * iu * iu * u * c1x + 3 * iu * u * u * c2x + u * u * u * x3;
+        const by = iu * iu * iu * gy + 3 * iu * iu * u * c1y + 3 * iu * u * u * c2y + u * u * u * gy;
+        let tx = 3 * iu * iu * (c1x - x0) + 6 * iu * u * (c2x - c1x) + 3 * u * u * (x3 - c2x);
+        let ty = 3 * iu * iu * (c1y - gy) + 6 * iu * u * (c2y - c1y) + 3 * u * u * (gy - c2y);
+        const tm = Math.hypot(tx, ty) || 1;
+        tx /= tm;
+        ty /= tm;
+        const nx = -ty;
+        const ny = tx;
+        let prof: number;
+        if (u < 0.64) {
+          const r = u / 0.64;
+          prof = Math.pow(Math.sin(r * Math.PI * 0.5), 1.15);
+        } else {
+          prof = 1 - 0.28 * ((u - 0.64) / 0.36);
+        }
+        const half = gustW * 0.5 * prof;
+        WIND_X[i] = bx + nx * half;
+        WIND_Y[i] = by + ny * half;
+        WIND_NX[i] = bx - nx * half;
+        WIND_NY[i] = by - ny * half;
+        WIND_CX[i] = bx;
+        WIND_CY[i] = by;
+      }
+
+      // 外圈低透明柔光（仅柔光层用 lighter）
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = env;
+      ctx.strokeStyle = 'rgba(158,243,212,0.14)';
+      ctx.lineWidth = gustW * 1.75;
+      ctx.beginPath();
+      ctx.moveTo(x0, gy);
+      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, x3, gy);
+      ctx.stroke();
+      ctx.restore();
+
+      // 渐细飘带本体：奶油白 → 淡薄荷 → 淡薰衣草 → 透明
+      const grad = ctx.createLinearGradient(x0, gy, x3, gy);
+      grad.addColorStop(0, 'rgba(255,250,236,0)');
+      grad.addColorStop(0.14, 'rgba(255,250,236,0.5)');
+      grad.addColorStop(0.45, 'rgba(158,243,212,0.38)');
+      grad.addColorStop(0.75, 'rgba(220,214,255,0.26)');
+      grad.addColorStop(1, 'rgba(220,214,255,0.06)');
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = env;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(WIND_X[0], WIND_Y[0]);
+      for (let i = 1; i <= gn; i++) ctx.lineTo(WIND_X[i], WIND_Y[i]);
+      for (let i = gn; i >= 0; i--) ctx.lineTo(WIND_NX[i], WIND_NY[i]);
+      ctx.closePath();
+      ctx.fill();
+
+      // 上缘高光芯线
+      ctx.strokeStyle = 'rgba(255,252,242,0.8)';
+      ctx.lineWidth = coreW;
+      ctx.beginPath();
+      for (let i = 2; i <= gn; i++) {
+        const hx = (WIND_CX[i] + WIND_X[i]) * 0.5;
+        const hy = (WIND_CY[i] + WIND_Y[i]) * 0.5;
+        if (i === 2) ctx.moveTo(hx, hy);
+        else ctx.lineTo(hx, hy);
+      }
+      ctx.stroke();
+
+      // 前端卷曲螺旋风头（固定顺风卷起方向，下游端）
+      const headX = WIND_CX[gn];
+      const headY = WIND_CY[gn];
+      let htx = x3 - c2x;
+      let hty = gy - c2y;
+      const htm = Math.hypot(htx, hty) || 1;
+      htx /= htm;
+      hty /= htm;
+      const rr = curlR * (1 + 0.08 * Math.sin(time * 2.0 + gust.seed * 9));
+      const scx = headX + hty * rr;
+      const scy = headY - htx * rr;
+      const startA = Math.atan2(htx, -hty);
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = env;
+      ctx.strokeStyle = 'rgba(158,243,212,0.14)';
+      ctx.lineWidth = curlW * 1.9;
+      windSpiralPath(ctx, scx, scy, rr, 3.5, startA, -TAU * 1.25, 24);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.globalAlpha = env;
+      ctx.strokeStyle = 'rgba(255,250,236,0.9)';
+      ctx.lineWidth = curlW;
+      windSpiralPath(ctx, scx, scy, rr, 3.5, startA, -TAU * 1.25, 24);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255,255,248,0.85)';
+      ctx.lineWidth = coreW;
+      windSpiralPath(ctx, scx, scy, rr * 0.98, 4.2, startA, -TAU * 1.2, 22);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // ---------- 3) 辅助风丝（弯曲弧线 + 流动光段 + 小卷钩） ----------
+    for (let i = 0; i < WIND_WISPS.length; i++) {
+      const wisp = WIND_WISPS[i];
+      const t = (((time * wisp.speed + wisp.seed) % 1) + 1) % 1;
+      const env = Math.sin(Math.PI * t);
+      if (env <= 0.015) continue;
+      const gx = (t - 0.5) * chord * 0.74;
+      const gy = wisp.off * perpSpan + Math.sin(time * 1.3 + wisp.seed * 13) * 5;
+      const len = chord * wisp.len;
+      const x0 = gx - len / 2;
+      const x3 = gx + len / 2;
+      const bend = perpSpan * wisp.bend;
+      const c1x = x0 + len * 0.34;
+      const c1y = gy + bend;
+      const c2x = x0 + len * 0.68;
+      const c2y = gy - bend * 0.85;
+
+      ctx.save();
+      ctx.globalAlpha = env * wisp.alpha;
+      ctx.strokeStyle = WIND_WISP_COLORS[wisp.color % WIND_WISP_COLORS.length];
+      ctx.lineWidth = wisp.width;
+      if (wisp.dash) {
+        const period = wisp.dash[0] + wisp.dash[1];
+        ctx.setLineDash(wisp.dash);
+        ctx.lineDashOffset = -((time * 52 + wisp.seed * 60) % period);
+      }
+      ctx.beginPath();
+      ctx.moveTo(x0, gy);
+      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, x3, gy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+
+      if (wisp.hook) {
+        let htx = x3 - c2x;
+        let hty = gy - c2y;
+        const htm = Math.hypot(htx, hty) || 1;
+        htx /= htm;
+        hty /= htm;
+        const hr = clamp(perpSpan * 0.042, 9, 15);
+        const ccx = x3 + hty * hr;
+        const ccy = gy - htx * hr;
+        const startA = Math.atan2(htx, -hty);
+        ctx.globalAlpha = env * Math.min(0.75, wisp.alpha + 0.08);
+        ctx.lineWidth = clamp(wisp.width * 0.95, 3.5, 4.5);
+        windSpiralPath(ctx, ccx, ccy, hr, hr * 0.32, startA, -TAU * 0.82, 14);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
-    // 流线与糖尘严格裁在风区圆角矩形内
-    roundRectPath(ctx, x1, y1, w, h, Math.min(40, Math.min(w, h) * 0.12));
-    ctx.clip();
-
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const lineLen = span * 1.5;
-    for (let i = 0; i < WIND_STREAM_OFFSETS.length; i++) {
-      const off = WIND_STREAM_OFFSETS[i] * perpSpan;
-      const phase = i * 1.37;
-      const wobbleA = Math.sin(time * 1.15 + phase) * 11 + 4;
-      const wobbleB = Math.cos(time * 0.95 + phase * 1.6) * 10 - 4;
-      const sx = cx + px * off - dx * lineLen * 0.5;
-      const sy = cy + py * off - dy * lineLen * 0.5;
-      const ex = cx + px * off + dx * lineLen * 0.5;
-      const ey = cy + py * off + dy * lineLen * 0.5;
-      const c1x = sx + dx * lineLen * 0.34 + px * wobbleA;
-      const c1y = sy + dy * lineLen * 0.34 + py * wobbleA;
-      const c2x = sx + dx * lineLen * 0.68 + px * wobbleB;
-      const c2y = sy + dy * lineLen * 0.68 + py * wobbleB;
-
-      // 宽而淡的柔光底
-      ctx.setLineDash([]);
-      ctx.lineDashOffset = 0;
-      ctx.strokeStyle = WIND_STREAM_GLOW[i];
-      ctx.lineWidth = 8.5 - (i % 2) * 1.5;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+    // ---------- 4) 小旋涡 / 小卷风 ----------
+    const swirlScale = clamp(perpSpan / 300, 0.55, 1.15);
+    for (let i = 0; i < WIND_SWIRLS.length; i++) {
+      const sw = WIND_SWIRLS[i];
+      const t = (((time * sw.speed + sw.seed) % 1) + 1) % 1;
+      const env = Math.sin(Math.PI * t);
+      if (env <= 0.02) continue;
+      const sx = (t - 0.5) * chord * 0.72;
+      const sy = sw.off * perpSpan + Math.sin(time * 0.9 + sw.seed * TAU) * 8;
+      const r = Math.max(8, sw.radius * swirlScale);
+      const rot = time * sw.spin + sw.seed * TAU;
+      ctx.save();
+      ctx.globalAlpha = env * sw.alpha;
+      ctx.strokeStyle = WIND_SWIRL_COLORS[sw.color % WIND_SWIRL_COLORS.length];
+      ctx.lineWidth = clamp(r * 0.26, 2.8, 4);
+      windSpiralPath(ctx, sx, sy, r, Math.max(2.5, r * 0.24), rot, -TAU * sw.turns, 18);
       ctx.stroke();
-
-      // 细亮芯线：流动虚线光段
-      const dash = WIND_STREAM_DASHES[i];
-      const period = dash[0] + dash[1];
-      ctx.strokeStyle = WIND_STREAM_CORE[i];
-      ctx.lineWidth = 2 + (i % 2) * 0.4;
-      ctx.setLineDash([dash[0], dash[1]]);
-      ctx.lineDashOffset = -((time * 58 + i * 17) % period);
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
-      ctx.stroke();
-
-      // 部分流线前端加小巧柔和的双弧箭头指示方向
-      if (i === 1 || i === 3) {
-        const t = 0.86;
-        const u = 1 - t;
-        const tipX = u * u * u * sx + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * ex;
-        const tipY = u * u * u * sy + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ey;
-        let tx = 3 * u * u * (c1x - sx) + 6 * u * t * (c2x - c1x) + 3 * t * t * (ex - c2x);
-        let ty = 3 * u * u * (c1y - sy) + 6 * u * t * (c2y - c1y) + 3 * t * t * (ey - c2y);
-        const tmag = Math.hypot(tx, ty) || 1;
-        tx /= tmag;
-        ty /= tmag;
-        const wing = 8.5;
-        const ca = Math.cos(0.62);
-        const sa = Math.sin(0.62);
-        const lx = -(tx * ca - ty * sa);
-        const ly = -(ty * ca + tx * sa);
-        const rx2 = -(tx * ca + ty * sa);
-        const ry2 = -(ty * ca - tx * sa);
-        ctx.setLineDash([]);
-        ctx.lineDashOffset = 0;
-        ctx.strokeStyle = WIND_STREAM_CORE[i];
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(tipX + lx * wing, tipY + ly * wing);
-        ctx.quadraticCurveTo(tipX + tx * wing * 0.35, tipY + ty * wing * 0.35, tipX, tipY);
-        ctx.quadraticCurveTo(
-          tipX + tx * wing * 0.35,
-          tipY + ty * wing * 0.35,
-          tipX + rx2 * wing,
-          tipY + ry2 * wing,
-        );
-        ctx.stroke();
-      }
+      ctx.restore();
     }
-    ctx.setLineDash([]);
-    ctx.lineDashOffset = 0;
+    ctx.restore();
 
-    // 顺风漂浮的糖尘 / 星屑 / 糖粒，严格限制在风区内
-    const pad = 4;
-    for (const mote of WIND_MOTES) {
-      const phase = (((time * mote.speed + mote.seed) % 1) + 1) % 1;
-      const alpha = Math.sin(phase * Math.PI);
-      if (alpha <= 0.01) continue;
-      const off = mote.off * perpSpan * 0.82;
-      const along = (phase - 0.5) * lineLen * 1.02;
-      const mxp = clamp(cx + px * off + dx * along, x1 + pad, x2 - pad);
-      const myp = clamp(cy + py * off + dy * along, y1 + pad, y2 - pad);
-      const color = WIND_MOTE_COLORS[mote.color % WIND_MOTE_COLORS.length];
-      ctx.globalAlpha = alpha * 0.55;
-      if (mote.kind === 0) {
+    // ---------- 5) 糖尘 / 星屑 / 糖粒（世界坐标，位置 clamp 在风区内） ----------
+    const pSpan = chord * 0.92;
+    for (let i = 0; i < WIND_PARTICLES.length; i++) {
+      const p = WIND_PARTICLES[i];
+      const phase = (((time * p.speed + p.seed) % 1) + 1) % 1;
+      const rawA = Math.sin(Math.PI * phase);
+      const alpha = rawA * (0.65 + 0.25 * rawA);
+      if (alpha <= 0.02) continue;
+      const along = (phase - 0.5) * pSpan;
+      const perp = p.off * perpSpan * 0.85 + Math.sin(time * 1.25 + p.seed * 15) * 6;
+      const wx = clamp(cx + dx * along + px * perp, x1 + 6, x2 - 6);
+      const wy = clamp(cy + dy * along + py * perp, y1 + 6, y2 - 6);
+      const size = p.size;
+      const color = WIND_PARTICLE_COLORS[p.color % WIND_PARTICLE_COLORS.length];
+
+      ctx.save();
+      ctx.translate(wx, wy);
+      if (p.kind === 0) {
+        // 柔和光点
+        ctx.globalAlpha = alpha * 0.3;
         ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.arc(mxp, myp, mote.size, 0, TAU);
+        ctx.arc(0, 0, size * 0.85, 0, TAU);
         ctx.fill();
-      } else if (mote.kind === 1) {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(1.1, mote.size * 0.55);
-        ctx.lineCap = 'round';
-        const r = mote.size * 1.6;
+        // 小星后的双速度尾线
+        if (p.tail) {
+          ctx.globalAlpha = alpha * 0.55;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = Math.max(1.4, size * 0.28);
+          ctx.lineCap = 'round';
+          const tailLen = size * 2.4;
+          const bx = -dx;
+          const by = -dy;
+          ctx.beginPath();
+          ctx.moveTo(bx * size * 0.9 + px * size * 0.42, by * size * 0.9 + py * size * 0.42);
+          ctx.lineTo(bx * tailLen + px * size * 0.62, by * tailLen + py * size * 0.62);
+          ctx.moveTo(bx * size * 0.9 - px * size * 0.42, by * size * 0.9 - py * size * 0.42);
+          ctx.lineTo(bx * tailLen - px * size * 0.62, by * tailLen - py * size * 0.62);
+          ctx.stroke();
+        }
+        // 四角闪光十字
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = color;
+        const r = size;
         ctx.beginPath();
-        ctx.moveTo(mxp - r, myp);
-        ctx.lineTo(mxp + r, myp);
-        ctx.moveTo(mxp, myp - r);
-        ctx.lineTo(mxp, myp + r);
-        ctx.stroke();
+        ctx.moveTo(0, -r);
+        ctx.quadraticCurveTo(r * 0.14, -r * 0.14, r, 0);
+        ctx.quadraticCurveTo(r * 0.14, r * 0.14, 0, r);
+        ctx.quadraticCurveTo(-r * 0.14, r * 0.14, -r, 0);
+        ctx.quadraticCurveTo(-r * 0.14, -r * 0.14, 0, -r);
+        ctx.fill();
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.fillStyle = '#fffdf4';
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.24, 0, TAU);
+        ctx.fill();
+      } else if (p.kind === 1) {
+        // 糖珠
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(0, 0, size, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = alpha * 0.8;
+        ctx.fillStyle = '#fffdf6';
+        ctx.beginPath();
+        ctx.arc(-size * 0.3, -size * 0.3, size * 0.36, 0, TAU);
+        ctx.fill();
       } else {
+        // 旋转小糖叶 / 糖瓣
+        ctx.rotate(time * p.spin + p.seed * TAU);
+        ctx.globalAlpha = alpha * 0.88;
         ctx.fillStyle = color;
-        ctx.save();
-        ctx.translate(mxp, myp);
-        ctx.rotate(phase * 6.2 + mote.seed * 10);
         ctx.beginPath();
-        ctx.ellipse(0, 0, mote.size * 1.25, mote.size * 0.72, 0, 0, TAU);
+        ctx.ellipse(0, 0, size * 1.3, size * 0.62, 0, 0, TAU);
         ctx.fill();
-        ctx.restore();
+        ctx.globalAlpha = alpha * 0.55;
+        ctx.strokeStyle = '#fffdf6';
+        ctx.lineWidth = Math.max(1, size * 0.2);
+        ctx.beginPath();
+        ctx.moveTo(-size * 1.05, 0);
+        ctx.lineTo(size * 1.05, 0);
+        ctx.stroke();
       }
+      ctx.restore();
     }
-    ctx.globalAlpha = 1;
     ctx.restore();
   }
 
