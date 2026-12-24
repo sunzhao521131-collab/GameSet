@@ -7,6 +7,7 @@ import {
   TRAIL_LIFE,
   sampleRope,
   type Banner,
+  type BubbleRuntime,
   type DrawState,
   type FlashKind,
   type FloatText,
@@ -14,8 +15,10 @@ import {
   type Particle,
   type PegRuntime,
   type Phase,
+  type PortalRuntime,
   type Remnant,
   type RopeRuntime,
+  type SpikeRuntime,
   type StarRuntime,
   type TrailPoint,
 } from './render';
@@ -40,6 +43,18 @@ const PEG_RADIUS = 26;
 const PEG_RESTITUTION = 0.78;
 const PEG_MIN_BOUNCE = 180;
 const PEG_COOLDOWN = 0.08;
+
+// 第 4 章机关（糖泡 / 星门 / 顶部出界）
+const TAU = Math.PI * 2;
+const BUBBLE_CATCH_RADIUS = 62;
+const BUBBLE_POP_RADIUS = 90;
+const BUBBLE_LIFT = 2550;
+const BUBBLE_DRAG_Y = 2.0;
+const BUBBLE_DRAG_X = 0.8;
+const BUBBLE_HOVER_Y = 96;
+const PORTAL_TRIGGER_RADIUS = 34;
+const PORTAL_COOLDOWN = 0.35;
+const OUT_TOP = -80;
 
 // 切绳判定同时按 CSS 像素设下限，保证手机横屏 844×390（scale≈0.22）也能可靠划断；
 // 桌面 scale≈0.50 → 容差约 24 逻辑 px、最小滑动约 12 逻辑 px，手感仍然偏宽松。
@@ -88,6 +103,10 @@ function loadProgress(): Progress {
         if (typeof value !== 'number' || !Number.isFinite(value)) continue;
         stars[id] = Math.min(3, Math.max(0, Math.floor(value)));
       }
+    }
+    // 旧进度迁移：已通关旧终章（第 18 关）的老玩家自动解锁第 4 章
+    if (TOTAL_LEVELS > 18 && unlocked === 18 && (stars[18] ?? 0) > 0) {
+      return { unlocked: 19, stars };
     }
     return { unlocked, stars };
   } catch {
@@ -192,7 +211,7 @@ function closestSegSeg(
   out.d2 = dx * dx + dy * dy;
 }
 
-type SoundName = 'cut' | 'star' | 'peg' | 'win' | 'fail' | 'ui';
+type SoundName = 'cut' | 'star' | 'peg' | 'win' | 'fail' | 'ui' | 'bubble' | 'portal';
 
 /** WebAudio 程序化音效：无外部音频、无循环音；首次用户手势后创建 / 恢复 AudioContext */
 class RopeSfx {
@@ -267,6 +286,23 @@ class RopeSfx {
           break;
         case 'ui':
           this.tone(ctx, 'sine', 880, 880, t, 0.05, 0.2);
+          break;
+        case 'bubble':
+          if (variant === 0) {
+            // 接住/升起：柔和上升 bloop
+            this.tone(ctx, 'sine', 380, 640, t, 0.16, 0.2);
+            this.tone(ctx, 'triangle', 420, 680, t + 0.02, 0.14, 0.1);
+          } else {
+            // 点破：短促「啵」
+            this.noiseBurst(ctx, noise, t, 0.06, 0.16, 900);
+            this.tone(ctx, 'sine', 720, 320, t, 0.09, 0.26);
+          }
+          break;
+        case 'portal':
+          // 空灵短 whoosh + 两音闪烁
+          this.noiseBurst(ctx, noise, t, 0.22, 0.12, 700);
+          this.tone(ctx, 'sine', 520, 880, t, 0.2, 0.16);
+          this.tone(ctx, 'triangle', 880, 880, t + 0.1, 0.12, 0.1);
           break;
       }
     } catch {
@@ -370,7 +406,7 @@ class RopeSfx {
 }
 
 /**
- * 牵绳取糖：2D 弹性绳物理解谜（3 章 18 关）。
+ * 牵绳取糖：2D 弹性绳物理解谜（4 章 24 关）。
  *
  * 逻辑舞台 720×1280 等比缩放居中；物理固定步长 1/120s（每帧最多 4 子步）；
  * 指针滑动线段与绳折线做线段相交切绳；外壳负责开始 / 暂停 / 结束面板与最高分。
@@ -396,6 +432,11 @@ export class CandyRope implements GameModule {
   private ropes: RopeRuntime[] = [];
   private stars: StarRuntime[] = [];
   private pegs: PegRuntime[] = [];
+  private spikes: SpikeRuntime[] = [];
+  private bubbles: BubbleRuntime[] = [];
+  private portals: PortalRuntime[] = [];
+  private candyInBubble = false;
+  private physicsTime = 0;
   private readonly remnants: Remnant[] = [];
   private readonly particles: Particle[] = [];
   private readonly floats: FloatText[] = [];
@@ -487,6 +528,10 @@ export class CandyRope implements GameModule {
       floats: this.floats,
       trail: this.trail,
       pegs: this.pegs,
+      spikes: this.spikes,
+      bubbles: this.bubbles,
+      portals: this.portals,
+      candyInBubble: false,
       banner: null,
       phase: 'ready',
       levelStatus: 'playing',
@@ -525,6 +570,8 @@ export class CandyRope implements GameModule {
     this.scoredClears.clear();
     this.time = 0;
     this.particleCursor = 0;
+    this.candyInBubble = false;
+    this.physicsTime = 0;
     this.ctx.setScore(0);
     this.cancelPointer();
     const startLevel = Math.min(TOTAL_LEVELS, Math.max(1, this.progress.unlocked));
@@ -608,6 +655,10 @@ export class CandyRope implements GameModule {
     this.ropes.length = 0;
     this.stars.length = 0;
     this.pegs.length = 0;
+    this.spikes.length = 0;
+    this.bubbles.length = 0;
+    this.portals.length = 0;
+    this.candyInBubble = false;
     this.remnants.length = 0;
     this.particles.length = 0;
     this.floats.length = 0;
@@ -639,6 +690,16 @@ export class CandyRope implements GameModule {
     }
     if (this.phase !== 'intro' && this.phase !== 'playing') return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const rect = this.ctx.canvas.getBoundingClientRect();
+    const layout = this.renderer.layout;
+    const x = (event.clientX - rect.left - layout.originX) / layout.scale;
+    const y = (event.clientY - rect.top - layout.originY) / layout.scale;
+    // 糖泡中：点按糖心附近即点破，随后仍可继续拖动切绳
+    if (this.phase === 'playing' && this.candyInBubble) {
+      const dx = x - this.candy.x;
+      const dy = y - this.candy.y;
+      if (dx * dx + dy * dy <= BUBBLE_POP_RADIUS * BUBBLE_POP_RADIUS) this.popBubble();
+    }
     if (this.activePointerId !== null) return;
     this.activePointerId = event.pointerId;
     try {
@@ -646,10 +707,8 @@ export class CandyRope implements GameModule {
     } catch {
       // 个别环境不支持指针捕获，忽略即可
     }
-    const rect = this.ctx.canvas.getBoundingClientRect();
-    const layout = this.renderer.layout;
-    this.lastPointerX = (event.clientX - rect.left - layout.originX) / layout.scale;
-    this.lastPointerY = (event.clientY - rect.top - layout.originY) / layout.scale;
+    this.lastPointerX = x;
+    this.lastPointerY = y;
     this.pushTrail(this.lastPointerX, this.lastPointerY);
     if (event.cancelable) event.preventDefault();
   };
@@ -805,6 +864,13 @@ export class CandyRope implements GameModule {
     }
   }
 
+  private popBubble(): void {
+    if (!this.candyInBubble) return;
+    this.candyInBubble = false;
+    this.spawnBubbleBurst(this.candy.x, this.candy.y, true);
+    this.sfx.play('bubble', 1);
+  }
+
   // ---------- 关卡与状态机 ----------
 
   private loadLevel(levelId: number, showIntro: boolean): void {
@@ -816,6 +882,8 @@ export class CandyRope implements GameModule {
     this.candy.vx = 0;
     this.candy.vy = 0;
     this.candy.rot = 0;
+    this.candyInBubble = false;
+    this.physicsTime = 0;
 
     this.ropes = def.ropes.map((rope, index) => {
       const dx = def.candy.x - rope.ax;
@@ -843,9 +911,48 @@ export class CandyRope implements GameModule {
     this.pegs = (def.pegs ?? []).map((peg) => ({
       x: peg.x,
       y: peg.y,
+      bx: peg.x,
+      by: peg.y,
+      move: peg.move ?? null,
       pulse: 0,
       cooldown: 0,
     }));
+    this.spikes = (def.spikes ?? []).map((sp) => ({
+      x1: sp.x1,
+      y1: sp.y1,
+      x2: sp.x2,
+      y2: sp.y2,
+      bx1: sp.x1,
+      by1: sp.y1,
+      bx2: sp.x2,
+      by2: sp.y2,
+      move: sp.move ?? null,
+    }));
+    this.bubbles = (def.bubbles ?? []).map((bubble) => ({
+      x: bubble.x,
+      y: bubble.y,
+      used: false,
+    }));
+    this.portals = [];
+    (def.portals ?? []).forEach((portal, pair) => {
+      this.portals.push({
+        x: portal.ax,
+        y: portal.ay,
+        pair,
+        colorIndex: pair % 4,
+        cooldown: 0,
+        pulse: 0,
+      });
+      this.portals.push({
+        x: portal.bx,
+        y: portal.by,
+        pair,
+        colorIndex: pair % 4,
+        cooldown: 0,
+        pulse: 0,
+      });
+    });
+    this.updateMovingHazards();
 
     this.remnants.length = 0;
     this.trail.length = 0;
@@ -993,8 +1100,13 @@ export class CandyRope implements GameModule {
     const c = this.candy;
     const prevX = c.x;
     const prevY = c.y;
+    this.physicsTime += h;
+    this.updateMovingHazards();
     for (const peg of this.pegs) {
       if (peg.cooldown > 0) peg.cooldown = Math.max(0, peg.cooldown - h);
+    }
+    for (const portal of this.portals) {
+      if (portal.cooldown > 0) portal.cooldown = Math.max(0, portal.cooldown - h);
     }
     let ax = 0;
     let ay = GRAVITY;
@@ -1010,6 +1122,7 @@ export class CandyRope implements GameModule {
       ax += wind.ax;
       ay += wind.ay;
     }
+    if (this.candyInBubble) ay -= BUBBLE_LIFT;
 
     for (const rope of this.ropes) {
       if (rope.cut) continue;
@@ -1034,6 +1147,10 @@ export class CandyRope implements GameModule {
     const air = Math.exp(-AIR_DAMPING * h);
     c.vx *= air;
     c.vy *= air;
+    if (this.candyInBubble) {
+      c.vx *= Math.exp(-BUBBLE_DRAG_X * h);
+      c.vy *= Math.exp(-BUBBLE_DRAG_Y * h);
+    }
     const speedSq = c.vx * c.vx + c.vy * c.vy;
     if (speedSq > MAX_SPEED * MAX_SPEED) {
       const inv = MAX_SPEED / Math.sqrt(speedSq);
@@ -1042,6 +1159,10 @@ export class CandyRope implements GameModule {
     }
     c.x += c.vx * h;
     c.y += c.vy * h;
+    if (this.candyInBubble && c.y < BUBBLE_HOVER_Y) {
+      c.y = BUBBLE_HOVER_Y;
+      if (c.vy < 0) c.vy = 0;
+    }
 
     // 最大拉伸硬钳位（多绳时迭代两次，避免互相拉扯后越界）
     for (let iter = 0; iter < 2; iter++) {
@@ -1064,8 +1185,55 @@ export class CandyRope implements GameModule {
       }
     }
 
+    // 糖泡接住：糖心进入未使用的糖泡范围即被托起
+    if (!this.candyInBubble) {
+      for (const bubble of this.bubbles) {
+        if (bubble.used) continue;
+        const bdx = c.x - bubble.x;
+        const bdy = c.y - bubble.y;
+        if (bdx * bdx + bdy * bdy <= BUBBLE_CATCH_RADIUS * BUBBLE_CATCH_RADIUS) {
+          bubble.used = true;
+          this.candyInBubble = true;
+          this.spawnBubbleBurst(bubble.x, bubble.y, false);
+          this.sfx.play('bubble', 0);
+          break;
+        }
+      }
+    }
+
     this.collidePegs(prevX, prevY);
     this.checkStarsAndOutcome();
+  }
+
+  /** 驱动带 move 的糖钉 / 尖刺做正弦往返（物理时间 t 秒） */
+  private updateMovingHazards(): void {
+    const t = this.physicsTime;
+    for (const peg of this.pegs) {
+      const move = peg.move;
+      if (!move) {
+        peg.x = peg.bx;
+        peg.y = peg.by;
+        continue;
+      }
+      const off = Math.sin(TAU * (t / move.period + (move.phase ?? 0)));
+      peg.x = peg.bx + move.dx * off;
+      peg.y = peg.by + move.dy * off;
+    }
+    for (const sp of this.spikes) {
+      const move = sp.move;
+      if (!move) {
+        sp.x1 = sp.bx1;
+        sp.y1 = sp.by1;
+        sp.x2 = sp.bx2;
+        sp.y2 = sp.by2;
+        continue;
+      }
+      const off = Math.sin(TAU * (t / move.period + (move.phase ?? 0)));
+      sp.x1 = sp.bx1 + move.dx * off;
+      sp.y1 = sp.by1 + move.dy * off;
+      sp.x2 = sp.bx2 + move.dx * off;
+      sp.y2 = sp.by2 + move.dy * off;
+    }
   }
 
   /** 子步扫掠（CCD）糖钉碰撞：碰撞距离 = 糖钉 26 + 糖果 27 = 53 px */
@@ -1158,6 +1326,37 @@ export class CandyRope implements GameModule {
   private checkStarsAndOutcome(): void {
     const c = this.candy;
 
+    // 星门传送：每子步最多传送一次，保留速度、不改变糖泡状态
+    for (let i = 0; i < this.portals.length; i++) {
+      const portal = this.portals[i];
+      if (portal.cooldown > 0) continue;
+      const pdx = c.x - portal.x;
+      const pdy = c.y - portal.y;
+      if (pdx * pdx + pdy * pdy > PORTAL_TRIGGER_RADIUS * PORTAL_TRIGGER_RADIUS) continue;
+      let partner: PortalRuntime | null = null;
+      for (const other of this.portals) {
+        if (other.pair === portal.pair && other !== portal) {
+          partner = other;
+          break;
+        }
+      }
+      if (!partner) continue;
+      const oldX = c.x;
+      const oldY = c.y;
+      c.x = partner.x;
+      c.y = partner.y;
+      for (const other of this.portals) {
+        if (other.pair === portal.pair) {
+          other.cooldown = PORTAL_COOLDOWN;
+          other.pulse = 1;
+        }
+      }
+      this.spawnPortalBurst(oldX, oldY, portal.colorIndex);
+      this.spawnPortalBurst(partner.x, partner.y, portal.colorIndex);
+      this.sfx.play('portal');
+      break;
+    }
+
     for (let i = 0; i < this.stars.length; i++) {
       const star = this.stars[i];
       if (star.collected) continue;
@@ -1199,16 +1398,13 @@ export class CandyRope implements GameModule {
       return;
     }
 
-    const spikes = this.level.spikes;
-    if (spikes) {
-      for (const sp of spikes) {
-        if (
-          pointSegDistSq(c.x, c.y, sp.x1, sp.y1, sp.x2, sp.y2) <=
-          SPIKE_FAIL_DIST * SPIKE_FAIL_DIST
-        ) {
-          this.fail('spike');
-          return;
-        }
+    for (const sp of this.spikes) {
+      if (
+        pointSegDistSq(c.x, c.y, sp.x1, sp.y1, sp.x2, sp.y2) <=
+        SPIKE_FAIL_DIST * SPIKE_FAIL_DIST
+      ) {
+        this.fail('spike');
+        return;
       }
     }
 
@@ -1216,7 +1412,7 @@ export class CandyRope implements GameModule {
       this.fail('ground');
       return;
     }
-    if (c.x < OUT_LEFT || c.x > OUT_RIGHT || c.y > STAGE_HEIGHT) {
+    if (c.x < OUT_LEFT || c.x > OUT_RIGHT || c.y > STAGE_HEIGHT || c.y < OUT_TOP) {
       this.fail('out');
     }
   }
@@ -1270,6 +1466,9 @@ export class CandyRope implements GameModule {
 
     for (const peg of this.pegs) {
       if (peg.pulse > 0) peg.pulse = Math.max(0, peg.pulse - dt / 0.25);
+    }
+    for (const portal of this.portals) {
+      if (portal.pulse > 0) portal.pulse = Math.max(0, portal.pulse - dt / 0.35);
     }
 
     const targetRot = clamp(this.candy.vx / 1400, -1, 1) * 0.35;
@@ -1452,6 +1651,44 @@ export class CandyRope implements GameModule {
     }
   }
 
+  private spawnBubbleBurst(x: number, y: number, pop: boolean): void {
+    const count = pop ? 10 : 7;
+    for (let i = 0; i < count; i++) {
+      const angle = pop ? (i / count) * TAU + Math.random() * 0.3 : Math.random() * TAU;
+      const speed = pop ? 110 + Math.random() * 130 : 50 + Math.random() * 90;
+      const color = i % 2 === 0 ? 6 : 2;
+      this.spawnParticle(
+        0,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed + (pop ? 0 : -60),
+        pop ? 0.3 + Math.random() * 0.22 : 0.34 + Math.random() * 0.2,
+        2 + Math.random() * 1.6,
+        color,
+      );
+    }
+  }
+
+  private spawnPortalBurst(x: number, y: number, colorIndex: number): void {
+    const colors = [6, 7, 8, 3] as const;
+    const color = colors[colorIndex % colors.length];
+    for (let i = 0; i < 8; i++) {
+      const angle = (i / 8) * TAU + Math.random() * 0.3;
+      const speed = 90 + Math.random() * 140;
+      this.spawnParticle(
+        0,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed,
+        0.28 + Math.random() * 0.22,
+        2 + Math.random() * 1.6,
+        i % 4 === 0 ? 2 : color,
+      );
+    }
+  }
+
   private spawnPegBurst(x: number, y: number): void {
     for (let i = 0; i < 8; i++) {
       const angle = Math.random() * Math.PI * 2;
@@ -1484,6 +1721,10 @@ export class CandyRope implements GameModule {
     v.floats = this.floats;
     v.trail = this.trail;
     v.pegs = this.pegs;
+    v.spikes = this.spikes;
+    v.bubbles = this.bubbles;
+    v.portals = this.portals;
+    v.candyInBubble = this.candyInBubble;
     v.banner = this.banner;
     v.phase = this.phase;
     v.levelStatus = this.levelStatus;

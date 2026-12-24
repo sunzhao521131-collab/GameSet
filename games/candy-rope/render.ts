@@ -4,7 +4,7 @@
  * 静态夜空 / 星点 / 灯笼 / 甜品柜台 / 舞台边框缓存到离屏画布，只在 resize 时重画；
  * 每帧只画动态内容（糖星、绳、团仔、软糖、粒子、横幅）。全部程序化绘制，无外部图片/字体。
  */
-import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type LevelDef } from './levels';
+import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type LevelDef, type MoveDef } from './levels';
 
 export type Phase = 'ready' | 'intro' | 'playing' | 'winOverlay' | 'failOverlay' | 'ended';
 export type LevelStatus = 'playing' | 'won' | 'failed';
@@ -76,11 +76,46 @@ export interface TrailPoint {
   age: number;
 }
 
+export interface SpikeRuntime {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  readonly bx1: number;
+  readonly by1: number;
+  readonly bx2: number;
+  readonly by2: number;
+  readonly move: MoveDef | null;
+}
+
 export interface PegRuntime {
-  readonly x: number;
-  readonly y: number;
+  x: number;
+  y: number;
+  readonly bx: number;
+  readonly by: number;
+  readonly move: MoveDef | null;
   pulse: number;
   cooldown: number;
+}
+
+export interface BubbleRuntime {
+  readonly x: number;
+  readonly y: number;
+  /** false = 场景中的糖泡；true = 已被接住/已消失 */
+  used: boolean;
+}
+
+export interface PortalRuntime {
+  readonly x: number;
+  readonly y: number;
+  /** 同一对星门同 pair（0,1,...） */
+  readonly pair: number;
+  /** pair % 4（薄荷/薰衣草/淡金/粉） */
+  readonly colorIndex: number;
+  /** 同一 pair 所有端点同步设置 */
+  cooldown: number;
+  /** 传送后 1 → 衰减到 0（用于视觉） */
+  pulse: number;
 }
 
 export interface Banner {
@@ -106,6 +141,10 @@ export interface DrawState {
   floats: readonly FloatText[];
   trail: readonly TrailPoint[];
   pegs: readonly PegRuntime[];
+  spikes: readonly SpikeRuntime[];
+  bubbles: readonly BubbleRuntime[];
+  portals: readonly PortalRuntime[];
+  candyInBubble: boolean;
   banner: Banner | null;
   phase: Phase;
   levelStatus: LevelStatus;
@@ -134,7 +173,19 @@ export const TRAIL_LIFE = 0.18;
 
 const TAU = Math.PI * 2;
 const FONT_STACK = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-const PARTICLE_COLORS = ['#ffd96b', '#b9bec8', '#fff1d6', '#f08ac2', '#ff7b8a', '#b45cd6'];
+const PARTICLE_COLORS = [
+  '#ffd96b',
+  '#b9bec8',
+  '#fff1d6',
+  '#f08ac2',
+  '#ff7b8a',
+  '#b45cd6',
+  '#9ef3d4',
+  '#dcd6ff',
+  '#ffe0a3',
+];
+const PORTAL_COLORS = ['#9ef3d4', '#dcd6ff', '#ffe0a3', '#ffb3d1'] as const;
+const PORTAL_RGB = ['158,243,212', '220,214,255', '255,224,163', '255,179,209'] as const;
 const FIBER_COLORS: readonly [string, string] = ['#9aa0ab', '#c9ced7'];
 const HOLE_OFFSETS: readonly (readonly [number, number])[] = [
   [-5, -5],
@@ -848,6 +899,7 @@ export class CanvasRenderer {
 
     this.drawBuddy(ctx, state);
     if (state.candyVisible) this.drawCandy(ctx, state);
+    if (state.candyInBubble && state.candyVisible) this.drawCandyBubble(ctx, state);
     this.drawParticles(ctx, state.particles);
     this.drawFloats(ctx, state.floats);
     this.drawTrail(ctx, state);
@@ -1426,46 +1478,59 @@ export class CanvasRenderer {
     const wind = state.level.wind;
     if (wind) this.drawWind(ctx, wind, state.time);
 
-    const spikes = state.level.spikes;
-    if (spikes) {
-      for (const sp of spikes) {
-        const dx = sp.x2 - sp.x1;
-        const dy = sp.y2 - sp.y1;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len;
-        const uy = dy / len;
-        let nx = -uy;
-        let ny = ux;
-        if (ny > 0) {
-          nx = -nx;
-          ny = -ny;
-        }
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = 'rgba(141,107,181,0.85)';
-        ctx.lineWidth = 10;
-        ctx.beginPath();
-        ctx.moveTo(sp.x1, sp.y1);
-        ctx.lineTo(sp.x2, sp.y2);
-        ctx.stroke();
-        const count = Math.max(2, Math.floor(len / 26));
-        ctx.fillStyle = '#e6dcf5';
-        ctx.strokeStyle = 'rgba(92,61,134,0.7)';
-        ctx.lineWidth = 1.5;
-        for (let i = 0; i < count; i++) {
-          const t = (i + 0.5) / count;
-          const px = sp.x1 + dx * t;
-          const py = sp.y1 + dy * t;
-          ctx.beginPath();
-          ctx.moveTo(px - ux * 9, py - uy * 9);
-          ctx.lineTo(px + nx * 20, py + ny * 20);
-          ctx.lineTo(px + ux * 9, py + uy * 9);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        }
-        ctx.restore();
+    this.drawPortals(ctx, state);
+    this.drawBubbles(ctx, state);
+
+    // 移动机关轨道提示：沿 ±(dx, dy) 画极淡虚线
+    for (const sp of state.spikes) {
+      const move = sp.move;
+      if (!move) continue;
+      this.drawMoveTrack(ctx, sp.bx1, sp.by1, move.dx, move.dy);
+      this.drawMoveTrack(ctx, sp.bx2, sp.by2, move.dx, move.dy);
+    }
+    for (const peg of state.pegs) {
+      const move = peg.move;
+      if (!move) continue;
+      this.drawMoveTrack(ctx, peg.bx, peg.by, move.dx, move.dy);
+    }
+
+    for (const sp of state.spikes) {
+      const dx = sp.x2 - sp.x1;
+      const dy = sp.y2 - sp.y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      let nx = -uy;
+      let ny = ux;
+      if (ny > 0) {
+        nx = -nx;
+        ny = -ny;
       }
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(141,107,181,0.85)';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(sp.x1, sp.y1);
+      ctx.lineTo(sp.x2, sp.y2);
+      ctx.stroke();
+      const count = Math.max(2, Math.floor(len / 26));
+      ctx.fillStyle = '#e6dcf5';
+      ctx.strokeStyle = 'rgba(92,61,134,0.7)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < count; i++) {
+        const t = (i + 0.5) / count;
+        const px = sp.x1 + dx * t;
+        const py = sp.y1 + dy * t;
+        ctx.beginPath();
+        ctx.moveTo(px - ux * 9, py - uy * 9);
+        ctx.lineTo(px + nx * 20, py + ny * 20);
+        ctx.lineTo(px + ux * 9, py + uy * 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     for (const peg of state.pegs) {
@@ -1500,6 +1565,193 @@ export class CanvasRenderer {
       ctx.stroke();
       ctx.restore();
     }
+  }
+
+  private drawMoveTrack(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    dx: number,
+    dy: number,
+  ): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(230,220,245,0.13)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([8, 10]);
+    ctx.beginPath();
+    ctx.moveTo(x - dx, y - dy);
+    ctx.lineTo(x + dx, y + dy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  /** 成对星门：柔光外晕 + 深色内盘 + 旋转螺旋臂 + 外缘环线 + 4 颗绕转星屑 */
+  private drawPortals(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const time = state.time;
+    for (const portal of state.portals) {
+      const color = PORTAL_COLORS[portal.colorIndex % PORTAL_COLORS.length];
+      const rgb = PORTAL_RGB[portal.colorIndex % PORTAL_RGB.length];
+      const pulse = clamp(portal.pulse, 0, 1);
+      const r = 30 * (1 + 0.18 * pulse);
+      const x = portal.x;
+      const y = portal.y;
+      ctx.save();
+
+      // 柔和外发光
+      const glowR = r * 2.1;
+      const glow = ctx.createRadialGradient(x, y, r * 0.2, x, y, glowR);
+      glow.addColorStop(0, `rgba(${rgb},${(0.22 + 0.26 * pulse).toFixed(3)})`);
+      glow.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, y, glowR, 0, TAU);
+      ctx.fill();
+
+      // 深色内盘
+      ctx.fillStyle = 'rgba(18,12,40,0.55)';
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.86, 0, TAU);
+      ctx.fill();
+
+      // 旋转螺旋臂
+      const rot = time * 2.0 + portal.pair * 1.7 + (portal.x + portal.y) * 0.01;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.85 * (0.75 + 0.25 * pulse);
+      for (let k = 0; k < 3; k++) {
+        const start = rot + (k * TAU) / 3;
+        windSpiralPath(ctx, x, y, r * 0.72, r * 0.16, start, TAU * 0.55, 14);
+        ctx.stroke();
+      }
+
+      // 外缘环线
+      ctx.globalAlpha = 0.9 * (0.8 + 0.2 * pulse);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.stroke();
+
+      // 4 颗绕转小星屑
+      ctx.globalAlpha = 0.9;
+      for (let i = 0; i < 4; i++) {
+        const a = -rot * 0.7 + (i * TAU) / 4;
+        const sx = x + Math.cos(a) * r * 1.24;
+        const sy = y + Math.sin(a) * r * 1.24;
+        drawSparkle(ctx, sx, sy, 3.4 + 1.2 * pulse, color);
+      }
+      ctx.restore();
+    }
+  }
+
+  /** 场景糖泡：柔和外发光 + 半透明球体 + 外圈描边 + 左上高光弧 + 小高光点 + 小闪光 */
+  private drawBubbles(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const time = state.time;
+    for (const bubble of state.bubbles) {
+      if (bubble.used) continue;
+      const r = 46;
+      const x = bubble.x;
+      const y = bubble.y + Math.sin(time * 1.6 + bubble.x * 0.01) * 3;
+      ctx.save();
+
+      // 柔和外发光
+      const glow = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 1.6);
+      glow.addColorStop(0, 'rgba(158,243,212,0.12)');
+      glow.addColorStop(1, 'rgba(158,243,212,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.6, 0, TAU);
+      ctx.fill();
+
+      // 球体径向渐变
+      const body = ctx.createRadialGradient(x - r * 0.12, y - r * 0.18, r * 0.08, x, y, r);
+      body.addColorStop(0, 'rgba(214,255,240,0.04)');
+      body.addColorStop(0.72, 'rgba(158,243,212,0.10)');
+      body.addColorStop(1, 'rgba(220,214,255,0.24)');
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+
+      // 外圈描边
+      ctx.strokeStyle = 'rgba(255,250,236,0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // 左上弧形高光
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(255,250,236,0.75)';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.78, Math.PI * 1.08, Math.PI * 1.55);
+      ctx.stroke();
+
+      // 右下小高光点
+      ctx.fillStyle = 'rgba(255,250,236,0.55)';
+      ctx.beginPath();
+      ctx.arc(x + r * 0.42, y + r * 0.4, 3.2, 0, TAU);
+      ctx.fill();
+
+      // 一颗小闪光
+      const twinkle = 0.65 + 0.35 * Math.sin(time * 2.4 + bubble.y * 0.02);
+      drawSparkle(
+        ctx,
+        x - r * 0.5,
+        y - r * 0.42,
+        4.5 + twinkle * 1.5,
+        `rgba(255,255,255,${(0.55 + 0.25 * twinkle).toFixed(3)})`,
+      );
+      ctx.restore();
+    }
+  }
+
+  /** 包裹软糖的半透明糖泡（在 drawCandy 之后叠加，不遮挡软糖） */
+  private drawCandyBubble(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const time = state.time;
+    const x = state.candyX;
+    const y = state.candyY;
+    const r = 50;
+    const wobble = Math.sin(time * 3) * 0.035;
+    ctx.save();
+
+    // 极淡球体渐变
+    const body = ctx.createRadialGradient(x - r * 0.12, y - r * 0.16, r * 0.1, x, y, r);
+    body.addColorStop(0, 'rgba(214,255,240,0.03)');
+    body.addColorStop(0.75, 'rgba(158,243,212,0.06)');
+    body.addColorStop(1, 'rgba(220,214,255,0.18)');
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+
+    // 外圈描边
+    ctx.strokeStyle = 'rgba(255,250,236,0.7)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // 左上弧形高光（轻微摆动）
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,250,236,0.85)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.8, Math.PI * (1.08 + wobble), Math.PI * 1.55);
+    ctx.stroke();
+
+    // 小高光点
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.beginPath();
+    ctx.arc(x - r * 0.5, y - r * 0.46 + Math.sin(time * 3 + 0.6) * 1.5, 4, 0, TAU);
+    ctx.fill();
+
+    // 底部薄荷反光
+    ctx.strokeStyle = 'rgba(158,243,212,0.5)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.84, Math.PI * 0.22, Math.PI * 0.55);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawRemnants(ctx: CanvasRenderingContext2D, state: DrawState): void {

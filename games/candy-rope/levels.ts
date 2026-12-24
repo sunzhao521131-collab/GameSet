@@ -1,14 +1,36 @@
 /**
- * 牵绳取糖 · 原创关卡表（3 章 × 6 关 = 18 关）
+ * 牵绳取糖 · 原创关卡表（4 章 × 6 关 = 24 关）
  *
  * 坐标均为逻辑舞台 720×1280 的像素（左上原点，y 向下），对应 DESIGN.md 第 5 节。
  * 每关都有一条简单稳妥的通关路径（多数把 3 颗糖星都放在这条路径上），
- * 糖钉 / 尖刺 / 风区只作为可读的机关与危险区，不封死必经通道。
+ * 糖钉 / 尖刺 / 风区 / 糖泡 / 星门 / 移动机关只作为可读的机关与危险区，不封死必经通道。
  */
 
 export interface Vec2 {
   readonly x: number;
   readonly y: number;
+}
+
+export interface MoveDef {
+  /** 相对基准位置的最大位移（逻辑 px） */
+  readonly dx: number;
+  readonly dy: number;
+  /** 正弦往返周期（秒，≥0.5） */
+  readonly period: number;
+  /** 相位（0~1，默认 0） */
+  readonly phase?: number;
+}
+
+export interface PegDef extends Vec2 {
+  readonly move?: MoveDef;
+}
+
+export interface PortalDef {
+  /** 入口 A 与出口 B 的逻辑坐标（成对互通，双向触发） */
+  readonly ax: number;
+  readonly ay: number;
+  readonly bx: number;
+  readonly by: number;
 }
 
 export interface RopeDef {
@@ -24,6 +46,7 @@ export interface SpikeDef {
   readonly y1: number;
   readonly x2: number;
   readonly y2: number;
+  readonly move?: MoveDef;
 }
 
 export interface WindDef {
@@ -46,12 +69,16 @@ export interface LevelDef {
   readonly stars: readonly Vec2[];
   /** 团仔嘴心 M；身体圆中心为 (M.x, M.y + 56) */
   readonly mouth: Vec2;
-  /** 第 2 章起：静态弹力糖钉 */
-  readonly pegs?: readonly Vec2[];
-  /** 第 3 章起：尖刺带 */
+  /** 第 2 章起：弹力糖钉（第 4 章起可带正弦移动） */
+  readonly pegs?: readonly PegDef[];
+  /** 第 3 章起：尖刺带（第 4 章起可带正弦移动） */
   readonly spikes?: readonly SpikeDef[];
   /** 第 3 章起：风区 */
   readonly wind?: WindDef;
+  /** 第 4 章起：糖泡中心（糖心进入会被接住上浮，点破后落下） */
+  readonly bubbles?: readonly Vec2[];
+  /** 第 4 章起：成对星门（A/B 双向传送） */
+  readonly portals?: readonly PortalDef[];
 }
 
 export const STAGE_WIDTH = 720;
@@ -448,9 +475,136 @@ export const LEVELS: readonly LevelDef[] = [
     // 风加速度 |a|≈434；两颗糖钉 (200,660)/(600,840) 距路径 >180px；
     // 尖刺在 y=1130 两侧，中央通道 x=310–580 宽 270，团仔身体在通道内。
   },
+
+  // ---------------- 第 4 章「糖泡星门」19–24：糖泡 / 星门 / 移动机关 ----------------
+  {
+    id: 19,
+    name: '糖泡初升',
+    hint: '软糖落进糖泡会往上飘，点破糖泡让它掉进团仔嘴里',
+    candy: { x: 360, y: 360 },
+    ropes: [],
+    bubbles: [{ x: 360, y: 600 }],
+    stars: [
+      { x: 360, y: 420 },
+      { x: 360, y: 760 },
+      { x: 360, y: 910 },
+    ],
+    mouth: { x: 360, y: 1060 },
+    // 解法：无绳（intro 后自动开始物理）：下落收星1(420) → 在 y≈538 被糖泡(360,600)接住 →
+    // 上浮到顶 hover y=96 → 点破糖泡 → 下落穿星2(760)/星3(910) → 入嘴(360,1060)。
+  },
+  {
+    id: 20,
+    name: '糖泡秋千',
+    hint: '切断弹力绳让软糖落进糖泡，等它飘高收星，再点破糖泡落下',
+    candy: { x: 360, y: 380 },
+    ropes: [{ ax: 360, ay: 180, slack: 1 }],
+    bubbles: [{ x: 360, y: 640 }],
+    stars: [
+      { x: 360, y: 470 },
+      { x: 360, y: 280 },
+      { x: 360, y: 820 },
+    ],
+    mouth: { x: 360, y: 1060 },
+    pegs: [
+      { x: 140, y: 820 },
+      { x: 580, y: 820 },
+    ],
+    spikes: [{ x1: 500, y1: 960, x2: 580, y2: 960, move: { dx: 70, dy: 0, period: 2.6 } }],
+    // 解法：切绳0 → 下落收星1(470) → y≈578 被糖泡接住 → 上浮收星2(280) → hover →
+    // 点破 → 下落收星3(820) → 入嘴；两侧糖钉与 y=960 巡逻尖刺(x 430~650)远离 x=360 通道。
+  },
+  {
+    id: 21,
+    name: '星门初开',
+    hint: '软糖掉进星门会从另一扇星门出来，注意出口位置',
+    candy: { x: 360, y: 420 },
+    ropes: [{ ax: 360, ay: 200, slack: 1 }],
+    portals: [{ ax: 360, ay: 580, bx: 460, by: 820 }],
+    stars: [
+      { x: 360, y: 500 },
+      { x: 460, y: 905 },
+      { x: 460, y: 985 },
+    ],
+    mouth: { x: 460, y: 1060 },
+    // 解法：切绳0 → 下落收星1(500) → y≈546 进星门A(360,580) → 从(460,820)以原向下速度出来 →
+    // 收星2(905)/星3(985) → 入嘴(460,1060)。
+  },
+  {
+    id: 22,
+    name: '双门连星',
+    hint: '同色星门两两相通，让软糖连续穿过两对星门',
+    candy: { x: 360, y: 420 },
+    ropes: [{ ax: 360, ay: 220, slack: 1 }],
+    portals: [
+      { ax: 360, ay: 560, bx: 190, by: 330 },
+      { ax: 190, ay: 560, bx: 520, by: 420 },
+    ],
+    stars: [
+      { x: 360, y: 470 },
+      { x: 190, y: 440 },
+      { x: 520, y: 700 },
+    ],
+    mouth: { x: 520, y: 1060 },
+    spikes: [
+      { x1: 300, y1: 860, x2: 340, y2: 860, move: { dx: 60, dy: 0, period: 2.4 } },
+      { x1: 80, y1: 900, x2: 120, y2: 900, move: { dx: 40, dy: 20, period: 3.1, phase: 0.25 } },
+    ],
+    // 解法：切绳0 → 收星1(470) → 进星门0A(360,560) → 出(190,330) → 下落收星2(440) →
+    // 进星门1A(190,560) → 出(520,420) → 下落收星3(700) → 入嘴(520,1060)；
+    // 移动尖刺远离 x=360/190/520 主路径。
+  },
+  {
+    id: 23,
+    name: '泡泡穿门',
+    hint: '让糖泡带着软糖飘进星门，从高处收星后再点破糖泡落下',
+    candy: { x: 360, y: 360 },
+    ropes: [{ ax: 360, ay: 180, slack: 1 }],
+    bubbles: [{ x: 360, y: 620 }],
+    portals: [{ ax: 360, ay: 300, bx: 520, by: 360 }],
+    stars: [
+      { x: 360, y: 470 },
+      { x: 520, y: 270 },
+      { x: 360, y: 720 },
+    ],
+    mouth: { x: 360, y: 1060 },
+    pegs: [{ x: 250, y: 820, move: { dx: 40, dy: 0, period: 2.8 } }],
+    // 解法：切绳0 → 下落收星1(470) → y≈558 被糖泡接住 → 上浮穿星门A(360,300) →
+    // 从(520,360)继续上浮 → 收星2(270) → hover (520,96) → 点破糖泡 → 下落回穿星门B(520,360)
+    // 回到A(360,300) → 下落收星3(720，下沉时也经过) → 入嘴(360,1060)；
+    // 移动糖钉(x 210~290)远离 x=360 通道。（星门双向触发：下落会从出口 B 传回入口 A，故终段收星与嘴心在 x=360。）
+  },
+  {
+    id: 24,
+    name: '甜夜终章',
+    hint: '先让糖泡托着软糖连续穿过星门升到高处，再点破落下收星入嘴',
+    candy: { x: 160, y: 380 },
+    ropes: [{ ax: 160, ay: 200, slack: 1 }],
+    bubbles: [{ x: 160, y: 620 }],
+    portals: [
+      { ax: 160, ay: 330, bx: 440, by: 350 },
+      { ax: 160, ay: 850, bx: 300, by: 840 },
+    ],
+    stars: [
+      { x: 160, y: 470 },
+      { x: 440, y: 250 },
+      { x: 300, y: 920 },
+    ],
+    mouth: { x: 300, y: 1060 },
+    spikes: [
+      { x1: 520, y1: 900, x2: 560, y2: 900, move: { dx: 60, dy: 0, period: 2.6 } },
+      { x1: 80, y1: 1040, x2: 120, y2: 1040, move: { dx: 30, dy: 0, period: 3.0, phase: 0.3 } },
+    ],
+    pegs: [{ x: 560, y: 720, move: { dx: 0, dy: 50, period: 2.4, phase: 0.2 } }],
+    // 解法：切绳0 → 下落收星1(470) → y≈558 被糖泡接住 → 上浮进星门0A(160,330) →
+    // 出(440,350)继续上浮收星2(250) → hover (440,96) → 点破糖泡 → 下落回穿星门0B(440,350)
+    // 回到0A(160,330) → 下落进星门1A(160,850) → 出(300,840) → 下落收星3(920) → 入嘴(300,1060)；
+    // 移动刺/钉都在侧边远离路径。（星门双向触发：终段经第二对星门回到 x=300 通道；星门1A 放在
+    // 糖泡下沉最低点 y≈765 之下、触发线 y=816 之外，糖泡阶段不会误触。）
+  },
 ];
 
-/** 全部关卡数（3 章 × 6 关 = 18） */
+/** 全部关卡数（4 章 × 6 关 = 24） */
 export const TOTAL_LEVELS = LEVELS.length;
 
 export function levelById(id: number): LevelDef {
