@@ -2648,14 +2648,19 @@ export class BoardRenderer {
     now: number,
     rotateI: number,
   ): void {
+    const pendingLockFade = this.hasPendingLockFade(now);
     const animated =
       !!(frame.deaths && frame.deaths.length > 0) ||
       !!frame.pinDrag ||
       !!frame.looseDrag ||
       !!(frame.pinFades && frame.pinFades.length > 0) ||
       !!(frame.looseFades && frame.looseFades.length > 0) ||
-      this.hasPendingLockFade(now);
+      pendingLockFade;
     if (animated) {
+      // R74: 淡出期间缓存可能已把 openFade 首次 fadeMs=1 的实色锁烘焙进去
+      //（R73 实时松开后 released 变化使 propsLayerKey 变化，当帧 hasPendingLockFade 仍为 false 而重建缓存）。
+      // 必须失效缓存 key（propsLayer 画布仍复用只重绘），否则淡出结束后下一帧会 blit 旧缓存、幽灵锁复现至松手。
+      if (pendingLockFade) this.propsKey = '';
       this.drawPropsContent(frame, centers, R, dying, isVis, fadeOf, now, false);
       return;
     }
