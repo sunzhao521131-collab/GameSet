@@ -70,15 +70,29 @@ const ICON_ARROW_RIGHT =
 /** 解锁面板的角色剪影（净室原创双刃战士，颜色由 CSS 变量驱动） */
 const HERO_PORTRAIT_SVG =
   '<svg viewBox="0 0 100 100" aria-hidden="true">' +
-  '<path class="br-hero-cape" d="M22 34 L78 34 L88 88 L64 80 L50 92 L36 80 L12 88 Z"/>' +
-  '<path class="br-hero-scarf" d="M36 42 L16 30 L20 40 L40 50 Z M64 42 L84 30 L80 40 L60 50 Z"/>' +
-  '<rect class="br-hero-body" x="35" y="38" width="30" height="34" rx="12"/>' +
-  '<circle class="br-hero-body" cx="50" cy="30" r="14"/>' +
-  '<rect class="br-hero-mask" x="36" y="26" width="28" height="9" rx="4"/>' +
-  '<path class="br-hero-trim" d="M50 12 L57 23 L50 20 L43 23 Z"/>' +
-  '<path class="br-hero-blade" d="M26 58 L10 44 L13 40 L31 52 Z"/>' +
-  '<path class="br-hero-blade" d="M74 58 L90 44 L87 40 L69 52 Z"/>' +
-  '<rect class="br-hero-trim" x="39" y="58" width="22" height="4" rx="2"/>' +
+  '<path class="br-hero-cape" d="M36 44 C30 54 26 64 24 72 Q37 68 50 70 Q63 68 76 72 C74 64 70 54 64 44 Z"/>' +
+  '<path class="br-hero-scarf" d="M40 48 C31 49 22 52 15 56 C22 59 31 56 39 53 Z"/>' +
+  '<path class="br-hero-scarf" d="M60 48 C69 49 78 52 85 56 C78 59 69 56 61 53 Z"/>' +
+  '<rect class="br-hero-body" x="39" y="68" width="9" height="16" rx="4.5"/>' +
+  '<rect class="br-hero-body" x="52" y="68" width="9" height="16" rx="4.5"/>' +
+  '<rect class="br-hero-trim" x="37.5" y="79" width="12" height="10" rx="5"/>' +
+  '<rect class="br-hero-trim" x="50.5" y="79" width="12" height="10" rx="5"/>' +
+  '<rect class="br-hero-body" x="37" y="46" width="26" height="29" rx="11"/>' +
+  '<rect class="br-hero-trim" x="40" y="63" width="20" height="4" rx="2"/>' +
+  '<rect class="br-hero-body" x="28" y="47" width="8" height="20" rx="4" transform="rotate(35 32 57)"/>' +
+  '<rect class="br-hero-body" x="64" y="47" width="8" height="20" rx="4" transform="rotate(-35 68 57)"/>' +
+  '<path class="br-hero-blade" d="M25 61 C18 54 13 45 10 36 C17 41 24 48 30 56 Z"/>' +
+  '<rect class="br-hero-mask" x="23" y="56.2" width="10" height="3.6" rx="1.8" transform="rotate(-38 28 58)"/>' +
+  '<path class="br-hero-blade" d="M75 61 C82 54 87 45 90 36 C83 41 76 48 70 56 Z"/>' +
+  '<rect class="br-hero-mask" x="67" y="56.2" width="10" height="3.6" rx="1.8" transform="rotate(38 72 58)"/>' +
+  '<circle class="br-hero-trim" cx="25" cy="65" r="5.5"/>' +
+  '<circle class="br-hero-trim" cx="75" cy="65" r="5.5"/>' +
+  '<circle class="br-hero-body" cx="50" cy="31" r="17"/>' +
+  '<ellipse cx="43" cy="22" rx="7" ry="4" transform="rotate(-28 43 22)" fill="rgba(255,255,255,0.5)"/>' +
+  '<ellipse cx="44" cy="53" rx="5" ry="2.5" transform="rotate(-25 44 53)" fill="rgba(255,255,255,0.28)"/>' +
+  '<ellipse class="br-hero-mask" cx="44" cy="32" rx="1.8" ry="2.4"/>' +
+  '<ellipse class="br-hero-mask" cx="56" cy="32" rx="1.8" ry="2.4"/>' +
+  '<rect class="br-hero-scarf" x="38" y="44" width="24" height="6" rx="3"/>' +
   '</svg>';
 
 const TAB_ORDER: readonly ShopTab[] = ['skins', 'weapons', 'themes'];

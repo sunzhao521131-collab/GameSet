@@ -1305,15 +1305,23 @@
 
 .br-hero-body {
   fill: var(--hero-body, #3d8bff);
+  stroke: rgba(255, 255, 255, 0.6);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
 }
 
 .br-hero-cape {
   fill: var(--hero-cape, #74dcff);
   opacity: 0.92;
+  stroke: rgba(255, 255, 255, 0.4);
+  stroke-width: 1;
+  stroke-linejoin: round;
 }
 
 .br-hero-scarf {
   fill: var(--hero-scarf, #ffd166);
+  stroke: rgba(255, 255, 255, 0.45);
+  stroke-width: 0.9;
 }
 
 .br-hero-mask {
@@ -1322,12 +1330,15 @@
 
 .br-hero-trim {
   fill: var(--hero-trim, #a8f0ff);
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-width: 0.9;
 }
 
 .br-hero-blade {
   fill: #f4fbff;
   stroke: var(--hero-trim, #a8f0ff);
-  stroke-width: 1.2;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
 }
 
 .br-unlock-info {

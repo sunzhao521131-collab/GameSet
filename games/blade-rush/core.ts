@@ -49,6 +49,17 @@ export const ENEMY_COLUMN_SPACING = 1.15;
 
 export type LaneIndex = 0 | 1 | 2;
 export type GateTone = 'add' | 'mult' | 'gems';
+/** 普通段跳台布局：paired = 跳台与陷阱道配对，solo = 跳台独立出现 */
+export type JumpLayout = 'paired' | 'solo';
+
+/**
+ * 决定普通段跳台是否与陷阱配对：每关 4 个普通段恰好 2 次 solo + 2 次 paired，交替出现并随关卡奇偶翻转。
+ * 第 1 关为 solo / paired / solo / paired，第 2 关为 paired / solo / paired / solo，以此类推。
+ * 纯函数、无副作用；boss 段（round=6）不会使用返回值。
+ */
+export function jumpLayoutFor(stage: number, round: number): JumpLayout {
+  return (Math.floor(stage) + Math.floor(round)) % 2 === 0 ? 'solo' : 'paired';
+}
 
 export type GateEffect =
   | { readonly kind: 'add'; readonly amount: number }
@@ -291,14 +302,21 @@ function normalSegment(stage: number, round: number): Segment {
   const gem1Lane = clampLane(Math.floor(rng() * 3));
   const gem2Lane = clampLane(Math.floor(rng() * 3));
 
+  // paired：跳台位于 d=50 陷阱道前方 7m，踩台飞越陷阱；
+  // solo：d=50 只留敌群、不生成陷阱，跳台从两条非敌群车道中选出，成为独立奖励型跳台。
+  const layout = jumpLayoutFor(stage, round);
+  // 额外 rng 调用放在宝石之后，不改变既有敌人等级/数量与宝石车道的随机序列
+  const jumpLane =
+    layout === 'solo' ? clampLane((h2EnemyLane + 1 + Math.floor(rng() * 2)) % 3) : clampLane(trapLane);
+  const h2TrapLane = layout === 'solo' ? null : trapLane;
+
   let id = 0;
   const events: TrackEvent[] = [
     { id: ++id, kind: 'gate', d: 8, gates: gates[0], resolved: false },
     { id: ++id, kind: 'hazard', d: 22, slots: hazardRow(h1Lane, h1Level, h1Count, null), resolved: false },
     { id: ++id, kind: 'gate', d: 36, gates: gates[1], resolved: false },
-    // 跳台落在 d=50 陷阱道之前：踩台可越过该排陷阱，没踩到也没有惩罚
-    { id: ++id, kind: 'jump', d: JUMP_PAD_D, lane: clampLane(trapLane), gems: JUMP_GEM_REWARD, resolved: false },
-    { id: ++id, kind: 'hazard', d: 50, slots: hazardRow(h2EnemyLane, h2Level, h2Count, trapLane), resolved: false },
+    { id: ++id, kind: 'jump', d: JUMP_PAD_D, lane: jumpLane, gems: JUMP_GEM_REWARD, resolved: false },
+    { id: ++id, kind: 'hazard', d: 50, slots: hazardRow(h2EnemyLane, h2Level, h2Count, h2TrapLane), resolved: false },
     { id: ++id, kind: 'gem', d: 64, lane: gem1Lane, amount: GEM_PICKUP, resolved: false },
     { id: ++id, kind: 'gate', d: 78, gates: gates[2], resolved: false },
     { id: ++id, kind: 'gem', d: 92, lane: gem2Lane, amount: GEM_PICKUP, resolved: false },
@@ -546,7 +564,7 @@ export const SKINS: readonly SkinDef[] = [
   {
     id: 'azure',
     name: '晴空行者',
-    desc: '青蓝晶甲配云白披风，最轻快的出发装束。',
+    desc: '亮面晴空蓝身躯配云白披风，干净又轻快。',
     price: 0,
     body: 0x3d8bff,
     emissive: 0x1746c8,
@@ -558,7 +576,7 @@ export const SKINS: readonly SkinDef[] = [
   {
     id: 'coral',
     name: '赤霞游侠',
-    desc: '珊瑚橙护甲与落日金围巾，跑起来像一团晚霞。',
+    desc: '亮面珊瑚橙身躯配落日金围巾，跑起来像一团晚霞。',
     price: 80,
     body: 0xff7657,
     emissive: 0xa82a1e,
@@ -570,7 +588,7 @@ export const SKINS: readonly SkinDef[] = [
   {
     id: 'mint',
     name: '碧晶剑客',
-    desc: '薄荷青晶甲配紫晶围巾，清冽得像山涧里的风。',
+    desc: '亮面薄荷青身躯配紫晶围巾，清冽得像山涧里的风。',
     price: 150,
     body: 0x34d6ad,
     emissive: 0x0c7a68,
@@ -582,7 +600,7 @@ export const SKINS: readonly SkinDef[] = [
   {
     id: 'royal',
     name: '星夜刃主',
-    desc: '暮紫重甲与霓虹粉披风，夜跑时最亮的那道刃光。',
+    desc: '亮面暮紫身躯配霓虹粉披风，夜跑时最亮的那道刃光。',
     price: 220,
     body: 0x8a6bff,
     emissive: 0x3d1ca8,
@@ -594,7 +612,7 @@ export const SKINS: readonly SkinDef[] = [
   {
     id: 'sakura',
     name: '绯樱剑客',
-    desc: '通关解锁：绯樱晶甲与花瓣披风，刃光如落樱。',
+    desc: '通关解锁：亮面绯樱粉身躯与花瓣披风，刃光如落樱。',
     price: 0,
     unlockOnly: true,
     body: 0xff7fb2,
@@ -607,7 +625,7 @@ export const SKINS: readonly SkinDef[] = [
   {
     id: 'aurora',
     name: '极光刃使',
-    desc: '通关解锁：极光青紫甲与星辉披风。',
+    desc: '通关解锁：亮面极光青身躯与星辉披风。',
     price: 0,
     unlockOnly: true,
     body: 0x4fe0e8,

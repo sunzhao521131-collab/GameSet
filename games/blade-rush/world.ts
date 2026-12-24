@@ -49,6 +49,10 @@ const JUMP_GEM_LOCAL_Z: readonly number[] = [-4.7, -6.9, -9.1, -11.3, -13.1];
 const JUMP_GEM_COUNT = 5;
 /** 标签剔除面放到雾外（fogFar 最大 150 + 相机 z 最大约 16） */
 const LABEL_CULL_Z = -190;
+/** 玩家头顶标签基准高度（随大头玩具体型调整） */
+const PLAYER_LABEL_Y = 2.86;
+/** 玩家脚下阴影圆盘基准缩放（随新体型调整；跳跃分支按同一基准缩放） */
+const PLAYER_SHADOW_SCALE = 0.68;
 
 interface PlateStyle {
   readonly fillTop: string;
@@ -1038,7 +1042,7 @@ export class World {
   private readonly slashes: SlashEffect[] = [];
   private readonly rings: RingEffect[] = [];
   private readonly flashes: FlashEffect[] = [];
-  private readonly blades: { readonly pivot: THREE.Group; readonly meshes: { readonly id: WeaponId; readonly mesh: THREE.Mesh }[] }[] = [];
+  private readonly blades: { readonly pivot: THREE.Group; readonly meshes: { readonly id: WeaponId; readonly mesh: THREE.Group }[] }[] = [];
 
   private readonly skyCanvas = document.createElement('canvas');
   private readonly roadCanvas = document.createElement('canvas');
@@ -1089,8 +1093,9 @@ export class World {
   private readonly playerShadowMat: THREE.MeshBasicMaterial;
 
   private readonly bladeMats: THREE.MeshBasicMaterial[];
-  private readonly playerBodyMat: THREE.MeshStandardMaterial;
-  private readonly playerMaskMat: THREE.MeshStandardMaterial;
+  private readonly bladeGuardMat: THREE.MeshBasicMaterial;
+  private readonly playerBodyMat: THREE.MeshPhysicalMaterial;
+  private readonly playerMaskMat: THREE.MeshPhysicalMaterial;
   private readonly playerCapeMat: THREE.MeshStandardMaterial;
   private readonly playerScarfMat: THREE.MeshStandardMaterial;
   private readonly playerTrimMat: THREE.MeshBasicMaterial;
@@ -1376,24 +1381,30 @@ export class World {
       mat.toneMapped = false;
       return mat;
     });
+    // 双刃护手金色，和亮白刀身、深色描边/握柄形成强对比
+    this.bladeGuardMat = this.track(new THREE.MeshBasicMaterial({ color: 0xffc94a }));
+    this.bladeGuardMat.toneMapped = false;
+    // 角色材质：亮面软胶/塑料玩具质感（清漆高光 + 饱满通透）
     this.playerBodyMat = this.track(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: 0x3d8bff,
         emissive: 0x1746c8,
-        emissiveIntensity: 0.32,
-        roughness: 0.42,
-        metalness: 0.15,
-        flatShading: true,
+        emissiveIntensity: 0.3,
+        roughness: 0.32,
+        metalness: 0.02,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.15,
       }),
     );
     this.playerMaskMat = this.track(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: 0x12275e,
         emissive: 0x081230,
-        emissiveIntensity: 0.25,
-        roughness: 0.5,
-        metalness: 0.1,
-        flatShading: true,
+        emissiveIntensity: 0.22,
+        roughness: 0.36,
+        metalness: 0.02,
+        clearcoat: 0.78,
+        clearcoatRoughness: 0.18,
       }),
     );
     this.playerCapeMat = this.track(
@@ -1401,10 +1412,9 @@ export class World {
         color: 0x74dcff,
         emissive: 0x1a5a7a,
         emissiveIntensity: 0.2,
-        roughness: 0.6,
+        roughness: 0.44,
         metalness: 0,
         side: THREE.DoubleSide,
-        flatShading: true,
       }),
     );
     this.playerScarfMat = this.track(
@@ -1412,8 +1422,7 @@ export class World {
         color: 0xffd166,
         emissive: 0x6a3c08,
         emissiveIntensity: 0.25,
-        roughness: 0.55,
-        flatShading: true,
+        roughness: 0.42,
       }),
     );
     this.playerTrimMat = this.track(new THREE.MeshBasicMaterial({ color: 0xa8f0ff }));
@@ -1611,7 +1620,7 @@ export class World {
     this.fovKick = 0;
     this.playerRoot.position.set(this.playerX, 0, 0);
     this.playerShadow.position.set(this.playerX, 0.03, 0);
-    this.playerShadow.scale.set(0.62, 1, 0.62);
+    this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
     this.playerShadowMat.opacity = 0.26;
     this.playerRig.position.set(0, 0, 0);
     this.playerRig.rotation.set(0, 0, 0);
@@ -1619,7 +1628,7 @@ export class World {
     this.armR.rotation.set(0, 0, 0.38);
     for (const hand of this.blades) hand.pivot.rotation.set(0, 0, 0);
     this.playerLabel.sprite.visible = true;
-    this.playerLabel.sprite.position.set(0, 2.95, 0.12);
+    this.playerLabel.sprite.position.set(0, PLAYER_LABEL_Y, 0.12);
     this.setLevel(1);
     this.applyCamera();
   }
@@ -1716,7 +1725,7 @@ export class World {
     this.jumpTrailTimer = 0;
     this.playerRoot.position.y = 0;
     this.playerShadowMat.opacity = 0.26;
-    this.playerShadow.scale.set(0.62, 1, 0.62);
+    this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
     this.currentBindings = null;
     this.preloadedBindings = null;
     this.currentKey = null;
@@ -2179,7 +2188,7 @@ export class World {
     this.chainTrailTimer = 0;
     this.playerRoot.position.y = 0;
     this.playerShadowMat.opacity = 0.26;
-    this.playerShadow.scale.set(0.62, 1, 0.62);
+    this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
     const x = this.playerX;
     this.spawnRing(x, 0.12, 0.2, 0xff5a6e, 0.8, 3.4, 0.5);
     this.spawnFlash(x, 1.2, 0.6, 0xff5a6e, 1.0, 3.0, 0.35);
@@ -2431,65 +2440,162 @@ export class World {
       return mesh;
     };
 
-    const torso = addPart(new THREE.CapsuleGeometry(0.36, 0.55, 4, 10), this.playerBodyMat, this.playerRig, 0, 1.12, 0);
-    torso.castShadow = false;
-    const head = addPart(new THREE.SphereGeometry(0.31, 16, 12), this.playerBodyMat, this.playerRig, 0, 1.92, 0);
-    head.scale.set(1, 1.02, 0.96);
+    // 圆润豆形躯干：上宽下略窄、光滑旋转体，厚度按 z 轴压到约 0.62
+    const TORSO_Y0 = 0.46;
+    const TORSO_Y1 = 1.52;
+    const torsoRadius = (t: number): number =>
+      0.39 * Math.pow(Math.max(0, Math.sin(Math.PI * t)), 0.45) * (0.8 + 0.4 * t);
+    const torsoProfile = (t0: number, t1: number, inflate: number, samples: number): THREE.Vector2[] => {
+      const points: THREE.Vector2[] = [];
+      for (let i = 0; i <= samples; i += 1) {
+        const t = t0 + (t1 - t0) * (i / samples);
+        points.push(new THREE.Vector2(torsoRadius(t) * inflate, TORSO_Y0 + (TORSO_Y1 - TORSO_Y0) * t));
+      }
+      return points;
+    };
 
-    const band = addPart(new THREE.TorusGeometry(0.315, 0.055, 6, 18), this.playerTrimMat, this.playerRig, 0, 1.96, 0);
-    band.rotation.x = Math.PI / 2;
-    const fin = addPart(new THREE.ConeGeometry(0.09, 0.34, 4), this.playerTrimMat, this.playerRig, 0, 2.25, -0.02);
-    fin.rotation.x = -0.16;
-    addPart(new THREE.BoxGeometry(0.36, 0.2, 0.12), this.playerMaskMat, this.playerRig, 0, 1.98, 0.255);
+    const torsoGeo = new THREE.LatheGeometry(torsoProfile(0, 1, 1, 20), 28);
+    torsoGeo.scale(1, 1, 0.8);
+    addPart(torsoGeo, this.playerBodyMat, this.playerRig, 0, 0, 0);
+
+    // 深色短裤分色 + trim 色细腰带
+    const shortsGeo = new THREE.LatheGeometry(torsoProfile(0, 0.27, 1.025, 6), 28);
+    shortsGeo.scale(1, 1, 0.8);
+    addPart(shortsGeo, this.playerMaskMat, this.playerRig, 0, 0, 0);
+    const beltGeo = new THREE.TorusGeometry(0.322, 0.032, 10, 26);
+    beltGeo.rotateX(Math.PI / 2);
+    beltGeo.scale(1, 1, 0.8);
+    addPart(beltGeo, this.playerTrimMat, this.playerRig, 0, 0.75, 0);
+
+    // 大号光滑圆头（约占总高 1/3，无头带/尖角/方盒）
+    const headGeo = new THREE.SphereGeometry(0.4, 32, 24);
+    headGeo.scale(1, 0.98, 1);
+    addPart(headGeo, this.playerBodyMat, this.playerRig, 0, 1.73, 0);
+    // 极简克制的两只小深色椭圆眼睛（朝向 -z 前方）
+    for (const side of [-1, 1]) {
+      const eyeGeo = new THREE.SphereGeometry(0.048, 14, 10);
+      eyeGeo.scale(0.78, 1.32, 0.55);
+      const eye = addPart(eyeGeo, this.playerMaskMat, this.playerRig, side * 0.14, 1.745, -0.362);
+      eye.rotation.y = -side * 0.34;
+    }
+
+    // 小巧圆润软披肩：圆角梯形短披风（上宽 0.44 / 下宽 0.34 / 长 0.46），向后飘起露出蓝色躯干背面
+    const capeShape = new THREE.Shape();
+    const capeTop = 0.22;
+    const capeBottom = 0.17;
+    const capeCorner = 0.075;
+    const capeLen = 0.46;
+    capeShape.moveTo(-capeTop + 0.04, 0);
+    capeShape.quadraticCurveTo(-capeTop, 0, -capeTop, -0.05);
+    capeShape.lineTo(-capeBottom, -capeLen + capeCorner);
+    capeShape.quadraticCurveTo(-capeBottom, -capeLen, -capeBottom + capeCorner, -capeLen);
+    capeShape.lineTo(capeBottom - capeCorner, -capeLen);
+    capeShape.quadraticCurveTo(capeBottom, -capeLen, capeBottom, -capeLen + capeCorner);
+    capeShape.lineTo(capeTop, -0.05);
+    capeShape.quadraticCurveTo(capeTop, 0, capeTop - 0.04, 0);
+    capeShape.closePath();
+    const capeGeo = new THREE.ExtrudeGeometry(capeShape, {
+      depth: 0.035,
+      bevelEnabled: true,
+      bevelThickness: 0.018,
+      bevelSize: 0.016,
+      bevelSegments: 2,
+      curveSegments: 6,
+    });
+    capeGeo.translate(0, 0, -0.018);
 
     this.capeGroup = new THREE.Group();
-    this.capeGroup.position.set(0, 1.55, 0.3);
-    this.capeGroup.rotation.x = -0.28;
+    this.capeGroup.position.set(0, 1.45, 0.35);
+    this.capeGroup.rotation.x = -0.58;
     this.playerRig.add(this.capeGroup);
-    addPart(new THREE.PlaneGeometry(0.78, 1.0, 1, 3), this.playerCapeMat, this.capeGroup, 0, -0.45, 0);
+    addPart(capeGeo, this.playerCapeMat, this.capeGroup, 0, 0, 0);
+    // 仅保留领口一颗小扣，去掉下摆横条与双扣
+    const claspGeo = new THREE.SphereGeometry(0.04, 12, 10);
+    claspGeo.scale(1, 1, 0.65);
+    addPart(claspGeo, this.playerTrimMat, this.capeGroup, 0, -0.035, 0.04);
 
-    const scarfRing = addPart(new THREE.TorusGeometry(0.3, 0.075, 6, 16), this.playerScarfMat, this.playerRig, 0, 1.62, 0);
-    scarfRing.rotation.x = Math.PI / 2;
+    // 围巾：绕颈一圈的细圆润软领 + 两条细短飘带（枢轴在颈后两侧，向外后方飘）
+    const scarfRingGeo = new THREE.TorusGeometry(0.28, 0.065, 12, 26);
+    scarfRingGeo.rotateX(Math.PI / 2);
+    scarfRingGeo.scale(1, 1, 0.86);
+    addPart(scarfRingGeo, this.playerScarfMat, this.playerRig, 0, 1.4, 0.01);
 
     const makeScarfTail = (side: number): THREE.Group => {
       const group = new THREE.Group();
-      group.position.set(side * 0.15, 1.58, 0.27);
-      group.rotation.x = -0.82;
+      group.position.set(side * 0.22, 1.4, 0.27);
+      group.rotation.x = -0.62;
+      group.rotation.z = side * 0.42;
       this.playerRig.add(group);
-      addPart(new THREE.BoxGeometry(0.14, 0.55, 0.06), this.playerScarfMat, group, 0, -0.25, 0);
+      const tailGeo = new THREE.CapsuleGeometry(0.055, 0.15, 6, 12);
+      tailGeo.scale(1, 1, 0.85);
+      tailGeo.translate(0, -0.17, 0);
+      addPart(tailGeo, this.playerScarfMat, group, 0, 0, 0);
       return group;
     };
     this.scarfL = makeScarfTail(-1);
     this.scarfR = makeScarfTail(1);
 
+    // 腿：body 色短腿 + mask 色圆头大靴子 + trim 鞋底（脚底最低点 y≈0）
     const makeLeg = (side: number): THREE.Group => {
       const group = new THREE.Group();
-      group.position.set(side * 0.17, 0.56, 0);
+      group.position.set(side * 0.18, 0.58, 0);
       this.playerRig.add(group);
-      addPart(new THREE.CapsuleGeometry(0.13, 0.34, 3, 6), this.playerMaskMat, group, 0, -0.26, 0);
+      const legGeo = capsuleBetween(vec(0, -0.03, 0), vec(0, -0.36, 0), 0.125, 14, 6);
+      addPart(legGeo, this.playerBodyMat, group, 0, 0, 0);
+      const bootGeo = new THREE.SphereGeometry(0.155, 18, 14);
+      bootGeo.scale(1.02, 0.78, 1.34);
+      addPart(bootGeo, this.playerMaskMat, group, 0, -0.455, -0.055);
+      const soleGeo = new THREE.SphereGeometry(0.162, 18, 12);
+      soleGeo.scale(1.02, 0.26, 1.34);
+      addPart(soleGeo, this.playerTrimMat, group, 0, -0.538, -0.055);
       return group;
     };
     this.legL = makeLeg(-1);
     this.legR = makeLeg(1);
 
+    // 手臂：body 色胶囊手臂 + mask 色圆手套 + trim 袖口，肩部枢轴略降/内收与躯干贴合
     const makeArm = (side: number): { arm: THREE.Group } => {
       const arm = new THREE.Group();
-      arm.position.set(side * 0.43, 1.45, 0);
+      arm.position.set(side * 0.375, 1.31, 0);
       arm.rotation.z = side * 0.38;
       this.playerRig.add(arm);
-      addPart(new THREE.CapsuleGeometry(0.115, 0.42, 3, 6), this.playerBodyMat, arm, 0, -0.27, 0);
+      const armGeo = capsuleBetween(vec(0, 0.03, 0), vec(0, -0.32, 0), 0.13, 14, 6);
+      addPart(armGeo, this.playerBodyMat, arm, 0, 0, 0);
+      const gloveGeo = new THREE.SphereGeometry(0.145, 18, 14);
+      addPart(gloveGeo, this.playerMaskMat, arm, 0, -0.45, 0.03);
+      const cuffGeo = new THREE.TorusGeometry(0.118, 0.032, 10, 18);
+      cuffGeo.rotateX(Math.PI / 2);
+      addPart(cuffGeo, this.playerTrimMat, arm, 0, -0.34, 0.015);
       const pivot = new THREE.Group();
-      pivot.position.set(0, -0.56, 0.02);
+      pivot.position.set(0, -0.46, 0.055);
       pivot.scale.x = side;
       arm.add(pivot);
-      const meshes: { readonly id: WeaponId; readonly mesh: THREE.Mesh }[] = [];
+      const meshes: { readonly id: WeaponId; readonly mesh: THREE.Group }[] = [];
       WEAPONS.forEach((weapon, index) => {
-        const geo = this.track(createBladeGeometry(weapon.shape));
-        const mesh = new THREE.Mesh(geo, this.bladeMats[index]);
-        mesh.rotation.set(0.05, -0.32, 0.24);
-        mesh.visible = false;
-        pivot.add(mesh);
-        meshes.push({ id: weapon.id, mesh });
+        // 刀身放大 1.2 倍保持明亮发光；深色描边背衬 + 深色握柄 + 金色护手提升晴空赛道对比
+        const bladeGeo = createBladeGeometry(weapon.shape);
+        bladeGeo.scale(1.2, 1.2, 1.2);
+        bladeGeo.translate(0.14, 0.05, 0);
+        const outlineGeo = bladeGeo.clone();
+        outlineGeo.scale(1.03, 1.14, 0.55);
+        const guardGeo = new THREE.SphereGeometry(0.12, 14, 10);
+        guardGeo.scale(0.45, 1.15, 1);
+        guardGeo.translate(0.15, 0.03, 0);
+        const gripGeo = new THREE.CapsuleGeometry(0.052, 0.12, 4, 10);
+        gripGeo.rotateZ(Math.PI / 2);
+        gripGeo.translate(-0.06, 0, 0);
+        const group = new THREE.Group();
+        group.add(
+          new THREE.Mesh(this.track(outlineGeo), this.playerMaskMat),
+          new THREE.Mesh(this.track(bladeGeo), this.bladeMats[index]),
+          new THREE.Mesh(this.track(gripGeo), this.playerMaskMat),
+          new THREE.Mesh(this.track(guardGeo), this.bladeGuardMat),
+        );
+        // 双刃左右对称：向身体两侧斜下外展约 29°、略朝镜头后侧（+z），背面跑姿两把都清晰可见
+        group.rotation.set(0.05, -0.35, -0.88);
+        group.visible = false;
+        pivot.add(group);
+        meshes.push({ id: weapon.id, mesh: group });
       });
       this.blades.push({ pivot, meshes });
       return { arm };
@@ -2497,12 +2603,12 @@ export class World {
     this.armL = makeArm(-1).arm;
     this.armR = makeArm(1).arm;
 
-    this.playerLabel.sprite.position.set(0, 2.95, 0.12);
+    this.playerLabel.sprite.position.set(0, PLAYER_LABEL_Y, 0.12);
     this.playerRoot.add(this.playerLabel.sprite);
 
     this.playerShadow = new THREE.Mesh(this.geoDisc, this.playerShadowMat);
     this.playerShadow.position.set(0, 0.03, 0);
-    this.playerShadow.scale.set(0.62, 1, 0.62);
+    this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
     this.root.add(this.playerShadow);
   }
 
@@ -3287,11 +3393,16 @@ export class World {
       this.deathTimer += dt;
       this.chainTimer = 0;
       this.armSpread = damp(this.armSpread, 0, 10, dt);
-      this.playerRig.rotation.z = damp(this.playerRig.rotation.z, 1.18, 9, dt);
+      // 侧倒姿态：压低重心、双腿微屈、双臂略张开，保证靴子/披风/刀尖不穿地
+      this.playerRig.rotation.z = damp(this.playerRig.rotation.z, 0.82, 9, dt);
       this.playerRig.rotation.x = damp(this.playerRig.rotation.x, -0.35, 9, dt);
       this.playerRig.rotation.y = damp(this.playerRig.rotation.y, 0, 9, dt);
-      this.playerRig.position.y = damp(this.playerRig.position.y, -0.16, 9, dt);
-      this.playerShadow.scale.set(0.62, 1, 0.62);
+      this.playerRig.position.y = damp(this.playerRig.position.y, 0.03, 9, dt);
+      this.legL.rotation.x = damp(this.legL.rotation.x, 0.8, 10, dt);
+      this.legR.rotation.x = damp(this.legR.rotation.x, 0.5, 10, dt);
+      this.armL.rotation.z = damp(this.armL.rotation.z, -0.55, 9, dt);
+      this.armR.rotation.z = damp(this.armR.rotation.z, 0.55, 9, dt);
+      this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
       this.playerShadowMat.opacity = 0.26;
       this.playerRoot.position.y = 0;
       return;
@@ -3308,7 +3419,7 @@ export class World {
       this.lean = damp(this.lean, 0, 14, dt);
       this.armSpread = damp(this.armSpread, 1, 20, dt);
       const armBase = 0.38 + this.armSpread * 1.05;
-      this.playerRig.position.y = damp(this.playerRig.position.y, -0.1 * punch, 20, dt);
+      this.playerRig.position.y = damp(this.playerRig.position.y, -0.02 * punch, 20, dt);
       this.playerRig.rotation.z = damp(
         this.playerRig.rotation.z,
         this.lean + side * 0.34 * punch - 0.06 * punch,
@@ -3317,8 +3428,8 @@ export class World {
       );
       this.playerRig.rotation.x = damp(this.playerRig.rotation.x, 0.04 - 0.36 * punch, 16, dt);
       this.playerRig.rotation.y = damp(this.playerRig.rotation.y, side * 0.22 * punch, 14, dt);
-      this.legL.rotation.x = damp(this.legL.rotation.x, 0.32 * punch, 18, dt);
-      this.legR.rotation.x = damp(this.legR.rotation.x, -0.24 * punch, 18, dt);
+      this.legL.rotation.x = damp(this.legL.rotation.x, 0.55 * punch, 18, dt);
+      this.legR.rotation.x = damp(this.legR.rotation.x, -0.42 * punch, 18, dt);
       this.armL.rotation.x = damp(this.armL.rotation.x, -0.85 * punch, 18, dt);
       this.armR.rotation.x = damp(this.armR.rotation.x, -0.7 * punch, 18, dt);
       this.armL.rotation.z = -armBase;
@@ -3329,16 +3440,16 @@ export class World {
         hand.pivot.rotation.y = handSide * this.armSpread * 0.55;
         hand.pivot.rotation.z = -handSide * this.armSpread * 0.7;
       }
-      this.capeGroup.rotation.x = -(0.3 + punch * 0.72 + Math.sin(time * 14) * 0.14);
-      this.capeGroup.rotation.z = side * 0.38 * punch + Math.sin(time * 12) * 0.08;
-      this.scarfL.rotation.x = -(0.8 + punch * 0.55 + Math.sin(time * 14) * 0.2);
-      this.scarfR.rotation.x = -(0.8 + punch * 0.55 + Math.sin(time * 14 + 1.3) * 0.2);
-      this.scarfL.rotation.z = 0.16 + punch * 0.38;
-      this.scarfR.rotation.z = -0.16 - punch * 0.38;
-      this.playerShadow.scale.set(0.62 + punch * 0.1, 1, 0.62 + punch * 0.1);
+      this.capeGroup.rotation.x = -(0.6 + punch * 0.6 + Math.sin(time * 14) * 0.14);
+      this.capeGroup.rotation.z = side * 0.34 * punch + Math.sin(time * 12) * 0.07;
+      this.scarfL.rotation.x = -(0.64 + punch * 0.5 + Math.sin(time * 14) * 0.18);
+      this.scarfR.rotation.x = -(0.64 + punch * 0.5 + Math.sin(time * 14 + 1.3) * 0.18);
+      this.scarfL.rotation.z = -(0.42 + punch * 0.3);
+      this.scarfR.rotation.z = 0.42 + punch * 0.3;
+      this.playerShadow.scale.set(PLAYER_SHADOW_SCALE + punch * 0.1, 1, PLAYER_SHADOW_SCALE + punch * 0.1);
       this.playerShadowMat.opacity = 0.26;
       this.playerRoot.position.y = 0;
-      this.playerLabel.sprite.position.y = 2.95 + punch * 0.12;
+      this.playerLabel.sprite.position.y = PLAYER_LABEL_Y + punch * 0.12;
       return;
     }
 
@@ -3348,7 +3459,7 @@ export class World {
       const height = jumpHeightAt(t);
       const hNorm = clamp(height / JUMP_HEIGHT, 0, 1);
       this.playerRoot.position.y = height;
-      const shadowScale = 0.62 * (1 - 0.45 * hNorm);
+      const shadowScale = PLAYER_SHADOW_SCALE * (1 - 0.45 * hNorm);
       this.playerShadow.scale.set(shadowScale, 1, shadowScale);
       this.playerShadowMat.opacity = 0.26 * (1 - 0.55 * hNorm);
       this.lean = damp(this.lean, 0, 12, dt);
@@ -3372,13 +3483,13 @@ export class World {
         hand.pivot.rotation.y = side * this.armSpread * 0.55;
         hand.pivot.rotation.z = -side * this.armSpread * 0.7;
       }
-      this.capeGroup.rotation.x = -(1.15 + Math.sin(time * 11) * 0.16 + hNorm * 0.22);
+      this.capeGroup.rotation.x = -(1.3 + Math.sin(time * 11) * 0.16 + hNorm * 0.22);
       this.capeGroup.rotation.z = Math.sin(time * 7) * 0.08;
-      this.scarfL.rotation.x = -(1.5 + Math.sin(time * 13) * 0.2 + hNorm * 0.2);
-      this.scarfR.rotation.x = -(1.5 + Math.sin(time * 13 + 1.3) * 0.2 + hNorm * 0.2);
-      this.scarfL.rotation.z = 0.28 + Math.sin(time * 9) * 0.08;
-      this.scarfR.rotation.z = -0.28 - Math.sin(time * 9 + 0.8) * 0.08;
-      this.playerLabel.sprite.position.y = 2.95 + Math.sin(time * 8) * 0.06;
+      this.scarfL.rotation.x = -(1.28 + Math.sin(time * 13) * 0.2 + hNorm * 0.2);
+      this.scarfR.rotation.x = -(1.28 + Math.sin(time * 13 + 1.3) * 0.2 + hNorm * 0.2);
+      this.scarfL.rotation.z = -(0.5 + Math.sin(time * 9) * 0.08);
+      this.scarfR.rotation.z = 0.5 + Math.sin(time * 9 + 0.8) * 0.08;
+      this.playerLabel.sprite.position.y = PLAYER_LABEL_Y + Math.sin(time * 8) * 0.06;
 
       // 飞行速度线：角色身后/两侧的短寿命青白粒子
       this.jumpTrailTimer -= dt;
@@ -3407,7 +3518,7 @@ export class World {
 
     this.playerRoot.position.y = 0;
     this.playerShadowMat.opacity = 0.26;
-    this.playerShadow.scale.set(0.62, 1, 0.62);
+    this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
     const leanTarget = -clamp(lateralVel / 18, -1, 1) * 0.36;
     this.lean = damp(this.lean, leanTarget, 12, dt);
 
@@ -3488,14 +3599,14 @@ export class World {
       hand.pivot.rotation.y = side * this.armSpread * 0.55;
       hand.pivot.rotation.z = -side * this.armSpread * 0.7;
     }
-    this.capeGroup.rotation.x = -(0.28 + speedNorm * 0.18 + this.armSpread * 0.55 + Math.sin(time * 9 + 0.4) * 0.1);
+    this.capeGroup.rotation.x = -(0.58 + speedNorm * 0.18 + this.armSpread * 0.5 + Math.sin(time * 9 + 0.4) * 0.1);
     this.capeGroup.rotation.z =
       this.lean * -0.6 + Math.sin(time * 6) * 0.05 + (chainT > 0 ? Math.sin(chainT * Math.PI * 2) * 0.35 : 0);
-    this.scarfL.rotation.x = -(0.82 + Math.sin(time * 12) * 0.22 + speedNorm * 0.25 + this.armSpread * 0.5);
-    this.scarfR.rotation.x = -(0.82 + Math.sin(time * 12 + 1.4) * 0.22 + speedNorm * 0.25 + this.armSpread * 0.5);
-    this.scarfL.rotation.z = 0.16 + Math.sin(time * 9) * 0.08 + this.armSpread * 0.35;
-    this.scarfR.rotation.z = -0.16 - Math.sin(time * 9 + 0.8) * 0.08 - this.armSpread * 0.35;
-    this.playerLabel.sprite.position.y = 2.95 + bob * 0.5 + hop * 0.8;
+    this.scarfL.rotation.x = -(0.64 + Math.sin(time * 12) * 0.2 + speedNorm * 0.22 + this.armSpread * 0.42);
+    this.scarfR.rotation.x = -(0.64 + Math.sin(time * 12 + 1.4) * 0.2 + speedNorm * 0.22 + this.armSpread * 0.42);
+    this.scarfL.rotation.z = -(0.42 + Math.sin(time * 9) * 0.07 + this.armSpread * 0.28);
+    this.scarfR.rotation.z = 0.42 + Math.sin(time * 9 + 0.8) * 0.07 + this.armSpread * 0.28;
+    this.playerLabel.sprite.position.y = PLAYER_LABEL_Y + bob * 0.5 + hop * 0.8;
 
     // 身后拖出的速度尾迹
     if (moving) {
@@ -3533,7 +3644,7 @@ export class World {
     this.armL.rotation.z = -0.38;
     this.armR.rotation.z = 0.38;
     const x = LANE_X[clampLane(this.jumpLane)];
-    this.playerShadow.scale.set(0.62, 1, 0.62);
+    this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
     this.playerShadowMat.opacity = 0.26;
     this.spawnRing(x, 0.12, 0.15, 0x9fe8ff, 0.5, 2.2, 0.3);
     this.spawnFlash(x, 0.85, 0.25, 0xd8f6ff, 0.7, 1.9, 0.2);
