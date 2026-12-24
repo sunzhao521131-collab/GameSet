@@ -1,10 +1,11 @@
 /**
- * 牵绳取糖 · 原创关卡表（5 章 × 6 关 = 30 关）
+ * 牵绳取糖 · 原创场景表（10 关 × 3 场景 = 30 个场景；5 章 × 每章 2 关）
  *
  * 坐标均为逻辑舞台 720×1280 的像素（左上原点，y 向下），对应 DESIGN.md 第 5 节。
  * 每关都有一条简单稳妥的通关路径（多数把 3 颗糖星都放在这条路径上），
  * 糖钉 / 尖刺 / 风区 / 糖泡 / 星门 / 移动机关 / 弹跳垫只作为可读的机关与危险区，不封死必经通道。
  * 第 5 章「魔法游乐场」展示弹跳垫与既有机关组合；魔法手与时间冻结是可选辅助道具，不是通关必需。
+ * 关卡 k 场景 s 对应原场景 id (k-1)*3+s（关卡 1 = 场景 1–3，关卡 10 = 场景 28–30）。
  */
 
 export interface Vec2 {
@@ -756,9 +757,56 @@ export const LEVELS: readonly LevelDef[] = [
   },
 ];
 
-/** 全部关卡数（5 章 × 6 关 = 30） */
+/** 每个关卡包含的场景数（关卡 k 场景 s = 原场景 id (k-1)*3+s） */
+export const SCENES_PER_LEVEL = 3;
+
+/** 全部场景数（5 章 × 6 场景 = 30；旧 levelById(1..30) 仍按场景 id 取） */
 export const TOTAL_LEVELS = LEVELS.length;
+
+/** 关卡总数（10 关 × 3 场景 = 30 个场景） */
+export const LEVEL_COUNT = Math.ceil(TOTAL_LEVELS / SCENES_PER_LEVEL);
+
+/** 每章关卡数（5 章 × 每章 2 关） */
+export const LEVELS_PER_CHAPTER = 2;
+
+/** 10 个关卡名（关卡 k 对应原场景 (k-1)*3+1 .. k*3） */
+export const LEVEL_NAMES: readonly string[] = [
+  '初尝甜味', // 关卡 1 = 原场景 1,2,3
+  '钟摆入门', // 关卡 2 = 原场景 4,5,6
+  '糖钉迷阵', // 关卡 3 = 原场景 7,8,9
+  '长摆收锋', // 关卡 4 = 原场景 10,11,12
+  '尖刺夜风', // 关卡 5 = 原场景 13,14,15
+  '逆风取星', // 关卡 6 = 原场景 16,17,18
+  '糖泡初升', // 关卡 7 = 原场景 19,20,21
+  '双门连星', // 关卡 8 = 原场景 22,23,24
+  '果冻弹垫', // 关卡 9 = 原场景 25,26,27
+  '魔法终章', // 关卡 10 = 原场景 28,29,30
+];
 
 export function levelById(id: number): LevelDef {
   return LEVELS.find((level) => level.id === id) ?? LEVELS[0];
+}
+
+function clampIndex(value: number, max: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(max, Math.max(1, Math.floor(value)));
+}
+
+/** (关卡 1..10, 场景 1..3) → 原场景 id 1..30 */
+export function levelIdOf(levelIndex: number, sceneIndex: number): number {
+  const level = clampIndex(levelIndex, LEVEL_COUNT);
+  const scene = clampIndex(sceneIndex, SCENES_PER_LEVEL);
+  return (level - 1) * SCENES_PER_LEVEL + scene;
+}
+
+/** 原场景 id 1..30 → 所属关卡 1..10 */
+export function levelIndexOf(sceneId: number): number {
+  const id = clampIndex(sceneId, TOTAL_LEVELS);
+  return Math.floor((id - 1) / SCENES_PER_LEVEL) + 1;
+}
+
+/** 原场景 id 1..30 → 关内场景序号 1..3 */
+export function sceneIndexOf(sceneId: number): number {
+  const id = clampIndex(sceneId, TOTAL_LEVELS);
+  return ((id - 1) % SCENES_PER_LEVEL) + 1;
 }

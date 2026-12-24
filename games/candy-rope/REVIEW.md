@@ -114,3 +114,63 @@
   - 25–30 关真人逐关手感/难度，以及全 30 关真人 3 星窗口。
   - 原版美术相似度主观评价（净室原创程序化，不含原版素材）。
   - 线上 Pages 复验（发布后补）；提交号、bundle 与 Pages 记录以 `docs/ROADMAP.md` / `analysis/SESSION.md` 为准。
+
+## 2026-12-24 R7 复核与验证记录（10 关 × 3 场景连续关卡 + 牛皮纸手工纸盒美术修订）
+
+> 本轮把已验证的 30 个场景谜题数据/物理/判定/道具重组为 **10 关 × 3 场景**，并把美术从 R6「阳光糖果木盒」改为原版风暖棕牛皮纸手工纸盒（净室原创程序化，不复制原版图片/角色/Logo/文案/关卡数据/音频）。R6 及更早的复核记录保留为历史；本轮新截图在 `analysis/visual7/`（不提交），原版截图仍只在 `analysis/playtest/`。提交号 / Pages / 线上 bundle 以 `docs/ROADMAP.md` 与 `analysis/SESSION.md` 为准。
+
+### 层级、映射与进度 v2
+
+- `levels.ts`：`TOTAL_LEVELS = LEVELS.length = 30`（场景总数）、`SCENES_PER_LEVEL = 3`、`LEVEL_COUNT = 10`、`LEVELS_PER_CHAPTER = 2`；关卡 k 场景 s = `levelIdOf(k,s) = (k-1)*3+s`（关卡 1 = 旧场景 1–3，…，关卡 9 = 旧场景 25–27，关卡 10 = 旧场景 28–30）；`levelIndexOf` / `sceneIndexOf` 反向映射。30 场景的坐标、机关、提示、解法、物理与判定原样未改，场景 1→2→3 难度递进。
+- `LEVEL_NAMES = ['初尝甜味','钟摆入门','糖钉迷阵','长摆收锋','尖刺夜风','逆风取星','糖泡初升','双门连星','果冻弹垫','魔法终章']`；选关章节 `CHAPTER_TITLES` 保持 5 章（初尝甜味/弹弹糖星/星夜奇遇/糖泡星门/魔法游乐场），每章 2 关 × 3 场景 = 6 场景。
+- 进度存储 key 不变 `gameset:candy-rope:progress`，结构升级为 v2 `{version:2, unlocked:1..10, stars:{"关卡id":0..3}}`；`stars[关卡]` = 已通过场景数（每过一场景 +1，3 = 本关通过），`unlocked` 最高可进关卡，仅场景 3 过关时提升（`min(10, max(unlocked, level+1))`）。
+- 旧档（无 `version`）自动迁移：每关统计三场景中 `oldId < oldUnlocked || oldStars[oldId] > 0` 的已通关数 → `stars[k]`；`unlocked = clamp(ceil(clamp(oldUnlocked,1,30)/3), 1, 10)`；迁移后立刻回写 v2。测试覆盖旧档 `unlocked = 7 / 20 / 30` 三组。
+- `onStart()`：进入 `progress.unlocked` 对应关卡；若 `stars[unlocked]` 为 1/2 → 恢复至场景 `stars+1`、初始关卡星 = `stars`；否则场景 1、关卡星 0；score 0、attempts 5、计分集合与道具/指针状态清零。
+
+### 场景推进、失败重试、计分与结算
+
+- 场景过关：`levelStars = max(levelStars, sceneIndex)`（本局当前关卡星 0→1→2→3，只增不减），`stars[关卡] = max(prev, sceneIndex)`，场景 3 过关才提升 `unlocked`。每场景内 3 颗可收集糖星各 +100、过关 +200，均以 `原场景id:星索引` / `原场景id` 去重（同一场景失败重试不重复计分）；跨场景/跨关得分累计，每场景最多 500，10 关 30 场景全满 15000。
+- `afterWin()` 自动/点按：场景 1/2 → 同关下一场景（`keepRun: true`，保留 score / attempts / levelStars / 计分集合，`attempts` 不重置）；场景 3 → 下一关场景 1（`attempts` 重置 5、关卡星重置 0、score 累计保留）；仅关卡 10 场景 3 → `finishRun()` 外壳最终结算且只一次。
+- 横幅文案：场景通过「场景通过！ / `+1 星 · +200 分 · 点按继续`」（关卡星按 `levelStars` 显示）；场景 3 通关「关卡通过！ / `3 / 3 星 · +200 分 · 点按继续下一关`」；关卡 10 场景 3 为「点按查看结算」。intro 横幅「关卡 X / 10 · 场景 Y / 3 · 场景名」。
+- 失败：`attempts` 递减（每关 5 次，跨场景保留，仅新关 / `onStart` / 选关新局重置 5）；`afterFail()` 仅重载**当前场景**（`keepRun: true` 保留已过场景关卡星/累计得分/已消耗尝试糖/计分集合，重置当前场景机关与每场景各 1 次道具）；attempts = 0 → `finishRun()`。失败横幅「糖掉了…」/「扎到啦…」/「糖罐空啦… · 本局结束」。
+- R6 道具保持：魔法手（3 s / 半径 120）与时间冻结（4 s）**每场景各 1 次**（`loadLevel` 重置）；弹跳垫、糖泡、星门、风区、尖刺、糖钉与 11 个 WebAudio 音效不变，R7 无新音效。
+
+### HUD 与选关 DOM
+
+- HUD 仍 4 个 `.cr-stat` + 选关按钮：`关卡 · 场景` = `X / 10 · Y / 3`；`尝试糖` = `×N`；`糖星` = 关卡星 `L / 3`（已过场景数 0..3）；`得分` 累计。
+- 选关面板：5 章 × 每章 2 张 = **10 张** `.cr-level-card[data-level="1".."10"]`；summary `已收集糖星 N / 30`（10×3）；章进度 `N / 6`。每卡两位编号 01..10 + `LEVEL_NAMES` 关卡名 + 3 颗星（`.is-earned` 数 = 存档已过场景数）+ `.cr-level-scenes` 内 3 个 `.cr-scene-chip[data-scene="1".."3"]`（显示场景名，已过加 `.is-done`，锁定卡同样含 3 chips）；锁定卡 `disabled` / `.is-locked` / `.cr-level-lock`，当前关 `.is-current`。
+- `startLevelFromMenu(id)`：仅已解锁有效，关闭面板从该关**场景 1** 开新局（score 0 / attempts 5 / 关卡星 0 / `ctx.setScore(0)` / 清计分集合 / 取消手与冻结），**不改进度**；选当前关同样重置场景 1；锁定卡无效。Esc/P 捕获不暂停、关闭按钮/遮罩关闭、无正 z-index、面板内部滚动、桌面/390×844/844×390 均 2 列、无横向溢出、触控 ≥44 px 保持；手机 HUD 4 stat + 道具栏 + 选关按钮不溢出。
+
+### 当前美术要点（R7 牛皮纸手工纸盒，净室原创）
+
+- 舞台背景：暖棕牛皮纸纸盒内部，撕边纸片/纸屑/瓦楞纸板条/米黄胶带/淡淡铅笔涂鸦（星/心/螺旋/箭头/折痕），底部瓦楞纸板地面；无 R6 条纹棚/棒棒糖/彩灯/奶油糖霜柜台/旧星夜。
+- 绳子深棕麻绳（扭股纹理、粗圆头、锚点侧小绳结、断口残段）；锚点亮蓝圆钉（深蓝描边/高光/反光）；糖果红橙旋涡硬糖（橙红渐变、奶油黄旋涡臂、白弧高光）；糖星亮黄渐变五角星（外径约 24、深棕粗描边 + 暖色晕）；团仔亮绿大眼果冻（梨/圆胖、浅黄绿肚皮柔光、粗深棕描边、大白眼 + 深棕瞳孔追糖、张嘴/大笑/半垂眼/泪滴等表情，保留原创圆耳/奶油卷/腮红/短手短脚与嘴心 54 / 身体 58 判定）。
+- 机关：银色三角钉 + 深棕底、红白条纹糖钉、天蓝果冻弹跳垫 + 金弹簧、粉/天蓝/亮黄/紫旋涡星门、亮蓝/薄荷风带；粒子糖果色；intro/win/fail 为撕边牛皮纸便签 + 胶带（虚线/手绘大字）。
+- UI：HUD 木牌/深棕粗边框 + 糖果按钮，选关牛皮纸面板 + 关卡卡 + 场景 chips；外壳开始/暂停/结算面板与顶栏按钮同步牛皮纸/木牌风（`style.css`）。章节强调色依次橙红 / 橙黄 / 紫 / 天蓝 / 草绿。
+- 净室：全部 Canvas2D/CSS 程序化原创，无外部素材/字体/依赖；不复制原版角色、Logo、文案、美术、音频或关卡数据；原版截图只留 `analysis/`，R7 截图在 `analysis/visual7/`。
+
+### 验证结果（ZCode 实跑，2026-12-24）
+
+| 项目 | 跑了什么 | 结果 |
+| --- | --- | --- |
+| 类型检查 | `npm run typecheck` | 全仓 0 错（exit 0） |
+| G3 回归 | 本地 dev :5173 + 无头 Chrome CDP 真实输入 `test-g3` | 13/13 PASS |
+| G4 回归 | `test-g4`（1–18 原场景按解法） | 18/18 PASS（3 星 500） |
+| 第 4 章与解锁 | `test-g5`（19–24 原场景） | 8/8 PASS（3 星 500） |
+| 选关回归 | `test-g6`（10 卡 5 章 3 场景 chips / 选关 / 手机竖横屏） | 22/22 PASS |
+| R6 道具与第 5 章映射 | `test-g7`（R6 道具 / 25–30 原场景映射关卡 9/10 / 终局结算） | 22/22 PASS |
+| R7 连续场景与迁移 | `test-g8`：新玩家 HUD、关卡 1 三场景连续 500→1000→1500 与进度/解锁、失败重试当前场景保留关卡星 1/3 与进度、尝试糖耗尽结算、旧档迁移三组（unlocked 7/20/30）、选关混合进度/锁定/当前/10 卡/chips、手机竖横屏、0 console error | 24/24 PASS |
+| 合计 | `test-g3` + `test-g4` + `test-g5` + `test-g6` + `test-g7` + `test-g8` | **107 项全 PASS，0 console error** |
+| 视觉截图 | `analysis/visual7/` 13 张：`desktop-level01-scene1/scene1-win/scene2`、`level09-scene1`、`level10-scene3`、`levels`、`levels-scroll`、`levels-locked`；`mobile-portrait-level01/levels/levels-scroll`；`mobile-landscape-level09/levels` | 0 console error；ZCode 目检通过（HUD / 糖星 / 选关 10 卡 2 列 / 场景 chips / 牛皮纸美术 / 手机布局） |
+| 缩略图 | `thumbnail.png` 由 `analysis/visual7/desktop-level09-scene1.png` 重生成 960×540 | 已重生成（R7）；`game.json` 保持 `"thumbnail": "thumbnail.png"` |
+
+### 净室与未验证项（R7）
+
+- 净室：R7 仅借鉴原版「每关多场景递进 + 牛皮纸手工纸盒」风格语言，程序化原创绘制全部舞台、角色、机关与 UI；不复制原版名称、Logo、角色、美术、音频、文案或关卡数据；原版截图不进仓库、不作素材。
+- 未验证（如实保留）：
+  - 真机触控 / 多指（选关滚动、场景切换、道具手感）；CDP 与无头触控模拟不覆盖真机手感。
+  - iOS Safari WebAudio（bounce/hand/freeze 实听与手势解锁）。
+  - 低端机帧率（牛皮纸美术与纸片绘制开销）。
+  - 真人逐关 10 关 × 3 场景手感与难度曲线、全场景 3 星窗口。
+  - 新美术与原版相似度主观评价（净室原创程序化，不含原版素材）。
+  - 线上 Pages 复验（待发布后由 ROADMAP / SESSION 记录）；提交号、bundle 与 Pages 记录以 `docs/ROADMAP.md` / `analysis/SESSION.md` 为准。

@@ -1,7 +1,19 @@
 import * as THREE from 'three';
 import { createStat } from '@/Overlay';
 import type { GameContext, GameModule } from '@/mountGame';
-import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, TOTAL_LEVELS, levelById, type LevelDef } from './levels';
+import {
+  GROUND_Y,
+  LEVEL_COUNT,
+  LEVEL_NAMES,
+  LEVELS_PER_CHAPTER,
+  SCENES_PER_LEVEL,
+  STAGE_HEIGHT,
+  STAGE_WIDTH,
+  TOTAL_LEVELS,
+  levelById,
+  levelIdOf,
+  type LevelDef,
+} from './levels';
 import {
   CanvasRenderer,
   TRAIL_LIFE,
@@ -51,7 +63,7 @@ const BOUNCER_BOUNCE_VY = 880;
 const BOUNCER_COOLDOWN = 0.12;
 const BOUNCER_SQUASH_TIME = 0.22;
 
-// HUD 道具：魔法手 / 时间冻结（每关各 1 次）
+// HUD 道具：魔法手 / 时间冻结（每场景各 1 次）
 const HAND_DURATION = 3.0;
 const HAND_GRAB_RADIUS = 120;
 const HAND_MIN_X = 36;
@@ -93,9 +105,8 @@ const OUT_RIGHT = STAGE_WIDTH + 40;
 const PROGRESS_KEY = 'gameset:candy-rope:progress';
 const CONFETTI_COLORS = [0, 1, 2, 3, 5] as const;
 
-// 选关弹层：按 LEVELS 顺序每 6 关一章（5 章 × 6 关）
+// 选关弹层：10 关 × 3 场景，5 章 × 每章 2 关
 const CHAPTER_TITLES = ['初尝甜味', '弹弹糖星', '星夜奇遇', '糖泡星门', '魔法游乐场'] as const;
-const LEVELS_PER_CHAPTER = 6;
 const GRID_ICON_SVG =
   '<svg class="cr-levels-btn-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">' +
   '<rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor"/>' +
@@ -122,42 +133,84 @@ const FREEZE_ICON_SVG =
 
 type FailReason = 'ground' | 'face' | 'spike' | 'out';
 
-interface Progress {
+interface ProgressV2 {
+  version: 2;
+  /** 最高可进关卡，1..LEVEL_COUNT（10） */
   unlocked: number;
-  stars: Record<number, number>;
+  /** stars[关卡 id 1..10] = 已通过场景数 0..3 */
+  stars: Record<string, number>;
 }
 
-function loadProgress(): Progress {
-  const fallback: Progress = { unlocked: 1, stars: {} };
+function loadProgress(): ProgressV2 {
+  const fallback: ProgressV2 = { version: 2, unlocked: 1, stars: {} };
   try {
     const raw = localStorage.getItem(PROGRESS_KEY);
     if (!raw) return fallback;
     const data: unknown = JSON.parse(raw);
-    if (typeof data !== 'object' || data === null) return fallback;
-    const obj = data as { unlocked?: unknown; stars?: unknown };
-    const unlockedRaw =
-      typeof obj.unlocked === 'number' && Number.isFinite(obj.unlocked) ? Math.floor(obj.unlocked) : 1;
-    const unlocked = Math.min(TOTAL_LEVELS, Math.max(1, unlockedRaw));
-    const stars: Record<number, number> = {};
-    if (typeof obj.stars === 'object' && obj.stars !== null && !Array.isArray(obj.stars)) {
-      for (const [key, value] of Object.entries(obj.stars as Record<string, unknown>)) {
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) return fallback;
+    const obj = data as { version?: unknown; unlocked?: unknown; stars?: unknown };
+    const rawStars =
+      typeof obj.stars === 'object' && obj.stars !== null && !Array.isArray(obj.stars)
+        ? (obj.stars as Record<string, unknown>)
+        : null;
+
+    if (obj.version === 2) {
+      // v2：校验 unlocked 1..10、stars 仅接受 1..10 关卡键并 clamp 0..3，越界清理
+      const unlockedRaw =
+        typeof obj.unlocked === 'number' && Number.isFinite(obj.unlocked)
+          ? Math.floor(obj.unlocked)
+          : 1;
+      const unlocked = clamp(unlockedRaw, 1, LEVEL_COUNT);
+      const stars: Record<string, number> = {};
+      if (rawStars) {
+        for (const [key, value] of Object.entries(rawStars)) {
+          const id = Number(key);
+          if (!Number.isInteger(id) || id < 1 || id > LEVEL_COUNT) continue;
+          if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+          const count = clamp(Math.floor(value), 0, SCENES_PER_LEVEL);
+          if (count > 0) stars[String(id)] = count;
+        }
+      }
+      return { version: 2, unlocked, stars };
+    }
+
+    // 旧档（v1，无 version:2）：unlocked 1..30、stars[原场景 id] 0..3
+    const oldUnlockedRaw =
+      typeof obj.unlocked === 'number' && Number.isFinite(obj.unlocked)
+        ? Math.floor(obj.unlocked)
+        : 1;
+    const oldUnlocked = clamp(oldUnlockedRaw, 1, TOTAL_LEVELS);
+    const oldStars: Record<number, number> = {};
+    if (rawStars) {
+      for (const [key, value] of Object.entries(rawStars)) {
         const id = Number(key);
         if (!Number.isInteger(id) || id < 1 || id > TOTAL_LEVELS) continue;
         if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-        stars[id] = Math.min(3, Math.max(0, Math.floor(value)));
+        oldStars[id] = clamp(Math.floor(value), 0, 3);
       }
     }
-    // 旧进度迁移：已通关旧终章（第 18 关）的老玩家自动解锁第 4 章
-    if (TOTAL_LEVELS > 18 && unlocked === 18 && (stars[18] ?? 0) > 0) {
-      return { unlocked: 19, stars };
+    const stars: Record<string, number> = {};
+    for (let k = 1; k <= LEVEL_COUNT; k++) {
+      let cleared = 0;
+      for (let s = 1; s <= SCENES_PER_LEVEL; s++) {
+        const oldId = levelIdOf(k, s);
+        const oldStar = oldStars[oldId] ?? 0;
+        if (oldId < oldUnlocked || oldStar > 0) cleared += 1;
+      }
+      const count = clamp(cleared, 0, SCENES_PER_LEVEL);
+      if (count > 0) stars[String(k)] = count;
     }
-    return { unlocked, stars };
+    const unlocked = clamp(Math.ceil(oldUnlocked / SCENES_PER_LEVEL), 1, LEVEL_COUNT);
+    const migrated: ProgressV2 = { version: 2, unlocked, stars };
+    // 迁移后立刻回写 v2
+    saveProgress(migrated);
+    return migrated;
   } catch {
     return fallback;
   }
 }
 
-function saveProgress(progress: Progress): void {
+function saveProgress(progress: ProgressV2): void {
   try {
     localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
   } catch {
@@ -480,7 +533,7 @@ class RopeSfx {
 }
 
 /**
- * 牵绳取糖：2D 弹性绳物理解谜（5 章 30 关）。
+ * 牵绳取糖：2D 弹性绳物理解谜（10 关 × 3 场景 = 30 个场景，5 章 × 每章 2 关）。
  *
  * 逻辑舞台 720×1280 等比缩放居中；物理固定步长 1/120s（每帧最多 4 子步）；
  * 指针滑动线段与绳折线做线段相交切绳；外壳负责开始 / 暂停 / 结束面板与最高分。
@@ -496,7 +549,7 @@ export class CandyRope implements GameModule {
   private readonly unsubscribeResize: () => void;
 
   private readonly hudRow = document.createElement('div');
-  private readonly levelStat = createStat('关卡');
+  private readonly levelStat = createStat('关卡 · 场景');
   private readonly attemptStat = createStat('尝试糖');
   private readonly starStat = createStat('糖星');
   private readonly scoreStat = createStat('得分');
@@ -536,14 +589,21 @@ export class CandyRope implements GameModule {
   private phase: Phase = 'ready';
   private levelStatus: LevelStatus = 'playing';
   private banner: Banner | null = null;
-  private progress: Progress = { unlocked: 1, stars: {} };
-  /** 本次运行内已计分的糖星（`level:index`），重试同一星不重复加分 */
+  private progress: ProgressV2 = { version: 2, unlocked: 1, stars: {} };
+  /** 本次运行内已计分的糖星（`原场景id:index`），重试同一星不重复加分 */
   private readonly scoredStars = new Set<string>();
-  /** 本次运行内已加过关分的关卡，重试通关不重复加 +200 */
+  /** 本次运行内已加过关分的原场景 id，重试通关不重复加 +200 */
   private readonly scoredClears = new Set<number>();
   private attempts = MAX_ATTEMPTS;
   private score = 0;
+  /** 本次运行当前关卡已通过的场景数（0..3），即 HUD 关卡星 */
   private levelStars = 0;
+  /** 当前场景本次尝试已收集的糖星数（0..3，仅用于收星音效音高） */
+  private sceneCollected = 0;
+  /** 当前关卡序号 1..LEVEL_COUNT（10） */
+  private levelIndex = 1;
+  /** 当前关内场景序号 1..SCENES_PER_LEVEL（3） */
+  private sceneIndex = 1;
   private time = 0;
   private physicsStarted = false;
   private accumulator = 0;
@@ -583,6 +643,7 @@ export class CandyRope implements GameModule {
     for (const stat of [this.levelStat, this.attemptStat, this.starStat, this.scoreStat]) {
       stat.root.classList.add('cr-stat');
     }
+    this.levelStat.root.classList.add('cr-stat-level');
     this.levelsBtn.type = 'button';
     this.levelsBtn.className = 'cr-levels-btn';
     this.levelsBtn.setAttribute('aria-label', '选择关卡');
@@ -655,7 +716,7 @@ export class CandyRope implements GameModule {
     };
 
     this.progress = loadProgress();
-    this.loadLevel(1, false);
+    this.loadLevel(1, 1, { showIntro: false, keepRun: false });
     this.phase = 'ready';
     this.banner = null;
     this.updateHud(true);
@@ -676,6 +737,7 @@ export class CandyRope implements GameModule {
     this.progress = loadProgress();
     this.score = 0;
     this.attempts = MAX_ATTEMPTS;
+    this.levelStars = 0;
     this.scoredStars.clear();
     this.scoredClears.clear();
     this.time = 0;
@@ -684,8 +746,19 @@ export class CandyRope implements GameModule {
     this.physicsTime = 0;
     this.ctx.setScore(0);
     this.cancelPointer();
-    const startLevel = Math.min(TOTAL_LEVELS, Math.max(1, this.progress.unlocked));
-    this.loadLevel(startLevel, true);
+    const levelIndex = Math.min(LEVEL_COUNT, Math.max(1, Math.floor(this.progress.unlocked)));
+    const clearedRaw = this.progress.stars[String(levelIndex)];
+    const cleared =
+      typeof clearedRaw === 'number' && Number.isFinite(clearedRaw)
+        ? Math.max(0, Math.min(SCENES_PER_LEVEL, Math.floor(clearedRaw)))
+        : 0;
+    const resumeScene = cleared === 1 || cleared === 2 ? cleared + 1 : 1;
+    const startStars = cleared === 1 || cleared === 2 ? cleared : 0;
+    this.loadLevel(levelIndex, resumeScene, {
+      showIntro: true,
+      keepRun: false,
+      initialStars: startStars,
+    });
     this.updateHud(true);
     this.syncView();
     this.renderer.draw(this.view);
@@ -996,7 +1069,7 @@ export class CandyRope implements GameModule {
     this.levelsTitle.className = 'cr-levels-title';
     this.levelsTitle.textContent = '选择关卡';
     this.levelsSummary.className = 'cr-levels-summary';
-    this.levelsSummary.textContent = `已收集糖星 0 / ${TOTAL_LEVELS * 3}`;
+    this.levelsSummary.textContent = `已收集糖星 0 / ${LEVEL_COUNT * 3}`;
     headText.append(this.levelsTitle, this.levelsSummary);
 
     this.levelsClose.type = 'button';
@@ -1021,13 +1094,13 @@ export class CandyRope implements GameModule {
   }
 
   private getUnlockedMax(): number {
-    return Math.min(TOTAL_LEVELS, Math.max(1, this.progress.unlocked));
+    return Math.min(LEVEL_COUNT, Math.max(1, Math.floor(this.progress.unlocked)));
   }
 
   private starsForLevel(id: number): number {
-    const raw = this.progress.stars[id];
+    const raw = this.progress.stars[String(id)];
     const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
-    return Math.max(0, Math.min(3, Math.floor(value)));
+    return Math.max(0, Math.min(SCENES_PER_LEVEL, Math.floor(value)));
   }
 
   private openLevels(): void {
@@ -1072,14 +1145,14 @@ export class CandyRope implements GameModule {
   private renderLevels(): void {
     const unlockedMax = this.getUnlockedMax();
     let totalStars = 0;
-    for (let id = 1; id <= TOTAL_LEVELS; id++) totalStars += this.starsForLevel(id);
-    this.levelsSummary.textContent = `已收集糖星 ${totalStars} / ${TOTAL_LEVELS * 3}`;
+    for (let id = 1; id <= LEVEL_COUNT; id++) totalStars += this.starsForLevel(id);
+    this.levelsSummary.textContent = `已收集糖星 ${totalStars} / ${LEVEL_COUNT * 3}`;
 
     const fragment = document.createDocumentFragment();
-    const chapterCount = Math.ceil(TOTAL_LEVELS / LEVELS_PER_CHAPTER);
+    const chapterCount = Math.ceil(LEVEL_COUNT / LEVELS_PER_CHAPTER);
     for (let chapter = 0; chapter < chapterCount; chapter++) {
       const startId = chapter * LEVELS_PER_CHAPTER + 1;
-      const endId = Math.min(TOTAL_LEVELS, startId + LEVELS_PER_CHAPTER - 1);
+      const endId = Math.min(LEVEL_COUNT, startId + LEVELS_PER_CHAPTER - 1);
       const section = document.createElement('section');
       section.className = 'cr-chapter';
       section.dataset.chapter = String(chapter + 1);
@@ -1096,7 +1169,7 @@ export class CandyRope implements GameModule {
       for (let id = startId; id <= endId; id++) chapterStars += this.starsForLevel(id);
       const progressEl = document.createElement('span');
       progressEl.className = 'cr-chapter-progress';
-      progressEl.textContent = `${chapterStars} / ${(endId - startId + 1) * 3}`;
+      progressEl.textContent = `${chapterStars} / ${(endId - startId + 1) * SCENES_PER_LEVEL}`;
       head.append(title, progressEl);
 
       const grid = document.createElement('div');
@@ -1111,44 +1184,54 @@ export class CandyRope implements GameModule {
   }
 
   private createLevelCard(id: number, unlockedMax: number): HTMLButtonElement {
-    const def = levelById(id);
+    const name = LEVEL_NAMES[id - 1] ?? `关卡 ${id}`;
     const unlocked = id <= unlockedMax;
     const stars = this.starsForLevel(id);
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'cr-level-card';
     card.dataset.level = String(id);
-    if (id === this.level.id) card.classList.add('is-current');
+    if (id === this.levelIndex) card.classList.add('is-current');
     if (!unlocked) {
       card.classList.add('is-locked');
       card.disabled = true;
-      card.setAttribute('aria-label', `第 ${id} 关 ${def.name}，未解锁`);
+      card.setAttribute('aria-label', `第 ${id} 关 ${name}，未解锁`);
     } else {
       if (stars > 0) card.classList.add('is-cleared');
-      card.setAttribute('aria-label', `第 ${id} 关 ${def.name}，已获得 ${stars} 颗糖星`);
+      card.setAttribute('aria-label', `第 ${id} 关 ${name}，已获得 ${stars} 颗糖星`);
     }
 
     const num = document.createElement('span');
     num.className = 'cr-level-num';
     num.textContent = String(id).padStart(2, '0');
 
-    const name = document.createElement('span');
-    name.className = 'cr-level-name';
-    name.textContent = def.name;
+    const nameEl = document.createElement('span');
+    nameEl.className = 'cr-level-name';
+    nameEl.textContent = name;
 
-    card.append(num, name);
-    if (unlocked) {
-      const starRow = document.createElement('span');
-      starRow.className = 'cr-level-stars';
-      for (let i = 0; i < 3; i++) {
-        const star = document.createElement('span');
-        star.className = i < stars ? 'cr-star is-earned' : 'cr-star';
-        star.textContent = '★';
-        star.setAttribute('aria-hidden', 'true');
-        starRow.append(star);
-      }
-      card.append(starRow);
-    } else {
+    const starRow = document.createElement('span');
+    starRow.className = 'cr-level-stars';
+    for (let i = 0; i < 3; i++) {
+      const star = document.createElement('span');
+      star.className = i < stars ? 'cr-star is-earned' : 'cr-star';
+      star.textContent = '★';
+      star.setAttribute('aria-hidden', 'true');
+      starRow.append(star);
+    }
+
+    const scenes = document.createElement('span');
+    scenes.className = 'cr-level-scenes';
+    for (let s = 1; s <= SCENES_PER_LEVEL; s++) {
+      const sceneDef = levelById(levelIdOf(id, s));
+      const chip = document.createElement('span');
+      chip.className = s <= stars ? 'cr-scene-chip is-done' : 'cr-scene-chip';
+      chip.dataset.scene = String(s);
+      chip.textContent = `${s} ${sceneDef.name}`;
+      scenes.append(chip);
+    }
+
+    card.append(num, nameEl, starRow, scenes);
+    if (!unlocked) {
       const lock = document.createElement('span');
       lock.className = 'cr-level-lock';
       lock.innerHTML = LOCK_ICON_SVG;
@@ -1162,13 +1245,15 @@ export class CandyRope implements GameModule {
     this.closeLevels(false);
     this.score = 0;
     this.attempts = MAX_ATTEMPTS;
+    this.levelStars = 0;
     this.scoredStars.clear();
     this.scoredClears.clear();
     this.time = 0;
     this.particleCursor = 0;
     this.ctx.setScore(0);
     this.cancelPointer();
-    this.loadLevel(id, true);
+    this.cancelHandAndFreeze();
+    this.loadLevel(id, 1, { showIntro: true, keepRun: false });
     this.sfx.play('ui');
     this.updateHud(true);
     this.syncView();
@@ -1218,7 +1303,7 @@ export class CandyRope implements GameModule {
     if (card.disabled) return;
     const rawId = card.dataset.level;
     const id = rawId ? Number(rawId) : Number.NaN;
-    if (!Number.isInteger(id) || id < 1 || id > TOTAL_LEVELS) return;
+    if (!Number.isInteger(id) || id < 1 || id > LEVEL_COUNT) return;
     if (id > this.getUnlockedMax()) return;
     if (this.phase === 'ended') return;
     this.startLevelFromMenu(id);
@@ -1471,9 +1556,17 @@ export class CandyRope implements GameModule {
 
   // ---------- 关卡与状态机 ----------
 
-  private loadLevel(levelId: number, showIntro: boolean): void {
+  private loadLevel(
+    levelIndex: number,
+    sceneIndex: number,
+    options: { showIntro: boolean; keepRun: boolean; resetLevel?: boolean; initialStars?: number },
+  ): void {
     this.cancelPointer();
-    const def = levelById(levelId);
+    const safeLevel = Math.min(LEVEL_COUNT, Math.max(1, Math.floor(levelIndex)));
+    const safeScene = Math.min(SCENES_PER_LEVEL, Math.max(1, Math.floor(sceneIndex)));
+    const def = levelById(levelIdOf(safeLevel, safeScene));
+    this.levelIndex = safeLevel;
+    this.sceneIndex = safeScene;
     this.level = def;
     this.candy.x = def.candy.x;
     this.candy.y = def.candy.y;
@@ -1559,7 +1652,7 @@ export class CandyRope implements GameModule {
     this.bouncerCooldowns = this.bouncers.map(() => 0);
     this.updateMovingHazards();
 
-    // 道具每关重置（切换关卡 / 失败自动重试都恢复一次）
+    // 道具每场景重置（切换场景 / 失败自动重试都恢复一次）
     const heldId = this.handPointerId;
     if (heldId !== null) {
       try {
@@ -1583,7 +1676,17 @@ export class CandyRope implements GameModule {
 
     this.physicsStarted = def.ropes.length === 0;
     this.accumulator = 0;
-    this.levelStars = 0;
+    this.sceneCollected = 0;
+    if (!options.keepRun) {
+      this.score = 0;
+      this.attempts = MAX_ATTEMPTS;
+      this.levelStars = Math.max(0, Math.min(SCENES_PER_LEVEL, options.initialStars ?? 0));
+      this.scoredStars.clear();
+      this.scoredClears.clear();
+    } else if (options.resetLevel) {
+      this.attempts = MAX_ATTEMPTS;
+      this.levelStars = 0;
+    }
     this.levelStatus = 'playing';
     this.shake = 0;
     this.flash = 0;
@@ -1595,12 +1698,12 @@ export class CandyRope implements GameModule {
     this.lastPointerX = 0;
     this.lastPointerY = 0;
 
-    if (showIntro) {
+    if (options.showIntro) {
       this.phase = 'intro';
       this.introTimer = INTRO_TIME;
       this.banner = {
         kind: 'intro',
-        title: `第 ${def.id} 关 · ${def.name}`,
+        title: `关卡 ${safeLevel} / ${LEVEL_COUNT} · 场景 ${safeScene} / ${SCENES_PER_LEVEL} · ${def.name}`,
         sub: def.hint,
         stars: 0,
         age: 0,
@@ -1616,11 +1719,21 @@ export class CandyRope implements GameModule {
 
   private afterWin(): void {
     if (this.phase !== 'winOverlay') return;
-    if (this.level.id >= TOTAL_LEVELS) {
+    if (this.sceneIndex < SCENES_PER_LEVEL) {
+      this.loadLevel(this.levelIndex, this.sceneIndex + 1, {
+        showIntro: true,
+        keepRun: true,
+      });
+    } else if (this.levelIndex >= LEVEL_COUNT) {
       this.finishRun();
       return;
+    } else {
+      this.loadLevel(this.levelIndex + 1, 1, {
+        showIntro: true,
+        keepRun: true,
+        resetLevel: true,
+      });
     }
-    this.loadLevel(this.level.id + 1, true);
     this.syncView();
     this.renderer.draw(this.view);
   }
@@ -1631,7 +1744,10 @@ export class CandyRope implements GameModule {
       this.finishRun();
       return;
     }
-    this.loadLevel(this.level.id, false);
+    this.loadLevel(this.levelIndex, this.sceneIndex, {
+      showIntro: false,
+      keepRun: true,
+    });
     this.syncView();
     this.renderer.draw(this.view);
   }
@@ -1650,11 +1766,11 @@ export class CandyRope implements GameModule {
     this.phase = 'winOverlay';
     this.levelStatus = 'won';
     this.winTimer = WIN_TIME;
-    const id = this.level.id;
-    // 过关分同一关每次运行只加一次（重试通关不重复加）
+    const sceneId = this.level.id;
+    // 场景过关分同一场景每次运行只加一次（重试通关不重复加）
     let gainedClear = false;
-    if (!this.scoredClears.has(id)) {
-      this.scoredClears.add(id);
+    if (!this.scoredClears.has(sceneId)) {
+      this.scoredClears.add(sceneId);
       this.score += 200;
       this.ctx.setScore(this.score);
       gainedClear = true;
@@ -1667,26 +1783,45 @@ export class CandyRope implements GameModule {
     if (gainedClear) this.spawnFloatText('+200', this.level.mouth.x, this.level.mouth.y - 72);
     this.sfx.play('win');
 
-    const prevRaw = this.progress.stars[id];
-    const prev = typeof prevRaw === 'number' ? prevRaw : 0;
-    const attemptStars = Math.min(3, Math.max(0, this.levelStars));
-    if (attemptStars > prev) this.progress.stars[id] = attemptStars;
-    this.progress.unlocked = Math.min(
-      TOTAL_LEVELS,
-      Math.max(1, Math.max(this.progress.unlocked, id + 1)),
+    // 关卡星 = 当前关卡已通过场景数（只增不减）
+    this.levelStars = Math.max(this.levelStars, this.sceneIndex);
+    const key = String(this.levelIndex);
+    const prevRaw = this.progress.stars[key];
+    const prev = typeof prevRaw === 'number' && Number.isFinite(prevRaw) ? prevRaw : 0;
+    this.progress.stars[key] = Math.min(
+      SCENES_PER_LEVEL,
+      Math.max(0, Math.max(prev, this.sceneIndex)),
     );
+    if (this.sceneIndex === SCENES_PER_LEVEL) {
+      this.progress.unlocked = Math.min(
+        LEVEL_COUNT,
+        Math.max(this.progress.unlocked, this.levelIndex + 1),
+      );
+    }
     saveProgress(this.progress);
 
-    const last = id >= TOTAL_LEVELS;
     const rewardText = gainedClear ? '+200 分 · ' : '';
-    this.banner = {
-      kind: 'win',
-      title: '甜到啦！',
-      sub: last ? `${rewardText}点按查看结算` : `${rewardText}点按继续`,
-      stars: attemptStars,
-      age: 0,
-      duration: WIN_TIME,
-    };
+    const finalScene = this.sceneIndex === SCENES_PER_LEVEL;
+    const lastLevel = this.levelIndex >= LEVEL_COUNT;
+    this.banner = finalScene
+      ? {
+          kind: 'win',
+          title: '关卡通过！',
+          sub: `${SCENES_PER_LEVEL} / ${SCENES_PER_LEVEL} 星 · ${rewardText}${
+            lastLevel ? '点按查看结算' : '点按继续下一关'
+          }`,
+          stars: SCENES_PER_LEVEL,
+          age: 0,
+          duration: WIN_TIME,
+        }
+      : {
+          kind: 'win',
+          title: '场景通过！',
+          sub: `+1 星 · ${rewardText}点按继续`,
+          stars: this.levelStars,
+          age: 0,
+          duration: WIN_TIME,
+        };
     this.cancelPointer();
     this.cancelHandAndFreeze();
     this.updateHud();
@@ -2021,7 +2156,7 @@ export class CandyRope implements GameModule {
       const dy = c.y - star.y;
       if (dx * dx + dy * dy <= STAR_PICK_RADIUS * STAR_PICK_RADIUS) {
         star.collected = true;
-        this.levelStars += 1;
+        this.sceneCollected += 1;
         const key = `${this.level.id}:${i}`;
         let gained = false;
         if (!this.scoredStars.has(key)) {
@@ -2032,7 +2167,7 @@ export class CandyRope implements GameModule {
         }
         this.spawnStarBurst(star.x, star.y);
         if (gained) this.spawnFloatText('+100', star.x, star.y - 16);
-        this.sfx.play('star', Math.min(2, this.levelStars - 1));
+        this.sfx.play('star', Math.min(2, this.sceneCollected - 1));
         this.updateHud();
       }
     }
@@ -2420,7 +2555,7 @@ export class CandyRope implements GameModule {
   }
 
   private updateHud(force = false): void {
-    const levelText = `${this.level.id} / ${TOTAL_LEVELS}`;
+    const levelText = `${this.levelIndex} / ${LEVEL_COUNT} · ${this.sceneIndex} / ${SCENES_PER_LEVEL}`;
     if (force || levelText !== this.lastLevelText) {
       this.lastLevelText = levelText;
       this.levelStat.set(levelText);
@@ -2430,7 +2565,7 @@ export class CandyRope implements GameModule {
       this.lastAttemptText = attemptText;
       this.attemptStat.set(attemptText);
     }
-    const starText = `${this.levelStars} / ${this.level.stars.length}`;
+    const starText = `${this.levelStars} / ${SCENES_PER_LEVEL}`;
     if (force || starText !== this.lastStarText) {
       this.lastStarText = starText;
       this.starStat.set(starText);
