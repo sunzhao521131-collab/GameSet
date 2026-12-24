@@ -3,7 +3,8 @@ import {
   BOSS_TRIGGER_D,
   ELITE_ENEMY_LEVEL,
   ENEMY_COLUMN_SPACING,
-  JUMP_PLATFORM_HEIGHT,
+  JUMP_DISTANCE,
+  JUMP_HEIGHT,
   LANE_X,
   ROAD_HALF_WIDTH,
   THEMES,
@@ -41,15 +42,11 @@ const PYLON_SPACING = 12;
 const BOSS_OFFSET = 4.6;
 /** 撞到障碍物后的受击踉跄持续时间（秒） */
 const HURT_TIME = 0.5;
-/** 跳台 / 高架平台视觉参数 */
+/** 跳台视觉参数：台面压缩回弹时长、飞行宝石相对跳台的距离（米）、宝石躯干高度偏移（米） */
 const JUMP_PAD_ANIM = 0.3;
-const JUMP_GEM_HEIGHT = 2.9;
-const JUMP_GEM_LOCAL_Z: readonly number[] = [-2.4, -4.7, -7.0, -9.3, -11.6];
+const JUMP_GEM_TORSO_Y = 1.05;
+const JUMP_GEM_LOCAL_Z: readonly number[] = [-4.7, -6.9, -9.1, -11.3, -13.1];
 const JUMP_GEM_COUNT = 5;
-const JUMP_PLATFORM_START = 1.5;
-const JUMP_PLATFORM_END = 13.5;
-const JUMP_RISE_PORTION = 0.18;
-const JUMP_HOLD_END = 0.82;
 /** 标签剔除面放到雾外（fogFar 最大 150 + 相机 z 最大约 16） */
 const LABEL_CULL_Z = -190;
 
@@ -440,17 +437,15 @@ function createJumpPadTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function smoothstep01(t: number): number {
+/** 弹跳飞行高度曲线：单一抛物线弧，t=0 / t=1 贴地，t=0.5 达到峰值 JUMP_HEIGHT */
+function jumpHeightAt(t: number): number {
   const x = clamp(t, 0, 1);
-  return x * x * (3 - 2 * x);
+  return JUMP_HEIGHT * Math.sin(Math.PI * x);
 }
 
-/** 跳跃高度曲线：前 18% 升到平台高度，18%~82% 保持，最后 18% 落回地面 */
-function jumpHeightAt(t: number): number {
-  if (t <= 0 || t >= 1) return 0;
-  if (t < JUMP_RISE_PORTION) return JUMP_PLATFORM_HEIGHT * smoothstep01(t / JUMP_RISE_PORTION);
-  if (t <= JUMP_HOLD_END) return JUMP_PLATFORM_HEIGHT;
-  return JUMP_PLATFORM_HEIGHT * (1 - smoothstep01((t - JUMP_HOLD_END) / (1 - JUMP_HOLD_END)));
+/** 飞行宝石沿弧线的基础高度（相对路面，米） */
+function jumpGemBaseY(localZ: number): number {
+  return jumpHeightAt(Math.abs(localZ) / JUMP_DISTANCE) + JUMP_GEM_TORSO_Y;
 }
 
 /* ------------------------------------------------------------------ */
@@ -897,6 +892,10 @@ interface GemBinding {
 
 interface JumpGemSlot {
   readonly group: THREE.Group;
+  /** 沿飞行弧线的基础高度（米，相对路面） */
+  readonly baseY: number;
+  /** 飞行中触发收集的时刻（秒，从起跳开始计） */
+  collectAt: number;
   collected: boolean;
   timer: number;
 }
@@ -1085,9 +1084,8 @@ export class World {
   private readonly jumpPadTrimMat: THREE.MeshStandardMaterial;
   private readonly jumpPadDarkMat: THREE.MeshStandardMaterial;
   private readonly jumpPadFaceMat: THREE.MeshBasicMaterial;
-  private readonly jumpPlatformMat: THREE.MeshStandardMaterial;
-  private readonly jumpPlatformEdgeMat: THREE.MeshStandardMaterial;
-  private readonly jumpSupportMat: THREE.MeshStandardMaterial;
+  private readonly jumpPadRingGeo: THREE.RingGeometry;
+  private readonly jumpPadGlowMat: THREE.MeshBasicMaterial;
   private readonly playerShadowMat: THREE.MeshBasicMaterial;
 
   private readonly bladeMats: THREE.MeshBasicMaterial[];
@@ -1146,6 +1144,7 @@ export class World {
   private jumpDuration = 0;
   private jumpLane = 1;
   private trailTimer = 0;
+  private jumpTrailTimer = 0;
   private bossBinding: BossBinding | null = null;
   private bossShattering = false;
   private bossShatterTime = 0;
@@ -1324,7 +1323,7 @@ export class World {
     this.gemInnerMat = this.track(new THREE.MeshBasicMaterial({ color: 0x9ff7ff }));
     this.gemInnerMat.toneMapped = false;
 
-    // 跳台 / 高架平台共享几何与材质（均带雾，远处从雾里平滑驶近）
+    // 跳台共享几何与材质（均带雾，远处从雾里平滑驶近）
     this.jumpPadTex = this.track(createJumpPadTexture());
     this.jumpPadFaceGeo = this.track(new THREE.PlaneGeometry(1.72, 1.46));
     this.jumpCoilGeo = this.track(new THREE.TorusGeometry(0.15, 0.042, 6, 12));
@@ -1332,7 +1331,7 @@ export class World {
       new THREE.MeshStandardMaterial({
         color: 0x2f8bff,
         emissive: 0x1450c8,
-        emissiveIntensity: 0.35,
+        emissiveIntensity: 0.42,
         roughness: 0.35,
         metalness: 0.25,
       }),
@@ -1340,8 +1339,8 @@ export class World {
     this.jumpPadTrimMat = this.track(
       new THREE.MeshStandardMaterial({
         color: 0x9fe8ff,
-        emissive: 0x2a9fd8,
-        emissiveIntensity: 0.35,
+        emissive: 0x3cc9ff,
+        emissiveIntensity: 0.62,
         roughness: 0.3,
         metalness: 0.2,
       }),
@@ -1357,33 +1356,19 @@ export class World {
     );
     this.jumpPadFaceMat = this.track(new THREE.MeshBasicMaterial({ map: this.jumpPadTex }));
     this.jumpPadFaceMat.toneMapped = false;
-    this.jumpPlatformMat = this.track(
-      new THREE.MeshStandardMaterial({
-        color: 0xe4f7ff,
-        emissive: 0x4fa6d8,
-        emissiveIntensity: 0.16,
-        roughness: 0.4,
-        metalness: 0.15,
+    this.jumpPadRingGeo = this.track(new THREE.RingGeometry(1.02, 1.3, 36));
+    this.jumpPadRingGeo.rotateX(-Math.PI / 2);
+    this.jumpPadGlowMat = this.track(
+      new THREE.MeshBasicMaterial({
+        color: 0x6fe6ff,
+        transparent: true,
+        opacity: 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
       }),
     );
-    this.jumpPlatformEdgeMat = this.track(
-      new THREE.MeshStandardMaterial({
-        color: 0x35c9ff,
-        emissive: 0x1670b8,
-        emissiveIntensity: 0.5,
-        roughness: 0.3,
-        metalness: 0.25,
-      }),
-    );
-    this.jumpSupportMat = this.track(
-      new THREE.MeshStandardMaterial({
-        color: 0x5a7fb8,
-        emissive: 0x18305a,
-        emissiveIntensity: 0.2,
-        roughness: 0.5,
-        metalness: 0.35,
-      }),
-    );
+    this.jumpPadGlowMat.toneMapped = false;
 
     // 角色材质
     this.bladeMats = WEAPONS.map((weapon) => {
@@ -1621,6 +1606,7 @@ export class World {
     this.jumpTimer = 0;
     this.jumpDuration = 0;
     this.jumpLane = 1;
+    this.jumpTrailTimer = 0;
     this.shake = 0;
     this.fovKick = 0;
     this.playerRoot.position.set(this.playerX, 0, 0);
@@ -1727,6 +1713,7 @@ export class World {
     this.jumpTimer = 0;
     this.jumpDuration = 0;
     this.jumpLane = 1;
+    this.jumpTrailTimer = 0;
     this.playerRoot.position.y = 0;
     this.playerShadowMat.opacity = 0.26;
     this.playerShadow.scale.set(0.62, 1, 0.62);
@@ -1867,7 +1854,8 @@ export class World {
         slot.gems.forEach((gem, index) => {
           gem.collected = false;
           gem.timer = 0;
-          gem.group.position.set(0, JUMP_GEM_HEIGHT, JUMP_GEM_LOCAL_Z[index]);
+          gem.collectAt = 0;
+          gem.group.position.set(0, gem.baseY, JUMP_GEM_LOCAL_Z[index]);
           gem.group.rotation.set(0, 0, 0);
           gem.group.scale.setScalar(1);
           gem.group.visible = false;
@@ -1908,6 +1896,8 @@ export class World {
     for (const gem of slot.gems) {
       gem.collected = false;
       gem.timer = 0;
+      gem.collectAt = 0;
+      gem.group.position.y = gem.baseY;
       gem.group.scale.setScalar(1);
       gem.group.visible = false;
     }
@@ -2109,11 +2099,14 @@ export class World {
     slot.compressTimer = JUMP_PAD_ANIM;
     slot.collectActive = true;
     slot.collectTimer = 0;
-    for (const gem of slot.gems) {
+    this.jumpTrailTimer = 0;
+    slot.gems.forEach((gem, index) => {
       gem.collected = false;
       gem.timer = 0;
+      gem.collectAt = (Math.abs(JUMP_GEM_LOCAL_Z[index]) / JUMP_DISTANCE) * this.jumpDuration;
+      gem.group.position.set(0, gem.baseY, JUMP_GEM_LOCAL_Z[index]);
       gem.group.scale.setScalar(1);
-    }
+    });
     const x = LANE_X[safeLane];
     const z = slot.group.position.z;
     this.spawnRing(x, 0.16, z, 0x57d8ff, 0.7, 3.1, 0.4);
@@ -2180,6 +2173,7 @@ export class World {
     this.hurtSide = 0;
     this.jumpTimer = 0;
     this.jumpDuration = 0;
+    this.jumpTrailTimer = 0;
     this.slashTimer = 0;
     this.chainTimer = 0;
     this.chainTrailTimer = 0;
@@ -2644,48 +2638,13 @@ export class World {
       face.position.set(0, 0.205, 0);
       padTop.add(face);
 
-      // ---- 高架平台：从 +1.5m 到 +13.5m（前 10m 平台 + 2m 斜坡），顶面 y=1.9 ----
-      const deckStart = JUMP_PLATFORM_START;
-      const deckEnd = JUMP_PLATFORM_END - 2;
-      const deckLen = deckEnd - deckStart;
-      const deckCenterZ = -(deckStart + deckEnd) / 2;
-      const platform = group;
-      addBox(platform, this.jumpPlatformMat, 1.9, 0.24, deckLen, 0, JUMP_PLATFORM_HEIGHT - 0.12, deckCenterZ);
-      for (const side of [-1, 1]) {
-        addBox(
-          platform,
-          this.jumpPlatformEdgeMat,
-          0.12,
-          0.12,
-          deckLen,
-          side * 0.89,
-          JUMP_PLATFORM_HEIGHT + 0.02,
-          deckCenterZ,
-        );
-      }
-      addBox(platform, this.jumpPlatformEdgeMat, 1.9, 0.12, 0.12, 0, JUMP_PLATFORM_HEIGHT + 0.02, -deckStart - 0.04);
-      addBox(platform, this.jumpPlatformMat, 1.9, 0.2, 2.53, 0, 1.05, -12.5, -0.659);
+      // 贴地青色光环：只提升弹簧台在路面上的可见性，不是平台
+      const glowRing = new THREE.Mesh(this.jumpPadRingGeo, this.jumpPadGlowMat);
+      glowRing.position.y = 0.025;
+      glowRing.renderOrder = 2;
+      group.add(glowRing);
 
-      // 支撑柱与桁架（避开 d=50 陷阱位置，不穿模）
-      const legs: readonly { readonly z: number; readonly h: number }[] = [
-        { z: -2.6, h: 1.66 },
-        { z: -5.2, h: 1.66 },
-        { z: -9.2, h: 1.66 },
-        { z: -12.2, h: 0.72 },
-      ];
-      for (const leg of legs) {
-        for (const side of [-1, 1]) {
-          addBox(platform, this.jumpSupportMat, 0.14, leg.h, 0.14, side * 0.78, leg.h / 2, leg.z);
-        }
-      }
-      for (const side of [-1, 1]) {
-        addBox(platform, this.jumpSupportMat, 0.1, 0.1, deckLen - 0.8, side * 0.78, 0.78, deckCenterZ);
-        addBox(platform, this.jumpSupportMat, 0.08, 0.08, 2.6, side * 0.78, 0.86, -3.9, 0.62);
-        addBox(platform, this.jumpSupportMat, 0.08, 0.08, 2.6, side * 0.78, 0.86, -7.2, -0.62);
-        addBox(platform, this.jumpSupportMat, 0.08, 0.08, 2.2, side * 0.78, 0.86, -10.6, 0.58);
-      }
-
-      // ---- 空中宝石串：5 颗紫色宝石沿平台上空 y≈2.9 排列 ----
+      // ---- 空中宝石串：5 颗紫色宝石沿弹跳飞行弧线排列 ----
       const gems: JumpGemSlot[] = [];
       for (let g = 0; g < JUMP_GEM_COUNT; g += 1) {
         const gemGroup = new THREE.Group();
@@ -2694,10 +2653,11 @@ export class World {
         const inner = new THREE.Mesh(this.gemInnerGeo, this.gemInnerMat);
         inner.scale.set(0.84, 1.12, 0.84);
         gemGroup.add(outer, inner);
-        gemGroup.position.set(0, JUMP_GEM_HEIGHT, JUMP_GEM_LOCAL_Z[g]);
+        const baseY = jumpGemBaseY(JUMP_GEM_LOCAL_Z[g]);
+        gemGroup.position.set(0, baseY, JUMP_GEM_LOCAL_Z[g]);
         gemGroup.visible = false;
         group.add(gemGroup);
-        gems.push({ group: gemGroup, collected: false, timer: 0 });
+        gems.push({ group: gemGroup, baseY, collectAt: 0, collected: false, timer: 0 });
       }
 
       this.jumpSlots.push({
@@ -3201,7 +3161,7 @@ export class World {
               gem.group.visible = false;
               continue;
             }
-            if (!gem.collected && slot.collectTimer >= i * 0.06) {
+            if (!gem.collected && slot.collectTimer >= gem.collectAt - 0.01) {
               gem.collected = true;
               gem.timer = 0;
               const gy = gem.group.position.y;
@@ -3213,14 +3173,14 @@ export class World {
             if (gem.collected) {
               gem.timer += dt;
               const k = clamp(gem.timer / 0.16, 0, 1);
-              gem.group.scale.setScalar(Math.max(0.01, 1 - k));
-              gem.group.position.y = JUMP_GEM_HEIGHT + k * 0.9;
+              gem.group.scale.setScalar(Math.max(0.01, 1 + 0.35 * Math.sin(k * Math.PI) - k * k));
+              gem.group.position.y = gem.baseY + k * 0.9;
               gem.group.rotation.y += dt * 14;
               if (k >= 1) gem.group.visible = false;
               else gem.group.visible = true;
             } else {
               gem.group.visible = true;
-              gem.group.position.y = JUMP_GEM_HEIGHT + Math.sin(time * 3.4 + i * 0.7 + jump.id) * 0.1;
+              gem.group.position.y = gem.baseY + Math.sin(time * 3.4 + i * 0.7 + jump.id) * 0.1;
               gem.group.rotation.y += dt * 2.2;
               gem.group.scale.setScalar(1 + Math.sin(time * 4.6 + i) * 0.05);
             }
@@ -3233,7 +3193,7 @@ export class World {
               continue;
             }
             gem.group.visible = true;
-            gem.group.position.y = JUMP_GEM_HEIGHT + Math.sin(time * 3.4 + i * 0.7 + jump.id) * 0.1;
+            gem.group.position.y = gem.baseY + Math.sin(time * 3.4 + i * 0.7 + jump.id) * 0.1;
             gem.group.rotation.y += dt * 2.2;
             gem.group.scale.setScalar(1 + Math.sin(time * 4.6 + i) * 0.05);
           }
@@ -3383,41 +3343,65 @@ export class World {
     }
 
     if (this.jumpTimer > 0) {
-      // 跳跃 / 高台奔跑：前 18% 升到平台，18%~82% 保持 1.9m，最后 18% 落地
+      // 弹跳飞行：抛物线弧线升空到 3.2m 再落回地面，全程无平台
       const t = clamp(1 - this.jumpTimer / Math.max(0.01, this.jumpDuration), 0, 1);
       const height = jumpHeightAt(t);
-      const hNorm = clamp(height / JUMP_PLATFORM_HEIGHT, 0, 1);
+      const hNorm = clamp(height / JUMP_HEIGHT, 0, 1);
       this.playerRoot.position.y = height;
-      const shadowScale = 0.62 * (1 - hNorm * 0.42);
+      const shadowScale = 0.62 * (1 - 0.45 * hNorm);
       this.playerShadow.scale.set(shadowScale, 1, shadowScale);
-      this.playerShadowMat.opacity = 0.26 * (1 - hNorm * 0.55);
+      this.playerShadowMat.opacity = 0.26 * (1 - 0.55 * hNorm);
       this.lean = damp(this.lean, 0, 12, dt);
-      this.armSpread = damp(this.armSpread, 0.55, 14, dt);
+      this.armSpread = damp(this.armSpread, 0.75, 14, dt);
       const armBase = 0.38 + this.armSpread * 1.05;
-      const stride = Math.sin(time * 12) * 0.62;
+      const flutter = Math.sin(time * 10);
       this.playerRig.position.y = damp(this.playerRig.position.y, 0, 16, dt);
-      this.playerRig.rotation.z = this.lean + Math.sin(time * 6) * 0.03;
-      this.playerRig.rotation.x = damp(this.playerRig.rotation.x, -0.16, 10, dt);
-      this.playerRig.rotation.y = damp(this.playerRig.rotation.y, 0, 12, dt);
-      this.legL.rotation.x = stride - 0.18;
-      this.legR.rotation.x = -stride + 0.18;
-      this.armL.rotation.x = -0.45 + Math.sin(time * 8) * 0.12;
-      this.armR.rotation.x = -0.45 - Math.sin(time * 8) * 0.12;
-      this.armL.rotation.z = -armBase - 0.25;
-      this.armR.rotation.z = armBase + 0.25;
+      this.playerRig.rotation.z = damp(this.playerRig.rotation.z, 0, 14, dt);
+      this.playerRig.rotation.x = damp(this.playerRig.rotation.x, -0.42, 14, dt);
+      this.playerRig.rotation.y = damp(this.playerRig.rotation.y, 0, 14, dt);
+      // 双腿一前一后收起，双臂向后两侧展开（腾空飞翔姿态）
+      this.legL.rotation.x = 0.58 + flutter * 0.08;
+      this.legR.rotation.x = -0.68 - flutter * 0.08;
+      this.armL.rotation.x = 0.82 + flutter * 0.12;
+      this.armR.rotation.x = 0.82 - flutter * 0.12;
+      this.armL.rotation.z = -(armBase + 0.35);
+      this.armR.rotation.z = armBase + 0.35;
       for (let i = 0; i < this.blades.length; i += 1) {
         const hand = this.blades[i];
         const side = i === 0 ? -1 : 1;
         hand.pivot.rotation.y = side * this.armSpread * 0.55;
         hand.pivot.rotation.z = -side * this.armSpread * 0.7;
       }
-      this.capeGroup.rotation.x = -(0.55 + Math.sin(time * 11) * 0.16 + hNorm * 0.2);
+      this.capeGroup.rotation.x = -(1.15 + Math.sin(time * 11) * 0.16 + hNorm * 0.22);
       this.capeGroup.rotation.z = Math.sin(time * 7) * 0.08;
-      this.scarfL.rotation.x = -(1.05 + Math.sin(time * 13) * 0.2 + hNorm * 0.15);
-      this.scarfR.rotation.x = -(1.05 + Math.sin(time * 13 + 1.3) * 0.2 + hNorm * 0.15);
-      this.scarfL.rotation.z = 0.22 + Math.sin(time * 9) * 0.08;
-      this.scarfR.rotation.z = -0.22 - Math.sin(time * 9 + 0.8) * 0.08;
+      this.scarfL.rotation.x = -(1.5 + Math.sin(time * 13) * 0.2 + hNorm * 0.2);
+      this.scarfR.rotation.x = -(1.5 + Math.sin(time * 13 + 1.3) * 0.2 + hNorm * 0.2);
+      this.scarfL.rotation.z = 0.28 + Math.sin(time * 9) * 0.08;
+      this.scarfR.rotation.z = -0.28 - Math.sin(time * 9 + 0.8) * 0.08;
       this.playerLabel.sprite.position.y = 2.95 + Math.sin(time * 8) * 0.06;
+
+      // 飞行速度线：角色身后/两侧的短寿命青白粒子
+      this.jumpTrailTimer -= dt;
+      while (this.jumpTrailTimer <= 0) {
+        this.jumpTrailTimer += 0.045;
+        const lines = Math.random() < 0.55 ? 2 : 1;
+        for (let n = 0; n < lines; n += 1) {
+          const side = Math.random() < 0.5 ? -1 : 1;
+          this.emitParticle(
+            this.playerX + side * (0.35 + Math.random() * 0.45),
+            height + 0.5 + Math.random() * 0.7,
+            0.4 + Math.random() * 0.4,
+            side * (0.4 + Math.random() * 0.8),
+            (Math.random() - 0.5) * 0.6,
+            5.5 + Math.random() * 3.5,
+            0.16 + Math.random() * 0.1,
+            0.09 + Math.random() * 0.06,
+            n === 0 && Math.random() < 0.5 ? 0xffffff : 0x9ff7ff,
+            0.15,
+            1.4,
+          );
+        }
+      }
       return;
     }
 
@@ -3536,9 +3520,18 @@ export class World {
     }
   }
 
-  /** 跳跃落地：回到地面并生成落地小环 / 闪光 / 微震 */
+  /** 跳跃落地：回到地面、姿态回正并生成落地小环 / 闪光 / 微震 */
   private handleJumpLanding(): void {
     this.playerRoot.position.y = 0;
+    this.jumpTrailTimer = 0;
+    this.playerRig.position.y = 0;
+    this.playerRig.rotation.set(0.04, 0, 0);
+    this.legL.rotation.x = 0;
+    this.legR.rotation.x = 0;
+    this.armL.rotation.x = 0;
+    this.armR.rotation.x = 0;
+    this.armL.rotation.z = -0.38;
+    this.armR.rotation.z = 0.38;
     const x = LANE_X[clampLane(this.jumpLane)];
     this.playerShadow.scale.set(0.62, 1, 0.62);
     this.playerShadowMat.opacity = 0.26;

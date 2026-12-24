@@ -32,10 +32,11 @@ export const MAX_LEVEL = 9_999_999_999_999;
 
 export const GEM_PICKUP = 5;
 export const GEM_SCORE = 10;
-/** 跳台机制：跳台距段起点距离（米）、踩台后空中/高台覆盖距离（米）、高台高度（米） */
+/** 跳台机制：跳台距段起点距离（米）、踩台后飞行覆盖距离（米）、弹跳弧线最高点（米，非平台高度） */
 export const JUMP_PAD_D = 43;
 export const JUMP_DISTANCE = 14;
-export const JUMP_PLATFORM_HEIGHT = 1.9;
+/** 弹跳飞行的抛物线弧线峰值高度（米）：纯腾空飞行，不是高架平台 */
+export const JUMP_HEIGHT = 3.2;
 export const JUMP_GEM_REWARD = GEM_PICKUP;
 /** 每通关 1 关推进的新角色解锁进度（每 3 关解锁 1 个角色） */
 export const UNLOCK_STAGES_PER_CHARACTER = 3;
