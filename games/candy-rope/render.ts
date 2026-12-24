@@ -134,7 +134,8 @@ export const TRAIL_LIFE = 0.18;
 
 const TAU = Math.PI * 2;
 const FONT_STACK = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-const PARTICLE_COLORS = ['#ffd96b', '#7be3c1', '#fff1d6', '#f08ac2', '#ff7b8a', '#b45cd6'];
+const PARTICLE_COLORS = ['#ffd96b', '#b9bec8', '#fff1d6', '#f08ac2', '#ff7b8a', '#b45cd6'];
+const FIBER_COLORS: readonly [string, string] = ['#9aa0ab', '#c9ced7'];
 const HOLE_OFFSETS: readonly (readonly [number, number])[] = [
   [-5, -5],
   [5, -5],
@@ -142,22 +143,33 @@ const HOLE_OFFSETS: readonly (readonly [number, number])[] = [
   [5, 5],
 ];
 const ROPE_COLORS = [
-  { base: '#7be3c1', light: '#e6fff8' },
-  { base: '#fff1d6', light: '#ffffff' },
+  { outline: '#26242d', base: '#7b808a', dark: '#5a5f69', light: '#d5d8e0' },
+  { outline: '#26242d', base: '#868a92', dark: '#646870', light: '#dfe2e8' },
 ];
 const SIDES = [-1, 1] as const;
 const BUDDY_PUFFS: readonly (readonly [number, number, number])[] = [
-  [0, 0, 61],
-  [-44, 14, 34],
-  [44, 14, 34],
-  [-22, 36, 32],
-  [22, 36, 32],
+  [0, 2, 60],
+  [-44, 16, 34],
+  [44, 16, 34],
+  [-24, 38, 32],
+  [24, 38, 32],
+  [-28, -28, 32],
+  [28, -28, 32],
+];
+const BUDDY_FROST: readonly (readonly [number, number, number])[] = [
+  [-52, -8, 2.6],
+  [50, -2, 2.2],
+  [-36, 34, 1.8],
+  [42, 36, 2.0],
+  [10, 48, 1.6],
 ];
 const CANDY_DOTS: readonly (readonly [number, number, number])[] = [
   [13, -12, 1.5],
   [-4, 16, 1.3],
   [17, 8, 1.1],
 ];
+const STAR_PX = new Float64Array(10);
+const STAR_PY = new Float64Array(10);
 
 /** 按视口尺寸算 9:16 舞台的等比 contain 布局（桌面、手机竖屏、手机横屏各自留白） */
 export function computeLayout(width: number, height: number): StageLayout {
@@ -262,6 +274,7 @@ function roundRectPath(
   ctx.closePath();
 }
 
+/** 胖乎乎圆角五角星路径（星角与内凹都用二次贝塞尔圆滑） */
 function starPath(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -270,16 +283,142 @@ function starPath(
   inner: number,
   rotation: number,
 ): void {
-  ctx.beginPath();
   for (let i = 0; i < 10; i++) {
     const r = i % 2 === 0 ? outer : inner;
     const angle = rotation - Math.PI / 2 + (i * Math.PI) / 5;
-    const x = cx + Math.cos(angle) * r;
-    const y = cy + Math.sin(angle) * r;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+    STAR_PX[i] = cx + Math.cos(angle) * r;
+    STAR_PY[i] = cy + Math.sin(angle) * r;
+  }
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const prev = (i + 9) % 10;
+    const next = (i + 1) % 10;
+    const round = i % 2 === 0 ? 0.42 : 0.32;
+    const ax = STAR_PX[i] + (STAR_PX[prev] - STAR_PX[i]) * round;
+    const ay = STAR_PY[i] + (STAR_PY[prev] - STAR_PY[i]) * round;
+    const bx = STAR_PX[i] + (STAR_PX[next] - STAR_PX[i]) * round;
+    const by = STAR_PY[i] + (STAR_PY[next] - STAR_PY[i]) * round;
+    if (i === 0) ctx.moveTo(ax, ay);
+    else ctx.lineTo(ax, ay);
+    ctx.quadraticCurveTo(STAR_PX[i], STAR_PY[i], bx, by);
   }
   ctx.closePath();
+}
+
+/** 团仔云朵身体的多个圆团合并路径 */
+function traceBuddyBody(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  by: number,
+  expand: number,
+): void {
+  ctx.beginPath();
+  for (const [ox, oy, pr] of BUDDY_PUFFS) {
+    const r = pr + expand;
+    ctx.moveTo(bx + ox + r, by + oy);
+    ctx.arc(bx + ox, by + oy, r, 0, TAU);
+  }
+}
+
+/** 圆润立体糖星：暖金渐变 + 厚描边 + 内部亮面 + 接触阴影 + 柔光晕 */
+function drawGlossyStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outer: number,
+  rotation: number,
+  glowStrength: number,
+): void {
+  const inner = outer * 0.56;
+
+  if (glowStrength > 0.001) {
+    const glowR = outer * 2.15;
+    const glow = ctx.createRadialGradient(cx, cy, outer * 0.25, cx, cy, glowR);
+    glow.addColorStop(0, `rgba(255,221,120,${(0.42 * glowStrength).toFixed(3)})`);
+    glow.addColorStop(0.55, `rgba(255,196,84,${(0.16 * glowStrength).toFixed(3)})`);
+    glow.addColorStop(1, 'rgba(255,196,84,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, glowR, 0, TAU);
+    ctx.fill();
+  }
+
+  // 底部接触阴影
+  ctx.fillStyle = 'rgba(72,34,16,0.2)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + outer * 0.46, outer * 0.62, outer * 0.2, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(48,20,10,0.14)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + outer * 0.52, outer * 0.36, outer * 0.11, 0, 0, TAU);
+  ctx.fill();
+
+  // 软糖星主体：左上奶油亮 → 右下暖橙琥珀
+  starPath(ctx, cx, cy, outer, inner, rotation);
+  const fill = ctx.createLinearGradient(
+    cx - outer * 0.62,
+    cy - outer * 0.72,
+    cx + outer * 0.55,
+    cy + outer * 0.7,
+  );
+  fill.addColorStop(0, '#fff9d6');
+  fill.addColorStop(0.3, '#ffe88f');
+  fill.addColorStop(0.66, '#ffc94f');
+  fill.addColorStop(1, '#e8962c');
+  ctx.fillStyle = fill;
+  ctx.fill();
+
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#8f4a16';
+  ctx.lineWidth = Math.max(2.4, outer * 0.145);
+  ctx.stroke();
+  ctx.restore();
+
+  // 内部同心亮面与暗部
+  ctx.save();
+  starPath(ctx, cx, cy, outer, inner, rotation);
+  ctx.clip();
+  const sheen = ctx.createRadialGradient(
+    cx - outer * 0.26,
+    cy - outer * 0.3,
+    outer * 0.04,
+    cx - outer * 0.12,
+    cy - outer * 0.16,
+    outer * 1.02,
+  );
+  sheen.addColorStop(0, 'rgba(255,254,240,0.82)');
+  sheen.addColorStop(0.32, 'rgba(255,244,200,0.34)');
+  sheen.addColorStop(0.68, 'rgba(255,208,112,0)');
+  sheen.addColorStop(1, 'rgba(188,94,20,0.3)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(cx - outer * 1.15, cy - outer * 1.15, outer * 2.3, outer * 2.3);
+  ctx.restore();
+
+  // 高光斑（左上主高光 + 小反光）
+  ctx.fillStyle = 'rgba(255,255,255,0.82)';
+  ctx.beginPath();
+  ctx.ellipse(
+    cx - outer * 0.24,
+    cy - outer * 0.3,
+    outer * 0.2,
+    outer * 0.11,
+    -0.62,
+    0,
+    TAU,
+  );
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.58)';
+  ctx.beginPath();
+  ctx.arc(cx - outer * 0.02, cy - outer * 0.47, outer * 0.065, 0, TAU);
+  ctx.fill();
+
+  // 内圈柔光边
+  starPath(ctx, cx, cy, outer * 0.84, inner * 0.84, rotation);
+  ctx.strokeStyle = 'rgba(255,247,206,0.52)';
+  ctx.lineWidth = Math.max(1.2, outer * 0.052);
+  ctx.stroke();
 }
 
 function drawSparkle(
@@ -414,7 +553,7 @@ function drawJar(
   roundRectPath(ctx, x - 22, baseY - 88, 44, 14, 6);
   ctx.fillStyle = 'rgba(255,241,214,0.16)';
   ctx.fill();
-  const colors = variant === 0 ? ['#e77bb8', '#ffd96b', '#7be3c1'] : ['#7be3c1', '#ffc2b0', '#ffd96b'];
+  const colors = variant === 0 ? ['#e77bb8', '#ffd96b', '#c3c8d2'] : ['#c3c8d2', '#ffc2b0', '#ffd96b'];
   for (let i = 0; i < 3; i++) {
     const lx = x - 16 + i * 16;
     ctx.strokeStyle = 'rgba(255,241,214,0.3)';
@@ -451,7 +590,7 @@ function drawCounter(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(0, GROUND_Y - 6, STAGE_WIDTH, 3);
 
   for (let x = 40; x < STAGE_WIDTH; x += 80) {
-    ctx.fillStyle = (x / 80) % 2 < 1 ? '#e77bb8' : '#7be3c1';
+    ctx.fillStyle = (x / 80) % 2 < 1 ? '#e77bb8' : '#b9bec8';
     ctx.globalAlpha = 0.75;
     ctx.beginPath();
     ctx.arc(x, GROUND_Y + 36, 5, 0, TAU);
@@ -487,6 +626,8 @@ export class CanvasRenderer {
   private readonly twinkles: Twinkle[] = [];
   private readonly rx = new Float64Array(9);
   private readonly ry = new Float64Array(9);
+  private readonly hx = new Float64Array(9);
+  private readonly hy = new Float64Array(9);
   private dpr = 1;
   private bgKey = '';
 
@@ -667,7 +808,7 @@ export class CanvasRenderer {
 
     // 舞台面板外发光
     ctx.save();
-    ctx.shadowColor = 'rgba(123,227,193,0.18)';
+    ctx.shadowColor = 'rgba(196,201,212,0.16)';
     ctx.shadowBlur = 34;
     roundRectPath(ctx, sx, sy, sw, sh, radius);
     ctx.fillStyle = '#171333';
@@ -871,7 +1012,7 @@ export class CanvasRenderer {
       ctx.strokeStyle = 'rgba(76,42,82,0.4)';
       ctx.lineWidth = 3;
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(123,227,193,0.65)';
+      ctx.strokeStyle = 'rgba(255,210,130,0.62)';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(peg.x, peg.y, r * 0.55, 0.4, 2.4);
@@ -886,22 +1027,18 @@ export class CanvasRenderer {
       const alpha = Math.max(0, 1 - t);
       if (alpha <= 0.01) continue;
       const color = ROPE_COLORS[r.colorIndex % ROPE_COLORS.length];
+      const shrink = 1 - 0.35 * t;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(18,12,40,0.45)';
-      ctx.lineWidth = 11 * (1 - 0.35 * t);
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
       if (r.kind === 0) {
         const ease = easeOutCubic(t);
         const ex = r.cutX + (r.ax - r.cutX) * ease;
         const ey = r.cutY + (r.ay - r.cutY) * ease;
-        ctx.beginPath();
         ctx.moveTo(r.ax, r.ay);
         ctx.quadraticCurveTo((r.ax + ex) / 2, (r.ay + ey) / 2 + 10 * (1 - ease), ex, ey);
-        ctx.stroke();
-        ctx.strokeStyle = color.base;
-        ctx.lineWidth = 8 * (1 - 0.35 * t);
-        ctx.stroke();
       } else {
         const dx = r.cutX - r.candyX;
         const dy = r.cutY - r.candyY;
@@ -909,25 +1046,68 @@ export class CanvasRenderer {
         const ey = state.candyY + dy * (1 - t) + 46 * t * t;
         const mx = (state.candyX + ex) / 2;
         const my = (state.candyY + ey) / 2 + 18 * t;
-        ctx.beginPath();
         ctx.moveTo(state.candyX, state.candyY);
         ctx.quadraticCurveTo(mx, my, ex, ey);
-        ctx.stroke();
-        ctx.strokeStyle = color.base;
-        ctx.lineWidth = 8 * (1 - 0.35 * t);
-        ctx.stroke();
       }
+      ctx.strokeStyle = color.outline;
+      ctx.lineWidth = 13.5 * shrink;
+      ctx.stroke();
+      ctx.strokeStyle = color.base;
+      ctx.lineWidth = 9.5 * shrink;
+      ctx.stroke();
+      ctx.globalAlpha = alpha * 0.55;
+      ctx.strokeStyle = color.light;
+      ctx.lineWidth = Math.max(1.5, 3 * shrink);
+      ctx.stroke();
       ctx.restore();
     }
   }
 
-  private strokeSampled(ctx: CanvasRenderingContext2D, width: number, color: string): void {
+  private traceRope(
+    ctx: CanvasRenderingContext2D,
+    xs: Float64Array,
+    ys: Float64Array,
+  ): void {
+    ctx.beginPath();
+    ctx.moveTo(xs[0], ys[0]);
+    for (let i = 1; i < 9; i++) ctx.lineTo(xs[i], ys[i]);
+  }
+
+  private strokeRope(
+    ctx: CanvasRenderingContext2D,
+    xs: Float64Array,
+    ys: Float64Array,
+    width: number,
+    color: string,
+  ): void {
+    this.traceRope(ctx, xs, ys);
     ctx.lineWidth = width;
     ctx.strokeStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(this.rx[0], this.ry[0]);
-    for (let i = 1; i < 9; i++) ctx.lineTo(this.rx[i], this.ry[i]);
     ctx.stroke();
+  }
+
+  /** 沿当前采样折线朝受光侧（左上）偏移，用于画高光条与暗部 */
+  private offsetRope(outX: Float64Array, outY: Float64Array, offset: number): void {
+    const lightX = -0.5;
+    const lightY = -0.866;
+    for (let i = 0; i < 9; i++) {
+      const prev = i > 0 ? i - 1 : i;
+      const next = i < 8 ? i + 1 : i;
+      let tx = this.rx[next] - this.rx[prev];
+      let ty = this.ry[next] - this.ry[prev];
+      const len = Math.hypot(tx, ty) || 1;
+      tx /= len;
+      ty /= len;
+      let nx = -ty;
+      let ny = tx;
+      if (nx * lightX + ny * lightY < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      const taper = 0.55 + 0.45 * Math.min(1, i, 8 - i);
+      outX[i] = this.rx[i] + nx * offset * taper;
+      outY[i] = this.ry[i] + ny * offset * taper;
+    }
   }
 
   private drawRopes(ctx: CanvasRenderingContext2D, state: DrawState): void {
@@ -943,20 +1123,52 @@ export class CanvasRenderer {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      this.strokeSampled(ctx, 15, 'rgba(18,12,40,0.55)');
+
+      // 受拉伸略变细，松弛略粗
+      const width = 14 - 4.5 * stretch;
+
+      // 受力冷灰银高亮
       if (stretch > 0.03) {
-        ctx.globalAlpha = 0.1 + 0.2 * stretch;
-        this.strokeSampled(ctx, 20, '#fff1d6');
+        ctx.globalAlpha = 0.14 * stretch;
+        this.strokeRope(ctx, this.rx, this.ry, width + 13, color.light);
         ctx.globalAlpha = 1;
       }
-      this.strokeSampled(ctx, 11, color.base);
-      ctx.setLineDash([8, 9]);
-      ctx.lineDashOffset = -((state.time * 26) % 17);
-      this.strokeSampled(ctx, 4, color.light);
+
+      // 深色描边 + 中灰绳体
+      this.strokeRope(ctx, this.rx, this.ry, width + 5, color.outline);
+      this.strokeRope(ctx, this.rx, this.ry, width, color.base);
+
+      // 下侧暗部
+      this.offsetRope(this.hx, this.hy, -width * 0.24);
+      ctx.globalAlpha = 0.5;
+      this.strokeRope(ctx, this.hx, this.hy, width * 0.46, color.dark);
+      ctx.globalAlpha = 1;
+
+      // 上侧浅灰高光条
+      this.offsetRope(this.hx, this.hy, width * 0.25);
+      ctx.globalAlpha = 0.62;
+      this.strokeRope(ctx, this.hx, this.hy, width * 0.32, color.light);
+      ctx.globalAlpha = 1;
+
+      // 低对比扭转股纹：暗槽 + 亮股沿绳流动
+      const flow = -((state.time * 22) % 16);
+      ctx.setLineDash([7, 9]);
+      ctx.lineDashOffset = flow;
+      ctx.globalAlpha = 0.34;
+      this.strokeRope(ctx, this.rx, this.ry, width * 0.24, color.dark);
+      ctx.setLineDash([4, 12]);
+      ctx.lineDashOffset = flow + 5;
+      this.offsetRope(this.hx, this.hy, width * 0.18);
+      ctx.globalAlpha = 0.42;
+      this.strokeRope(ctx, this.hx, this.hy, width * 0.18, color.light);
       ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+      ctx.globalAlpha = 1;
+
+      // 拉伸时中脊提亮
       if (stretch > 0.02) {
-        ctx.globalAlpha = 0.45 * stretch;
-        this.strokeSampled(ctx, 6.5, '#ffffff');
+        ctx.globalAlpha = 0.32 * stretch;
+        this.strokeRope(ctx, this.rx, this.ry, width * 0.34, '#eef0f4');
         ctx.globalAlpha = 1;
       }
       ctx.restore();
@@ -970,7 +1182,7 @@ export class CanvasRenderer {
     colorIndex: number,
     taut: boolean,
   ): void {
-    const mint = colorIndex % 2 === 0;
+    const cool = colorIndex % 2 === 0;
     ctx.save();
     ctx.fillStyle = 'rgba(8,5,22,0.35)';
     ctx.beginPath();
@@ -978,10 +1190,10 @@ export class CanvasRenderer {
     ctx.fill();
 
     const body = ctx.createRadialGradient(x - 6, y - 7, 2, x, y, 19);
-    if (mint) {
-      body.addColorStop(0, '#e6fff8');
-      body.addColorStop(0.6, '#8feccd');
-      body.addColorStop(1, '#5cc4a6');
+    if (cool) {
+      body.addColorStop(0, '#f7f8fb');
+      body.addColorStop(0.58, '#c9ced8');
+      body.addColorStop(1, '#8d93a0');
     } else {
       body.addColorStop(0, '#fffdf5');
       body.addColorStop(0.6, '#ffe9c4');
@@ -991,17 +1203,17 @@ export class CanvasRenderer {
     ctx.beginPath();
     ctx.arc(x, y, 17, 0, TAU);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(76,42,82,0.45)';
+    ctx.strokeStyle = 'rgba(38,36,45,0.5)';
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(x, y, 11, 0, TAU);
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(76,42,82,0.45)';
+    ctx.fillStyle = 'rgba(42,38,52,0.48)';
     for (const [ox, oy] of HOLE_OFFSETS) {
       ctx.beginPath();
       ctx.arc(x + ox, y + oy, 2.1, 0, TAU);
@@ -1014,7 +1226,7 @@ export class CanvasRenderer {
     ctx.fill();
 
     if (taut) {
-      ctx.strokeStyle = 'rgba(255,241,214,0.45)';
+      ctx.strokeStyle = 'rgba(213,216,224,0.55)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(x, y, 21, 0, TAU);
@@ -1025,37 +1237,14 @@ export class CanvasRenderer {
 
   private drawStar(ctx: CanvasRenderingContext2D, star: StarRuntime, time: number): void {
     const bob = Math.sin(time * 2.4 + star.phase) * 5;
-    const rotation = Math.sin(time * 1.6 + star.phase) * 0.16;
+    const rotation = 0.085 + Math.sin(time * 1.6 + star.phase) * 0.075;
     const pulse = 1 + 0.05 * Math.sin(time * 3 + star.phase);
+    const glow = 0.85 + 0.15 * Math.sin(time * 2.4 + star.phase + 0.6);
     const x = star.x;
     const y = star.y + bob;
 
     ctx.save();
-    const glow = ctx.createRadialGradient(x, y, 0, x, y, 44);
-    glow.addColorStop(0, 'rgba(255,217,107,0.42)');
-    glow.addColorStop(0.55, 'rgba(255,217,107,0.14)');
-    glow.addColorStop(1, 'rgba(255,217,107,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(x, y, 44, 0, TAU);
-    ctx.fill();
-
-    starPath(ctx, x, y, 21 * pulse, 9.5 * pulse, rotation);
-    const fill = ctx.createLinearGradient(x - 12, y - 18, x + 12, y + 18);
-    fill.addColorStop(0, '#fff6c2');
-    fill.addColorStop(0.55, '#ffd96b');
-    fill.addColorStop(1, '#f2ad39');
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,246,194,0.85)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.beginPath();
-    ctx.ellipse(x - 5, y - 6, 4, 2.2, -0.6, 0, TAU);
-    ctx.fill();
-
+    drawGlossyStar(ctx, x, y, 21 * pulse, rotation, glow);
     drawSparkle(ctx, x + 21, y - 20, 5 + Math.sin(time * 3.3 + star.phase) * 1.5, 'rgba(255,246,194,0.8)');
     drawSparkle(ctx, x - 23, y + 16, 3.5 + Math.cos(time * 2.7 + star.phase) * 1.2, 'rgba(255,246,194,0.6)');
     ctx.restore();
@@ -1068,167 +1257,422 @@ export class CanvasRenderer {
     const sad = state.levelStatus === 'failed';
     const time = state.time;
 
+    const candyDx = state.candyX - mx;
+    const candyDy = state.candyY - my;
+    const candyDist = Math.hypot(candyDx, candyDy);
+    const near = !happy && !sad && state.candyVisible ? clamp(1 - candyDist / 260, 0, 1) : 0;
+
     let bob = Math.sin(time * 1.7) * 3;
     if (happy) bob -= Math.abs(Math.sin(state.mouthEat * Math.PI * 3)) * 8;
+    else if (near > 0.05) bob -= near * (2.2 + Math.abs(Math.sin(time * 5.2)) * 3.6);
 
     const mouthY = my + bob;
     const bx = mx;
     const by = mouthY + 56;
-    const open = happy ? 0.72 + 0.28 * Math.cos(state.mouthEat * 20) : sad ? 0.55 : 1 + 0.04 * Math.sin(time * 2.1);
-    const rx = 42;
+    const baseOpen = happy
+      ? 0.72 + 0.28 * Math.cos(state.mouthEat * 20)
+      : sad
+        ? 0.46
+        : 0.98 + 0.05 * Math.sin(time * 2.1) + near * 0.16;
+    const open = Math.max(0.2, baseOpen);
+    const rx = 42 + near * 3.5;
     const ry = 30 * open;
 
     ctx.save();
 
-    // 地面投影
-    ctx.fillStyle = 'rgba(8,5,22,0.32)';
+    // 底部小椭圆阴影
+    ctx.fillStyle = 'rgba(8,5,22,0.34)';
     ctx.beginPath();
-    ctx.ellipse(mx, my + 118, 78, 14, 0, 0, TAU);
+    ctx.ellipse(mx, my + 120, 76, 14, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(8,5,22,0.2)';
+    ctx.beginPath();
+    ctx.ellipse(mx, my + 120, 48, 8, 0, 0, TAU);
     ctx.fill();
 
-    // 嘴边暖光
-    const warm = ctx.createRadialGradient(mx, mouthY, 0, mx, mouthY, 112);
-    warm.addColorStop(0, happy ? 'rgba(255,217,107,0.24)' : 'rgba(255,207,139,0.13)');
-    warm.addColorStop(1, 'rgba(255,207,139,0)');
-    ctx.fillStyle = warm;
+    // 极轻暖光晕
+    const halo = ctx.createRadialGradient(bx, by, 20, bx, by, 128);
+    halo.addColorStop(0, happy ? 'rgba(255,217,107,0.2)' : 'rgba(255,207,139,0.12)');
+    halo.addColorStop(0.55, 'rgba(255,190,150,0.05)');
+    halo.addColorStop(1, 'rgba(255,190,150,0)');
+    ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(mx, mouthY, 112, 0, TAU);
+    ctx.arc(bx, by, 128, 0, TAU);
     ctx.fill();
+
+    // 小呆毛（身体后面）
+    ctx.strokeStyle = '#6e3a4c';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bx - 44, by - 52);
+    ctx.quadraticCurveTo(bx - 64, by - 64, bx - 54, by - 80);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffe6d2';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(bx - 45, by - 54);
+    ctx.quadraticCurveTo(bx - 61, by - 65, bx - 54, by - 77);
+    ctx.stroke();
 
     // 两只小圆耳（在身体后面）
     for (const side of SIDES) {
       const ex = bx + side * 48;
       const ey = by - 44;
-      ctx.fillStyle = 'rgba(96,48,84,0.35)';
+      ctx.fillStyle = '#6e3a4c';
       ctx.beginPath();
-      ctx.arc(ex, ey, 20, 0, TAU);
+      ctx.arc(ex, ey, 21.5, 0, TAU);
       ctx.fill();
-      const ear = ctx.createRadialGradient(ex - 5, ey - 6, 2, ex, ey, 18);
-      ear.addColorStop(0, '#fff7e8');
-      ear.addColorStop(1, '#ffd2b8');
+      const ear = ctx.createRadialGradient(ex - 5, ey - 6, 2, ex, ey, 19);
+      ear.addColorStop(0, '#fff9ee');
+      ear.addColorStop(0.6, '#ffe1cc');
+      ear.addColorStop(1, '#f3b7a4');
       ctx.fillStyle = ear;
       ctx.beginPath();
-      ctx.arc(ex, ey, 17, 0, TAU);
+      ctx.arc(ex, ey, 18.5, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,150,170,0.55)';
+      ctx.fillStyle = 'rgba(255,160,178,0.6)';
       ctx.beginPath();
-      ctx.arc(ex, ey + 1, 8, 0, TAU);
+      ctx.ellipse(ex, ey + 1.5, 8.5, 9, side * 0.15, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(ex - 4, ey - 8, 5.5, 2.8, -0.6, 0, TAU);
       ctx.fill();
     }
 
-    // 云团身体：先描边层，再填充层
-    ctx.fillStyle = 'rgba(96,48,84,0.35)';
-    for (const [ox, oy, pr] of BUDDY_PUFFS) {
+    // 小脚（身体下沿露出）
+    for (const side of SIDES) {
+      const fx = bx + side * 25;
+      const fy = by + 66;
+      ctx.fillStyle = '#6e3a4c';
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 16.5, 10.5, side * 0.12, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#fff3e4';
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 14, 8.2, side * 0.12, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,190,176,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(fx, fy + 2, 10, 4.6, side * 0.12, 0, TAU);
+      ctx.fill();
+    }
+
+    // 云团身体：先深暖棕描边层，再暖奶油→蜜桃渐变填充
+    ctx.fillStyle = '#6e3a4c';
+    traceBuddyBody(ctx, bx, by, 3.2);
+    ctx.fill();
+    const body = ctx.createRadialGradient(bx - 22, by - 28, 6, bx + 4, by + 14, 122);
+    body.addColorStop(0, '#fffaf0');
+    body.addColorStop(0.42, '#ffe7d2');
+    body.addColorStop(0.74, '#ffc9b2');
+    body.addColorStop(1, '#f2a18f');
+    ctx.fillStyle = body;
+    traceBuddyBody(ctx, bx, by, 0);
+    ctx.fill();
+
+    // 身体内部：底部暖暗部 + 左上柔光
+    ctx.save();
+    traceBuddyBody(ctx, bx, by, 0);
+    ctx.clip();
+    const bottom = ctx.createLinearGradient(0, by + 6, 0, by + 74);
+    bottom.addColorStop(0, 'rgba(196,104,112,0)');
+    bottom.addColorStop(1, 'rgba(168,76,98,0.36)');
+    ctx.fillStyle = bottom;
+    ctx.fillRect(bx - 90, by + 6, 180, 80);
+    const soft = ctx.createRadialGradient(bx - 24, by - 26, 4, bx - 16, by - 16, 74);
+    soft.addColorStop(0, 'rgba(255,255,255,0.62)');
+    soft.addColorStop(0.5, 'rgba(255,255,255,0.18)');
+    soft.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = soft;
+    ctx.beginPath();
+    ctx.ellipse(bx - 18, by - 16, 46, 34, -0.35, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // 糖霜星点
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    for (const [ox, oy, pr] of BUDDY_FROST) {
       ctx.beginPath();
       ctx.arc(bx + ox, by + oy, pr, 0, TAU);
       ctx.fill();
     }
-    const body = ctx.createRadialGradient(bx - 18, by - 26, 6, bx, by + 10, 112);
-    body.addColorStop(0, '#fff9ee');
-    body.addColorStop(0.55, '#ffe1c8');
-    body.addColorStop(1, '#ffc2b0');
-    ctx.fillStyle = body;
-    for (const [ox, oy, pr] of BUDDY_PUFFS) {
+
+    // 小手（身体两侧）
+    for (const side of SIDES) {
+      const hx = bx + side * 62;
+      const hy = by + 28;
+      ctx.fillStyle = '#6e3a4c';
       ctx.beginPath();
-      ctx.arc(bx + ox, by + oy, pr - 3, 0, TAU);
+      ctx.ellipse(hx, hy, 13.5, 9.5, side * 0.55, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#fff3e4';
+      ctx.beginPath();
+      ctx.ellipse(hx, hy, 11, 7.2, side * 0.55, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,190,176,0.5)';
+      ctx.beginPath();
+      ctx.ellipse(hx, hy + 2, 7.5, 3.6, side * 0.55, 0, TAU);
       ctx.fill();
     }
 
-    // 肚皮高光
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    ctx.beginPath();
-    ctx.ellipse(bx - 20, by - 14, 26, 18, -0.35, 0, TAU);
-    ctx.fill();
-
     // 腮红
-    ctx.fillStyle = 'rgba(255,150,165,0.38)';
     for (const side of SIDES) {
+      const blushX = bx + side * 43;
+      const blushY = by + 14;
+      ctx.fillStyle = happy ? 'rgba(255,130,150,0.5)' : 'rgba(255,150,165,0.4)';
       ctx.beginPath();
-      ctx.ellipse(bx + side * 44, by + 8, 11, 8, 0, 0, TAU);
+      ctx.ellipse(blushX, blushY, 14, 9.5, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.beginPath();
+      ctx.ellipse(blushX - 3, blushY - 3, 5, 2.6, -0.4, 0, TAU);
       ctx.fill();
     }
 
     // 大嘴（张嘴等糖）
+    ctx.fillStyle = '#6e3a4c';
+    ctx.beginPath();
+    ctx.ellipse(mx, mouthY, rx + 4.5, ry + 4.5, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#fff1dc';
+    ctx.beginPath();
+    ctx.ellipse(mx, mouthY, rx + 2, ry + 2, 0, 0, TAU);
+    ctx.fill();
     const mouthGrad = ctx.createLinearGradient(0, mouthY - ry, 0, mouthY + ry);
-    mouthGrad.addColorStop(0, '#3d1738');
-    mouthGrad.addColorStop(1, '#6a2a5c');
+    mouthGrad.addColorStop(0, '#3a0f22');
+    mouthGrad.addColorStop(0.55, '#641f36');
+    mouthGrad.addColorStop(1, '#9c3a52');
     ctx.fillStyle = mouthGrad;
     ctx.beginPath();
     ctx.ellipse(mx, mouthY, rx, ry, 0, 0, TAU);
     ctx.fill();
-    ctx.strokeStyle = '#fff1d6';
-    ctx.lineWidth = 5;
-    ctx.stroke();
 
-    // 舌头
-    ctx.fillStyle = '#ff8fa8';
+    // 口腔内部：咽喉阴影 + 舌头
+    ctx.save();
     ctx.beginPath();
-    ctx.ellipse(mx, mouthY + ry * 0.46, 24, 11, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.ellipse(mx, mouthY, rx, ry, 0, 0, TAU);
+    ctx.clip();
+    const throat = ctx.createRadialGradient(
+      mx,
+      mouthY + ry * 0.35,
+      2,
+      mx,
+      mouthY + ry * 0.2,
+      rx * 1.1,
+    );
+    throat.addColorStop(0, 'rgba(255,140,160,0.18)');
+    throat.addColorStop(1, 'rgba(30,6,18,0.35)');
+    ctx.fillStyle = throat;
+    ctx.fillRect(mx - rx, mouthY - ry, rx * 2, ry * 2);
+    const tongueY = mouthY + ry * 0.52;
+    ctx.fillStyle = '#ff9db2';
     ctx.beginPath();
-    ctx.ellipse(mx - 12, mouthY - ry * 0.36, 10, 4, -0.3, 0, TAU);
+    ctx.ellipse(mx, tongueY, rx * 0.58, Math.max(6, ry * 0.42), 0, 0, TAU);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(190,70,100,0.45)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(mx, tongueY - ry * 0.28);
+    ctx.lineTo(mx, tongueY + ry * 0.1);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(
+      mx - rx * 0.22,
+      tongueY - ry * 0.18,
+      rx * 0.16,
+      Math.max(2.5, ry * 0.08),
+      -0.3,
+      0,
+      TAU,
+    );
+    ctx.fill();
+    ctx.restore();
+
+    // 圆润小牙（难过时收起）
+    if (!sad) {
+      const toothW = 9;
+      const toothH = Math.min(8, Math.max(4.5, ry * 0.32));
+      const toothY = mouthY - ry + toothH * 0.68;
+      ctx.fillStyle = '#fffaf0';
+      ctx.strokeStyle = 'rgba(140,70,80,0.35)';
+      ctx.lineWidth = 1.2;
+      for (const side of SIDES) {
+        const tx = mx + side * rx * 0.28;
+        roundRectPath(ctx, tx - toothW / 2, toothY - toothH / 2, toothW, toothH, toothH * 0.45);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // 嘴唇上沿柔光
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(mx, mouthY, rx + 1.5, ry + 1.5, 0, Math.PI * 1.08, Math.PI * 1.42);
+    ctx.stroke();
 
     // 眼睛
     const eyeY = mouthY + 54;
     const blinkCycle = time % 3.6;
-    const blink = blinkCycle < 0.12 ? Math.max(0.12, Math.abs(blinkCycle - 0.06) / 0.06) : 1;
-    ctx.strokeStyle = '#3a1d3a';
-    ctx.fillStyle = '#3a1d3a';
+    const blink = blinkCycle < 0.12 ? Math.max(0.1, Math.abs(blinkCycle - 0.06) / 0.06) : 1;
+    const lookDx = near > 0.04 ? clamp(candyDx / 140, -1, 1) : Math.sin(time * 0.8) * 0.15;
+    const lookDy = near > 0.04 ? clamp(candyDy / 140, -1, 1) : 0;
     ctx.lineCap = 'round';
     if (happy) {
-      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#4a2233';
+      ctx.lineWidth = 4.6;
       for (const side of SIDES) {
         const ex = bx + side * 24;
         ctx.beginPath();
-        ctx.moveTo(ex - 9, eyeY + 3);
-        ctx.quadraticCurveTo(ex, eyeY - 8, ex + 9, eyeY + 3);
+        ctx.moveTo(ex - 10, eyeY + 3);
+        ctx.quadraticCurveTo(ex, eyeY - 9, ex + 10, eyeY + 3);
         ctx.stroke();
       }
     } else if (sad) {
       for (const side of SIDES) {
         const ex = bx + side * 24;
+        ctx.fillStyle = '#5a2c3e';
         ctx.beginPath();
-        ctx.ellipse(ex, eyeY + 2, 5.5, 6, 0, 0, TAU);
+        ctx.ellipse(ex, eyeY + 2, 9.5, 10, 0, 0, TAU);
         ctx.fill();
-        ctx.lineWidth = 3.5;
+        ctx.fillStyle = '#fff5ea';
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY + 2, 7.5, 8, 0, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#3c1c18';
+        ctx.beginPath();
+        ctx.arc(ex, eyeY + 4.5, 4.2, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.beginPath();
+        ctx.arc(ex - 1.5, eyeY + 3.2, 1.4, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#ffe4d0';
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY - 6, 10.5, 6.5, 0, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = '#4a2233';
+        ctx.lineWidth = 3.4;
         ctx.beginPath();
         if (side === -1) {
-          ctx.moveTo(ex - 8, eyeY - 4);
-          ctx.lineTo(ex + 6, eyeY - 11);
+          ctx.moveTo(ex - 9, eyeY - 4);
+          ctx.lineTo(ex + 8, eyeY - 8);
         } else {
-          ctx.moveTo(ex + 8, eyeY - 4);
-          ctx.lineTo(ex - 6, eyeY - 11);
+          ctx.moveTo(ex + 9, eyeY - 4);
+          ctx.lineTo(ex - 8, eyeY - 8);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = '#6e3a4c';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        if (side === -1) {
+          ctx.moveTo(ex - 9, eyeY - 16);
+          ctx.quadraticCurveTo(ex, eyeY - 19, ex + 8, eyeY - 15);
+        } else {
+          ctx.moveTo(ex + 9, eyeY - 16);
+          ctx.quadraticCurveTo(ex, eyeY - 19, ex - 8, eyeY - 15);
         }
         ctx.stroke();
       }
       // 小泪滴
-      ctx.fillStyle = 'rgba(140,210,255,0.85)';
+      const tearX = bx + 35;
+      const tearY = eyeY + 17;
+      ctx.fillStyle = 'rgba(156,220,255,0.92)';
       ctx.beginPath();
-      ctx.ellipse(bx + 32, eyeY + 12, 4, 6, 0, 0, TAU);
+      ctx.moveTo(tearX, tearY - 8);
+      ctx.quadraticCurveTo(tearX + 6.5, tearY + 1, tearX, tearY + 6);
+      ctx.quadraticCurveTo(tearX - 6.5, tearY + 1, tearX, tearY - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.beginPath();
+      ctx.arc(tearX - 2, tearY - 1, 1.6, 0, TAU);
       ctx.fill();
     } else {
       for (const side of SIDES) {
         const ex = bx + side * 24;
-        ctx.beginPath();
-        ctx.ellipse(ex, eyeY, 6.5, 8 * blink, 0, 0, TAU);
-        ctx.fill();
-        if (blink > 0.4) {
-          ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        if (blink <= 0.22) {
+          ctx.strokeStyle = '#4a2233';
+          ctx.lineWidth = 4;
           ctx.beginPath();
-          ctx.arc(ex - 2, eyeY - 3, 2, 0, TAU);
-          ctx.fill();
-          ctx.fillStyle = '#3a1d3a';
+          ctx.moveTo(ex - 10, eyeY + 1);
+          ctx.quadraticCurveTo(ex, eyeY + 6, ex + 10, eyeY + 1);
+          ctx.stroke();
+          continue;
         }
+        const erx = 11;
+        const ery = 12.5 * blink;
+        ctx.fillStyle = '#5a2c3e';
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY, erx + 2.2, ery + 2.2, 0, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#fffaf2';
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY, erx, ery, 0, 0, TAU);
+        ctx.fill();
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY, erx, ery, 0, 0, TAU);
+        ctx.clip();
+        const gazeX = lookDx * 2.8;
+        const gazeY = lookDy * 2.4;
+        const irisR = Math.min(erx * 0.72, ery * 0.72);
+        const iris = ctx.createRadialGradient(
+          ex + gazeX - irisR * 0.25,
+          eyeY + gazeY - irisR * 0.3,
+          1,
+          ex + gazeX,
+          eyeY + gazeY,
+          irisR * 1.15,
+        );
+        iris.addColorStop(0, '#d99a5c');
+        iris.addColorStop(0.55, '#8a4a2a');
+        iris.addColorStop(1, '#3c1c18');
+        ctx.fillStyle = iris;
+        ctx.beginPath();
+        ctx.arc(ex + gazeX, eyeY + gazeY, irisR, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#241016';
+        ctx.beginPath();
+        ctx.arc(ex + gazeX, eyeY + gazeY, irisR * 0.52, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.beginPath();
+        ctx.arc(
+          ex + gazeX - irisR * 0.36,
+          eyeY + gazeY - irisR * 0.42,
+          irisR * 0.32,
+          0,
+          TAU,
+        );
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.beginPath();
+        ctx.arc(
+          ex + gazeX + irisR * 0.36,
+          eyeY + gazeY + irisR * 0.34,
+          irisR * 0.17,
+          0,
+          TAU,
+        );
+        ctx.fill();
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(74,34,51,0.85)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY, erx, ery, 0, Math.PI * 1.08, Math.PI * 1.92);
+        ctx.stroke();
       }
     }
 
     // 开心时的小星星
     if (happy) {
       const a = 0.5 + 0.5 * Math.sin(time * 6);
-      drawSparkle(ctx, bx - 72, mouthY - 34, 6 + a * 2, 'rgba(255,246,194,0.8)');
-      drawSparkle(ctx, bx + 74, mouthY - 20, 5 + a * 2, 'rgba(255,246,194,0.7)');
+      drawSparkle(ctx, bx - 72, mouthY - 34, 6 + a * 2, 'rgba(255,246,194,0.85)');
+      drawSparkle(ctx, bx + 74, mouthY - 20, 5 + a * 2, 'rgba(255,246,194,0.75)');
     }
 
     ctx.restore();
@@ -1356,7 +1800,7 @@ export class CanvasRenderer {
       } else if (p.kind === 1) {
         const cos = Math.cos(p.rot);
         const sin = Math.sin(p.rot);
-        ctx.strokeStyle = color;
+        ctx.strokeStyle = p.color === 2 ? FIBER_COLORS[1] : p.color === 1 ? FIBER_COLORS[0] : color;
         ctx.lineWidth = Math.max(1, p.size * 0.75);
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -1412,14 +1856,14 @@ export class CanvasRenderer {
       const alpha = clamp(1 - age / TRAIL_LIFE, 0, 1);
       if (alpha <= 0.01) continue;
       ctx.globalAlpha = alpha * 0.22;
-      ctx.strokeStyle = '#fff1d6';
+      ctx.strokeStyle = '#aeb4bf';
       ctx.lineWidth = 13;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
       ctx.globalAlpha = alpha * 0.9;
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = '#f0f2f6';
       ctx.lineWidth = 4.5;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
@@ -1430,7 +1874,7 @@ export class CanvasRenderer {
       const last = trail[trail.length - 1];
       const alpha = clamp(1 - last.age / TRAIL_LIFE, 0, 1);
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#fff6e0';
+      ctx.fillStyle = '#e6e9ef';
       ctx.beginPath();
       ctx.arc(last.x, last.y, 5, 0, TAU);
       ctx.fill();
@@ -1502,26 +1946,9 @@ export class CanvasRenderer {
         const sy = 8;
         const filled = i < banner.stars;
         if (filled) {
-          const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 34);
-          sg.addColorStop(0, 'rgba(255,217,107,0.45)');
-          sg.addColorStop(1, 'rgba(255,217,107,0)');
-          ctx.fillStyle = sg;
-          ctx.beginPath();
-          ctx.arc(sx, sy, 34, 0, TAU);
-          ctx.fill();
-        }
-        starPath(ctx, sx, sy, 23, 10.5, 0);
-        if (filled) {
-          const fg = ctx.createLinearGradient(sx, sy - 22, sx, sy + 22);
-          fg.addColorStop(0, '#fff6c2');
-          fg.addColorStop(0.55, '#ffd96b');
-          fg.addColorStop(1, '#f2ad39');
-          ctx.fillStyle = fg;
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(255,246,194,0.9)';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
+          drawGlossyStar(ctx, sx, sy, 23, -0.06 + i * 0.05, 0.55);
         } else {
+          starPath(ctx, sx, sy, 23, 23 * 0.56, 0);
           ctx.fillStyle = 'rgba(255,241,214,0.08)';
           ctx.fill();
           ctx.strokeStyle = 'rgba(255,241,214,0.32)';

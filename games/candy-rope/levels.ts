@@ -63,7 +63,7 @@ export const LEVELS: readonly LevelDef[] = [
   {
     id: 1,
     name: '第一颗星',
-    hint: '划过薄荷绳，让莓莓软糖直直落进团仔嘴里',
+    hint: '划过灰色弹力绳，让莓莓软糖直直落进团仔嘴里',
     candy: { x: 360, y: 420 },
     ropes: [{ ax: 360, ay: 220, slack: 1 }],
     stars: [
