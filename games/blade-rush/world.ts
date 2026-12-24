@@ -3471,19 +3471,18 @@ export class World {
   private launchEnemy(entry: EnemyGroupEntry, slot: EnemySlot, index: number): void {
     if (!slot.active || slot.dying) return;
     const total = entry.slots.length;
-    const laneX = LANE_X[clampLane(entry.lane)];
-    const side = slot.baseX >= laneX ? 1 : -1;
     slot.dying = true;
     slot.timer = 0;
     // 生命周期 1.36~1.74s：前段保持完整体型高飞，末 0.32s 快速缩小消失
     slot.life = 1.36 + (index % 4) * 0.1 + Math.random() * 0.08;
     slot.trailTimer = 0;
-    slot.vx = side * (2.0 + (index % 3) * 0.9) + (Math.random() - 0.5) * 1.2;
+    // 固定朝右上方高抛（贴合原版）：vx 恒正，按 index 错落，spinZ 统一向右翻滚
+    slot.vx = 2.4 + (index % 4) * 0.85 + Math.random() * 0.7;
     slot.vy = 12.5 + (index % 5) * 1.05 + Math.random() * 0.9;
     slot.vz = 0.6 + (index % 3) * 0.35 + Math.random() * 0.35;
     slot.spinX = (Math.random() < 0.5 ? -1 : 1) * (7 + Math.random() * 4);
     slot.spinY = (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 4);
-    slot.spinZ = side * (6 + (index % 4) * 1.2 + Math.random() * 0.8);
+    slot.spinZ = -(6 + (index % 4) * 1.2 + Math.random() * 0.8);
     slot.group.visible = true;
     slot.group.scale.setScalar(slot.baseScale);
     const p = slot.group.position;
