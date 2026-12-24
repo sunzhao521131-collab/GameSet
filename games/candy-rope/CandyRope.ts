@@ -77,6 +77,22 @@ const OUT_RIGHT = STAGE_WIDTH + 40;
 const PROGRESS_KEY = 'gameset:candy-rope:progress';
 const CONFETTI_COLORS = [0, 1, 2, 3, 5] as const;
 
+// 选关弹层：按 LEVELS 顺序每 6 关一章（4 章 × 6 关）
+const CHAPTER_TITLES = ['初尝甜味', '弹弹糖星', '星夜奇遇', '糖泡星门'] as const;
+const LEVELS_PER_CHAPTER = 6;
+const GRID_ICON_SVG =
+  '<svg class="cr-levels-btn-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">' +
+  '<rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor"/>' +
+  '<rect x="9" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".72"/>' +
+  '<rect x="1.5" y="9" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".72"/>' +
+  '<rect x="9" y="9" width="5.5" height="5.5" rx="1.4" fill="currentColor"/>' +
+  '</svg>';
+const LOCK_ICON_SVG =
+  '<svg class="cr-level-lock-icon" viewBox="0 0 14 14" width="12" height="12" aria-hidden="true" focusable="false">' +
+  '<path d="M4.2 6V4.4a2.8 2.8 0 0 1 5.6 0V6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
+  '<rect x="2.4" y="6" width="9.2" height="6.2" rx="1.6" fill="currentColor"/>' +
+  '</svg>';
+
 type FailReason = 'ground' | 'face' | 'spike' | 'out';
 
 interface Progress {
@@ -426,6 +442,14 @@ export class CandyRope implements GameModule {
   private readonly attemptStat = createStat('尝试糖');
   private readonly starStat = createStat('糖星');
   private readonly scoreStat = createStat('得分');
+  private readonly levelsBtn = document.createElement('button');
+  private readonly levelsRoot = document.createElement('div');
+  private readonly levelsTitle = document.createElement('h2');
+  private readonly levelsSummary = document.createElement('p');
+  private readonly levelsClose = document.createElement('button');
+  private readonly levelsBody = document.createElement('div');
+  private levelsLastFocus: HTMLElement | null = null;
+  private menuOpen = false;
 
   private readonly candy = { x: 0, y: 0, vx: 0, vy: 0, rot: 0 };
   private level: LevelDef = levelById(1);
@@ -486,13 +510,20 @@ export class CandyRope implements GameModule {
     for (const stat of [this.levelStat, this.attemptStat, this.starStat, this.scoreStat]) {
       stat.root.classList.add('cr-stat');
     }
+    this.levelsBtn.type = 'button';
+    this.levelsBtn.className = 'cr-levels-btn';
+    this.levelsBtn.setAttribute('aria-label', '选择关卡');
+    this.levelsBtn.innerHTML = `${GRID_ICON_SVG}<span>选关</span>`;
+    this.levelsBtn.addEventListener('click', this.onLevelsBtnClick);
     this.hudRow.append(
       this.levelStat.root,
       this.attemptStat.root,
       this.starStat.root,
       this.scoreStat.root,
+      this.levelsBtn,
     );
     ctx.hud.append(this.hudRow);
+    this.buildLevelsUi();
 
     for (let i = 0; i < MAX_PARTICLES; i++) {
       this.particles.push({
@@ -561,6 +592,7 @@ export class CandyRope implements GameModule {
   }
 
   onStart(): void {
+    if (this.menuOpen) this.closeLevels(false);
     this.sfx.unlock();
     this.paused = false;
     this.progress = loadProgress();
@@ -582,6 +614,7 @@ export class CandyRope implements GameModule {
   }
 
   update(dt: number, _time: number): void {
+    if (this.menuOpen) return;
     const d = Math.min(Math.max(dt, 0), 0.05);
     this.time += d;
     this.updateEffects(d);
@@ -618,6 +651,7 @@ export class CandyRope implements GameModule {
   }
 
   onPause(): void {
+    if (this.menuOpen) this.closeLevels(false);
     this.paused = true;
     this.sfx.suspend();
     this.cancelPointer();
@@ -630,6 +664,7 @@ export class CandyRope implements GameModule {
   }
 
   onEnd(): void {
+    if (this.menuOpen) this.closeLevels(false);
     this.sfx.suspend();
     this.cancelPointer();
     this.phase = 'ended';
@@ -649,6 +684,19 @@ export class CandyRope implements GameModule {
     canvas.removeEventListener('touchmove', this.onTouchMove);
     this.unsubscribeResize();
     this.cancelPointer();
+    this.levelsBtn.removeEventListener('click', this.onLevelsBtnClick);
+    this.levelsClose.removeEventListener('click', this.onLevelsCloseClick);
+    this.levelsRoot.removeEventListener('click', this.onLevelsBackdropClick);
+    this.levelsBody.removeEventListener('click', this.onLevelsBodyClick);
+    window.removeEventListener('keydown', this.onLevelsKeyDown, true);
+    if (this.menuOpen) {
+      this.menuOpen = false;
+      this.levelsRoot.classList.remove('is-open');
+      this.levelsRoot.hidden = true;
+    }
+    this.levelsBody.replaceChildren();
+    this.levelsRoot.remove();
+    this.levelsLastFocus = null;
     this.renderer.removeDom();
     this.sfx.dispose();
     this.hudRow.remove();
@@ -665,6 +713,261 @@ export class CandyRope implements GameModule {
     this.trail.length = 0;
   }
 
+  // ---------- 选关弹层 ----------
+
+  private buildLevelsUi(): void {
+    this.levelsRoot.className = 'cr-levels';
+    this.levelsRoot.setAttribute('role', 'dialog');
+    this.levelsRoot.setAttribute('aria-modal', 'true');
+    this.levelsRoot.setAttribute('aria-label', '选择关卡');
+    this.levelsRoot.hidden = true;
+
+    const panel = document.createElement('div');
+    panel.className = 'cr-levels-panel';
+
+    const head = document.createElement('div');
+    head.className = 'cr-levels-head';
+    const headText = document.createElement('div');
+    headText.className = 'cr-levels-head-text';
+    this.levelsTitle.className = 'cr-levels-title';
+    this.levelsTitle.textContent = '选择关卡';
+    this.levelsSummary.className = 'cr-levels-summary';
+    this.levelsSummary.textContent = `已收集糖星 0 / ${TOTAL_LEVELS * 3}`;
+    headText.append(this.levelsTitle, this.levelsSummary);
+
+    this.levelsClose.type = 'button';
+    this.levelsClose.className = 'cr-levels-close';
+    this.levelsClose.setAttribute('aria-label', '关闭选关');
+    this.levelsClose.textContent = '✕';
+    head.append(headText, this.levelsClose);
+
+    this.levelsBody.className = 'cr-levels-body';
+
+    const foot = document.createElement('p');
+    foot.className = 'cr-levels-foot';
+    foot.textContent = '点选已解锁关卡开始新挑战 · Esc 关闭';
+
+    panel.append(head, this.levelsBody, foot);
+    this.levelsRoot.append(panel);
+    this.ctx.hud.append(this.levelsRoot);
+
+    this.levelsClose.addEventListener('click', this.onLevelsCloseClick);
+    this.levelsRoot.addEventListener('click', this.onLevelsBackdropClick);
+    this.levelsBody.addEventListener('click', this.onLevelsBodyClick);
+  }
+
+  private getUnlockedMax(): number {
+    return Math.min(TOTAL_LEVELS, Math.max(1, this.progress.unlocked));
+  }
+
+  private starsForLevel(id: number): number {
+    const raw = this.progress.stars[id];
+    const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+    return Math.max(0, Math.min(3, Math.floor(value)));
+  }
+
+  private openLevels(): void {
+    if (this.menuOpen) return;
+    if (this.phase === 'ready' || this.phase === 'ended') return;
+    this.menuOpen = true;
+    this.cancelPointer();
+    this.levelsLastFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.renderLevels();
+    this.levelsRoot.hidden = false;
+    this.levelsRoot.classList.add('is-open');
+    this.levelsBody.scrollTop = 0;
+    window.addEventListener('keydown', this.onLevelsKeyDown, true);
+    this.sfx.play('ui');
+    const current = this.levelsBody.querySelector<HTMLButtonElement>(
+      '.cr-level-card.is-current:not(:disabled)',
+    );
+    const firstUnlocked = this.levelsBody.querySelector<HTMLButtonElement>(
+      '.cr-level-card:not(:disabled)',
+    );
+    (current ?? firstUnlocked ?? this.levelsClose).focus({ preventScroll: true });
+  }
+
+  private closeLevels(restoreFocus = true): void {
+    if (!this.menuOpen) return;
+    this.menuOpen = false;
+    this.levelsRoot.classList.remove('is-open');
+    this.levelsRoot.hidden = true;
+    window.removeEventListener('keydown', this.onLevelsKeyDown, true);
+    this.levelsBody.replaceChildren();
+    if (restoreFocus) {
+      const target = this.levelsBtn.isConnected ? this.levelsBtn : this.levelsLastFocus;
+      target?.focus({ preventScroll: true });
+    }
+    this.levelsLastFocus = null;
+  }
+
+  private renderLevels(): void {
+    const unlockedMax = this.getUnlockedMax();
+    let totalStars = 0;
+    for (let id = 1; id <= TOTAL_LEVELS; id++) totalStars += this.starsForLevel(id);
+    this.levelsSummary.textContent = `已收集糖星 ${totalStars} / ${TOTAL_LEVELS * 3}`;
+
+    const fragment = document.createDocumentFragment();
+    const chapterCount = Math.ceil(TOTAL_LEVELS / LEVELS_PER_CHAPTER);
+    for (let chapter = 0; chapter < chapterCount; chapter++) {
+      const startId = chapter * LEVELS_PER_CHAPTER + 1;
+      const endId = Math.min(TOTAL_LEVELS, startId + LEVELS_PER_CHAPTER - 1);
+      const section = document.createElement('section');
+      section.className = 'cr-chapter';
+      section.dataset.chapter = String(chapter + 1);
+
+      const head = document.createElement('div');
+      head.className = 'cr-chapter-head';
+      const title = document.createElement('h3');
+      title.className = 'cr-chapter-title';
+      const chapterTitle = CHAPTER_TITLES[chapter];
+      title.textContent = chapterTitle
+        ? `第 ${chapter + 1} 章 · ${chapterTitle}`
+        : `第 ${chapter + 1} 章`;
+      let chapterStars = 0;
+      for (let id = startId; id <= endId; id++) chapterStars += this.starsForLevel(id);
+      const progressEl = document.createElement('span');
+      progressEl.className = 'cr-chapter-progress';
+      progressEl.textContent = `${chapterStars} / ${(endId - startId + 1) * 3}`;
+      head.append(title, progressEl);
+
+      const grid = document.createElement('div');
+      grid.className = 'cr-level-grid';
+      for (let id = startId; id <= endId; id++) {
+        grid.append(this.createLevelCard(id, unlockedMax));
+      }
+      section.append(head, grid);
+      fragment.append(section);
+    }
+    this.levelsBody.replaceChildren(fragment);
+  }
+
+  private createLevelCard(id: number, unlockedMax: number): HTMLButtonElement {
+    const def = levelById(id);
+    const unlocked = id <= unlockedMax;
+    const stars = this.starsForLevel(id);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'cr-level-card';
+    card.dataset.level = String(id);
+    if (id === this.level.id) card.classList.add('is-current');
+    if (!unlocked) {
+      card.classList.add('is-locked');
+      card.disabled = true;
+      card.setAttribute('aria-label', `第 ${id} 关 ${def.name}，未解锁`);
+    } else {
+      if (stars > 0) card.classList.add('is-cleared');
+      card.setAttribute('aria-label', `第 ${id} 关 ${def.name}，已获得 ${stars} 颗糖星`);
+    }
+
+    const num = document.createElement('span');
+    num.className = 'cr-level-num';
+    num.textContent = String(id).padStart(2, '0');
+
+    const name = document.createElement('span');
+    name.className = 'cr-level-name';
+    name.textContent = def.name;
+
+    card.append(num, name);
+    if (unlocked) {
+      const starRow = document.createElement('span');
+      starRow.className = 'cr-level-stars';
+      for (let i = 0; i < 3; i++) {
+        const star = document.createElement('span');
+        star.className = i < stars ? 'cr-star is-earned' : 'cr-star';
+        star.textContent = '★';
+        star.setAttribute('aria-hidden', 'true');
+        starRow.append(star);
+      }
+      card.append(starRow);
+    } else {
+      const lock = document.createElement('span');
+      lock.className = 'cr-level-lock';
+      lock.innerHTML = LOCK_ICON_SVG;
+      lock.append('未解锁');
+      card.append(lock);
+    }
+    return card;
+  }
+
+  private startLevelFromMenu(id: number): void {
+    this.closeLevels(false);
+    this.score = 0;
+    this.attempts = MAX_ATTEMPTS;
+    this.scoredStars.clear();
+    this.scoredClears.clear();
+    this.time = 0;
+    this.particleCursor = 0;
+    this.ctx.setScore(0);
+    this.cancelPointer();
+    this.loadLevel(id, true);
+    this.sfx.play('ui');
+    this.updateHud(true);
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  private trapLevelsFocus(event: KeyboardEvent): void {
+    const focusables = Array.from(
+      this.levelsRoot.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+    );
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    const inside = active instanceof Node && this.levelsRoot.contains(active);
+    if (event.shiftKey) {
+      if (!inside || active === first) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!inside || active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  private readonly onLevelsBtnClick = (): void => {
+    if (this.menuOpen) return;
+    if (this.phase === 'ready' || this.phase === 'ended') return;
+    this.openLevels();
+  };
+
+  private readonly onLevelsCloseClick = (): void => {
+    this.closeLevels();
+  };
+
+  private readonly onLevelsBackdropClick = (event: MouseEvent): void => {
+    if (event.target === this.levelsRoot) this.closeLevels();
+  };
+
+  private readonly onLevelsBodyClick = (event: MouseEvent): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const card = target.closest('.cr-level-card');
+    if (!(card instanceof HTMLButtonElement)) return;
+    event.stopPropagation();
+    if (card.disabled) return;
+    const rawId = card.dataset.level;
+    const id = rawId ? Number(rawId) : Number.NaN;
+    if (!Number.isInteger(id) || id < 1 || id > TOTAL_LEVELS) return;
+    if (id > this.getUnlockedMax()) return;
+    if (this.phase === 'ended') return;
+    this.startLevelFromMenu(id);
+  };
+
+  private readonly onLevelsKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'Escape' || event.code === 'KeyP') {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      this.closeLevels();
+      return;
+    }
+    if (event.code === 'Tab') this.trapLevelsFocus(event);
+  };
+
   // ---------- 输入 ----------
 
   private readonly handleResize = (): void => {
@@ -676,6 +979,7 @@ export class CandyRope implements GameModule {
   };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
+    if (this.menuOpen) return;
     this.sfx.unlock();
     if (this.paused) return;
     if (this.phase === 'winOverlay') {
@@ -714,6 +1018,7 @@ export class CandyRope implements GameModule {
   };
 
   private readonly onPointerMove = (event: PointerEvent): void => {
+    if (this.menuOpen) return;
     if (this.paused) return;
     if (event.pointerId !== this.activePointerId) return;
     if (this.phase !== 'intro' && this.phase !== 'playing') return;
