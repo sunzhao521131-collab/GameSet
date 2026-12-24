@@ -2276,7 +2276,8 @@ export class BoardRenderer {
           const since = this.lockOpenAt.get(key);
           if (since === undefined) this.lockOpenAt.set(key, now);
           const fadeMs = since === undefined ? 1 : smoothFade((now - since) / LOCK_OPEN_MS);
-          syncFade = !!(dying[i] || dying[j]);
+          // R75: 仅在旧淡出尚未结束时才随将死宿主同步渐隐；已过期锁不得因邻环进入 dying 而重新出现。
+          syncFade = !!(dying[i] || dying[j]) && fadeMs > 0;
           // 仍记录 lockOpenAt：环消失（430/560 ms）后短淡出窗口早已过，锁不会再闪回。
           open = syncFade ? 1 : fadeMs;
           if (open <= 0) return;
