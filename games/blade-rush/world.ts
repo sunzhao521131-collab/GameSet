@@ -54,6 +54,8 @@ const PLAYER_LABEL_Y = 2.86;
 const PLAYER_SHADOW_SCALE = 0.64;
 /** 敌群等级达到该阈值时切换为白色/银色亮面果冻（外观分档，不影响数值与判定） */
 const SILVER_ENEMY_LEVEL = 100;
+/** 被连斩击飞时的重力加速度（较低重力 + 高初速 → 高高抛起） */
+const ENEMY_KNOCK_GRAVITY = 16;
 /** Boss 双拳（青色水晶拳套）动画基准高度 */
 const BOSS_ARM_Y = 1.72;
 
@@ -361,7 +363,7 @@ function mixColor(hex: number, target: number, t: number): number {
   return (r << 16) | (g << 8) | b;
 }
 
-/** 普通/银色小怪：亮面果冻软胶小人（大圆头约 40% 身高、圆豆身体、短圆手脚、黑色豆豆眼 + 微笑），脚底 y≈0 */
+/** 普通/银色小怪：亮面果冻软胶小人（大圆头、梨形躯干、圆手脚与手指、立体五官），脚底 y≈0 */
 function buildJellyEnemyGeometry(bodyColor: number): THREE.BufferGeometry {
   const parts: ColoredPart[] = [];
   const add = (geo: THREE.BufferGeometry, color: number): void => {
@@ -369,44 +371,115 @@ function buildJellyEnemyGeometry(bodyColor: number): THREE.BufferGeometry {
   };
   const bodyLight = mixColor(bodyColor, 0xffffff, 0.28);
   const bodyDark = mixColor(bodyColor, 0x000000, 0.13);
+  const bellyShine = mixColor(bodyColor, 0xffffff, 0.72);
+  const blushColor = mixColor(bodyColor, 0xff6f8a, 0.45);
+  const cheekColor = mixColor(bodyColor, 0xffffff, 0.08);
+  const palmColor = mixColor(bodyColor, 0xffffff, 0.1);
+  const toeColor = mixColor(bodyColor, 0xffffff, 0.06);
   const eyeColor = 0x23110a;
+  const browColor = mixColor(eyeColor, bodyColor, 0.22);
+  const mouthColor = 0x5a1210;
+  const tongueColor = 0xff6f80;
 
-  // 两条短圆腿（脚底 y≈0）
-  add(capsuleBetween(vec(-0.165, 0.15, 0), vec(-0.165, 0.44, 0), 0.13), bodyDark);
-  add(capsuleBetween(vec(0.165, 0.15, 0), vec(0.165, 0.44, 0), 0.13), bodyDark);
+  // 两条短圆腿 + 圆脚掌 + 三个短圆脚趾（脚底 y≈0）
+  for (const side of [-1, 1]) {
+    add(capsuleBetween(vec(side * 0.165, 0.16, 0), vec(side * 0.165, 0.44, 0), 0.122, 10, 4), bodyDark);
+    add(sphereAt(side * 0.17, 0.105, 0.075, 0.145, 1.05, 0.72, 1.38, 10, 7), bodyDark);
+    for (let t = -1; t <= 1; t += 1) {
+      const tx = side * 0.17 + t * 0.062;
+      add(capsuleBetween(vec(tx, 0.075, 0.22), vec(tx + t * 0.012, 0.062, 0.3), 0.032, 6, 2), toeColor);
+    }
+  }
 
-  // 圆豆形躯干
-  const torso = new THREE.CapsuleGeometry(0.33, 0.24, 6, 16);
-  torso.scale(1.03, 1, 0.9);
-  torso.translate(0, 0.72, 0);
+  // 梨形/豆形躯干（肩略窄、肚微鼓）
+  const torsoProfile = [
+    new THREE.Vector2(0, 0.44),
+    new THREE.Vector2(0.2, 0.45),
+    new THREE.Vector2(0.31, 0.54),
+    new THREE.Vector2(0.36, 0.66),
+    new THREE.Vector2(0.365, 0.77),
+    new THREE.Vector2(0.34, 0.88),
+    new THREE.Vector2(0.285, 0.98),
+    new THREE.Vector2(0.215, 1.05),
+    new THREE.Vector2(0.12, 1.08),
+    new THREE.Vector2(0, 1.09),
+  ];
+  const torso = new THREE.LatheGeometry(torsoProfile, 24);
+  torso.scale(1.02, 1, 0.9);
   add(torso, bodyColor);
 
-  // 浅色肚皮高光
-  const belly = new THREE.SphereGeometry(0.24, 16, 12);
-  belly.scale(0.92, 1.12, 0.42);
-  belly.translate(0, 0.71, 0.245);
-  add(belly, bodyLight);
+  // 浅色肚皮贴片 + 更亮高光弧
+  add(sphereAt(0, 0.72, 0.25, 0.245, 0.88, 1.1, 0.36, 14, 9), bodyLight);
+  add(sphereAt(0.035, 0.83, 0.322, 0.125, 0.55, 0.85, 0.22, 10, 6), bellyShine);
 
-  // 大圆头（直径约占身高 40%）
-  const head = new THREE.SphereGeometry(0.34, 22, 18);
-  head.scale(1, 1.02, 0.98);
-  head.translate(0, 1.3, 0);
-  add(head, bodyColor);
+  // 大圆头 + 圆润脸颊/下巴/小耳朵
+  add(sphereAt(0, 1.32, 0, 0.35, 1.02, 1.0, 0.98, 26, 20), bodyColor);
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.2, 1.215, 0.235, 0.11, 1, 0.86, 0.72, 8, 6), cheekColor);
+    add(sphereAt(side * 0.348, 1.35, 0.0, 0.075, 0.62, 1.0, 0.8, 8, 6), bodyColor);
+  }
+  add(sphereAt(0, 1.075, 0.14, 0.115, 1, 0.72, 0.7, 8, 6), cheekColor);
 
-  // 短圆手臂：一只举起前伸，一只下垂前摆
-  add(capsuleBetween(vec(0.3, 1.02, 0.02), vec(0.56, 1.42, 0.18), 0.105), bodyColor);
-  add(capsuleBetween(vec(-0.3, 1.0, 0.02), vec(-0.44, 0.66, 0.24), 0.105), bodyDark);
+  // 黑豆眼 + 白色眼神光 + 细眉 + 腮红
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.125, 1.37, 0.318, 0.062, 1, 1.18, 0.55, 10, 7), eyeColor);
+    add(sphereAt(side * 0.125 - 0.02, 1.392, 0.36, 0.019, 1, 1, 0.5, 6, 4), 0xffffff);
+    const brow = new THREE.BoxGeometry(0.085, 0.02, 0.022);
+    brow.rotateZ(side * -0.18);
+    brow.translate(side * 0.125, 1.475, 0.322);
+    add(brow, browColor);
+    add(sphereAt(side * 0.228, 1.265, 0.252, 0.06, 1.25, 0.68, 0.32, 8, 6), blushColor);
+  }
 
-  // 两只黑色豆豆眼（朝向 +z）
-  add(sphereAt(-0.12, 1.34, 0.305, 0.058, 1, 1.18, 0.62, 12, 10), eyeColor);
-  add(sphereAt(0.12, 1.34, 0.305, 0.058, 1, 1.18, 0.62, 12, 10), eyeColor);
-
-  // 小微笑
-  const smile = new THREE.TorusGeometry(0.075, 0.021, 6, 10, Math.PI);
+  // 立体微笑：深色口腔 + 粉舌 + 深色笑弧
+  add(sphereAt(0, 1.228, 0.332, 0.085, 1.05, 0.72, 0.36, 10, 7), mouthColor);
+  add(sphereAt(0, 1.198, 0.36, 0.045, 1.0, 0.55, 0.45, 8, 6), tongueColor);
+  const smile = new THREE.TorusGeometry(0.088, 0.019, 6, 10, Math.PI);
   smile.rotateZ(Math.PI);
-  smile.scale(1, 0.9, 0.6);
-  smile.translate(0, 1.255, 0.312);
+  smile.scale(1, 0.82, 0.55);
+  smile.translate(0, 1.25, 0.342);
   add(smile, eyeColor);
+
+  // 右臂举起挥手：肩球 + 上臂/前臂 + 手掌 + 张开的手指/拇指
+  add(sphereAt(0.295, 1.0, 0.02, 0.118, 1, 0.96, 0.96, 8, 6), bodyColor);
+  add(capsuleBetween(vec(0.33, 1.01, 0.04), vec(0.5, 1.27, 0.14), 0.092, 8, 4), bodyColor);
+  add(capsuleBetween(vec(0.5, 1.27, 0.14), vec(0.555, 1.45, 0.2), 0.084, 8, 4), bodyColor);
+  add(sphereAt(0.57, 1.5, 0.21, 0.1, 1, 0.95, 0.86, 8, 6), palmColor);
+  const fingerTips: readonly [number, number][] = [
+    [-0.075, 1.64],
+    [-0.01, 1.665],
+    [0.055, 1.64],
+    [0.105, 1.585],
+  ];
+  fingerTips.forEach(([dx, ty], i) => {
+    const fx = 0.57 + dx * 0.65;
+    const tz = 0.21 + (i === 0 ? -0.02 : 0);
+    add(capsuleBetween(vec(fx, 1.55, tz), vec(0.57 + dx, ty, tz + 0.01), 0.03, 6, 2), palmColor);
+  });
+  add(capsuleBetween(vec(0.49, 1.49, 0.23), vec(0.455, 1.545, 0.25), 0.03, 6, 2), palmColor);
+
+  // 左臂自然下垂/叉腰：肩球 + 上臂/前臂 + 手掌 + 短圆手指
+  add(sphereAt(-0.295, 0.995, 0.02, 0.115, 1, 0.96, 0.96, 8, 6), bodyColor);
+  add(capsuleBetween(vec(-0.33, 1.0, 0.03), vec(-0.465, 0.8, 0.14), 0.09, 8, 4), bodyDark);
+  add(capsuleBetween(vec(-0.465, 0.8, 0.14), vec(-0.36, 0.64, 0.3), 0.083, 8, 4), bodyDark);
+  add(sphereAt(-0.34, 0.61, 0.33, 0.095, 1, 0.92, 0.9, 8, 6), bodyDark);
+  const leftFingers: readonly [number, number][] = [
+    [-0.05, 0.545],
+    [0.0, 0.53],
+    [0.05, 0.545],
+  ];
+  leftFingers.forEach(([dx, ty], i) => {
+    add(
+      capsuleBetween(
+        vec(-0.34 + dx, 0.585, 0.37),
+        vec(-0.335 + dx, ty, 0.4 + (i === 1 ? 0.02 : 0)),
+        0.028,
+        6,
+        2,
+      ),
+      bodyDark,
+    );
+  });
 
   const merged = mergeColoredGeos(parts);
   // 配合 0.86~0.98 的个体缩放后身高约 1.5~1.72m，脚底仍在 y=0 附近
@@ -414,69 +487,191 @@ function buildJellyEnemyGeometry(bodyColor: number): THREE.BufferGeometry {
   return merged;
 }
 
-/** 高等级精英：亮面红色肌肉恶魔，白色弯双角 + 白色骷髅脸（黑眼窝/鼻孔/牙齿），脚底 y≈0 */
+/** 高等级精英：亮面红色肌肉恶魔，倒三角躯干/腹肌/大拳头/蹄爪、立体骷髅脸、多段弯角，脚底 y≈0 */
 function buildEliteEnemyGeometry(): THREE.BufferGeometry {
   const bodyColor = 0xe8281c;
   const bodyLight = mixColor(bodyColor, 0xffb090, 0.3);
+  const bodyHighlight = mixColor(bodyColor, 0xffd8c4, 0.55);
   const bodyDark = mixColor(bodyColor, 0x5a0708, 0.34);
+  const bodyDeep = mixColor(bodyColor, 0x320406, 0.62);
   const hornColor = 0xfbf6ec;
+  const hornShade = mixColor(hornColor, 0xc9b89c, 0.42);
+  const hornCollar = 0x7a1018;
   const skullColor = 0xfffaf0;
+  const skullShade = mixColor(skullColor, 0xcbb896, 0.5);
   const darkColor = 0x190c10;
+  const toothColor = 0xfffdf5;
+  const clawColor = 0x2a0d12;
+  const shortsColor = 0x3a0a12;
+  const beltColor = 0x20060a;
+  const buckleColor = 0xf0c060;
+  const eyeGlow = 0xff5a2a;
   const parts: ColoredPart[] = [];
   const add = (geo: THREE.BufferGeometry, color: number): void => {
     parts.push({ geo, color });
   };
 
-  // 粗壮短腿
-  add(capsuleBetween(vec(-0.22, 0.18, 0), vec(-0.22, 0.68, 0), 0.175), bodyDark);
-  add(capsuleBetween(vec(0.22, 0.18, 0), vec(0.22, 0.68, 0), 0.175), bodyDark);
-
-  // 厚实肌肉躯干
-  const torso = new THREE.CapsuleGeometry(0.4, 0.28, 6, 16);
-  torso.scale(1.1, 1, 0.94);
-  torso.translate(0, 0.96, 0);
-  add(torso, bodyColor);
-  // 胸肌亮面
-  add(sphereAt(-0.19, 1.1, 0.27, 0.21, 1, 0.82, 0.62, 14, 10), bodyLight);
-  add(sphereAt(0.19, 1.1, 0.27, 0.21, 1, 0.82, 0.62, 14, 10), bodyLight);
-  // 宽肩
-  add(sphereAt(-0.48, 1.24, 0.02, 0.25, 1, 0.95, 0.95, 14, 10), bodyColor);
-  add(sphereAt(0.48, 1.24, 0.02, 0.25, 1, 0.95, 0.95, 14, 10), bodyColor);
-
-  // 头部
-  const head = new THREE.SphereGeometry(0.33, 22, 18);
-  head.scale(1, 1.02, 0.98);
-  head.translate(0, 1.48, 0);
-  add(head, bodyColor);
-
-  // 粗壮手臂：右臂举起前伸，左臂下垂前摆，大拳头
-  add(capsuleBetween(vec(0.48, 1.2, 0.02), vec(0.86, 1.66, 0.2), 0.16), bodyColor);
-  add(sphereAt(0.92, 1.74, 0.22, 0.19, 1, 0.95, 1, 14, 10), bodyDark);
-  add(capsuleBetween(vec(-0.48, 1.18, 0.02), vec(-0.64, 0.68, 0.3), 0.16), bodyColor);
-  add(sphereAt(-0.68, 0.57, 0.33, 0.19, 1, 0.95, 1, 14, 10), bodyDark);
-
-  // 白色弯双角：先向外上方弯一段，再接圆锥尖端
+  // 粗壮双腿：蹄/爪足、小腿肚、膝盖、大腿、股外侧亮面
   for (const side of [-1, 1]) {
-    add(capsuleBetween(vec(side * 0.17, 1.68, 0), vec(side * 0.34, 1.92, 0), 0.085), hornColor);
-    add(coneBetween(vec(side * 0.33, 1.9, 0), vec(side * 0.6, 2.2, 0), 0.076), hornColor);
+    add(sphereAt(side * 0.24, 0.13, 0.06, 0.165, 1.08, 0.8, 1.35, 10, 7), bodyDark);
+    for (const toe of [-1, 1]) {
+      add(
+        coneBetween(
+          vec(side * 0.24 + toe * 0.07, 0.13, 0.24),
+          vec(side * 0.24 + toe * 0.085, 0.09, 0.36),
+          0.05,
+          8,
+        ),
+        clawColor,
+      );
+    }
+    add(capsuleBetween(vec(side * 0.235, 0.24, 0), vec(side * 0.235, 0.58, 0.01), 0.15, 10, 4), bodyColor);
+    add(sphereAt(side * 0.235, 0.42, -0.055, 0.125, 1, 1.15, 0.85, 10, 7), bodyDark);
+    add(sphereAt(side * 0.235, 0.6, 0.07, 0.13, 1, 0.9, 0.95, 10, 7), bodyLight);
+    add(capsuleBetween(vec(side * 0.23, 0.62, 0), vec(side * 0.24, 0.88, 0), 0.185, 10, 4), bodyColor);
+    add(sphereAt(side * 0.29, 0.78, 0.04, 0.145, 0.85, 1.05, 0.9, 10, 7), bodyLight);
   }
 
-  // 白色骷髅脸贴在正面（+z）
-  add(sphereAt(0, 1.5, 0.265, 0.235, 1, 1.12, 0.38, 16, 12), skullColor);
-  add(sphereAt(-0.1, 1.55, 0.352, 0.066, 1, 1.22, 0.52, 12, 10), darkColor);
-  add(sphereAt(0.1, 1.55, 0.352, 0.066, 1, 1.22, 0.52, 12, 10), darkColor);
-  add(sphereAt(0, 1.455, 0.368, 0.036, 0.9, 1.25, 0.6, 10, 8), darkColor);
+  // 深色短裤/腰带 + 金色扣
+  const shorts = new THREE.CylinderGeometry(0.34, 0.37, 0.2, 18);
+  shorts.scale(1.08, 1, 0.84);
+  shorts.translate(0, 0.92, 0);
+  add(shorts, shortsColor);
+  const belt = new THREE.CylinderGeometry(0.365, 0.37, 0.085, 18);
+  belt.scale(1.08, 1, 0.85);
+  belt.translate(0, 1.0, 0);
+  add(belt, beltColor);
+  addBox(parts, buckleColor, 0.14, 0.1, 0.05, 0, 1.0, 0.32);
 
-  const mouth = new THREE.BoxGeometry(0.24, 0.085, 0.04);
-  mouth.translate(0, 1.375, 0.36);
-  add(mouth, darkColor);
-  const toothXs = [-0.09, -0.045, 0, 0.045, 0.09];
-  toothXs.forEach((x, i) => {
-    const h = i % 2 === 0 ? 0.07 : 0.052;
-    const tooth = new THREE.BoxGeometry(0.036, h, 0.032);
-    tooth.translate(x, 1.375 + (0.07 - h) * 0.5, 0.378);
-    add(tooth, skullColor);
-  });
+  // 倒三角肌肉躯干
+  const torsoProfile = [
+    new THREE.Vector2(0, 0.96),
+    new THREE.Vector2(0.28, 0.97),
+    new THREE.Vector2(0.35, 1.06),
+    new THREE.Vector2(0.43, 1.18),
+    new THREE.Vector2(0.5, 1.3),
+    new THREE.Vector2(0.49, 1.38),
+    new THREE.Vector2(0.37, 1.44),
+    new THREE.Vector2(0.2, 1.47),
+    new THREE.Vector2(0, 1.48),
+  ];
+  const torso = new THREE.LatheGeometry(torsoProfile, 24);
+  torso.scale(1.1, 1, 0.74);
+  add(torso, bodyColor);
+
+  // 背阔肌 / 斜方肌
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.36, 1.28, -0.16, 0.21, 0.9, 1.15, 0.72, 10, 8), bodyDark);
+    add(sphereAt(side * 0.26, 1.42, -0.1, 0.18, 1.1, 0.6, 0.75, 10, 7), bodyColor);
+  }
+
+  // 左右胸肌 + 高光 + 胸中缝
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.2, 1.27, 0.27, 0.205, 1.0, 0.82, 0.58, 12, 9), bodyLight);
+    add(sphereAt(side * 0.21, 1.32, 0.33, 0.115, 1.05, 0.55, 0.36, 10, 7), bodyHighlight);
+  }
+  addBox(parts, bodyDeep, 0.035, 0.25, 0.05, 0, 1.27, 0.34);
+
+  // 三排腹肌 + 侧腹
+  for (const y of [1.045, 0.975, 0.905]) {
+    for (const side of [-1, 1]) {
+      add(sphereAt(side * 0.085, y, 0.305, 0.085, 1.05, 0.62, 0.5, 10, 7), bodyLight);
+    }
+  }
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.285, 1.0, 0.16, 0.13, 0.72, 1.0, 0.72, 10, 7), bodyLight);
+  }
+
+  // 肩三角肌 + 高光
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.52, 1.37, 0.02, 0.235, 1, 0.96, 0.95, 12, 9), bodyColor);
+    add(sphereAt(side * 0.53, 1.46, 0.08, 0.12, 1, 0.72, 0.8, 10, 7), bodyLight);
+  }
+
+  // 右臂举起前伸：上臂二头肌 + 前臂 + 大拳头（指节/拇指）
+  add(capsuleBetween(vec(0.53, 1.34, 0.04), vec(0.78, 1.54, 0.16), 0.15, 10, 4), bodyColor);
+  add(sphereAt(0.66, 1.44, 0.12, 0.145, 1, 1.12, 1.0, 10, 7), bodyLight);
+  add(capsuleBetween(vec(0.78, 1.54, 0.16), vec(0.9, 1.73, 0.24), 0.135, 10, 4), bodyColor);
+  add(sphereAt(0.94, 1.81, 0.26, 0.19, 1, 0.96, 1.05, 12, 9), bodyLight);
+  add(sphereAt(0.98, 1.74, 0.3, 0.085, 1, 0.8, 0.9, 8, 6), bodyColor);
+  for (let k = -1; k <= 1; k += 1) {
+    add(sphereAt(0.92 + k * 0.075, 1.89, 0.36, 0.055, 0.9, 0.85, 0.9, 8, 6), bodyDark);
+  }
+
+  // 左臂下垂前摆：上臂二头肌 + 前臂 + 大拳头（指节/拇指）
+  add(capsuleBetween(vec(-0.53, 1.32, 0.04), vec(-0.67, 1.04, 0.2), 0.15, 10, 4), bodyColor);
+  add(sphereAt(-0.6, 1.18, 0.12, 0.14, 1, 1.12, 1.0, 10, 7), bodyLight);
+  add(capsuleBetween(vec(-0.67, 1.04, 0.2), vec(-0.69, 0.76, 0.34), 0.14, 10, 4), bodyColor);
+  add(sphereAt(-0.7, 0.65, 0.38, 0.19, 1, 0.96, 1.05, 12, 9), bodyLight);
+  add(sphereAt(-0.62, 0.6, 0.42, 0.085, 0.95, 0.85, 0.9, 8, 6), bodyColor);
+  for (let k = -1; k <= 1; k += 1) {
+    add(sphereAt(-0.7 + k * 0.075, 0.56, 0.47, 0.055, 0.9, 0.85, 0.9, 8, 6), bodyDark);
+  }
+
+  // 头部 + 尖耳
+  add(sphereAt(0, 1.62, 0, 0.34, 1, 1.02, 0.98, 18, 13), bodyColor);
+  for (const side of [-1, 1]) {
+    add(coneBetween(vec(side * 0.3, 1.62, 0), vec(side * 0.52, 1.74, 0.02), 0.085, 8), bodyDark);
+  }
+
+  // 白色骷髅脸：颅面、额头眉骨、颧骨、下颌
+  add(sphereAt(0, 1.62, 0.27, 0.245, 1, 1.12, 0.42, 16, 12), skullColor);
+  add(sphereAt(0, 1.74, 0.305, 0.185, 1.16, 0.5, 0.42, 12, 8), skullColor);
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.105, 1.665, 0.36, 0.085, 1.15, 0.42, 0.42, 10, 7), skullShade);
+    add(sphereAt(side * 0.165, 1.555, 0.325, 0.095, 1, 0.72, 0.5, 10, 7), skullColor);
+  }
+  add(sphereAt(0, 1.44, 0.305, 0.165, 1.06, 0.7, 0.5, 12, 8), skullShade);
+
+  // 黑眼窝深陷 + 内部红色眼光点
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.1, 1.615, 0.37, 0.074, 1, 1.12, 0.52, 10, 8), darkColor);
+    add(sphereAt(side * 0.1, 1.615, 0.405, 0.026, 1, 1, 0.5, 8, 6), eyeGlow);
+  }
+
+  // 鼻腔
+  add(sphereAt(0, 1.535, 0.385, 0.034, 0.9, 1.35, 0.55, 8, 6), darkColor);
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.024, 1.522, 0.39, 0.018, 0.8, 1.1, 0.5, 6, 4), darkColor);
+  }
+
+  // 嘴缝 + 上下两排交错牙齿
+  addBox(parts, darkColor, 0.25, 0.095, 0.045, 0, 1.445, 0.37);
+  for (let i = 0; i < 5; i += 1) {
+    const x = -0.096 + i * 0.048;
+    const h = 0.052 + (i % 2 === 0 ? 0.012 : 0);
+    addBox(parts, toothColor, 0.038, h, 0.03, x, 1.474 - (h - 0.052) * 0.5, 0.392);
+  }
+  for (let i = 0; i < 4; i += 1) {
+    const x = -0.072 + i * 0.048;
+    const h = 0.046 + (i % 2 === 0 ? 0.01 : 0);
+    addBox(parts, toothColor, 0.036, h, 0.03, x, 1.416 + (h - 0.046) * 0.5, 0.39);
+  }
+
+  // 额头/太阳穴裂纹
+  const crackA = new THREE.BoxGeometry(0.012, 0.075, 0.012);
+  crackA.rotateZ(0.45);
+  crackA.translate(0.075, 1.755, 0.385);
+  add(crackA, skullShade);
+  const crackB = new THREE.BoxGeometry(0.01, 0.06, 0.012);
+  crackB.rotateZ(-0.35);
+  crackB.translate(0.115, 1.715, 0.37);
+  add(crackB, skullShade);
+
+  // 多段平滑弯曲双角：角根暗红环 + 4 段由粗到细 + 环纹 + 尖角
+  for (const side of [-1, 1]) {
+    const p0 = vec(side * 0.19, 1.78, 0);
+    const p1 = vec(side * 0.34, 1.9, 0);
+    const p2 = vec(side * 0.46, 2.01, -0.02);
+    const p3 = vec(side * 0.53, 2.1, -0.03);
+    const tip = vec(side * 0.56, 2.2, -0.04);
+    add(sphereAt(side * 0.19, 1.79, 0, 0.105, 1.1, 0.42, 1.1, 8, 6), hornCollar);
+    add(capsuleBetween(p0, p1, 0.098, 10, 4), hornColor);
+    add(capsuleBetween(p1, p2, 0.084, 10, 4), hornColor);
+    add(capsuleBetween(p2, p3, 0.07, 10, 4), hornShade);
+    add(coneBetween(p3, tip, 0.06, 10), hornColor);
+    add(sphereAt(side * 0.34, 1.9, 0, 0.098, 1.0, 0.3, 1.0, 8, 6), hornShade);
+  }
 
   return mergeColoredGeos(parts);
 }
@@ -1744,7 +1939,12 @@ interface EnemySlot {
   vy: number;
   vz: number;
   spinX: number;
+  spinY: number;
   spinZ: number;
+  /** 击飞总生命周期（秒） */
+  life: number;
+  /** 滞空星屑拖尾节流计时 */
+  trailTimer: number;
 }
 
 interface EnemyKillPlan {
@@ -2331,10 +2531,10 @@ export class World {
       new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         vertexColors: true,
-        roughness: 0.26,
+        roughness: 0.3,
         metalness: 0,
-        clearcoat: 0.92,
-        clearcoatRoughness: 0.16,
+        clearcoat: 0.95,
+        clearcoatRoughness: 0.18,
         emissive: 0xff6a12,
         emissiveIntensity: 0.16,
       }),
@@ -2343,10 +2543,10 @@ export class World {
       new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         vertexColors: true,
-        roughness: 0.22,
-        metalness: 0.04,
-        clearcoat: 0.95,
-        clearcoatRoughness: 0.13,
+        roughness: 0.28,
+        metalness: 0.05,
+        clearcoat: 0.97,
+        clearcoatRoughness: 0.16,
         emissive: 0xbcd8f2,
         emissiveIntensity: 0.16,
       }),
@@ -2355,12 +2555,12 @@ export class World {
       new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         vertexColors: true,
-        roughness: 0.28,
+        roughness: 0.3,
         metalness: 0,
-        clearcoat: 0.88,
-        clearcoatRoughness: 0.18,
+        clearcoat: 0.92,
+        clearcoatRoughness: 0.2,
         emissive: 0xd8241a,
-        emissiveIntensity: 0.1,
+        emissiveIntensity: 0.12,
       }),
     );
 
@@ -2888,6 +3088,18 @@ export class World {
     for (const slot of this.enemySlots) {
       slot.active = false;
       slot.dying = false;
+      slot.timer = 0;
+      slot.vx = 0;
+      slot.vy = 0;
+      slot.vz = 0;
+      slot.spinX = 0;
+      slot.spinY = 0;
+      slot.spinZ = 0;
+      slot.life = 0;
+      slot.trailTimer = 0;
+      slot.group.scale.setScalar(slot.baseScale);
+      slot.group.rotation.set(0, 0, 0);
+      slot.group.position.set(slot.baseX, 0.04, 0);
       slot.group.visible = false;
     }
     for (const item of this.enemyLabels) {
@@ -2999,7 +3211,10 @@ export class World {
               slot.vy = 0;
               slot.vz = 0;
               slot.spinX = 0;
+              slot.spinY = 0;
               slot.spinZ = 0;
+              slot.life = 0;
+              slot.trailTimer = 0;
               slot.body.geometry = elite
                 ? this.enemyEliteGeo
                 : silver
@@ -3124,6 +3339,15 @@ export class World {
         for (const slot of entry.slots) {
           slot.active = false;
           slot.dying = false;
+          slot.timer = 0;
+          slot.vx = 0;
+          slot.vy = 0;
+          slot.vz = 0;
+          slot.spinX = 0;
+          slot.spinY = 0;
+          slot.spinZ = 0;
+          slot.life = 0;
+          slot.trailTimer = 0;
           slot.group.visible = false;
         }
       }
@@ -3251,21 +3475,48 @@ export class World {
     const side = slot.baseX >= laneX ? 1 : -1;
     slot.dying = true;
     slot.timer = 0;
-    slot.vx = side * (2.4 + (index % 3) * 0.75) + (Math.random() - 0.5) * 1.2;
-    slot.vy = 4.6 + (index % 4) * 0.8 + Math.random() * 0.7;
-    slot.vz = 1.6 + (index % 3) * 0.8;
-    slot.spinX = (Math.random() * 2 - 1) * 8;
-    slot.spinZ = side * (7 + (index % 4) * 1.6);
+    // 生命周期 1.36~1.74s：前段保持完整体型高飞，末 0.32s 快速缩小消失
+    slot.life = 1.36 + (index % 4) * 0.1 + Math.random() * 0.08;
+    slot.trailTimer = 0;
+    slot.vx = side * (2.0 + (index % 3) * 0.9) + (Math.random() - 0.5) * 1.2;
+    slot.vy = 12.5 + (index % 5) * 1.05 + Math.random() * 0.9;
+    slot.vz = 0.6 + (index % 3) * 0.35 + Math.random() * 0.35;
+    slot.spinX = (Math.random() < 0.5 ? -1 : 1) * (7 + Math.random() * 4);
+    slot.spinY = (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 4);
+    slot.spinZ = side * (6 + (index % 4) * 1.2 + Math.random() * 0.8);
+    slot.group.visible = true;
+    slot.group.scale.setScalar(slot.baseScale);
     const p = slot.group.position;
     this.spawnSlash(p.x, p.y + 0.2, p.z + 0.12, 0xffffff, 0.55, 2.05, 0.2, (index % 2 === 0 ? 1 : -1) * 14, index * 0.9);
     this.spawnSlash(p.x, p.y + 0.15, p.z + 0.08, this.weaponGlow, 0.48, 2.25, 0.24, (index % 2 === 0 ? -1 : 1) * 12, index * 0.55 + 0.6);
     this.spawnFlash(p.x, p.y + 0.22, p.z, 0xffffff, 0.65, 2.0, 0.18, true);
     this.spawnFlash(p.x, p.y + 0.2, p.z, 0xfff4cf, 0.52, 1.6, 0.16);
+    // 上冲竖直闪光
+    this.spawnFlash(p.x, p.y + 0.95, p.z + 0.06, 0xffffff, 0.34, 1.55, 0.2, true);
     this.burst(p.x, p.y + 0.25, p.z, 0xffb347, 8, 5, 0.46, 0.22, 7);
     this.burst(p.x, p.y + 0.25, p.z, 0xff5a3c, 5, 3.9, 0.4, 0.18, 6);
     this.burst(p.x, p.y + 0.2, p.z, 0xffffff, 6, 4.6, 0.3, 0.16, 4);
     this.burst(p.x, p.y + 0.2, p.z, 0xffa6e8, 3, 3.8, 0.28, 0.14, 3);
-    if (index === 0 || index === total - 1 || index % 3 === 0) {
+    // 向上速度线粒子（白/金/青）
+    for (let n = 0; n < 6; n += 1) {
+      const angle = (n / 6) * Math.PI * 2 + index * 0.5;
+      const radius = 0.16 + Math.random() * 0.3;
+      const color = n % 3 === 0 ? 0xffd447 : n % 3 === 1 ? 0xffffff : 0x9ff7ff;
+      this.emitParticle(
+        p.x + Math.cos(angle) * radius,
+        p.y + 0.25 + Math.random() * 0.5,
+        p.z + Math.sin(angle) * radius * 0.6,
+        Math.cos(angle) * (0.5 + Math.random() * 0.7),
+        7.5 + Math.random() * 4.5,
+        Math.sin(angle) * 0.4 + 0.45,
+        0.24 + Math.random() * 0.16,
+        0.1 + Math.random() * 0.07,
+        color,
+        1.2,
+        0.8,
+      );
+    }
+    if (index === 0 || index === total - 1 || index % 2 === 0) {
       this.spawnRing(
         p.x,
         0.12,
@@ -3275,6 +3526,9 @@ export class World {
         index === total - 1 ? 2.6 : 1.9,
         0.26,
       );
+      if (index === 0 || index === total - 1) {
+        this.spawnRing(p.x, 0.1, p.z, 0xffffff, 0.38, 1.6, 0.22);
+      }
     }
     this.addShake(index === 0 ? 0.34 : 0.12);
     this.kickFov(index === 0 ? 2.6 : 0.7);
@@ -3813,7 +4067,10 @@ export class World {
         vy: 0,
         vz: 0,
         spinX: 0,
+        spinY: 0,
         spinZ: 0,
+        life: 0,
+        trailTimer: 0,
       });
     }
   }
@@ -4637,7 +4894,8 @@ export class World {
         for (let lane = 0; lane < 3; lane += 1) {
           const slot = row.slots[lane];
           if (!slot.active) continue;
-          if (z > 10) {
+          // 玩家穿过门后立即隐藏门板与标签，避免大面板挡在相机与角色之间
+          if (z > 0.6) {
             slot.group.visible = false;
             slot.label.sprite.visible = false;
             continue;
@@ -4691,11 +4949,17 @@ export class World {
           }
           for (const slot of entry.slots) {
             if (!slot.active || slot.dying) continue;
-            const y = 0.04 + Math.sin(time * 5 + slot.phase) * 0.04;
+            const squeeze = Math.sin(time * 4.6 + slot.phase);
+            const hop = Math.max(0, Math.sin(time * 2.35 + slot.phase * 1.4));
+            const y = 0.04 + Math.sin(time * 5 + slot.phase) * 0.03 + hop * 0.055;
             slot.group.visible = true;
             slot.group.position.set(slot.baseX, y, z + slot.baseZOffset);
+            const sy = 1 + squeeze * 0.03 + hop * 0.03;
+            const sxz = 1 - squeeze * 0.018 - hop * 0.016;
+            slot.group.scale.set(slot.baseScale * sxz, slot.baseScale * sy, slot.baseScale * sxz);
             slot.group.rotation.y = Math.sin(time * 3.1 + slot.phase) * 0.24;
-            slot.group.rotation.z = Math.sin(time * 4.3 + slot.phase) * 0.07;
+            slot.group.rotation.z =
+              Math.sin(time * 4.3 + slot.phase) * 0.085 + Math.sin(time * 2.1 + slot.phase * 0.7) * 0.025;
             slot.group.rotation.x = Math.sin(time * 3.7 + slot.phase * 1.3) * 0.05;
           }
         }
@@ -4833,16 +5097,62 @@ export class World {
     for (const slot of this.enemySlots) {
       if (!slot.active || !slot.dying) continue;
       slot.timer += dt;
-      slot.group.position.x += slot.vx * dt;
-      slot.group.position.y += slot.vy * dt;
-      slot.group.position.z += slot.vz * dt;
-      slot.vy -= 14 * dt;
+      const p = slot.group.position;
+      p.x += slot.vx * dt;
+      p.y += slot.vy * dt;
+      p.z += slot.vz * dt;
+      slot.vy -= ENEMY_KNOCK_GRAVITY * dt;
       slot.group.rotation.x += slot.spinX * dt;
+      slot.group.rotation.y += slot.spinY * dt;
       slot.group.rotation.z += slot.spinZ * dt;
-      slot.group.scale.setScalar(Math.max(0.01, slot.baseScale * (1 - slot.timer * 1.15)));
-      if (slot.timer > 0.82 || slot.group.position.y < -0.6) {
+
+      // 起跳拉伸后保持完整体型滞空；最后 0.32s 快速缩小到 0
+      const shrinkStart = Math.max(0, slot.life - 0.32);
+      if (slot.timer < shrinkStart) {
+        const stretch = 1 + 0.13 * Math.sin(Math.min(1, slot.timer / 0.24) * Math.PI);
+        const sxz = slot.baseScale / Math.sqrt(stretch);
+        slot.group.scale.set(sxz, slot.baseScale * stretch, sxz);
+      } else {
+        const k = clamp((slot.timer - shrinkStart) / 0.32, 0, 1);
+        const s = Math.max(0.001, slot.baseScale * (1 - k * k * k));
+        slot.group.scale.setScalar(s);
+      }
+
+      // 滞空星屑拖尾：低重力短 life 小白/金/青粒子
+      slot.trailTimer -= dt;
+      if (slot.trailTimer <= 0 && slot.timer < shrinkStart) {
+        slot.trailTimer += 0.07;
+        const color = Math.random() < 0.5 ? 0xffffff : Math.random() < 0.6 ? 0xffe9a8 : 0x9ff7ff;
+        this.emitParticle(
+          p.x + (Math.random() - 0.5) * 0.28,
+          p.y + 0.7 + Math.random() * 0.5,
+          p.z + (Math.random() - 0.5) * 0.22,
+          (Math.random() - 0.5) * 0.6,
+          0.2 + Math.random() * 0.6,
+          0.2 + Math.random() * 0.3,
+          0.26 + Math.random() * 0.16,
+          0.08 + Math.random() * 0.06,
+          color,
+          1.5,
+          0.6,
+        );
+      }
+
+      if (slot.timer >= slot.life || p.y < -0.8) {
         slot.active = false;
         slot.dying = false;
+        slot.timer = 0;
+        slot.vx = 0;
+        slot.vy = 0;
+        slot.vz = 0;
+        slot.spinX = 0;
+        slot.spinY = 0;
+        slot.spinZ = 0;
+        slot.life = 0;
+        slot.trailTimer = 0;
+        slot.group.scale.setScalar(slot.baseScale);
+        slot.group.rotation.set(0, 0, 0);
+        slot.group.position.set(slot.baseX, 0.04, 0);
         slot.group.visible = false;
       }
     }
