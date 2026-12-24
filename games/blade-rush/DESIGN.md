@@ -49,7 +49,7 @@
 | 状态 / 标志 | 说明 |
 | --- | --- |
 | `run` | 正常自动前进 + 输入 + 事件判定 + 得分上报；`playing = mode === 'run' && !shopOpen && !ended && staggerTimer <= 0`，`canControl = playing && chainTimer <= 0 && jumpTimer <= 0`；连斩期间（`chainTimer > 0`）进度与 World 更新按 `CHAIN_SLOW = 0.62` 慢动作推进、换道输入进入 2 格缓冲 `queuedShift`，连斩结束立即执行缓冲换道 |
-| `jumpTimer > 0` | 踩跳台后的弹跳飞行状态（14 m 抛物线弧线，峰值 `JUMP_HEIGHT = 3.2` m，全程无平台）（`duration = JUMP_DISTANCE / max(1, run.speed)`，与进度同基 `simDt` 递减）；`canControl` 排除 jump、`shiftLane` 守卫拦截，键盘/滑动/轻点换道仍进入 `queuedShift`（上限 ±2），落地且 `chainTimer <= 0` 时 `flushQueuedShifts()` 立即执行；`handleHazard()` 在 `event.resolved = true` 后若 `jumpTimer > 0` 直接 return，无视该排陷阱与敌群（含高等级敌群），不扣血、不连斩、不失败；`onStart()` / `fail()` / `continueAfterClear()` 清零 |
+| `jumpTimer > 0` | 踩跳台后的弹跳飞行状态（14 m 抛物线弧线，峰值 `JUMP_HEIGHT = 3.2` m，全程无平台）（`duration = JUMP_DISTANCE / max(1, run.speed)`，与进度同基 `simDt` 递减）；`canControl` 排除 jump、`shiftLane` 守卫拦截，键盘/滑动换道仍进入 `queuedShift`（上限 ±2；轻点半屏换道已于第 11 轮移除），落地且 `chainTimer <= 0` 时 `flushQueuedShifts()` 立即执行；`handleHazard()` 在 `event.resolved = true` 后若 `jumpTimer > 0` 直接 return，无视该排陷阱与敌群（含高等级敌群），不扣血、不连斩、不失败；`onStart()` / `fail()` / `continueAfterClear()` 清零 |
 | `staggerTimer > 0` | 撞陷阱但未死亡后的停顿（`HIT_STAGGER_TIME = 0.45` s，真实时间）；`update()` 走 `updateStaggerFrame()`：`run.progress` 不推进，`world.update` 传 `progress` 不变、`scrollDelta = 0`、`speed = 0`（路面/道具/立柱/预载事件/陷阱全部静止），但仍传 `dt` 让受击姿态、粒子、闪屏、环、震屏与 FOV 正常衰减；`handleInput(dt)` 仍调用以复位指针手势状态，但 `playing`/`canControl` 排除 stagger 且 `shiftLane` 守卫拦截，换道全部无效、不排队；0.45 s 后自动恢复跑动与输入 |
 | `boss` | 到达可击败 Boss 后的连斩演出（`BOSS_DEFEAT_TIME = 1.25` s 结算、解锁进度 +1，`BOSS_END_TIME = 2.05` s 进入 `clear`）；冻结前进与输入，`world.update` 仍渲染特效 |
 | `clear` | 关卡通过 / 新角色解锁进度面板（`mode = 'clear'`）：`updateClearFrame()` 保持 `world.update` 的 `progress` 不变、`scrollDelta = 0`、`speed = 0`，场景与角色静止，仅粒子/闪光/震屏衰减；`unlockReadyTimer = UNLOCK_READY_DELAY = 0.45` s 内按钮 `.is-waiting` 禁用且忽略继续输入防误触，倒计时结束可通过 `.br-unlock-continue` 点击或 Enter / 空格调用 `continueAfterClear()` → `enterNextStage()` 进入下一关（`level = stageStartLevel(stage)` 归 0，得分/宝石/生命值保留）；`openShop()` 仅 `mode === 'run'` 可用，暂停/返回首页仍由外壳处理 |
@@ -139,7 +139,7 @@
 
 - 键盘：`←` / `→` 或 `A` / `D` 换道，**每次一格，边沿触发**（`input.pressed('ArrowLeft' | 'KeyA' | 'ArrowRight' | 'KeyD')`），不要求按住，长按不连续换道；`P` / `Esc` 暂停由外壳负责。按钮焦点会主动 `blur()`（打开商店时 `shopBtn.blur()`、静音切换时 `muteBtn.blur()`、关闭商店时清除商店内焦点），避免方向键被按钮吞掉。
 - 鼠标：在画布上按下并左右拖动等同触屏滑动；HUD 按钮独立 `pointer-events: auto`，不触发画布换道。
-- 手机触屏：`SWIPE_THRESHOLD = 28` CSS px；按下首帧跳过累计以消除上一次手势残留，此后累计 `pointer.dx`，每达到 28 px 向对应方向换一格（长滑动可在一次手势内连续换多格，最终由 `clampLane` 限制在 0–2）；松手时若 `tapTime < 0.28` s 且累计位移 `tapDist < 14` px，按 `pointer.x < 0`（画布左半屏）换左一格、否则换右一格。商店打开、Boss 演出、受击停顿（`staggerTimer > 0`）、跳跃飞行（`jumpTimer > 0`）、解锁面板（`mode === 'clear'`）或死亡时忽略换道输入；停顿期间键盘/滑动/轻点均无效且不排队，恢复后手势状态已复位；跳跃飞行期间换道输入进入 `queuedShift`（上限 ±2），落地立即执行。
+- 手机触屏（第 11 轮：仅左右滑动，轻点半屏换道已移除）：`SWIPE_THRESHOLD = 28` CSS px；按下首帧跳过累计以消除上一次手势残留，此后累计 `pointer.dx`，每达到 28 px 向对应方向换一格（长滑动可在一次手势内连续换多格，最终由 `clampLane` 限制在 0–2）；轻点或位移不足 28 px 不换道，也不结束教学（`finishTutorial` 仅在 `shiftLane` 或计时到期时调用）。原「`tapTime < 0.28` s 且 `tapDist < 14` px 按画布左/右半屏换道」分支及 `tapTime` / `tapDist` 字段已于第 11 轮删除，与 Google Play 商店描述「只用 swipe 控制」及 U0 底部「滑动奔跑!」教学一致。商店打开、Boss 演出、受击停顿（`staggerTimer > 0`）、跳跃飞行（`jumpTimer > 0`）、解锁面板（`mode === 'clear'`）或死亡时忽略换道输入；停顿期间键盘/滑动均无效且不排队，恢复后手势状态已复位；跳跃飞行期间换道输入进入 `queuedShift`（上限 ±2），落地立即执行。
 - 通关后继续：解锁面板按钮 `.br-unlock-continue`「继续下一关」在 `UNLOCK_READY_DELAY = 0.45` s 内禁用（`.is-waiting`、提示「准备中…」），倒计时结束后可点击或按 Enter / 空格继续；0.45 s 内忽略继续输入防误触。
 - 触控目标尺寸：右侧竖排 3 个亮蓝立体大按钮 `.br-side-btn`（皮肤 / 武器 / 颜色，68×76 px，分别调用 `openShop('skins' / 'weapons' / 'themes')`）、HUD 静音按钮 `.br-mute-btn`、商店页签与商品按钮、商店关闭按钮、解锁面板「继续下一关」按钮均 ≥ 44×44 CSS px（`.br-tab` / `.br-shop-close` / `.br-item` / `.br-unlock-continue`）；原「外观」按钮 `.br-shop-btn` 保留 DOM 但 CSS 隐藏，避免与右侧三入口重复。
 - 手机 HUD / 按钮布局（第 8 轮原版风）：`.br-top` 使用 CSS Grid，顶部距 `58px + env(safe-area-inset-top)`；竖屏（`max-width: 600px`）两行——第一行左「亮蓝/深蓝立体得分卡」（数字下方含 3 颗亮面红心内联 SVG `.br-hp`）右「深蓝宝石胶囊 + 大号粉红切面钻石 + 亮蓝立体静音按钮」（`.br-score` / `.br-tools`），第二行居中粗黑/白描边斜体「第 N 关」+ 白环亮蓝/钢蓝圆形关卡节点 1–5 + 深色角魔 Boss 徽章与红色「新!」角标（active 橙金 / 已完成蓝，`.br-stage` / `.br-nodes`）；右侧中部竖排 3 个亮蓝立体大按钮 `.br-side`（皮肤 / 武器 / 颜色，原创 SVG 图标 + 白字，点击直达对应商店页签）。窄屏（`max-width: 360px`）与矮屏（`max-height: 480px`）进一步压缩字号与内边距，仍保持 44 px 按钮。顶部渐变遮罩 `.br-scrim` 在外壳顶栏区域保持透明。生命爱心在竖屏 `max-width: 600px` 为 16px / gap 2px / margin-top 3px，横屏/矮屏 `max-height: 480px` 为 15px / gap 2px / margin-top 2px；三视口（1280×720 / 390×844 / 844×390）均不与得分或关卡节点重叠。
@@ -378,10 +378,19 @@
 - [x] 验收要点与验证：`npm run typecheck` 0 错误；构建成功 `blade-rush-KM0_gWTw.js` 158,417 B（sha256 `60ec546c994fc7e1497d88143ced6e8a45ab48f5cf794b30325c392830cb1cfd`）；`smoke` 三视口（1280×720 / 390×844 / 844×390）通过，`G5 --local` / `check:dist` / `check` / `check:docs` 全过；chrome-devtools 1280×720 实机多帧确认连斩击飞怪物群一致飞向画面右上方/右上天空（左侧天空无怪物），多轴翻滚与星屑拖尾保留，0 console error/warn。
 - [ ] 未验证/【待验证】：真机触控 / iOS Safari 音频 / 低端机帧率；原版精确击飞角度/速度/重力参数未逐像素核对（净室原创程序化风格化仿作，无原版素材）；银白果冻与红色精英新造型近景等仍见 `REVIEW.md`。
 
+**第 11 轮用户反馈迭代验收清单（2026-12-24：手机端仅左右滑动，移除轻点半屏换道）**
+
+- [x] 用户反馈与修正：「手机端只能左右滑动操作，去掉轻点左右半屏」。此前历史轮次（第 3–5 轮验收清单）中「轻点」「轻点半屏可用」的表述为当时的实现记录，**已按本轮用户反馈移除并由本清单取代**；当前操作以第 4 节为准。
+- [x] 实现（`BladeRush.ts` `handleInput`）：删除 `playing && this.tapTime < 0.28 && this.tapDist < 14` 按 `pointer.x < 0` 分左右半屏换道的分支，以及 `tapDist` / `tapTime` 字段与 `onStart()`、`pointer.down` 首次按下处的复位/累加；`handleInput(_dt)` 形参改名以通过 TS strict。`pointer.down` 仍按 `pointer.dx` 累积 `SWIPE_THRESHOLD = 28` CSS px 阈值左右滑动换道（单次手势可连续换多格，跳跃/连斩/停顿期间按既有规则缓冲进入 `queuedShift`）；轻点或位移不足 28 px 不换道、也不结束教学（`finishTutorial` 只在 `shiftLane` 或计时到期时调用）。
+- [x] 保留项：桌面键盘 ←/→ 与 A/D 换道（含缓冲）、鼠标在画布按住拖动滑动换道；HUD 按钮与商店/解锁面板交互、28 px 滑动阈值与 `queuedShift` 缓冲、底部「滑动奔跑!」教学与所有玩法/数值/美术/音效均不变。手机端现仅支持左右滑动换道，与商店描述「只用 swipe 控制」及 U0 底部「滑动奔跑!」教学一致。
+- [x] 自动化验证：`npm run typecheck` 0 错误；构建成功 `blade-rush-CwRJ05Vr.js` 158,192 B（sha256 `b4e098d6691b98205722a27856c3d373aabb6fa558a81a791906705854387919`）；`smoke` 三视口（1280×720 / 390×844 / 844×390）通过；`G5 --local` / `check:dist` / `check` / `check:docs` 全过。
+- [x] chrome-devtools 390×844 mobile+touch 实测：开局显示底部教学；轻点左半屏、右半屏后教学仍显示（证明未触发换道）；左滑 72 px 后教学消失且角色进入左侧车道；再轻点右半屏角色仍在左道；右滑 72 px 后角色向右换道（一次手势可连续多格）；0 console error / warn。
+- [ ] 未验证/【待验证】：真机触控滑动阈值手感、iOS Safari 首次手势音频解锁、低端机帧率未测；原版滑动阈值、是否支持轻点、桌面键盘支持仍【待验证】。
+
 **功能与内容验收**
 
 - [x] 桌面完整玩一局；开始 / 暂停 / 结束 / 重开正常，`onStart()` 重置等级与得分。
-- [x] 手机 390×844 竖屏完整玩一局；左右滑动换道生效（28 px 阈值），一次 28 px 换一格，轻点半屏可用。
+- [x] 手机 390×844 竖屏完整玩一局；左右滑动换道生效（28 px 阈值），一次 28 px 换一格，连续滑动可换多格；轻点左右半屏不换道（第 11 轮已移除轻点半屏换道）。
 - [x] 手机 844×390 横屏不破版，3 条道与 HUD 均可见，商店面板可滚动。
 - [x] 键盘 ←/→、A/D 边沿触发换道，长按不连跳；P/Esc 暂停由外壳生效；按钮点击后主动失焦不吞方向键。
 - [x] 等级门 `+N` / `×2` / `×3` / `+N 宝石` 穿过即生效并按 `gateScore` 加分；敌群按等级判定斩杀或失败；陷阱扣 1 血 + 0.45 s 停顿、3 血归零才失败；宝石点 +5 颗/+10 分入余额。
@@ -397,7 +406,7 @@
 
 **未验证项（需真机确认）**
 
-- [ ] 真机触控：Android / iOS 实际滑动阈值手感、轻点半屏误触率（smoke 为无头 Chrome 触摸模拟，不覆盖真机）。
+- [ ] 真机触控：Android / iOS 实际滑动阈值手感（28 px 阈值，轻点半屏换道已于第 11 轮移除，不再评估其误触率；smoke 为无头 Chrome 触摸模拟，不覆盖真机）。
 - [ ] iOS Safari 首次手势音频解锁策略与静音开关行为。
 - [ ] 低端机实际帧率与长时间游玩内存稳定性（30 fps+ 为预算目标，未在真机实测）。
 - [ ] 第 4 轮障碍扣血/停顿的真机手感（Android / iOS 实际停顿节奏、受击动画与爱心可读性、连续受击是否误判）；原版是否有血量、血量数量与停顿手感【待验证】，当前 `3` 血 / 每次 −1 / `0.45` s 停顿为我方自洽回退数值。

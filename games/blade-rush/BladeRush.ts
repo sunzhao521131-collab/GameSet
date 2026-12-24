@@ -159,8 +159,6 @@ export class BladeRush implements GameModule {
   private tutorialTimer = 0;
   private wasPointerDown = false;
   private swipeAccum = 0;
-  private tapDist = 0;
-  private tapTime = 0;
   private shownScore = -1;
   private shownStage = -1;
   private shownRound = -1;
@@ -475,8 +473,6 @@ export class BladeRush implements GameModule {
     this.flashEl.dataset.tone = 'up';
     this.wasPointerDown = false;
     this.swipeAccum = 0;
-    this.tapDist = 0;
-    this.tapTime = 0;
     this.tutorialActive = false;
     this.tutorialTimer = 0;
     this.tutorialEl.classList.remove('is-show');
@@ -686,7 +682,7 @@ export class BladeRush implements GameModule {
     this.world.resize();
   }
 
-  private handleInput(dt: number): void {
+  private handleInput(_dt: number): void {
     const input = this.ctx.input;
     const playing =
       this.mode === 'run' && !this.shopOpen && !this.ended && this.staggerTimer <= 0;
@@ -713,33 +709,21 @@ export class BladeRush implements GameModule {
         // 按下第一帧的 dx 可能包含上一次手势的残留，跳过，避免误换道
         this.wasPointerDown = true;
         this.swipeAccum = 0;
-        this.tapDist = 0;
-        this.tapTime = 0;
-      } else {
-        this.tapTime += dt;
-        this.tapDist += Math.abs(pointer.dx) + Math.abs(pointer.dy);
-        if (playing) {
-          this.swipeAccum += pointer.dx;
-          while (this.swipeAccum >= SWIPE_THRESHOLD) {
-            this.swipeAccum -= SWIPE_THRESHOLD;
-            if (canControl) this.shiftLane(1);
-            else queue(1);
-          }
-          while (this.swipeAccum <= -SWIPE_THRESHOLD) {
-            this.swipeAccum += SWIPE_THRESHOLD;
-            if (canControl) this.shiftLane(-1);
-            else queue(-1);
-          }
+      } else if (playing) {
+        this.swipeAccum += pointer.dx;
+        while (this.swipeAccum >= SWIPE_THRESHOLD) {
+          this.swipeAccum -= SWIPE_THRESHOLD;
+          if (canControl) this.shiftLane(1);
+          else queue(1);
+        }
+        while (this.swipeAccum <= -SWIPE_THRESHOLD) {
+          this.swipeAccum += SWIPE_THRESHOLD;
+          if (canControl) this.shiftLane(-1);
+          else queue(-1);
         }
       }
     } else if (this.wasPointerDown) {
       this.wasPointerDown = false;
-      // 轻点画布左右半边换道（快速轻点且几乎没有位移）
-      if (playing && this.tapTime < 0.28 && this.tapDist < 14) {
-        const dir: -1 | 1 = pointer.x < 0 ? -1 : 1;
-        if (canControl) this.shiftLane(dir);
-        else queue(dir);
-      }
       this.swipeAccum = 0;
     }
   }
