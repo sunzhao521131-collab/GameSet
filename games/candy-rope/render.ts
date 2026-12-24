@@ -1,8 +1,9 @@
 /**
- * 牵绳取糖 · 程序化 Canvas2D 舞台绘制（「星夜甜品铺」原创主题）
+ * 牵绳取糖 · 程序化 Canvas2D 舞台绘制（「木盒糖果铺」明快卡通风原创主题）
  *
- * 静态夜空 / 星点 / 灯笼 / 甜品柜台 / 舞台边框缓存到离屏画布，只在 resize 时重画；
- * 每帧只画动态内容（糖星、绳、团仔、软糖、粒子、横幅）。全部程序化绘制，无外部图片/字体。
+ * 静态木盒 / 条纹雨棚 / 木板墙 / 甜品柜台缓存到离屏画布，只在 resize 时重画；
+ * 每帧只画动态内容（糖星、焦糖绳、团仔、草莓软糖、机关、道具特效、粒子、横幅）。
+ * 全部程序化绘制，无外部图片/字体。
  */
 import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type LevelDef, type MoveDef } from './levels';
 
@@ -110,12 +111,20 @@ export interface PortalRuntime {
   readonly y: number;
   /** 同一对星门同 pair（0,1,...） */
   readonly pair: number;
-  /** pair % 4（薄荷/薰衣草/淡金/粉） */
+  /** pair % 4（草莓红/青/金/葡萄紫） */
   readonly colorIndex: number;
   /** 同一 pair 所有端点同步设置 */
   cooldown: number;
   /** 传送后 1 → 衰减到 0（用于视觉） */
   pulse: number;
+}
+
+/** 第 5 章弹跳垫运行时（squash 1 → 0 表示垫面压扁回弹） */
+export interface BouncerRuntime {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  squash: number;
 }
 
 export interface Banner {
@@ -144,6 +153,10 @@ export interface DrawState {
   spikes: readonly SpikeRuntime[];
   bubbles: readonly BubbleRuntime[];
   portals: readonly PortalRuntime[];
+  bouncers: readonly BouncerRuntime[];
+  freezeLeft: number;
+  handArmed: boolean;
+  handGrabbing: boolean;
   candyInBubble: boolean;
   banner: Banner | null;
   phase: Phase;
@@ -172,21 +185,23 @@ export interface StageLayout {
 export const TRAIL_LIFE = 0.18;
 
 const TAU = Math.PI * 2;
-const FONT_STACK = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+const FONT_STACK =
+  '"Trebuchet MS", "Arial Rounded MT Bold", "PingFang SC", "Microsoft YaHei", ui-rounded, system-ui, sans-serif';
+const COCOA = '#5b341f';
 const PARTICLE_COLORS = [
-  '#ffd96b',
-  '#b9bec8',
-  '#fff1d6',
-  '#f08ac2',
-  '#ff7b8a',
-  '#b45cd6',
-  '#9ef3d4',
-  '#dcd6ff',
-  '#ffe0a3',
+  '#ffd23f',
+  '#ff9a4d',
+  '#fff3cf',
+  '#ff5d73',
+  '#ff7eb6',
+  '#b06be8',
+  '#4fd6c8',
+  '#8ecbff',
+  '#ffd98f',
 ];
-const PORTAL_COLORS = ['#9ef3d4', '#dcd6ff', '#ffe0a3', '#ffb3d1'] as const;
-const PORTAL_RGB = ['158,243,212', '220,214,255', '255,224,163', '255,179,209'] as const;
-const FIBER_COLORS: readonly [string, string] = ['#9aa0ab', '#c9ced7'];
+const PORTAL_COLORS = ['#ff4f6d', '#2fd3e0', '#ffb02e', '#9a5cf0'] as const;
+const PORTAL_RGB = ['255,79,109', '47,211,224', '255,176,46', '154,92,240'] as const;
+const FIBER_COLORS: readonly [string, string] = ['#c98342', '#ffe8b8'];
 const HOLE_OFFSETS: readonly (readonly [number, number])[] = [
   [-5, -5],
   [5, -5],
@@ -194,12 +209,12 @@ const HOLE_OFFSETS: readonly (readonly [number, number])[] = [
   [5, 5],
 ];
 const ROPE_COLORS = [
-  { outline: '#26242d', base: '#7b808a', dark: '#5a5f69', light: '#d5d8e0' },
-  { outline: '#26242d', base: '#868a92', dark: '#646870', light: '#dfe2e8' },
+  { outline: '#5b341f', base: '#c98342', dark: '#9c5a26', light: '#ffe3a8' },
+  { outline: '#5b341f', base: '#d18f4a', dark: '#a6632a', light: '#ffecc0' },
 ];
 const SIDES = [-1, 1] as const;
-const BUDDY_OUTLINE = '#7a3d36';
-const BUDDY_LINE = '#8a4a3c';
+const BUDDY_OUTLINE = '#5b341f';
+const BUDDY_LINE = '#6b4024';
 interface WindBand {
   readonly off: number;
   readonly seed: number;
@@ -250,7 +265,7 @@ const WIND_WISPS: readonly WindWisp[] = [
   { off: -0.52, seed: 0.73, speed: 0.12, len: 0.25, bend: -0.1, color: 1, dash: null, hook: true, width: 4.4, alpha: 0.68 },
   { off: 0.78, seed: 0.88, speed: 0.09, len: 0.45, bend: 0.15, color: 2, dash: [40, 66], hook: false, width: 4.8, alpha: 0.6 },
 ];
-const WIND_WISP_COLORS = ['#fff6e0', '#b9f7e2', '#dcd6ff'] as const;
+const WIND_WISP_COLORS = ['#ffffff', '#7fe8d8', '#bfe4ff'] as const;
 
 interface WindSwirl {
   readonly off: number;
@@ -269,7 +284,7 @@ const WIND_SWIRLS: readonly WindSwirl[] = [
   { off: 0.78, seed: 0.72, speed: 0.06, radius: 13.5, turns: 1.15, color: 1, spin: -0.3, alpha: 0.52 },
   { off: -0.78, seed: 0.9, speed: 0.095, radius: 9.5, turns: 0.85, color: 0, spin: 0.38, alpha: 0.46 },
 ];
-const WIND_SWIRL_COLORS = ['#fff6e0', '#b9f7e2', '#dcd6ff'] as const;
+const WIND_SWIRL_COLORS = ['#ffffff', '#7fe8d8', '#bfe4ff'] as const;
 
 interface WindParticle {
   readonly off: number;
@@ -297,7 +312,7 @@ const WIND_PARTICLES: readonly WindParticle[] = [
   { off: -0.1, seed: 0.66, speed: 0.125, size: 5.2, kind: 2, color: 4, spin: 2.8, tail: false },
   { off: 0.8, seed: 0.91, speed: 0.07, size: 3.8, kind: 2, color: 3, spin: -2.2, tail: false },
 ];
-const WIND_PARTICLE_COLORS = ['#fff4dc', '#ffe0a3', '#9ef3d4', '#dcd6ff', '#f0c8ff'] as const;
+const WIND_PARTICLE_COLORS = ['#fff7e0', '#ffd98f', '#7fe8d8', '#bfe4ff', '#ffc0d8'] as const;
 
 /** 风区采样 scratch（固定长度，避免每帧分配数组） */
 const WIND_SAMPLE_N = 24;
@@ -544,8 +559,8 @@ function drawGlossyStar(
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  ctx.strokeStyle = '#8f4a16';
-  ctx.lineWidth = Math.max(2.4, outer * 0.145);
+  ctx.strokeStyle = '#6b3a12';
+  ctx.lineWidth = Math.max(2.4, outer * 0.15);
   ctx.stroke();
   ctx.restore();
 
@@ -614,98 +629,102 @@ function drawSparkle(
   ctx.restore();
 }
 
-function drawOuterLantern(
+/** 舞台外留白区的棒棒糖装饰（桌面 / 横屏） */
+function drawOuterLollipop(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   r: number,
   body: string,
+  accent: string,
 ): void {
   ctx.save();
-  const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
-  glow.addColorStop(0, 'rgba(255,207,139,0.22)');
-  glow.addColorStop(1, 'rgba(255,207,139,0)');
-  ctx.fillStyle = glow;
+  // 棒子
+  ctx.strokeStyle = COCOA;
+  ctx.lineWidth = Math.max(5, r * 0.22);
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(x, y, r * 4, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,241,214,0.18)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x, 0);
-  ctx.lineTo(x, y - r);
+  ctx.moveTo(x, y + r * 0.8);
+  ctx.lineTo(x, y + r * 2.5);
   ctx.stroke();
-  ctx.fillStyle = '#8a5a4a';
-  ctx.fillRect(x - r * 0.42, y - r * 1.18, r * 0.84, r * 0.24);
+  ctx.strokeStyle = '#fff3d6';
+  ctx.lineWidth = Math.max(2.5, r * 0.1);
+  ctx.beginPath();
+  ctx.moveTo(x, y + r * 0.9);
+  ctx.lineTo(x, y + r * 2.35);
+  ctx.stroke();
+  // 糖体
   ctx.fillStyle = body;
   ctx.beginPath();
-  ctx.ellipse(x, y, r * 0.9, r * 1.08, 0, 0, TAU);
+  ctx.arc(x, y, r, 0, TAU);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(138,90,74,0.4)';
-  ctx.lineWidth = Math.max(1.5, r * 0.06);
-  ctx.stroke();
+  ctx.save();
   ctx.beginPath();
-  ctx.moveTo(x, y - r);
-  ctx.quadraticCurveTo(x - r * 0.28, y, x, y + r);
-  ctx.moveTo(x, y - r);
-  ctx.quadraticCurveTo(x + r * 0.28, y, x, y + r);
-  ctx.stroke();
-  ctx.fillStyle = '#ffcf8b';
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.clip();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = Math.max(4, r * 0.26);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    const rr = r * (0.28 + i * 0.3);
+    ctx.beginPath();
+    ctx.arc(x - r * 0.1, y + r * 0.08, rr, Math.PI * (0.15 + i * 0.2), Math.PI * 1.35);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle = COCOA;
+  ctx.lineWidth = Math.max(3, r * 0.13);
   ctx.beginPath();
-  ctx.arc(x, y + r * 1.34, r * 0.16, 0, TAU);
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.36, y - r * 0.4, r * 0.24, r * 0.14, -0.6, 0, TAU);
   ctx.fill();
   ctx.restore();
 }
 
-/** 舞台内的悬挂灯笼（逻辑坐标，画在缓存背景里） */
-function drawStageLantern(
+/** 舞台角落的小糖纸装饰（逻辑坐标，画在缓存背景里） */
+function drawWrappedCandy(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   r: number,
+  body: string,
+  accent: string,
 ): void {
   ctx.save();
-  const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 3.6);
-  glow.addColorStop(0, 'rgba(255,207,139,0.26)');
-  glow.addColorStop(1, 'rgba(255,207,139,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(x, y, r * 3.6, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,241,214,0.22)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x, 0);
-  ctx.lineTo(x, y - r * 1.2);
-  ctx.stroke();
-  ctx.fillStyle = '#8a5a4a';
-  ctx.fillRect(x - r * 0.42, y - r * 1.22, r * 0.84, r * 0.26);
-  const body = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, 2, x, y, r * 1.1);
-  body.addColorStop(0, '#fff3d4');
-  body.addColorStop(0.55, '#ffcf8b');
-  body.addColorStop(1, '#e89a58');
+  ctx.translate(x, y);
+  // 糖纸两端
+  ctx.fillStyle = accent;
+  ctx.strokeStyle = COCOA;
+  ctx.lineWidth = Math.max(2, r * 0.18);
+  ctx.lineJoin = 'round';
+  for (const side of SIDES) {
+    ctx.beginPath();
+    ctx.moveTo(side * r * 0.82, 0);
+    ctx.lineTo(side * r * 1.55, -r * 0.55);
+    ctx.lineTo(side * r * 1.42, 0);
+    ctx.lineTo(side * r * 1.55, r * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  // 糖体
   ctx.fillStyle = body;
   ctx.beginPath();
-  ctx.ellipse(x, y, r * 0.9, r * 1.08, 0, 0, TAU);
+  ctx.ellipse(0, 0, r, r * 0.78, 0, 0, TAU);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(138,90,74,0.45)';
-  ctx.lineWidth = 2;
   ctx.stroke();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = Math.max(2.5, r * 0.2);
   ctx.beginPath();
-  ctx.moveTo(x, y - r);
-  ctx.quadraticCurveTo(x - r * 0.28, y, x, y + r);
-  ctx.moveTo(x, y - r);
-  ctx.quadraticCurveTo(x + r * 0.28, y, x, y + r);
+  ctx.moveTo(-r * 0.45, -r * 0.5);
+  ctx.lineTo(r * 0.45, r * 0.5);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(138,90,74,0.55)';
-  ctx.lineWidth = 2;
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
   ctx.beginPath();
-  ctx.moveTo(x, y + r * 1.05);
-  ctx.lineTo(x, y + r * 1.55);
-  ctx.stroke();
-  ctx.fillStyle = '#ffcf8b';
-  ctx.beginPath();
-  ctx.arc(x, y + r * 1.66, r * 0.16, 0, TAU);
+  ctx.ellipse(-r * 0.32, -r * 0.3, r * 0.24, r * 0.13, -0.5, 0, TAU);
   ctx.fill();
   ctx.restore();
 }
@@ -717,69 +736,119 @@ function drawJar(
   variant: number,
 ): void {
   ctx.save();
+  // 玻璃罐身
   roundRectPath(ctx, x - 31, baseY - 76, 62, 76, 16);
-  ctx.fillStyle = 'rgba(255,241,214,0.06)';
+  const glass = ctx.createLinearGradient(x - 31, baseY - 76, x + 31, baseY);
+  glass.addColorStop(0, 'rgba(255,255,255,0.78)');
+  glass.addColorStop(0.55, 'rgba(214,246,255,0.42)');
+  glass.addColorStop(1, 'rgba(150,215,240,0.36)');
+  ctx.fillStyle = glass;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,241,214,0.16)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = COCOA;
+  ctx.lineWidth = 3.2;
   ctx.stroke();
+  // 罐盖
   roundRectPath(ctx, x - 22, baseY - 88, 44, 14, 6);
-  ctx.fillStyle = 'rgba(255,241,214,0.16)';
+  ctx.fillStyle = variant === 0 ? '#ff5d73' : '#4fd6c8';
   ctx.fill();
-  const colors = variant === 0 ? ['#e77bb8', '#ffd96b', '#c3c8d2'] : ['#c3c8d2', '#ffc2b0', '#ffd96b'];
+  ctx.strokeStyle = COCOA;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  // 彩色糖球
+  const colors =
+    variant === 0 ? ['#ff5d73', '#ffd23f', '#4fd6c8'] : ['#4fd6c8', '#ff9a4d', '#ffd23f'];
   for (let i = 0; i < 3; i++) {
     const lx = x - 16 + i * 16;
-    ctx.strokeStyle = 'rgba(255,241,214,0.3)';
+    ctx.strokeStyle = 'rgba(120,72,36,0.4)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(lx, baseY - 8);
     ctx.lineTo(lx, baseY - 42 - i * 6);
     ctx.stroke();
     ctx.fillStyle = colors[i % colors.length];
-    ctx.globalAlpha = 0.7;
     ctx.beginPath();
     ctx.arc(lx, baseY - 48 - i * 6, 8, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(91,52,31,0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.beginPath();
+    ctx.arc(lx - 2.4, baseY - 50.4 - i * 6, 2, 0, TAU);
     ctx.fill();
   }
   ctx.restore();
 }
 
-/** 甜品铺柜台（地面线 y = 1200） */
+/** 甜品木柜台（地面线 y = 1200） */
 function drawCounter(ctx: CanvasRenderingContext2D): void {
+  // 木质柜体
   const body = ctx.createLinearGradient(0, GROUND_Y, 0, STAGE_HEIGHT);
-  body.addColorStop(0, '#3a2759');
-  body.addColorStop(1, '#1b1133');
+  body.addColorStop(0, '#c9803f');
+  body.addColorStop(0.5, '#b06a30');
+  body.addColorStop(1, '#8c4f22');
   ctx.fillStyle = body;
   ctx.fillRect(0, GROUND_Y, STAGE_WIDTH, STAGE_HEIGHT - GROUND_Y);
 
-  ctx.fillStyle = '#f7e6c8';
-  ctx.fillRect(0, GROUND_Y - 6, STAGE_WIDTH, 10);
-  for (let x = 18; x <= STAGE_WIDTH; x += 36) {
+  // 木纹
+  ctx.strokeStyle = 'rgba(91,52,31,0.22)';
+  ctx.lineWidth = 2.5;
+  for (let y = GROUND_Y + 26; y < STAGE_HEIGHT; y += 22) {
     ctx.beginPath();
-    ctx.arc(x, GROUND_Y + 4, 17, 0, Math.PI);
-    ctx.fill();
+    ctx.moveTo(0, y);
+    for (let x = 0; x <= STAGE_WIDTH; x += 60) {
+      ctx.lineTo(x, y + Math.sin((x + y) * 0.03) * 3);
+    }
+    ctx.stroke();
   }
-  ctx.fillStyle = 'rgba(255,255,255,0.35)';
-  ctx.fillRect(0, GROUND_Y - 6, STAGE_WIDTH, 3);
-
-  for (let x = 40; x < STAGE_WIDTH; x += 80) {
-    ctx.fillStyle = (x / 80) % 2 < 1 ? '#e77bb8' : '#b9bec8';
-    ctx.globalAlpha = 0.75;
-    ctx.beginPath();
-    ctx.arc(x, GROUND_Y + 36, 5, 0, TAU);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = 'rgba(255,241,214,0.10)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(91,52,31,0.28)';
+  ctx.lineWidth = 3;
   for (let x = 180; x <= 540; x += 120) {
     ctx.beginPath();
-    ctx.moveTo(x, GROUND_Y + 18);
+    ctx.moveTo(x, GROUND_Y + 16);
     ctx.lineTo(x, STAGE_HEIGHT);
     ctx.stroke();
   }
-  drawJar(ctx, 74, GROUND_Y - 6, 0);
-  drawJar(ctx, STAGE_WIDTH - 74, GROUND_Y - 6, 1);
+
+  // 奶油糖霜台面（圆润扇贝边）
+  ctx.fillStyle = '#fff4d9';
+  ctx.beginPath();
+  ctx.moveTo(0, GROUND_Y - 8);
+  ctx.lineTo(STAGE_WIDTH, GROUND_Y - 8);
+  ctx.lineTo(STAGE_WIDTH, GROUND_Y + 4);
+  for (let x = STAGE_WIDTH; x >= 0; x -= 36) {
+    ctx.quadraticCurveTo(x - 18, GROUND_Y + 26, x - 36, GROUND_Y + 4);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = COCOA;
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(0, GROUND_Y - 8);
+  ctx.lineTo(STAGE_WIDTH, GROUND_Y - 8);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, GROUND_Y - 3);
+  ctx.lineTo(STAGE_WIDTH, GROUND_Y - 3);
+  ctx.stroke();
+
+  // 彩色糖针
+  const sprinkleColors = ['#ff5d73', '#ffd23f', '#4fd6c8', '#ff9a4d', '#b06be8'];
+  for (let i = 0; i < 14; i++) {
+    const x = 26 + i * 52;
+    const y = GROUND_Y + 20 + (i % 3) * 10;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((i % 2 === 0 ? 1 : -1) * 0.6);
+    ctx.fillStyle = sprinkleColors[i % sprinkleColors.length];
+    roundRectPath(ctx, -7, -2.5, 14, 5, 2.5);
+    ctx.fill();
+    ctx.restore();
+  }
+  drawJar(ctx, 74, GROUND_Y - 8, 0);
+  drawJar(ctx, STAGE_WIDTH - 74, GROUND_Y - 8, 1);
 }
 
 interface Twinkle {
@@ -832,7 +901,19 @@ export class CanvasRenderer {
   /** 把舞台叠层插到 WebGL 画布之后、外壳 HUD / 面板之前 */
   attach(after: HTMLCanvasElement): void {
     const parent = after.parentElement;
-    if (parent) parent.insertBefore(this.canvas, after.nextSibling);
+    if (!parent) return;
+    parent.insertBefore(this.canvas, after.nextSibling);
+    // 浅色蜂蜜奶油背景上，外壳顶栏标题与底部键盘提示改用深可可棕 + 奶油柔光，保证清晰可读
+    const title = parent.querySelector<HTMLElement>('.gs-title');
+    if (title) {
+      title.style.color = '#4a2b16';
+      title.style.textShadow = '0 1px 0 rgba(255,255,255,0.92), 0 2px 8px rgba(255,246,222,0.9)';
+    }
+    const toast = parent.querySelector<HTMLElement>('.gs-toast');
+    if (toast) {
+      toast.style.color = '#5b341f';
+      toast.style.textShadow = '0 1px 0 rgba(255,255,255,0.9), 0 0 8px rgba(255,246,222,0.85)';
+    }
   }
 
   removeDom(): void {
@@ -899,16 +980,18 @@ export class CanvasRenderer {
 
     this.drawBuddy(ctx, state);
     if (state.candyVisible) this.drawCandy(ctx, state);
+    this.drawHandHint(ctx, state);
     if (state.candyInBubble && state.candyVisible) this.drawCandyBubble(ctx, state);
     this.drawParticles(ctx, state.particles);
     this.drawFloats(ctx, state.floats);
     this.drawTrail(ctx, state);
+    if (state.freezeLeft > 0) this.drawFreeze(ctx, state);
 
     if (state.flash > 0 && state.flashKind !== 'none') {
       ctx.fillStyle =
         state.flashKind === 'fail'
-          ? `rgba(255,123,138,${(state.flash * 0.22).toFixed(3)})`
-          : `rgba(255,217,107,${(state.flash * 0.16).toFixed(3)})`;
+          ? `rgba(255,93,115,${(state.flash * 0.22).toFixed(3)})`
+          : `rgba(255,210,63,${(state.flash * 0.18).toFixed(3)})`;
       ctx.fillRect(-40, -40, STAGE_WIDTH + 80, STAGE_HEIGHT + 80);
     }
 
@@ -931,38 +1014,41 @@ export class CanvasRenderer {
     ctx.clearRect(0, 0, this.bg.width, this.bg.height);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // 整页夜空
+    // 整页：蜂蜜奶油 → 暖橙糖果盒
     const page = ctx.createLinearGradient(0, 0, 0, h);
-    page.addColorStop(0, '#0b0920');
-    page.addColorStop(0.45, '#171333');
-    page.addColorStop(1, '#241a47');
+    page.addColorStop(0, '#fff3cf');
+    page.addColorStop(0.5, '#ffd98f');
+    page.addColorStop(1, '#f6b35a');
     ctx.fillStyle = page;
     ctx.fillRect(0, 0, w, h);
 
-    let glow = ctx.createRadialGradient(w * 0.1, h * 0.32, 0, w * 0.1, h * 0.32, Math.max(w, h) * 0.45);
-    glow.addColorStop(0, 'rgba(255,207,139,0.12)');
-    glow.addColorStop(1, 'rgba(255,207,139,0)');
+    let glow = ctx.createRadialGradient(w * 0.12, h * 0.2, 0, w * 0.12, h * 0.2, Math.max(w, h) * 0.5);
+    glow.addColorStop(0, 'rgba(255,255,255,0.42)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
 
-    glow = ctx.createRadialGradient(w * 0.9, h * 0.42, 0, w * 0.9, h * 0.42, Math.max(w, h) * 0.42);
-    glow.addColorStop(0, 'rgba(180,92,214,0.12)');
-    glow.addColorStop(1, 'rgba(180,92,214,0)');
+    glow = ctx.createRadialGradient(w * 0.9, h * 0.78, 0, w * 0.9, h * 0.78, Math.max(w, h) * 0.46);
+    glow.addColorStop(0, 'rgba(255,150,110,0.2)');
+    glow.addColorStop(1, 'rgba(255,150,110,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
 
-    // 远星点
+    // 页面散落的彩色糖针 / 小糖点（替代夜空星点）
     const rand = mulberry32(0x5eedc0de);
-    for (let i = 0; i < 90; i++) {
+    const pageSprinkles = ['#ff5d73', '#4fd6c8', '#ffd23f', '#ff9a4d', '#b06be8', '#ffffff'];
+    for (let i = 0; i < 46; i++) {
       const x = rand() * w;
       const y = rand() * h;
-      const r = 0.5 + rand() * 1.4;
-      const alpha = 0.15 + rand() * 0.55;
-      ctx.fillStyle = `rgba(255,244,214,${alpha.toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, TAU);
+      const r = 2 + rand() * 4;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rand() * Math.PI);
+      ctx.globalAlpha = 0.32 + rand() * 0.3;
+      ctx.fillStyle = pageSprinkles[i % pageSprinkles.length];
+      roundRectPath(ctx, -r * 1.8, -r * 0.55, r * 3.6, r * 1.1, r * 0.55);
       ctx.fill();
-      if (i % 11 === 0) drawSparkle(ctx, x, y, r * 4, 'rgba(255,244,214,0.35)');
+      ctx.restore();
     }
 
     const sx = layout.originX;
@@ -971,33 +1057,35 @@ export class CanvasRenderer {
     const sh = layout.stageH;
     const radius = Math.max(10, 28 * layout.scale);
 
-    // 舞台两侧的大灯笼（桌面 / 横屏留白时）
+    // 舞台两侧留白：棒棒糖装饰（桌面 / 横屏）
     const sideSpace = Math.min(sx, w - (sx + sw));
     if (sideSpace > 90) {
-      drawOuterLantern(ctx, sx * 0.5, h * 0.24, Math.min(52, sideSpace * 0.26), '#ffcf8b');
-      drawOuterLantern(ctx, w - sx * 0.5, h * 0.32, Math.min(44, sideSpace * 0.22), '#ffb7c9');
-      drawOuterLantern(ctx, sx * 0.46, h * 0.68, Math.min(38, sideSpace * 0.2), '#ffe1a8');
-      drawOuterLantern(ctx, w - sx * 0.46, h * 0.7, Math.min(48, sideSpace * 0.24), '#ffcf8b');
+      drawOuterLollipop(ctx, sx * 0.5, h * 0.22, Math.min(42, sideSpace * 0.2), '#ff5d73', '#fff3cf');
+      drawOuterLollipop(ctx, w - sx * 0.5, h * 0.3, Math.min(38, sideSpace * 0.18), '#4fd6c8', '#fff3cf');
+      drawOuterLollipop(ctx, sx * 0.46, h * 0.68, Math.min(34, sideSpace * 0.16), '#ffd23f', '#ff9a4d');
+      drawOuterLollipop(ctx, w - sx * 0.46, h * 0.72, Math.min(40, sideSpace * 0.19), '#b06be8', '#fff3cf');
     }
 
-    // 舞台面板外发光
+    // 舞台面板暖色投影
     ctx.save();
-    ctx.shadowColor = 'rgba(196,201,212,0.16)';
-    ctx.shadowBlur = 34;
+    ctx.shadowColor = 'rgba(120,72,36,0.35)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 8;
     roundRectPath(ctx, sx, sy, sw, sh, radius);
-    ctx.fillStyle = '#171333';
+    ctx.fillStyle = '#8c4f22';
     ctx.fill();
     ctx.restore();
 
-    // 舞台内部
+    // 舞台内部：木盒糖果铺内景
     ctx.save();
     roundRectPath(ctx, sx, sy, sw, sh, radius);
     ctx.clip();
 
     const stageBg = ctx.createLinearGradient(0, sy, 0, sy + sh);
-    stageBg.addColorStop(0, '#171333');
-    stageBg.addColorStop(0.5, '#221842');
-    stageBg.addColorStop(1, '#2b1f52');
+    stageBg.addColorStop(0, '#fff6da');
+    stageBg.addColorStop(0.42, '#ffe7b0');
+    stageBg.addColorStop(0.78, '#ffd48c');
+    stageBg.addColorStop(1, '#f6b35a');
     ctx.fillStyle = stageBg;
     ctx.fillRect(sx, sy, sw, sh);
 
@@ -1005,58 +1093,153 @@ export class CanvasRenderer {
     ctx.translate(sx, sy);
     ctx.scale(layout.scale, layout.scale);
 
-    // 暖光 / 果酱色氛围光
-    const warmLeft = ctx.createRadialGradient(80, 220, 0, 80, 220, 320);
-    warmLeft.addColorStop(0, 'rgba(255,207,139,0.20)');
-    warmLeft.addColorStop(1, 'rgba(255,207,139,0)');
-    ctx.fillStyle = warmLeft;
-    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
-
-    const warmRight = ctx.createRadialGradient(640, 230, 0, 640, 230, 320);
-    warmRight.addColorStop(0, 'rgba(255,207,139,0.18)');
-    warmRight.addColorStop(1, 'rgba(255,207,139,0)');
-    ctx.fillStyle = warmRight;
-    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
-
-    const jamGlow = ctx.createRadialGradient(360, 1140, 0, 360, 1140, 420);
-    jamGlow.addColorStop(0, 'rgba(231,123,184,0.14)');
-    jamGlow.addColorStop(1, 'rgba(231,123,184,0)');
-    ctx.fillStyle = jamGlow;
-    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
-
-    // 舞台内星点
-    const srand = mulberry32(0x1234abcd);
-    for (let i = 0; i < 70; i++) {
-      const x = srand() * STAGE_WIDTH;
-      const y = 40 + srand() * 1080;
-      const r = 0.9 + srand() * 2.2;
-      const alpha = 0.18 + srand() * 0.5;
-      ctx.fillStyle = `rgba(255,244,214,${alpha.toFixed(3)})`;
+    // 瓦楞纸盒 / 木板内壁：竖向板缝 + 柔和木纹
+    const boardRand = mulberry32(0x77aa11);
+    for (let x = 0; x <= STAGE_WIDTH; x += 90) {
+      ctx.strokeStyle = 'rgba(150,90,40,0.14)';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(x, y, r, 0, TAU);
-      ctx.fill();
-      if (i % 9 === 0) drawSparkle(ctx, x, y, r * 4.5, 'rgba(255,244,214,0.32)');
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, GROUND_Y);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 3, 0);
+      ctx.lineTo(x + 3, GROUND_Y);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 26; i++) {
+      const gx = boardRand() * STAGE_WIDTH;
+      const gy = 70 + boardRand() * 1050;
+      const gl = 30 + boardRand() * 70;
+      ctx.strokeStyle = `rgba(160,100,45,${(0.06 + boardRand() * 0.06).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.quadraticCurveTo(gx + gl * 0.5, gy + 8 + boardRand() * 10, gx + gl, gy);
+      ctx.stroke();
     }
 
+    // 顶部红白 / 奶油橙条纹雨棚（盒盖边）
+    const awningH = 44;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, STAGE_WIDTH, awningH + 26);
+    ctx.clip();
+    for (let i = 0; i < 16; i++) {
+      const sx0 = i * 45;
+      ctx.fillStyle = i % 2 === 0 ? '#ff5d73' : '#fff4d9';
+      ctx.fillRect(sx0, 0, 45, awningH);
+    }
+    // 扇贝下沿
+    for (let i = 0; i < 16; i++) {
+      const cx0 = i * 45 + 22.5;
+      ctx.fillStyle = i % 2 === 0 ? '#ff5d73' : '#fff4d9';
+      ctx.beginPath();
+      ctx.arc(cx0, awningH, 22.5, 0, Math.PI);
+      ctx.fill();
+    }
+    ctx.strokeStyle = COCOA;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, awningH);
+    for (let i = 0; i < 16; i++) {
+      const cx0 = i * 45;
+      ctx.arc(cx0 + 22.5, awningH, 22.5, 0, Math.PI);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 6);
+    ctx.lineTo(STAGE_WIDTH, 6);
+    ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = COCOA;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, 1);
+    ctx.lineTo(STAGE_WIDTH, 1);
+    ctx.stroke();
+
+    // 角落小彩灯串 / 糖纸装饰
+    const buntingColors = ['#ff5d73', '#ffd23f', '#4fd6c8', '#ff9a4d', '#b06be8'];
+    ctx.strokeStyle = 'rgba(91,52,31,0.5)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 66);
+    ctx.quadraticCurveTo(120, 104, 250, 70);
+    ctx.moveTo(STAGE_WIDTH, 66);
+    ctx.quadraticCurveTo(STAGE_WIDTH - 120, 104, STAGE_WIDTH - 250, 70);
+    ctx.stroke();
+    for (let i = 0; i < 5; i++) {
+      const t = (i + 0.5) / 5;
+      for (const side of SIDES) {
+        const bx = side < 0 ? 250 * t : STAGE_WIDTH - 250 * t;
+        const by = 66 + (1 - (2 * t - 1) * (2 * t - 1)) * 24 + 4;
+        ctx.fillStyle = buntingColors[(i + (side < 0 ? 0 : 2)) % buntingColors.length];
+        ctx.strokeStyle = COCOA;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(bx, by, 7, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.beginPath();
+        ctx.arc(bx - 2, by - 2.2, 2, 0, TAU);
+        ctx.fill();
+      }
+    }
+    drawWrappedCandy(ctx, 86, 160, 13, '#ff9a4d', '#fff4d9');
+    drawWrappedCandy(ctx, STAGE_WIDTH - 86, 160, 13, '#4fd6c8', '#fff4d9');
+
+    // 四角柔和暖光
+    const cornerGlow = ctx.createRadialGradient(STAGE_WIDTH / 2, 180, 60, STAGE_WIDTH / 2, 320, 640);
+    cornerGlow.addColorStop(0, 'rgba(255,255,255,0.34)');
+    cornerGlow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = cornerGlow;
+    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+
+    // 轻微暖色暗角
+    const vignette = ctx.createRadialGradient(
+      STAGE_WIDTH / 2,
+      STAGE_HEIGHT * 0.45,
+      260,
+      STAGE_WIDTH / 2,
+      STAGE_HEIGHT * 0.5,
+      820,
+    );
+    vignette.addColorStop(0, 'rgba(150,85,30,0)');
+    vignette.addColorStop(1, 'rgba(150,85,30,0.16)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+
     drawCounter(ctx);
-    drawStageLantern(ctx, 64, 230, 26);
-    drawStageLantern(ctx, STAGE_WIDTH - 64, 230, 26);
     ctx.restore();
     ctx.restore();
 
-    // 舞台描边
+    // 舞台描边：深可可粗描边 + 奶油内高光
     roundRectPath(ctx, sx, sy, sw, sh, radius);
-    ctx.strokeStyle = 'rgba(255,241,214,0.18)';
+    ctx.strokeStyle = COCOA;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.save();
+    roundRectPath(ctx, sx + 3, sy + 3, sw - 6, sh - 6, Math.max(6, radius - 3));
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
     ctx.lineWidth = 2;
     ctx.stroke();
+    ctx.restore();
 
     // 手机横屏两侧的提示
     if (layout.landscape && h < 520 && sx > 120) {
       ctx.save();
-      ctx.fillStyle = 'rgba(255,241,214,0.42)';
-      ctx.font = `600 13px ${FONT_STACK}`;
+      ctx.fillStyle = '#4a2b16';
+      ctx.font = `700 13px ${FONT_STACK}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(255,246,222,0.95)';
+      ctx.shadowBlur = 6;
       ctx.fillText('竖屏游玩更甜', sx * 0.5, h * 0.55);
       ctx.fillText('竖屏游玩更甜', w - sx * 0.5, h * 0.55);
       ctx.restore();
@@ -1067,12 +1250,12 @@ export class CanvasRenderer {
 
   private drawTwinkles(ctx: CanvasRenderingContext2D, time: number): void {
     ctx.save();
-    ctx.strokeStyle = '#fff4d6';
+    ctx.strokeStyle = '#ffffff';
     ctx.lineCap = 'round';
-    ctx.lineWidth = 1.3;
+    ctx.lineWidth = 1.5;
     for (const t of this.twinkles) {
-      const alpha = 0.15 + 0.4 * (0.5 + 0.5 * Math.sin(time * 2.1 + t.phase));
-      const r = t.r * 4;
+      const alpha = 0.12 + 0.34 * (0.5 + 0.5 * Math.sin(time * 2.1 + t.phase));
+      const r = t.r * 3.6;
       ctx.globalAlpha = alpha;
       ctx.beginPath();
       ctx.moveTo(t.x - r, t.y);
@@ -1120,15 +1303,15 @@ export class CanvasRenderer {
     roundRectPath(ctx, x1, y1, w, h, corner);
     ctx.clip();
 
-    // 大面积极柔和椭圆雾底（淡薄荷 → 淡蓝紫 → 透明，无硬边）
+    // 大面积极柔和椭圆雾底（淡天蓝 → 淡薄荷 → 透明，无硬边）
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(halfW, halfH);
     const fog = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    fog.addColorStop(0, 'rgba(158,243,212,0.125)');
-    fog.addColorStop(0.48, 'rgba(176,196,236,0.07)');
-    fog.addColorStop(0.8, 'rgba(183,180,255,0.04)');
-    fog.addColorStop(1, 'rgba(183,180,255,0)');
+    fog.addColorStop(0, 'rgba(111,214,238,0.18)');
+    fog.addColorStop(0.48, 'rgba(127,232,216,0.11)');
+    fog.addColorStop(0.8, 'rgba(191,228,255,0.06)');
+    fog.addColorStop(1, 'rgba(191,228,255,0)');
     ctx.fillStyle = fog;
     ctx.beginPath();
     ctx.arc(0, 0, 1, 0, TAU);
@@ -1167,12 +1350,12 @@ export class CanvasRenderer {
         WIND_NY[i] = yc + th;
       }
       const grad = ctx.createLinearGradient(-len * 0.5 + drift, 0, len * 0.5 + drift, 0);
-      grad.addColorStop(0, 'rgba(158,243,212,0)');
-      grad.addColorStop(0.16, 'rgba(158,243,212,0.1)');
-      grad.addColorStop(0.42, 'rgba(255,246,224,0.085)');
-      grad.addColorStop(0.68, 'rgba(158,243,212,0.07)');
-      grad.addColorStop(0.86, 'rgba(183,180,255,0.075)');
-      grad.addColorStop(1, 'rgba(183,180,255,0)');
+      grad.addColorStop(0, 'rgba(111,214,238,0)');
+      grad.addColorStop(0.16, 'rgba(111,214,238,0.16)');
+      grad.addColorStop(0.42, 'rgba(255,255,255,0.2)');
+      grad.addColorStop(0.68, 'rgba(127,232,216,0.14)');
+      grad.addColorStop(0.86, 'rgba(191,228,255,0.12)');
+      grad.addColorStop(1, 'rgba(191,228,255,0)');
       ctx.globalAlpha = band.alpha * breathe;
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -1241,7 +1424,7 @@ export class CanvasRenderer {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = env;
-      ctx.strokeStyle = 'rgba(158,243,212,0.14)';
+      ctx.strokeStyle = 'rgba(111,214,238,0.2)';
       ctx.lineWidth = gustW * 1.75;
       ctx.beginPath();
       ctx.moveTo(x0, gy);
@@ -1249,13 +1432,13 @@ export class CanvasRenderer {
       ctx.stroke();
       ctx.restore();
 
-      // 渐细飘带本体：奶油白 → 淡薄荷 → 淡薰衣草 → 透明
+      // 渐细飘带本体：奶油白 → 亮天蓝 → 薄荷 → 透明
       const grad = ctx.createLinearGradient(x0, gy, x3, gy);
-      grad.addColorStop(0, 'rgba(255,250,236,0)');
-      grad.addColorStop(0.14, 'rgba(255,250,236,0.5)');
-      grad.addColorStop(0.45, 'rgba(158,243,212,0.38)');
-      grad.addColorStop(0.75, 'rgba(220,214,255,0.26)');
-      grad.addColorStop(1, 'rgba(220,214,255,0.06)');
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.14, 'rgba(255,255,255,0.78)');
+      grad.addColorStop(0.45, 'rgba(111,214,238,0.66)');
+      grad.addColorStop(0.75, 'rgba(127,232,216,0.44)');
+      grad.addColorStop(1, 'rgba(127,232,216,0.08)');
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = env;
       ctx.fillStyle = grad;
@@ -1267,7 +1450,7 @@ export class CanvasRenderer {
       ctx.fill();
 
       // 上缘高光芯线
-      ctx.strokeStyle = 'rgba(255,252,242,0.8)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
       ctx.lineWidth = coreW;
       ctx.beginPath();
       for (let i = 2; i <= gn; i++) {
@@ -1294,19 +1477,19 @@ export class CanvasRenderer {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = env;
-      ctx.strokeStyle = 'rgba(158,243,212,0.14)';
+      ctx.strokeStyle = 'rgba(111,214,238,0.22)';
       ctx.lineWidth = curlW * 1.9;
       windSpiralPath(ctx, scx, scy, rr, 3.5, startA, -TAU * 1.25, 24);
       ctx.stroke();
       ctx.restore();
 
       ctx.globalAlpha = env;
-      ctx.strokeStyle = 'rgba(255,250,236,0.9)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
       ctx.lineWidth = curlW;
       windSpiralPath(ctx, scx, scy, rr, 3.5, startA, -TAU * 1.25, 24);
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(255,255,248,0.85)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
       ctx.lineWidth = coreW;
       windSpiralPath(ctx, scx, scy, rr * 0.98, 4.2, startA, -TAU * 1.2, 22);
       ctx.stroke();
@@ -1494,6 +1677,9 @@ export class CanvasRenderer {
       this.drawMoveTrack(ctx, peg.bx, peg.by, move.dx, move.dy);
     }
 
+    this.drawBouncers(ctx, state);
+
+    // 卡通银色尖刺：深可可粗描边 + 危险红底座 + 白高光
     for (const sp of state.spikes) {
       const dx = sp.x2 - sp.x1;
       const dy = sp.y2 - sp.y1;
@@ -1508,60 +1694,202 @@ export class CanvasRenderer {
       }
       ctx.save();
       ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(141,107,181,0.85)';
-      ctx.lineWidth = 10;
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 13;
       ctx.beginPath();
       ctx.moveTo(sp.x1, sp.y1);
       ctx.lineTo(sp.x2, sp.y2);
       ctx.stroke();
+      ctx.strokeStyle = '#e8453c';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(sp.x1, sp.y1);
+      ctx.lineTo(sp.x2, sp.y2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,210,63,0.8)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(sp.x1, sp.y1 - 2);
+      ctx.lineTo(sp.x2, sp.y2 - 2);
+      ctx.stroke();
       const count = Math.max(2, Math.floor(len / 26));
-      ctx.fillStyle = '#e6dcf5';
-      ctx.strokeStyle = 'rgba(92,61,134,0.7)';
-      ctx.lineWidth = 1.5;
+      const spikeFill = ctx.createLinearGradient(0, 0, 0, 20);
+      spikeFill.addColorStop(0, '#ffffff');
+      spikeFill.addColorStop(1, '#c9d3dc');
+      ctx.fillStyle = spikeFill;
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = 'round';
       for (let i = 0; i < count; i++) {
         const t = (i + 0.5) / count;
         const px = sp.x1 + dx * t;
         const py = sp.y1 + dy * t;
         ctx.beginPath();
         ctx.moveTo(px - ux * 9, py - uy * 9);
-        ctx.lineTo(px + nx * 20, py + ny * 20);
+        ctx.lineTo(px + nx * 21, py + ny * 21);
         ctx.lineTo(px + ux * 9, py + uy * 9);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(px - ux * 2.5, py - uy * 2.5);
+        ctx.lineTo(px + nx * 14, py + ny * 14);
+        ctx.stroke();
+        ctx.strokeStyle = COCOA;
+        ctx.lineWidth = 2.4;
       }
       ctx.restore();
     }
 
+    // 糖条纹糖钉：草莓红白条纹 + 金色顶盖 + 深可可粗描边
     for (const peg of state.pegs) {
       const r = 26 * (1 + 0.12 * peg.pulse);
       ctx.save();
       const glow = ctx.createRadialGradient(peg.x, peg.y, 0, peg.x, peg.y, r * 2.2);
-      glow.addColorStop(0, `rgba(255,241,214,${(0.18 + 0.25 * peg.pulse).toFixed(3)})`);
-      glow.addColorStop(1, 'rgba(255,241,214,0)');
+      glow.addColorStop(0, `rgba(255,255,255,${(0.2 + 0.3 * peg.pulse).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
       ctx.arc(peg.x, peg.y, r * 2.2, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = 'rgba(8,5,22,0.3)';
+      // 暖棕接触阴影
+      ctx.fillStyle = 'rgba(120,72,36,0.24)';
       ctx.beginPath();
       ctx.arc(peg.x, peg.y + 4, r, 0, TAU);
       ctx.fill();
+      // 糖果圆面
       const body = ctx.createRadialGradient(peg.x - 8, peg.y - 10, 2, peg.x, peg.y, r);
-      body.addColorStop(0, '#fffdf5');
-      body.addColorStop(0.65, '#ffe9c4');
-      body.addColorStop(1, '#e2b97f');
+      body.addColorStop(0, '#fff6f2');
+      body.addColorStop(0.6, '#ffe3d8');
+      body.addColorStop(1, '#ffb9a8');
       ctx.fillStyle = body;
       ctx.beginPath();
       ctx.arc(peg.x, peg.y, r, 0, TAU);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(76,42,82,0.4)';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,210,130,0.62)';
-      ctx.lineWidth = 3;
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(peg.x, peg.y, r * 0.55, 0.4, 2.4);
+      ctx.arc(peg.x, peg.y, r - 1, 0, TAU);
+      ctx.clip();
+      ctx.strokeStyle = '#ff5d73';
+      ctx.lineWidth = r * 0.32;
+      for (let k = -3; k <= 3; k++) {
+        ctx.beginPath();
+        ctx.moveTo(peg.x - r + k * r * 0.62 - r * 0.7, peg.y - r);
+        ctx.lineTo(peg.x - r + k * r * 0.62 + r * 0.7, peg.y + r);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      ctx.arc(peg.x, peg.y, r, 0, TAU);
+      ctx.stroke();
+      // 金色顶盖
+      ctx.fillStyle = '#ffd23f';
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(peg.x, peg.y, r * 0.28, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath();
+      ctx.ellipse(peg.x - r * 0.36, peg.y - r * 0.42, r * 0.24, r * 0.12, -0.6, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /** 第 5 章弹跳垫：金/奶油弹簧底座 + 亮青蓝亮面果冻鼓面（squash 压扁） */
+  private drawBouncers(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    for (const b of state.bouncers) {
+      const squash = clamp(b.squash, 0, 1);
+      const padH = 26 * (1 - 0.46 * squash);
+      const baseY = b.y + 56;
+      const springTop = b.y + padH - 4;
+      const springBottom = baseY - 2;
+      const halfW = b.w / 2;
+      ctx.save();
+
+      // 落地柔影
+      ctx.fillStyle = 'rgba(120,72,36,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(b.x, baseY + 8, halfW * 0.78, 8, 0, 0, TAU);
+      ctx.fill();
+
+      // 金色弹簧（3 圈）
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const coils = 3;
+      const segs = coils * 2;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const sy = springTop + (springBottom - springTop) * t;
+        const sx = b.x + (i === 0 || i === segs ? 0 : i % 2 === 0 ? -1 : 1) * halfW * 0.44;
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // 底座：奶油金圆角底板
+      const baseW = halfW * 1.16;
+      roundRectPath(ctx, b.x - baseW, baseY - 4, baseW * 2, 14, 7);
+      ctx.fillStyle = '#ffe6a8';
+      ctx.fill();
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 3.4;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      roundRectPath(ctx, b.x - baseW + 6, baseY - 1, baseW * 2 - 12, 3.5, 1.8);
+      ctx.fill();
+
+      // 果冻鼓面
+      const padY = b.y;
+      if (squash > 0.02) {
+        const glow = ctx.createRadialGradient(b.x, padY + padH / 2, 4, b.x, padY + padH / 2, halfW * 1.5);
+        glow.addColorStop(0, `rgba(127,240,224,${(0.35 * squash).toFixed(3)})`);
+        glow.addColorStop(1, 'rgba(127,240,224,0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.ellipse(b.x, padY + padH / 2, halfW * 1.5, 34, 0, 0, TAU);
+        ctx.fill();
+      }
+      const padGrad = ctx.createLinearGradient(0, padY, 0, padY + padH);
+      padGrad.addColorStop(0, '#b9fff4');
+      padGrad.addColorStop(0.42, '#3fd6e0');
+      padGrad.addColorStop(1, '#168fbd');
+      roundRectPath(ctx, b.x - halfW, padY, b.w, padH, padH / 2);
+      ctx.fillStyle = padGrad;
+      ctx.fill();
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      // 奶油高光
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      ctx.beginPath();
+      ctx.ellipse(b.x - halfW * 0.34, padY + padH * 0.34, halfW * 0.36, padH * 0.17, -0.12, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.beginPath();
+      ctx.arc(b.x - halfW * 0.06, padY + padH * 0.3, Math.max(2, padH * 0.08), 0, TAU);
+      ctx.fill();
+      // 顶部亮边
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(b.x - halfW * 0.66, padY + padH * 0.42);
+      ctx.quadraticCurveTo(b.x, padY + padH * 0.06, b.x + halfW * 0.66, padY + padH * 0.42);
       ctx.stroke();
       ctx.restore();
     }
@@ -1575,7 +1903,7 @@ export class CanvasRenderer {
     dy: number,
   ): void {
     ctx.save();
-    ctx.strokeStyle = 'rgba(230,220,245,0.13)';
+    ctx.strokeStyle = 'rgba(120,72,36,0.32)';
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.setLineDash([8, 10]);
@@ -1609,8 +1937,12 @@ export class CanvasRenderer {
       ctx.arc(x, y, glowR, 0, TAU);
       ctx.fill();
 
-      // 深色内盘
-      ctx.fillStyle = 'rgba(18,12,40,0.55)';
+      // 鲜明彩色旋涡内盘
+      const disc = ctx.createRadialGradient(x - r * 0.2, y - r * 0.24, 2, x, y, r * 0.9);
+      disc.addColorStop(0, '#ffffff');
+      disc.addColorStop(0.42, color);
+      disc.addColorStop(1, `rgba(${rgb},0.78)`);
+      ctx.fillStyle = disc;
       ctx.beginPath();
       ctx.arc(x, y, r * 0.86, 0, TAU);
       ctx.fill();
@@ -1618,29 +1950,36 @@ export class CanvasRenderer {
       // 旋转螺旋臂
       const rot = time * 2.0 + portal.pair * 1.7 + (portal.x + portal.y) * 0.01;
       ctx.lineCap = 'round';
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 3;
-      ctx.globalAlpha = 0.85 * (0.75 + 0.25 * pulse);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.2;
+      ctx.globalAlpha = 0.9 * (0.75 + 0.25 * pulse);
       for (let k = 0; k < 3; k++) {
         const start = rot + (k * TAU) / 3;
         windSpiralPath(ctx, x, y, r * 0.72, r * 0.16, start, TAU * 0.55, 14);
         ctx.stroke();
       }
 
-      // 外缘环线
-      ctx.globalAlpha = 0.9 * (0.8 + 0.2 * pulse);
+      // 外缘环线：深可可粗描边 + 亮色环
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = color;
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, TAU);
       ctx.stroke();
 
       // 4 颗绕转小星屑
-      ctx.globalAlpha = 0.9;
+      ctx.globalAlpha = 0.95;
       for (let i = 0; i < 4; i++) {
         const a = -rot * 0.7 + (i * TAU) / 4;
         const sx = x + Math.cos(a) * r * 1.24;
         const sy = y + Math.sin(a) * r * 1.24;
-        drawSparkle(ctx, sx, sy, 3.4 + 1.2 * pulse, color);
+        drawSparkle(ctx, sx, sy, 3.4 + 1.2 * pulse, '#ffffff');
+        drawSparkle(ctx, sx, sy, 1.8 + 0.6 * pulse, color);
       }
       ctx.restore();
     }
@@ -1658,38 +1997,42 @@ export class CanvasRenderer {
 
       // 柔和外发光
       const glow = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 1.6);
-      glow.addColorStop(0, 'rgba(158,243,212,0.12)');
-      glow.addColorStop(1, 'rgba(158,243,212,0)');
+      glow.addColorStop(0, 'rgba(140,220,255,0.28)');
+      glow.addColorStop(1, 'rgba(140,220,255,0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
       ctx.arc(x, y, r * 1.6, 0, TAU);
       ctx.fill();
 
-      // 球体径向渐变
+      // 球体径向渐变（天蓝 → 粉白虹彩）
       const body = ctx.createRadialGradient(x - r * 0.12, y - r * 0.18, r * 0.08, x, y, r);
-      body.addColorStop(0, 'rgba(214,255,240,0.04)');
-      body.addColorStop(0.72, 'rgba(158,243,212,0.10)');
-      body.addColorStop(1, 'rgba(220,214,255,0.24)');
+      body.addColorStop(0, 'rgba(230,250,255,0.26)');
+      body.addColorStop(0.55, 'rgba(140,220,255,0.2)');
+      body.addColorStop(0.85, 'rgba(255,190,225,0.24)');
+      body.addColorStop(1, 'rgba(160,230,255,0.4)');
       ctx.fillStyle = body;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, TAU);
       ctx.fill();
 
-      // 外圈描边
-      ctx.strokeStyle = 'rgba(255,250,236,0.55)';
-      ctx.lineWidth = 2.5;
+      // 外圈描边：可可细边 + 白亮边
+      ctx.strokeStyle = 'rgba(70,120,160,0.5)';
+      ctx.lineWidth = 3.4;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.lineWidth = 2;
       ctx.stroke();
 
       // 左上弧形高光
       ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(255,250,236,0.75)';
-      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.arc(x, y, r * 0.78, Math.PI * 1.08, Math.PI * 1.55);
       ctx.stroke();
 
       // 右下小高光点
-      ctx.fillStyle = 'rgba(255,250,236,0.55)';
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
       ctx.beginPath();
       ctx.arc(x + r * 0.42, y + r * 0.4, 3.2, 0, TAU);
       ctx.fill();
@@ -1716,37 +2059,41 @@ export class CanvasRenderer {
     const wobble = Math.sin(time * 3) * 0.035;
     ctx.save();
 
-    // 极淡球体渐变
+    // 极淡虹彩球体渐变
     const body = ctx.createRadialGradient(x - r * 0.12, y - r * 0.16, r * 0.1, x, y, r);
-    body.addColorStop(0, 'rgba(214,255,240,0.03)');
-    body.addColorStop(0.75, 'rgba(158,243,212,0.06)');
-    body.addColorStop(1, 'rgba(220,214,255,0.18)');
+    body.addColorStop(0, 'rgba(230,250,255,0.16)');
+    body.addColorStop(0.6, 'rgba(140,220,255,0.12)');
+    body.addColorStop(0.86, 'rgba(255,190,225,0.14)');
+    body.addColorStop(1, 'rgba(140,220,255,0.3)');
     ctx.fillStyle = body;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, TAU);
     ctx.fill();
 
     // 外圈描边
-    ctx.strokeStyle = 'rgba(255,250,236,0.7)';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(70,120,160,0.45)';
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 2;
     ctx.stroke();
 
     // 左上弧形高光（轻微摆动）
     ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(255,250,236,0.85)';
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.96)';
+    ctx.lineWidth = 5.5;
     ctx.beginPath();
     ctx.arc(x, y, r * 0.8, Math.PI * (1.08 + wobble), Math.PI * 1.55);
     ctx.stroke();
 
     // 小高光点
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
     ctx.beginPath();
     ctx.arc(x - r * 0.5, y - r * 0.46 + Math.sin(time * 3 + 0.6) * 1.5, 4, 0, TAU);
     ctx.fill();
 
-    // 底部薄荷反光
-    ctx.strokeStyle = 'rgba(158,243,212,0.5)';
+    // 底部粉蓝虹彩反光
+    ctx.strokeStyle = 'rgba(255,170,220,0.6)';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(x, y, r * 0.84, Math.PI * 0.22, Math.PI * 0.55);
@@ -1900,8 +2247,8 @@ export class CanvasRenderer {
 
       // 拉伸时中脊提亮
       if (stretch > 0.02) {
-        ctx.globalAlpha = 0.32 * stretch;
-        this.strokeRope(ctx, this.rx, this.ry, width * 0.34, '#eef0f4');
+        ctx.globalAlpha = 0.36 * stretch;
+        this.strokeRope(ctx, this.rx, this.ry, width * 0.34, '#fff4d6');
         ctx.globalAlpha = 1;
       }
       ctx.restore();
@@ -1917,50 +2264,52 @@ export class CanvasRenderer {
   ): void {
     const cool = colorIndex % 2 === 0;
     ctx.save();
-    ctx.fillStyle = 'rgba(8,5,22,0.35)';
+    // 暖棕接触阴影
+    ctx.fillStyle = 'rgba(120,72,36,0.28)';
     ctx.beginPath();
     ctx.arc(x, y + 4, 18, 0, TAU);
     ctx.fill();
 
+    // 亮面糖果扣 / 金扣
     const body = ctx.createRadialGradient(x - 6, y - 7, 2, x, y, 19);
     if (cool) {
-      body.addColorStop(0, '#f7f8fb');
-      body.addColorStop(0.58, '#c9ced8');
-      body.addColorStop(1, '#8d93a0');
+      body.addColorStop(0, '#fff4f4');
+      body.addColorStop(0.5, '#ff7a8c');
+      body.addColorStop(1, '#d62b4a');
     } else {
-      body.addColorStop(0, '#fffdf5');
-      body.addColorStop(0.6, '#ffe9c4');
-      body.addColorStop(1, '#e2b97f');
+      body.addColorStop(0, '#fffbe0');
+      body.addColorStop(0.55, '#ffd34d');
+      body.addColorStop(1, '#d98a1a');
     }
     ctx.fillStyle = body;
     ctx.beginPath();
     ctx.arc(x, y, 17, 0, TAU);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(38,36,45,0.5)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = COCOA;
+    ctx.lineWidth = 3.6;
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(x, y, 11, 0, TAU);
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(42,38,52,0.48)';
+    ctx.fillStyle = 'rgba(91,52,31,0.72)';
     for (const [ox, oy] of HOLE_OFFSETS) {
       ctx.beginPath();
       ctx.arc(x + ox, y + oy, 2.1, 0, TAU);
       ctx.fill();
     }
 
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.beginPath();
-    ctx.ellipse(x - 6, y - 8, 4.5, 2.6, -0.6, 0, TAU);
+    ctx.ellipse(x - 6, y - 8, 4.8, 2.8, -0.6, 0, TAU);
     ctx.fill();
 
     if (taut) {
-      ctx.strokeStyle = 'rgba(213,216,224,0.55)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,243,214,0.9)';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(x, y, 21, 0, TAU);
       ctx.stroke();
@@ -1978,8 +2327,8 @@ export class CanvasRenderer {
 
     ctx.save();
     drawGlossyStar(ctx, x, y, 21 * pulse, rotation, glow);
-    drawSparkle(ctx, x + 21, y - 20, 5 + Math.sin(time * 3.3 + star.phase) * 1.5, 'rgba(255,246,194,0.8)');
-    drawSparkle(ctx, x - 23, y + 16, 3.5 + Math.cos(time * 2.7 + star.phase) * 1.2, 'rgba(255,246,194,0.6)');
+    drawSparkle(ctx, x + 21, y - 20, 5 + Math.sin(time * 3.3 + star.phase) * 1.5, 'rgba(255,255,255,0.95)');
+    drawSparkle(ctx, x - 23, y + 16, 3.5 + Math.cos(time * 2.7 + star.phase) * 1.2, 'rgba(255,255,255,0.8)');
     ctx.restore();
   }
 
@@ -2009,11 +2358,11 @@ export class CanvasRenderer {
     ctx.save();
 
     // 底部接触阴影
-    ctx.fillStyle = 'rgba(8,5,22,0.32)';
+    ctx.fillStyle = 'rgba(120,72,36,0.28)';
     ctx.beginPath();
     ctx.ellipse(mx, my + 116, 64, 12.5, 0, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = 'rgba(8,5,22,0.18)';
+    ctx.fillStyle = 'rgba(120,72,36,0.16)';
     ctx.beginPath();
     ctx.ellipse(mx, my + 116, 40, 7.5, 0, 0, TAU);
     ctx.fill();
@@ -2023,13 +2372,13 @@ export class CanvasRenderer {
     halo.addColorStop(
       0,
       happy
-        ? 'rgba(255,217,107,0.22)'
+        ? 'rgba(255,210,63,0.3)'
         : near > 0.05
-          ? `rgba(255,214,160,${(0.12 + near * 0.06).toFixed(3)})`
-          : 'rgba(255,207,139,0.12)',
+          ? `rgba(190,240,120,${(0.18 + near * 0.08).toFixed(3)})`
+          : 'rgba(190,240,120,0.16)',
     );
-    halo.addColorStop(0.55, 'rgba(255,190,150,0.05)');
-    halo.addColorStop(1, 'rgba(255,190,150,0)');
+    halo.addColorStop(0.55, 'rgba(190,240,120,0.06)');
+    halo.addColorStop(1, 'rgba(190,240,120,0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
     ctx.arc(mx, my + 28, 126, 0, TAU);
@@ -2045,7 +2394,7 @@ export class CanvasRenderer {
     ctx.quadraticCurveTo(mx + 3, topY - 7, mx + 11, topY - 13);
     ctx.quadraticCurveTo(mx + 17, topY - 16, mx + 15, topY - 8);
     ctx.stroke();
-    ctx.strokeStyle = '#fff0dc';
+    ctx.strokeStyle = '#fff0c2';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(mx - 1, topY + 4);
@@ -2062,9 +2411,9 @@ export class CanvasRenderer {
       ctx.arc(ex, earY, 17.8, 0, TAU);
       ctx.fill();
       const ear = ctx.createRadialGradient(ex - 4, earY - 5, 2, ex, earY, 16);
-      ear.addColorStop(0, '#fffaf0');
-      ear.addColorStop(0.55, '#ffe5cf');
-      ear.addColorStop(1, '#f4b5a3');
+      ear.addColorStop(0, '#f4ffd9');
+      ear.addColorStop(0.55, '#c3f07a');
+      ear.addColorStop(1, '#8fd34f');
       ctx.fillStyle = ear;
       ctx.beginPath();
       ctx.arc(ex, earY, 15, 0, TAU);
@@ -2093,7 +2442,7 @@ export class CanvasRenderer {
       ctx.moveTo(sx, sy);
       ctx.lineTo(mx + side * 54, hy);
       ctx.stroke();
-      ctx.strokeStyle = '#ffdcc8';
+      ctx.strokeStyle = '#b8e878';
       ctx.lineWidth = 11;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
@@ -2104,7 +2453,7 @@ export class CanvasRenderer {
       ctx.beginPath();
       ctx.ellipse(hx, hy, 12.5, 10, side * 0.35, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = '#fff0de';
+      ctx.fillStyle = '#e6ffc0';
       ctx.beginPath();
       ctx.ellipse(hx, hy, 9.6, 7.2, side * 0.35, 0, TAU);
       ctx.fill();
@@ -2122,7 +2471,7 @@ export class CanvasRenderer {
       ctx.beginPath();
       ctx.ellipse(fx, fy, 16, 10, side * 0.1, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = '#fff0de';
+      ctx.fillStyle = '#c9ef86';
       ctx.beginPath();
       ctx.ellipse(fx, fy, 13.4, 7.8, side * 0.1, 0, TAU);
       ctx.fill();
@@ -2132,14 +2481,14 @@ export class CanvasRenderer {
       ctx.fill();
     }
 
-    // 圆润坐姿团子身体：暖奶油 → 蜜桃/草莓奶昔渐变
+    // 圆润坐姿团子身体：青苹果 / 春绿果冻麻薯渐变
     traceBuddyBody(ctx, mx, my, topY, bottomY);
     const body = ctx.createRadialGradient(mx - 15, topY + 22, 5, mx + 2, my + 34, 112);
-    body.addColorStop(0, '#fffdf5');
-    body.addColorStop(0.34, '#ffe9d3');
-    body.addColorStop(0.68, '#ffc9b3');
-    body.addColorStop(0.9, '#f5a79b');
-    body.addColorStop(1, '#e98f92');
+    body.addColorStop(0, '#f0ffd4');
+    body.addColorStop(0.32, '#c3f07a');
+    body.addColorStop(0.66, '#8fd34f');
+    body.addColorStop(0.88, '#74bd3c');
+    body.addColorStop(1, '#5ea330');
     ctx.fillStyle = body;
     ctx.fill();
 
@@ -2147,13 +2496,21 @@ export class CanvasRenderer {
     traceBuddyBody(ctx, mx, my, topY, bottomY);
     ctx.clip();
     const bottomShade = ctx.createLinearGradient(0, my + 8, 0, bottomY);
-    bottomShade.addColorStop(0, 'rgba(196,104,112,0)');
-    bottomShade.addColorStop(1, 'rgba(168,76,98,0.34)');
+    bottomShade.addColorStop(0, 'rgba(58,110,30,0)');
+    bottomShade.addColorStop(1, 'rgba(44,92,26,0.34)');
     ctx.fillStyle = bottomShade;
     ctx.fillRect(mx - 70, my + 8, 140, bottomY - my);
+    // 奶油色肚皮
+    ctx.fillStyle = 'rgba(255,240,194,0.92)';
+    ctx.beginPath();
+    ctx.ellipse(mx, my + 72, 27, 25, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(91,52,31,0.25)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
     const soft = ctx.createRadialGradient(mx - 17, my - 10, 3, mx - 10, my + 2, 70);
-    soft.addColorStop(0, 'rgba(255,255,255,0.58)');
-    soft.addColorStop(0.5, 'rgba(255,255,255,0.16)');
+    soft.addColorStop(0, 'rgba(255,255,255,0.62)');
+    soft.addColorStop(0.5, 'rgba(255,255,255,0.18)');
     soft.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = soft;
     ctx.beginPath();
@@ -2316,7 +2673,7 @@ export class CanvasRenderer {
           ctx.ellipse(ex, eyeY, erx, ery, 0, 0, TAU);
           ctx.clip();
           const lidY = eyeY - 2.6;
-          ctx.fillStyle = '#ffe7d3';
+          ctx.fillStyle = '#c9ef86';
           ctx.beginPath();
           ctx.moveTo(ex - 20, eyeY - 24);
           ctx.lineTo(ex + 20, eyeY - 24);
@@ -2349,7 +2706,7 @@ export class CanvasRenderer {
           const white = ctx.createRadialGradient(ex - 4, eyeY - 5, 1, ex, eyeY, ery * 1.15);
           white.addColorStop(0, '#ffffff');
           white.addColorStop(0.7, '#fffaf0');
-          white.addColorStop(1, '#ffe9d4');
+          white.addColorStop(1, '#f4ffd8');
           ctx.fillStyle = white;
           ctx.beginPath();
           ctx.ellipse(ex, eyeY, erx, ery, 0, 0, TAU);
@@ -2374,7 +2731,7 @@ export class CanvasRenderer {
           ctx.arc(px + 1.9, py + 1.8, 1.05, 0, TAU);
           ctx.fill();
 
-          ctx.strokeStyle = 'rgba(122,61,54,0.24)';
+          ctx.strokeStyle = 'rgba(91,52,31,0.3)';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
           ctx.ellipse(ex, eyeY, erx + 2.6, ery + 2.6, 0, Math.PI * 1.16, Math.PI * 1.84);
@@ -2401,8 +2758,8 @@ export class CanvasRenderer {
     // 开心时的小星星
     if (happy) {
       const a = 0.5 + 0.5 * Math.sin(time * 6);
-      drawSparkle(ctx, mx - 70, my - 46 + upperBob, 5.5 + a * 2, 'rgba(255,246,194,0.85)');
-      drawSparkle(ctx, mx + 72, my - 30 + upperBob, 4.5 + a * 2, 'rgba(255,246,194,0.75)');
+      drawSparkle(ctx, mx - 70, my - 46 + upperBob, 5.5 + a * 2, 'rgba(255,255,255,0.95)');
+      drawSparkle(ctx, mx + 72, my - 30 + upperBob, 4.5 + a * 2, 'rgba(255,240,160,0.95)');
     }
 
     ctx.restore();
@@ -2415,49 +2772,50 @@ export class CanvasRenderer {
     ctx.rotate(state.candyRot);
 
     const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, 48);
-    glow.addColorStop(0, 'rgba(231,123,184,0.26)');
-    glow.addColorStop(1, 'rgba(231,123,184,0)');
+    glow.addColorStop(0, 'rgba(255,93,115,0.3)');
+    glow.addColorStop(1, 'rgba(255,93,115,0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(0, 0, 48, 0, TAU);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(8,5,22,0.28)';
+    ctx.fillStyle = 'rgba(120,50,30,0.26)';
     ctx.beginPath();
     ctx.arc(0, 5, 27, 0, TAU);
     ctx.fill();
 
+    // 亮面草莓 / 樱桃红软糖
     const body = ctx.createRadialGradient(-9, -10, 3, 0, 0, 31);
-    body.addColorStop(0, '#ffe3f2');
-    body.addColorStop(0.45, '#f29ac9');
-    body.addColorStop(0.8, '#c56ade');
-    body.addColorStop(1, '#a64fc9');
+    body.addColorStop(0, '#fff1f0');
+    body.addColorStop(0.42, '#ff8a9a');
+    body.addColorStop(0.78, '#f23d5e');
+    body.addColorStop(1, '#c41f45');
     ctx.fillStyle = body;
     ctx.beginPath();
     ctx.arc(0, 0, 27, 0, TAU);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(78,28,96,0.5)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = COCOA;
+    ctx.lineWidth = 3.4;
     ctx.stroke();
 
     // 软糖果酱内层
-    ctx.fillStyle = 'rgba(120,50,160,0.22)';
+    ctx.fillStyle = 'rgba(170,30,60,0.22)';
     ctx.beginPath();
     ctx.ellipse(8, 11, 15, 11, 0.4, 0, TAU);
     ctx.fill();
 
     // 高光
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
     ctx.beginPath();
     ctx.ellipse(-9, -10, 9, 5.5, -0.5, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.beginPath();
     ctx.arc(-15, -1, 2.2, 0, TAU);
     ctx.fill();
 
     // 糖粒
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
     for (const [sx, sy, sr] of CANDY_DOTS) {
       ctx.beginPath();
       ctx.arc(sx, sy, sr, 0, TAU);
@@ -2465,7 +2823,7 @@ export class CanvasRenderer {
     }
 
     // 小脸
-    ctx.fillStyle = '#3a1d3a';
+    ctx.fillStyle = '#5b2418';
     ctx.beginPath();
     ctx.arc(-8, 0, 2.8, 0, TAU);
     ctx.fill();
@@ -2480,7 +2838,7 @@ export class CanvasRenderer {
     ctx.arc(7.2, -0.8, 1.1, 0, TAU);
     ctx.fill();
 
-    ctx.strokeStyle = '#3a1d3a';
+    ctx.strokeStyle = '#5b2418';
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -2493,7 +2851,7 @@ export class CanvasRenderer {
     }
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(255,150,180,0.45)';
+    ctx.fillStyle = 'rgba(255,160,180,0.55)';
     ctx.beginPath();
     ctx.ellipse(-14, 6, 3.5, 2.6, 0, 0, TAU);
     ctx.fill();
@@ -2501,6 +2859,135 @@ export class CanvasRenderer {
     ctx.ellipse(14, 6, 3.5, 2.6, 0, 0, TAU);
     ctx.fill();
 
+    ctx.restore();
+  }
+
+  /** 魔法手已武装 / 抓取中：糖果外圈暖金虚线提示环 */
+  private drawHandHint(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    if (!state.candyVisible) return;
+    if (!state.handArmed && !state.handGrabbing) return;
+    const x = state.candyX;
+    const y = state.candyY;
+    const r = state.handGrabbing ? 40 : 48 + Math.sin(state.time * 5) * 3;
+    ctx.save();
+    ctx.strokeStyle = state.handGrabbing
+      ? 'rgba(255,170,40,0.96)'
+      : 'rgba(255,196,64,0.94)';
+    ctx.lineWidth = state.handGrabbing ? 4.5 : 3.6;
+    ctx.setLineDash([11, 8]);
+    ctx.lineDashOffset = -state.time * 34;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = state.time * 1.6 + (i * TAU) / 4;
+      drawSparkle(
+        ctx,
+        x + Math.cos(a) * (r + 8),
+        y + Math.sin(a) * (r + 8),
+        4,
+        'rgba(255,240,170,0.95)',
+      );
+    }
+    ctx.restore();
+  }
+
+  /** 时间冻结：克制的冰蓝霜雾边角 + 固定数量雪花/冰晶 + 糖果淡蓝霜环（轻量、不遮玩法） */
+  private drawFreeze(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const time = state.time;
+    ctx.save();
+    // 边缘冰蓝渐晕
+    const vig = ctx.createRadialGradient(360, 640, 300, 360, 640, 820);
+    vig.addColorStop(0, 'rgba(160,220,255,0)');
+    vig.addColorStop(0.72, 'rgba(160,220,255,0.1)');
+    vig.addColorStop(1, 'rgba(150,215,255,0.34)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+    const top = ctx.createLinearGradient(0, 0, 0, 130);
+    top.addColorStop(0, 'rgba(190,235,255,0.42)');
+    top.addColorStop(1, 'rgba(190,235,255,0)');
+    ctx.fillStyle = top;
+    ctx.fillRect(0, 0, STAGE_WIDTH, 130);
+    const bot = ctx.createLinearGradient(0, STAGE_HEIGHT - 150, 0, STAGE_HEIGHT);
+    bot.addColorStop(0, 'rgba(190,235,255,0)');
+    bot.addColorStop(1, 'rgba(190,235,255,0.36)');
+    ctx.fillStyle = bot;
+    ctx.fillRect(0, STAGE_HEIGHT - 150, STAGE_WIDTH, 150);
+
+    // 固定 22 片雪花（位置由下标/时间解析计算，不分配数组）
+    const span = STAGE_HEIGHT - 120;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 22; i++) {
+      const seed = i * 137.508;
+      const x = (((seed * 2.31 + Math.sin(time * 0.4 + i) * 18) % STAGE_WIDTH) + STAGE_WIDTH) % STAGE_WIDTH;
+      const baseY = (seed * 5.17) % span;
+      const y = 60 + (((baseY + time * (18 + (i % 5) * 5)) % span) + span) % span;
+      const size = 4 + (i % 4) * 1.6;
+      const alpha = 0.35 + (i % 3) * 0.14;
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      const rot = time * 0.35 + i;
+      ctx.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const a = rot + (k * Math.PI) / 3;
+        const c = Math.cos(a) * size;
+        const s = Math.sin(a) * size;
+        ctx.moveTo(x - c, y - s);
+        ctx.lineTo(x + c, y + s);
+      }
+      ctx.stroke();
+      if (i % 4 === 0) {
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.strokeStyle = '#bfe8ff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = rot * 0.6 + (k * Math.PI) / 3;
+          const px = x + Math.cos(a) * (size + 5);
+          const py = y + Math.sin(a) * (size + 5);
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // 糖果周围淡蓝霜环
+    if (state.candyVisible) {
+      const cx = state.candyX;
+      const cy = state.candyY;
+      const pulse = 1 + 0.06 * Math.sin(time * 5);
+      ctx.strokeStyle = 'rgba(170,228,255,0.88)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 44 * pulse, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([6, 9]);
+      ctx.lineDashOffset = time * 22;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 50 * pulse, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+      ctx.strokeStyle = 'rgba(190,235,255,0.92)';
+      ctx.lineWidth = 2.4;
+      for (let k = 0; k < 6; k++) {
+        const a = (k * TAU) / 6 + time * 0.5;
+        const r0 = 46 * pulse;
+        const r1 = 55 * pulse;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+        ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
   }
 
@@ -2566,9 +3053,9 @@ export class CanvasRenderer {
       if (!f.active) continue;
       const t = clamp(f.age / f.life, 0, 1);
       ctx.globalAlpha = clamp(1 - t * t, 0, 1);
-      ctx.strokeStyle = 'rgba(64,28,78,0.85)';
+      ctx.strokeStyle = 'rgba(91,52,31,0.92)';
       ctx.strokeText(f.text, f.x, f.y);
-      ctx.fillStyle = '#ffd96b';
+      ctx.fillStyle = '#ffe36e';
       ctx.fillText(f.text, f.x, f.y);
     }
     ctx.restore();
@@ -2585,15 +3072,15 @@ export class CanvasRenderer {
       const age = Math.max(a.age, b.age);
       const alpha = clamp(1 - age / TRAIL_LIFE, 0, 1);
       if (alpha <= 0.01) continue;
-      ctx.globalAlpha = alpha * 0.22;
-      ctx.strokeStyle = '#aeb4bf';
+      ctx.globalAlpha = alpha * 0.3;
+      ctx.strokeStyle = '#c98342';
       ctx.lineWidth = 13;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
-      ctx.globalAlpha = alpha * 0.9;
-      ctx.strokeStyle = '#f0f2f6';
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.strokeStyle = '#fff6e0';
       ctx.lineWidth = 4.5;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
@@ -2604,7 +3091,7 @@ export class CanvasRenderer {
       const last = trail[trail.length - 1];
       const alpha = clamp(1 - last.age / TRAIL_LIFE, 0, 1);
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#e6e9ef';
+      ctx.fillStyle = '#ff5d73';
       ctx.beginPath();
       ctx.arc(last.x, last.y, 5, 0, TAU);
       ctx.fill();
@@ -2633,17 +3120,21 @@ export class CanvasRenderer {
       const pop = 0.94 + 0.06 * easeOutCubic(Math.min(1, banner.age / 0.2));
       ctx.scale(pop, pop);
       roundRectPath(ctx, -w / 2, -h / 2, w, h, 26);
-      ctx.fillStyle = 'rgba(20,15,46,0.82)';
+      ctx.fillStyle = 'rgba(255,248,228,0.97)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,241,214,0.2)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 4;
       ctx.stroke();
-      ctx.fillStyle = '#fff1d6';
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 2;
+      roundRectPath(ctx, -w / 2 + 6, -h / 2 + 6, w - 12, h - 12, 20);
+      ctx.stroke();
+      ctx.fillStyle = '#4a2b16';
       ctx.font = `800 30px ${FONT_STACK}`;
-      ctx.fillText(banner.title, 0, -20);
-      ctx.fillStyle = '#ffd9a8';
-      ctx.font = `500 18px ${FONT_STACK}`;
-      ctx.fillText(banner.sub, 0, 24);
+      ctx.fillText(banner.title, 0, -20, w - 48);
+      ctx.fillStyle = '#9a5a2a';
+      ctx.font = `600 18px ${FONT_STACK}`;
+      ctx.fillText(banner.sub, 0, 24, w - 52);
       ctx.restore();
     } else if (banner.kind === 'win') {
       const cx = STAGE_WIDTH / 2;
@@ -2655,20 +3146,24 @@ export class CanvasRenderer {
       const pop = 0.86 + 0.14 * easeOutBack(Math.min(1, banner.age / 0.3));
       ctx.scale(pop, pop);
       const glow = ctx.createRadialGradient(0, 0, 30, 0, 0, 280);
-      glow.addColorStop(0, 'rgba(255,217,107,0.22)');
-      glow.addColorStop(1, 'rgba(255,217,107,0)');
+      glow.addColorStop(0, 'rgba(255,210,63,0.34)');
+      glow.addColorStop(1, 'rgba(255,210,63,0)');
       ctx.fillStyle = glow;
       ctx.fillRect(-280, -260, 560, 520);
       roundRectPath(ctx, -w / 2, -h / 2, w, h, 30);
       const bg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
-      bg.addColorStop(0, 'rgba(56,40,102,0.94)');
-      bg.addColorStop(1, 'rgba(32,22,68,0.94)');
+      bg.addColorStop(0, '#fffaf0');
+      bg.addColorStop(1, '#ffe7b0');
       ctx.fillStyle = bg;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,217,107,0.65)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 4.5;
       ctx.stroke();
-      ctx.fillStyle = '#fff1d6';
+      ctx.strokeStyle = 'rgba(255,176,46,0.85)';
+      ctx.lineWidth = 2.5;
+      roundRectPath(ctx, -w / 2 + 7, -h / 2 + 7, w - 14, h - 14, 24);
+      ctx.stroke();
+      ctx.fillStyle = '#4a2b16';
       ctx.font = `800 48px ${FONT_STACK}`;
       ctx.fillText(banner.title, 0, -58);
       for (let i = 0; i < 3; i++) {
@@ -2679,15 +3174,15 @@ export class CanvasRenderer {
           drawGlossyStar(ctx, sx, sy, 23, -0.06 + i * 0.05, 0.55);
         } else {
           starPath(ctx, sx, sy, 23, 23 * 0.56, 0);
-          ctx.fillStyle = 'rgba(255,241,214,0.08)';
+          ctx.fillStyle = 'rgba(120,72,36,0.1)';
           ctx.fill();
-          ctx.strokeStyle = 'rgba(255,241,214,0.32)';
+          ctx.strokeStyle = 'rgba(120,72,36,0.4)';
           ctx.lineWidth = 2.5;
           ctx.stroke();
         }
       }
-      ctx.fillStyle = '#ffd9a8';
-      ctx.font = `600 18px ${FONT_STACK}`;
+      ctx.fillStyle = '#9a5a2a';
+      ctx.font = `700 18px ${FONT_STACK}`;
       ctx.fillText(banner.sub, 0, 74);
       ctx.restore();
     } else {
@@ -2701,18 +3196,22 @@ export class CanvasRenderer {
       ctx.scale(pop, pop);
       roundRectPath(ctx, -w / 2, -h / 2, w, h, 28);
       const bg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
-      bg.addColorStop(0, 'rgba(72,28,66,0.94)');
-      bg.addColorStop(1, 'rgba(38,18,48,0.94)');
+      bg.addColorStop(0, '#fff6f0');
+      bg.addColorStop(1, '#ffd9d0');
       ctx.fillStyle = bg;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,123,138,0.55)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = COCOA;
+      ctx.lineWidth = 4;
       ctx.stroke();
-      ctx.fillStyle = '#ffe4e8';
+      ctx.strokeStyle = 'rgba(232,69,60,0.75)';
+      ctx.lineWidth = 2.5;
+      roundRectPath(ctx, -w / 2 + 7, -h / 2 + 7, w - 14, h - 14, 22);
+      ctx.stroke();
+      ctx.fillStyle = '#8c2230';
       ctx.font = `800 42px ${FONT_STACK}`;
       ctx.fillText(banner.title, 0, -32);
-      ctx.fillStyle = '#ffb9c4';
-      ctx.font = `600 17px ${FONT_STACK}`;
+      ctx.fillStyle = '#a3483a';
+      ctx.font = `700 17px ${FONT_STACK}`;
       ctx.fillText(banner.sub, 0, 38);
       ctx.restore();
     }

@@ -7,6 +7,7 @@ import {
   TRAIL_LIFE,
   sampleRope,
   type Banner,
+  type BouncerRuntime,
   type BubbleRuntime,
   type DrawState,
   type FlashKind,
@@ -44,6 +45,21 @@ const PEG_RESTITUTION = 0.78;
 const PEG_MIN_BOUNCE = 180;
 const PEG_COOLDOWN = 0.08;
 
+// 第 5 章机关：弹跳垫
+const BOUNCER_DEFAULT_W = 160;
+const BOUNCER_BOUNCE_VY = 880;
+const BOUNCER_COOLDOWN = 0.12;
+const BOUNCER_SQUASH_TIME = 0.22;
+
+// HUD 道具：魔法手 / 时间冻结（每关各 1 次）
+const HAND_DURATION = 3.0;
+const HAND_GRAB_RADIUS = 120;
+const HAND_MIN_X = 36;
+const HAND_MAX_X = 684;
+const HAND_MIN_Y = 36;
+const HAND_MAX_Y = 1150;
+const FREEZE_DURATION = 4.0;
+
 // 第 4 章机关（糖泡 / 星门 / 顶部出界）
 const TAU = Math.PI * 2;
 const BUBBLE_CATCH_RADIUS = 62;
@@ -77,8 +93,8 @@ const OUT_RIGHT = STAGE_WIDTH + 40;
 const PROGRESS_KEY = 'gameset:candy-rope:progress';
 const CONFETTI_COLORS = [0, 1, 2, 3, 5] as const;
 
-// 选关弹层：按 LEVELS 顺序每 6 关一章（4 章 × 6 关）
-const CHAPTER_TITLES = ['初尝甜味', '弹弹糖星', '星夜奇遇', '糖泡星门'] as const;
+// 选关弹层：按 LEVELS 顺序每 6 关一章（5 章 × 6 关）
+const CHAPTER_TITLES = ['初尝甜味', '弹弹糖星', '星夜奇遇', '糖泡星门', '魔法游乐场'] as const;
 const LEVELS_PER_CHAPTER = 6;
 const GRID_ICON_SVG =
   '<svg class="cr-levels-btn-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">' +
@@ -92,6 +108,17 @@ const LOCK_ICON_SVG =
   '<path d="M4.2 6V4.4a2.8 2.8 0 0 1 5.6 0V6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
   '<rect x="2.4" y="6" width="9.2" height="6.2" rx="1.6" fill="currentColor"/>' +
   '</svg>';
+const HAND_ICON_SVG =
+  '<svg class="cr-prop-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+  '<path d="M7.4 12.6V7.2a1.3 1.3 0 0 1 2.6 0v3.6V4.6a1.3 1.3 0 0 1 2.6 0v6.2V4a1.3 1.3 0 0 1 2.6 0v6.8V5.4a1.3 1.3 0 0 1 2.6 0v8.2c0 3.9-2.5 6.6-6.3 6.6-2.8 0-4.8-1.4-6.1-3.9l-1.8-3.5a1.35 1.35 0 0 1 2.4-1.3l1.4 1.1z" fill="currentColor"/>' +
+  '</svg>';
+const FREEZE_ICON_SVG =
+  '<svg class="cr-prop-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+  '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+  '<path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8"/>' +
+  '<path d="M12 6.2l-2.2-2.2M12 6.2l2.2-2.2M12 17.8l-2.2 2.2M12 17.8l2.2 2.2"/>' +
+  '<path d="M6.4 9.4L3.5 9.9M6.4 14.6l-2.9-.5M17.6 9.4l2.9.5M17.6 14.6l2.9-.5"/>' +
+  '</g></svg>';
 
 type FailReason = 'ground' | 'face' | 'spike' | 'out';
 
@@ -227,7 +254,18 @@ function closestSegSeg(
   out.d2 = dx * dx + dy * dy;
 }
 
-type SoundName = 'cut' | 'star' | 'peg' | 'win' | 'fail' | 'ui' | 'bubble' | 'portal';
+type SoundName =
+  | 'cut'
+  | 'star'
+  | 'peg'
+  | 'win'
+  | 'fail'
+  | 'ui'
+  | 'bubble'
+  | 'portal'
+  | 'bounce'
+  | 'hand'
+  | 'freeze';
 
 /** WebAudio 程序化音效：无外部音频、无循环音；首次用户手势后创建 / 恢复 AudioContext */
 class RopeSfx {
@@ -319,6 +357,26 @@ class RopeSfx {
           this.noiseBurst(ctx, noise, t, 0.22, 0.12, 700);
           this.tone(ctx, 'sine', 520, 880, t, 0.2, 0.16);
           this.tone(ctx, 'triangle', 880, 880, t + 0.1, 0.12, 0.1);
+          break;
+        case 'bounce':
+          // Q 弹果冻「boing」：正弦下滑 + 三角波泛音
+          this.tone(ctx, 'sine', 340, 190, t, 0.2, 0.28);
+          this.tone(ctx, 'triangle', 680, 380, t, 0.16, 0.1);
+          break;
+        case 'hand':
+          // 魔法手抓取/松开的轻快滑音
+          if (variant === 0) this.tone(ctx, 'sine', 420, 720, t, 0.14, 0.2);
+          else this.tone(ctx, 'sine', 720, 460, t, 0.1, 0.15);
+          break;
+        case 'freeze':
+          // 时间冻结/解冻的冰晶铃音
+          if (variant === 0) {
+            this.tone(ctx, 'sine', 1320, 1320, t, 0.18, 0.18);
+            this.tone(ctx, 'sine', 1760, 1760, t + 0.03, 0.16, 0.14);
+          } else {
+            this.tone(ctx, 'sine', 880, 1175, t, 0.12, 0.14);
+            this.tone(ctx, 'sine', 1175, 1568, t + 0.03, 0.1, 0.1);
+          }
           break;
       }
     } catch {
@@ -422,7 +480,7 @@ class RopeSfx {
 }
 
 /**
- * 牵绳取糖：2D 弹性绳物理解谜（4 章 24 关）。
+ * 牵绳取糖：2D 弹性绳物理解谜（5 章 30 关）。
  *
  * 逻辑舞台 720×1280 等比缩放居中；物理固定步长 1/120s（每帧最多 4 子步）；
  * 指针滑动线段与绳折线做线段相交切绳；外壳负责开始 / 暂停 / 结束面板与最高分。
@@ -443,6 +501,9 @@ export class CandyRope implements GameModule {
   private readonly starStat = createStat('糖星');
   private readonly scoreStat = createStat('得分');
   private readonly levelsBtn = document.createElement('button');
+  private readonly propsBar = document.createElement('div');
+  private readonly handBtn = document.createElement('button');
+  private readonly freezeBtn = document.createElement('button');
   private readonly levelsRoot = document.createElement('div');
   private readonly levelsTitle = document.createElement('h2');
   private readonly levelsSummary = document.createElement('p');
@@ -459,6 +520,8 @@ export class CandyRope implements GameModule {
   private spikes: SpikeRuntime[] = [];
   private bubbles: BubbleRuntime[] = [];
   private portals: PortalRuntime[] = [];
+  private bouncers: BouncerRuntime[] = [];
+  private bouncerCooldowns: number[] = [];
   private candyInBubble = false;
   private physicsTime = 0;
   private readonly remnants: Remnant[] = [];
@@ -493,6 +556,16 @@ export class CandyRope implements GameModule {
   private mouthEat = 0;
   private activePointerId: number | null = null;
   private paused = false;
+  /** 道具：魔法手（每关一次，3 秒拖动） */
+  private handUsed = false;
+  private handArmed = false;
+  private handGrabbing = false;
+  private handHold = 0;
+  private handPointerId: number | null = null;
+  /** 道具：时间冻结（每关一次，4 秒） */
+  private freezeUsed = false;
+  private freezeLeft = 0;
+  private lastPropsUiKey = '';
   private lastPointerX = 0;
   private lastPointerY = 0;
   private particleCursor = 0;
@@ -503,7 +576,7 @@ export class CandyRope implements GameModule {
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
-    ctx.renderer.setClearColor(0x171333, 1);
+    ctx.renderer.setClearColor(0xffd98f, 1);
     this.renderer.attach(ctx.canvas);
 
     this.hudRow.className = 'cr-hud';
@@ -523,6 +596,7 @@ export class CandyRope implements GameModule {
       this.levelsBtn,
     );
     ctx.hud.append(this.hudRow);
+    this.buildPropsUi();
     this.buildLevelsUi();
 
     for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -562,6 +636,10 @@ export class CandyRope implements GameModule {
       spikes: this.spikes,
       bubbles: this.bubbles,
       portals: this.portals,
+      bouncers: this.bouncers,
+      freezeLeft: 0,
+      handArmed: false,
+      handGrabbing: false,
       candyInBubble: false,
       banner: null,
       phase: 'ready',
@@ -625,9 +703,22 @@ export class CandyRope implements GameModule {
         this.introTimer = 0;
         this.phase = 'playing';
         this.banner = null;
+        this.updatePropsUi();
       }
     } else if (this.phase === 'playing') {
-      if (this.physicsStarted) {
+      // 时间冻结：只递减剩余时间，物理与机关全停，输入（切绳/点泡）仍可用
+      if (this.freezeLeft > 0) {
+        this.freezeLeft = Math.max(0, this.freezeLeft - d);
+        if (this.freezeLeft <= 0) {
+          this.freezeLeft = 0;
+          this.sfx.play('freeze', 1);
+        }
+      }
+      if (this.handGrabbing) {
+        // 魔法手抓取期间：物理冻结，只累计持握时间，到时自动松手
+        this.handHold += d;
+        if (this.handHold >= HAND_DURATION) this.releaseHandGrab();
+      } else if (this.freezeLeft <= 0 && this.physicsStarted) {
         this.accumulator += d;
         let steps = 0;
         while (this.accumulator >= FIXED_STEP && steps < MAX_SUBSTEPS && this.phase === 'playing') {
@@ -646,6 +737,7 @@ export class CandyRope implements GameModule {
     }
 
     if (this.banner) this.banner.age += d;
+    this.updatePropsUi();
     this.syncView();
     this.renderer.draw(this.view);
   }
@@ -655,24 +747,28 @@ export class CandyRope implements GameModule {
     this.paused = true;
     this.sfx.suspend();
     this.cancelPointer();
+    this.cancelHandAndFreeze();
   }
 
   onResume(): void {
     this.paused = false;
     this.sfx.resume();
     this.cancelPointer();
+    this.updatePropsUi();
   }
 
   onEnd(): void {
     if (this.menuOpen) this.closeLevels(false);
     this.sfx.suspend();
     this.cancelPointer();
+    this.cancelHandAndFreeze();
     this.phase = 'ended';
     this.banner = null;
     this.accumulator = 0;
     this.introTimer = 0;
     this.winTimer = 0;
     this.failTimer = 0;
+    this.updatePropsUi();
   }
 
   dispose(): void {
@@ -684,6 +780,11 @@ export class CandyRope implements GameModule {
     canvas.removeEventListener('touchmove', this.onTouchMove);
     this.unsubscribeResize();
     this.cancelPointer();
+    this.cancelHandAndFreeze();
+    this.handBtn.removeEventListener('click', this.onHandBtnClick);
+    this.freezeBtn.removeEventListener('click', this.onFreezeBtnClick);
+    this.propsBar.replaceChildren();
+    this.propsBar.remove();
     this.levelsBtn.removeEventListener('click', this.onLevelsBtnClick);
     this.levelsClose.removeEventListener('click', this.onLevelsCloseClick);
     this.levelsRoot.removeEventListener('click', this.onLevelsBackdropClick);
@@ -706,11 +807,174 @@ export class CandyRope implements GameModule {
     this.spikes.length = 0;
     this.bubbles.length = 0;
     this.portals.length = 0;
+    this.bouncers.length = 0;
+    this.bouncerCooldowns.length = 0;
     this.candyInBubble = false;
     this.remnants.length = 0;
     this.particles.length = 0;
     this.floats.length = 0;
     this.trail.length = 0;
+  }
+
+  // ---------- HUD 道具 ----------
+
+  private buildPropsUi(): void {
+    this.propsBar.className = 'cr-props';
+    this.propsBar.setAttribute('role', 'group');
+    this.propsBar.setAttribute('aria-label', '道具');
+
+    this.handBtn.type = 'button';
+    this.handBtn.className = 'cr-prop-btn';
+    this.handBtn.dataset.prop = 'hand';
+    this.handBtn.setAttribute('aria-label', '魔法手：每关一次，抓住糖果拖动 3 秒');
+    this.handBtn.setAttribute('aria-pressed', 'false');
+    this.handBtn.innerHTML = `${HAND_ICON_SVG}<span class="cr-prop-label">魔法手</span>`;
+    this.handBtn.addEventListener('click', this.onHandBtnClick);
+
+    this.freezeBtn.type = 'button';
+    this.freezeBtn.className = 'cr-prop-btn';
+    this.freezeBtn.dataset.prop = 'freeze';
+    this.freezeBtn.setAttribute('aria-label', '时间冻结：每关一次，冻结物理 4 秒');
+    this.freezeBtn.setAttribute('aria-pressed', 'false');
+    this.freezeBtn.innerHTML = `${FREEZE_ICON_SVG}<span class="cr-prop-label">时间冻结</span>`;
+    this.freezeBtn.addEventListener('click', this.onFreezeBtnClick);
+
+    this.propsBar.append(this.handBtn, this.freezeBtn);
+    this.ctx.hud.append(this.propsBar);
+    this.updatePropsUi();
+  }
+
+  private updatePropsUi(): void {
+    const playing = this.phase === 'playing' && !this.menuOpen && !this.paused;
+    const freezeActive = this.freezeLeft > 0;
+    const key = `${playing ? 1 : 0}|${this.handUsed ? 1 : 0}|${this.handArmed ? 1 : 0}|${
+      this.handGrabbing ? 1 : 0
+    }|${this.freezeUsed ? 1 : 0}|${freezeActive ? 1 : 0}`;
+    if (key === this.lastPropsUiKey) return;
+    this.lastPropsUiKey = key;
+
+    this.handBtn.disabled = !playing || this.handUsed || this.handGrabbing;
+    this.handBtn.classList.toggle('is-armed', this.handArmed);
+    this.handBtn.classList.toggle('is-used', this.handUsed);
+    this.handBtn.classList.toggle('is-grabbing', this.handGrabbing);
+    this.handBtn.setAttribute('aria-pressed', this.handArmed ? 'true' : 'false');
+
+    this.freezeBtn.disabled = !playing || this.freezeUsed;
+    this.freezeBtn.classList.toggle('is-active', freezeActive);
+    this.freezeBtn.classList.toggle('is-used', this.freezeUsed && !freezeActive);
+    this.freezeBtn.setAttribute('aria-pressed', freezeActive ? 'true' : 'false');
+  }
+
+  private readonly onHandBtnClick = (): void => {
+    if (this.menuOpen || this.paused || this.phase !== 'playing') return;
+    if (this.handUsed || this.handGrabbing) return;
+    this.sfx.unlock();
+    if (this.handArmed) {
+      this.handArmed = false;
+      this.sfx.play('ui');
+    } else {
+      this.handArmed = true;
+      this.sfx.play('ui');
+    }
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+  };
+
+  private readonly onFreezeBtnClick = (): void => {
+    if (this.menuOpen || this.paused || this.phase !== 'playing') return;
+    if (this.freezeUsed || this.freezeLeft > 0) return;
+    this.sfx.unlock();
+    this.freezeUsed = true;
+    this.freezeLeft = FREEZE_DURATION;
+    this.sfx.play('freeze', 0);
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+  };
+
+  private beginHandGrab(pointerId: number): void {
+    this.handUsed = true;
+    this.handArmed = false;
+    this.handGrabbing = true;
+    this.handHold = 0;
+    this.handPointerId = pointerId;
+    this.candy.vx = 0;
+    this.candy.vy = 0;
+    this.trail.length = 0;
+    // 魔法手抓取会绕过切绳；置位后松手下一帧即启动物理，按绳约束/碰撞/收星/嘴心正常结算
+    this.physicsStarted = true;
+    this.accumulator = 0;
+    try {
+      this.ctx.canvas.setPointerCapture(pointerId);
+    } catch {
+      // 个别环境不支持指针捕获，忽略即可
+    }
+    this.sfx.play('hand', 0);
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  private moveHandGrab(event: PointerEvent): void {
+    const rect = this.ctx.canvas.getBoundingClientRect();
+    const layout = this.renderer.layout;
+    const x = (event.clientX - rect.left - layout.originX) / layout.scale;
+    const y = (event.clientY - rect.top - layout.originY) / layout.scale;
+    this.candy.x = clamp(x, HAND_MIN_X, HAND_MAX_X);
+    this.candy.y = clamp(y, HAND_MIN_Y, HAND_MAX_Y);
+    this.candy.vx = 0;
+    this.candy.vy = 0;
+    this.syncView();
+  }
+
+  private releaseHandGrab(): void {
+    if (!this.handGrabbing) return;
+    const id = this.handPointerId;
+    this.handGrabbing = false;
+    this.handPointerId = null;
+    this.handHold = 0;
+    if (id !== null) {
+      try {
+        this.ctx.canvas.releasePointerCapture(id);
+      } catch {
+        // 已释放或环境不支持，忽略
+      }
+    }
+    this.candy.vx = 0;
+    this.candy.vy = 0;
+    this.sfx.play('hand', 1);
+    // 松手位置直接结算（嘴心/星/危险区），避免下一帧绳长钳位先把糖拉回嘴外
+    if (this.phase === 'playing') this.checkStarsAndOutcome();
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  /** 暂停 / 打开选关 / 结束：终止抓取与冻结（已消耗不退还） */
+  private cancelHandAndFreeze(): void {
+    if (this.handGrabbing) {
+      this.handGrabbing = false;
+      this.handHold = 0;
+      const id = this.handPointerId;
+      if (id !== null) {
+        try {
+          this.ctx.canvas.releasePointerCapture(id);
+        } catch {
+          // ignore
+        }
+        this.handPointerId = null;
+      }
+      this.candy.vx = 0;
+      this.candy.vy = 0;
+    }
+    this.handArmed = false;
+    if (this.freezeLeft > 0) {
+      this.freezeLeft = 0;
+      this.freezeUsed = true;
+    }
+    this.updatePropsUi();
+    this.syncView();
   }
 
   // ---------- 选关弹层 ----------
@@ -771,6 +1035,8 @@ export class CandyRope implements GameModule {
     if (this.phase === 'ready' || this.phase === 'ended') return;
     this.menuOpen = true;
     this.cancelPointer();
+    this.cancelHandAndFreeze();
+    this.updatePropsUi();
     this.levelsLastFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.renderLevels();
@@ -795,6 +1061,7 @@ export class CandyRope implements GameModule {
     this.levelsRoot.hidden = true;
     window.removeEventListener('keydown', this.onLevelsKeyDown, true);
     this.levelsBody.replaceChildren();
+    this.updatePropsUi();
     if (restoreFocus) {
       const target = this.levelsBtn.isConnected ? this.levelsBtn : this.levelsLastFocus;
       target?.focus({ preventScroll: true });
@@ -994,10 +1261,24 @@ export class CandyRope implements GameModule {
     }
     if (this.phase !== 'intro' && this.phase !== 'playing') return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (this.handGrabbing) return;
     const rect = this.ctx.canvas.getBoundingClientRect();
     const layout = this.renderer.layout;
     const x = (event.clientX - rect.left - layout.originX) / layout.scale;
     const y = (event.clientY - rect.top - layout.originY) / layout.scale;
+    // 魔法手已武装：点中糖果附近即抓取，不触发切绳/点泡
+    if (this.phase === 'playing' && this.handArmed && !this.handUsed) {
+      const hdx = x - this.candy.x;
+      const hdy = y - this.candy.y;
+      if (hdx * hdx + hdy * hdy <= HAND_GRAB_RADIUS * HAND_GRAB_RADIUS) {
+        this.beginHandGrab(event.pointerId);
+        if (event.cancelable) event.preventDefault();
+        return;
+      }
+      this.handArmed = false;
+      this.updatePropsUi();
+      this.syncView();
+    }
     // 糖泡中：点按糖心附近即点破，随后仍可继续拖动切绳
     if (this.phase === 'playing' && this.candyInBubble) {
       const dx = x - this.candy.x;
@@ -1020,6 +1301,12 @@ export class CandyRope implements GameModule {
   private readonly onPointerMove = (event: PointerEvent): void => {
     if (this.menuOpen) return;
     if (this.paused) return;
+    if (this.handGrabbing) {
+      if (event.pointerId !== this.handPointerId) return;
+      this.moveHandGrab(event);
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
     if (event.pointerId !== this.activePointerId) return;
     if (this.phase !== 'intro' && this.phase !== 'playing') return;
     const rect = this.ctx.canvas.getBoundingClientRect();
@@ -1041,6 +1328,11 @@ export class CandyRope implements GameModule {
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    if (this.handGrabbing && event.pointerId === this.handPointerId) {
+      this.releaseHandGrab();
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
     if (event.pointerId !== this.activePointerId) return;
     try {
       this.ctx.canvas.releasePointerCapture(event.pointerId);
@@ -1070,6 +1362,7 @@ export class CandyRope implements GameModule {
     offsetY: number,
     scale: number,
   ): void {
+    if (this.handGrabbing) return;
     const x = (clientX - offsetX) / scale;
     const y = (clientY - offsetY) / scale;
     const dx = x - this.lastPointerX;
@@ -1257,7 +1550,31 @@ export class CandyRope implements GameModule {
         pulse: 0,
       });
     });
+    this.bouncers = (def.bouncers ?? []).map((b) => ({
+      x: b.x,
+      y: b.y,
+      w: b.w ?? BOUNCER_DEFAULT_W,
+      squash: 0,
+    }));
+    this.bouncerCooldowns = this.bouncers.map(() => 0);
     this.updateMovingHazards();
+
+    // 道具每关重置（切换关卡 / 失败自动重试都恢复一次）
+    const heldId = this.handPointerId;
+    if (heldId !== null) {
+      try {
+        this.ctx.canvas.releasePointerCapture(heldId);
+      } catch {
+        // ignore
+      }
+      this.handPointerId = null;
+    }
+    this.handUsed = false;
+    this.handArmed = false;
+    this.handGrabbing = false;
+    this.handHold = 0;
+    this.freezeUsed = false;
+    this.freezeLeft = 0;
 
     this.remnants.length = 0;
     this.trail.length = 0;
@@ -1294,6 +1611,7 @@ export class CandyRope implements GameModule {
       this.banner = null;
     }
     this.updateHud(true);
+    this.updatePropsUi();
   }
 
   private afterWin(): void {
@@ -1323,6 +1641,7 @@ export class CandyRope implements GameModule {
     this.phase = 'ended';
     this.banner = null;
     this.cancelPointer();
+    this.updatePropsUi();
     this.ctx.end();
   }
 
@@ -1369,7 +1688,9 @@ export class CandyRope implements GameModule {
       duration: WIN_TIME,
     };
     this.cancelPointer();
+    this.cancelHandAndFreeze();
     this.updateHud();
+    this.updatePropsUi();
   }
 
   private fail(reason: FailReason): void {
@@ -1396,7 +1717,9 @@ export class CandyRope implements GameModule {
       duration: this.failTimer,
     };
     this.cancelPointer();
+    this.cancelHandAndFreeze();
     this.updateHud();
+    this.updatePropsUi();
   }
 
   // ---------- 物理 ----------
@@ -1412,6 +1735,11 @@ export class CandyRope implements GameModule {
     }
     for (const portal of this.portals) {
       if (portal.cooldown > 0) portal.cooldown = Math.max(0, portal.cooldown - h);
+    }
+    for (let i = 0; i < this.bouncerCooldowns.length; i++) {
+      if (this.bouncerCooldowns[i] > 0) {
+        this.bouncerCooldowns[i] = Math.max(0, this.bouncerCooldowns[i] - h);
+      }
     }
     let ax = 0;
     let ay = GRAVITY;
@@ -1489,6 +1817,9 @@ export class CandyRope implements GameModule {
         }
       }
     }
+
+    // 第 5 章弹跳垫：下落到垫面顶部即反弹（子步扫掠，防止高速穿透）
+    this.collideBouncers(prevY);
 
     // 糖泡接住：糖心进入未使用的糖泡范围即被托起
     if (!this.candyInBubble) {
@@ -1626,6 +1957,27 @@ export class CandyRope implements GameModule {
     peg.pulse = 1;
     this.spawnPegBurst(peg.x + nx * PEG_RADIUS, peg.y + ny * PEG_RADIUS);
     this.sfx.play('peg');
+  }
+
+  /** 弹跳垫：只有下落（vy > 0）且子步前底边在垫面上方时触发一次反弹 */
+  private collideBouncers(prevY: number): void {
+    const c = this.candy;
+    const prevBottom = prevY + CANDY_RADIUS;
+    for (let i = 0; i < this.bouncers.length; i++) {
+      const b = this.bouncers[i];
+      if (this.bouncerCooldowns[i] > 0) continue;
+      if (c.vy <= 0) continue;
+      if (prevBottom > b.y + 6) continue;
+      if (c.y + CANDY_RADIUS < b.y) continue;
+      if (Math.abs(c.x - b.x) > b.w / 2 + 12) continue;
+      c.y = b.y - CANDY_RADIUS;
+      c.vy = -BOUNCER_BOUNCE_VY;
+      c.vx *= 0.92;
+      this.bouncerCooldowns[i] = BOUNCER_COOLDOWN;
+      b.squash = 1;
+      this.spawnBouncerBurst(c.x, b.y);
+      this.sfx.play('bounce');
+    }
   }
 
   private checkStarsAndOutcome(): void {
@@ -1775,6 +2127,9 @@ export class CandyRope implements GameModule {
     for (const portal of this.portals) {
       if (portal.pulse > 0) portal.pulse = Math.max(0, portal.pulse - dt / 0.35);
     }
+    for (const b of this.bouncers) {
+      if (b.squash > 0) b.squash = Math.max(0, b.squash - dt / BOUNCER_SQUASH_TIME);
+    }
 
     const targetRot = clamp(this.candy.vx / 1400, -1, 1) * 0.35;
     this.candy.rot += (targetRot - this.candy.rot) * Math.min(1, dt * 10);
@@ -1835,7 +2190,7 @@ export class CandyRope implements GameModule {
     for (let i = 0; i < 12; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 90 + Math.random() * 220;
-      const color = i % 3 === 0 ? 2 : colorIndex % 2 === 0 ? 1 : 2;
+      const color = i % 4 === 0 ? 2 : i % 4 === 1 ? 1 : i % 4 === 2 ? 3 : colorIndex % 2 === 0 ? 3 : 1;
       this.spawnParticle(
         1,
         x,
@@ -2011,6 +2366,23 @@ export class CandyRope implements GameModule {
     }
   }
 
+  private spawnBouncerBurst(x: number, y: number): void {
+    for (let i = 0; i < 10; i++) {
+      const angle = -Math.PI * (0.15 + Math.random() * 0.7);
+      const speed = 90 + Math.random() * 160;
+      this.spawnParticle(
+        i % 3 === 0 ? 2 : 0,
+        x + (Math.random() - 0.5) * 28,
+        y - 4,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 30,
+        0.3 + Math.random() * 0.22,
+        2 + Math.random() * 2,
+        i % 2 === 0 ? 6 : 0,
+      );
+    }
+  }
+
   private syncView(): void {
     const v = this.view;
     v.level = this.level;
@@ -2029,6 +2401,10 @@ export class CandyRope implements GameModule {
     v.spikes = this.spikes;
     v.bubbles = this.bubbles;
     v.portals = this.portals;
+    v.bouncers = this.bouncers;
+    v.freezeLeft = this.freezeLeft;
+    v.handArmed = this.handArmed;
+    v.handGrabbing = this.handGrabbing;
     v.candyInBubble = this.candyInBubble;
     v.banner = this.banner;
     v.phase = this.phase;
