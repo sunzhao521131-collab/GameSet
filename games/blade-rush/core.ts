@@ -244,7 +244,7 @@ function gateGems(amount: number): GateOption {
   };
 }
 
-/* -------------------- 原创母题库与轮次配方 -------------------- */
+/* -------------------- 原创母题库与前 20 关显式递进表 -------------------- */
 
 type MotifKind =
   | 'gate-run'
@@ -253,80 +253,289 @@ type MotifKind =
   | 'spike-carpet'
   | 'spike-stagger'
   | 'level-check'
+  | 'level-wall'
   | 'jump-carpet';
 
 interface MotifSpec {
   readonly kind: MotifKind;
+  /** 行数 / 事件段数（gate 1–2、serpentine 3–5、carpet 5–8、stagger 2–4、check 1–3、jump 1–3） */
   readonly rows?: number;
+  /** 引导宝石颗数（gem-slalom 为 4–8） */
   readonly trail?: number;
+  /** 长蛇怪列：总计 18–20 只 */
   readonly long?: boolean;
+  /** 蛇列 / 散刺 / 单道角魔的原创车道路径（0 左 / 1 中 / 2 右） */
+  readonly path?: readonly number[];
+  /** 刺毯被封车道（至少留 1 条空道） */
+  readonly lanes?: readonly number[];
+  /** 等级墙每道敌群数量（1–2） */
+  readonly count?: number;
+  /** 三路等级墙参数：弱道等级系数 / 强道等级系数 / 指定弱道位置（省略则由种子打乱） */
+  readonly wall?: { readonly weak?: number; readonly strong?: number; readonly weakLane?: number };
+}
+
+export interface LevelEntry {
+  readonly name: string;
+  readonly motifs: readonly MotifSpec[];
 }
 
 /**
- * 5 个普通段的原创母题配方（前松后紧、单段 22–42 事件，仅借鉴抽象机制与节奏）：
- * R1 暖身长蛇 → R2 冰海刺毯 → R3 刺毯飞跃 → R4 角魔试炼 → R5 终局冲刺
- * 全部布局、组合、顺序与数值由 hashSeed(stage*97+13, round*131+7) + mulberry32 确定性生成，
- * 不复用原版任何坐标、障碍组合、关卡序列或数值表。
+ * 前 20 个普通段关卡的原创显式递进表：levelIndex = (stage-1)*5 + roundIndex（stage 1..4）。
+ * 只借鉴抽象机制与难度曲线（长蛇怪列、长刺毯、三路角魔等级墙、斜向/弧线宝石、散刺、跳台/弹簧、成长门），
+ * 母题顺序、车道路径、行数与数值全部为我方原创设计，配合 hashSeed(stage*97+13, round*131+7) + mulberry32
+ * 确定性可复现；不复用原版任何坐标、障碍组合、关卡序列或数值表。
  */
-const ROUND_RECIPES: readonly (readonly MotifSpec[])[] = [
-  [
-    { kind: 'gate-run' },
-    { kind: 'gem-slalom', trail: 5 },
-    { kind: 'serpentine-chain' },
-    { kind: 'spike-stagger', rows: 3 },
-    { kind: 'gate-run' },
-    { kind: 'level-check', rows: 1 },
-    { kind: 'gem-slalom', trail: 5 },
-  ],
-  [
-    { kind: 'gate-run' },
-    { kind: 'serpentine-chain' },
-    { kind: 'spike-carpet', rows: 6 },
-    { kind: 'spike-stagger', rows: 2 },
-    { kind: 'level-check', rows: 2 },
-    { kind: 'gem-slalom', trail: 5 },
-    { kind: 'gate-run', rows: 2 },
-  ],
-  [
-    { kind: 'gate-run' },
-    { kind: 'spike-carpet', rows: 5 },
-    { kind: 'jump-carpet' },
-    { kind: 'serpentine-chain', long: true },
-    { kind: 'level-check', rows: 2 },
-    { kind: 'gem-slalom', trail: 5 },
-    { kind: 'gate-run', rows: 2 },
-  ],
-  [
-    { kind: 'gate-run' },
-    { kind: 'serpentine-chain' },
-    { kind: 'level-check', rows: 3 },
-    { kind: 'spike-carpet', rows: 5 },
-    { kind: 'spike-stagger', rows: 2 },
-    { kind: 'gem-slalom', trail: 5 },
-    { kind: 'gate-run', rows: 2 },
-  ],
-  [
-    { kind: 'gate-run' },
-    { kind: 'serpentine-chain', long: true },
-    { kind: 'spike-carpet', rows: 6 },
-    { kind: 'jump-carpet' },
-    { kind: 'level-check', rows: 3 },
-    { kind: 'spike-stagger', rows: 2 },
-    { kind: 'gem-slalom', trail: 5 },
-    { kind: 'gate-run', rows: 2 },
-  ],
+export const LEVEL_PROGRESSION: readonly LevelEntry[] = [
+  {
+    name: '启程',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'serpentine-chain', rows: 4, path: [0, 0, 1, 1] },
+      { kind: 'spike-stagger', rows: 3, path: [2, 0, 1] },
+      { kind: 'gate-run' },
+      { kind: 'level-check', rows: 1 },
+    ],
+  },
+  {
+    name: '长蛇',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'serpentine-chain', rows: 5, long: true, path: [1, 2, 2, 1, 0] },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'level-check', rows: 2, path: [0, 2] },
+      { kind: 'spike-stagger', rows: 2, path: [1, 2] },
+      { kind: 'gate-run' },
+      { kind: 'gem-slalom', trail: 6 },
+    ],
+  },
+  {
+    name: '星刺',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'spike-carpet', rows: 5, lanes: [1] },
+      { kind: 'serpentine-chain', rows: 3, path: [1, 1, 2] },
+      { kind: 'level-check', rows: 1 },
+      { kind: 'gate-run' },
+    ],
+  },
+  {
+    name: '飞跃',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'spike-stagger', rows: 3, path: [0, 2, 1] },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'serpentine-chain', rows: 4, path: [0, 0, 1, 2] },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'level-check', rows: 2, path: [2, 0] },
+      { kind: 'gate-run' },
+    ],
+  },
+  {
+    name: '港区试炼',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'serpentine-chain', rows: 4, path: [2, 1, 1, 0] },
+      { kind: 'level-check', rows: 2, path: [0, 1] },
+      { kind: 'spike-carpet', rows: 6, lanes: [0] },
+      { kind: 'level-wall' },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
+  {
+    name: '冰海初探',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'spike-carpet', rows: 5, lanes: [1] },
+      { kind: 'serpentine-chain', rows: 4, path: [0, 1, 1, 2] },
+      { kind: 'level-check', rows: 2, path: [2, 0] },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
+  {
+    name: '双毯',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'serpentine-chain', rows: 4, path: [1, 2, 2, 1] },
+      { kind: 'spike-carpet', rows: 6, lanes: [0] },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'level-wall' },
+      { kind: 'gate-run' },
+    ],
+  },
+  {
+    name: '刺影长廊',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'spike-stagger', rows: 4, path: [0, 1, 2, 0] },
+      { kind: 'spike-carpet', rows: 7, lanes: [2] },
+      { kind: 'level-check', rows: 2, path: [0, 1] },
+      { kind: 'serpentine-chain', rows: 5, long: true, path: [2, 1, 0, 0, 1] },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
+  {
+    name: '等级试炼',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'level-check', rows: 2, path: [0, 2] },
+      { kind: 'level-wall' },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'spike-carpet', rows: 5, lanes: [1] },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
+  {
+    name: '冰海终场',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'serpentine-chain', rows: 5, long: true, path: [1, 1, 2, 2, 0] },
+      { kind: 'level-check', rows: 3, path: [0, 2, 1] },
+      { kind: 'spike-carpet', rows: 7, lanes: [1] },
+      { kind: 'level-wall' },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
+  {
+    name: '赤霞起步',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'spike-carpet', rows: 6, lanes: [0] },
+      { kind: 'serpentine-chain', rows: 4, path: [0, 0, 1, 2] },
+      { kind: 'level-check', rows: 2, path: [1, 2] },
+      { kind: 'jump-carpet', rows: 1 },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'gate-run' },
+    ],
+  },
+  {
+    name: '双跳毯',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'spike-stagger', rows: 3, path: [2, 0, 1] },
+      { kind: 'serpentine-chain', rows: 5, path: [2, 2, 1, 0, 0] },
+      { kind: 'level-wall' },
+      { kind: 'spike-carpet', rows: 6, lanes: [2] },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
+  {
+    name: '长链',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'serpentine-chain', rows: 5, long: true, path: [0, 1, 1, 2, 2] },
+      { kind: 'level-check', rows: 3, path: [2, 0, 1] },
+      { kind: 'spike-carpet', rows: 7, lanes: [0] },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'gate-run' },
+    ],
+  },
+  {
+    name: '角魔阵',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'level-check', rows: 3, path: [0, 2, 1] },
+      { kind: 'level-wall' },
+      { kind: 'serpentine-chain', rows: 5, path: [1, 2, 2, 1, 0] },
+      { kind: 'spike-carpet', rows: 6, lanes: [1] },
+      { kind: 'spike-stagger', rows: 3, path: [0, 1, 2] },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
+  {
+    name: '赤霞终场',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'serpentine-chain', rows: 5, path: [2, 1, 1, 0, 2] },
+      { kind: 'spike-carpet', rows: 7, lanes: [2] },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'level-wall' },
+      { kind: 'level-check', rows: 2, path: [0, 1] },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
+  {
+    name: '碧晶起步',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'serpentine-chain', rows: 5, path: [0, 1, 2, 2, 1] },
+      { kind: 'spike-carpet', rows: 6, lanes: [0] },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'level-wall' },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'gate-run' },
+    ],
+  },
+  {
+    name: '双壁',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'level-check', rows: 3, path: [1, 0, 2] },
+      { kind: 'serpentine-chain', rows: 5, path: [1, 0, 0, 2, 2] },
+      { kind: 'level-wall' },
+      { kind: 'spike-carpet', rows: 7, lanes: [1] },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
+  {
+    name: '刺毯迷宫',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'spike-carpet', rows: 6, lanes: [0] },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'spike-carpet', rows: 6, lanes: [2] },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'serpentine-chain', rows: 5, path: [2, 2, 1, 0, 1] },
+      { kind: 'level-wall' },
+      { kind: 'gate-run' },
+    ],
+  },
+  {
+    name: '魔潮',
+    motifs: [
+      { kind: 'gate-run' },
+      { kind: 'serpentine-chain', rows: 5, long: true, path: [0, 0, 1, 2, 2] },
+      { kind: 'level-check', rows: 3, path: [0, 1, 2] },
+      { kind: 'level-wall' },
+      { kind: 'spike-stagger', rows: 4, path: [1, 2, 0, 1] },
+      { kind: 'spike-carpet', rows: 7, lanes: [1] },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
+  {
+    name: '终局试炼',
+    motifs: [
+      { kind: 'gate-run', rows: 2 },
+      { kind: 'serpentine-chain', rows: 5, long: true, path: [1, 2, 2, 1, 0] },
+      { kind: 'level-wall' },
+      { kind: 'spike-carpet', rows: 7, lanes: [0] },
+      { kind: 'jump-carpet', rows: 2 },
+      { kind: 'spike-carpet', rows: 6, lanes: [2] },
+      { kind: 'level-check', rows: 2, path: [0, 1] },
+      { kind: 'gem-slalom', trail: 5 },
+      { kind: 'gate-run', rows: 2 },
+    ],
+  },
 ];
 
 function motifsFor(stage: number, roundIndex: number): readonly MotifSpec[] {
-  const base = ROUND_RECIPES[roundIndex];
-  const shift = Math.floor(stage) - 1;
-  if (shift <= 0) return base;
-  // stage≥2 时确定性轮换中间母题顺序，首尾成长门廊保留
-  const head = base[0];
-  const tail = base[base.length - 1];
-  const mid = base.slice(1, -1);
-  const rot = (shift + roundIndex) % mid.length;
-  return [head, ...mid.slice(rot), ...mid.slice(0, rot), tail];
+  const safeStage = Math.max(1, Math.floor(stage));
+  // 第 1–20 关严格按表；第 21 关起在后 10 关中确定性轮换，不复制粘贴固定 5 段
+  const levelIndex = safeStage <= 4
+    ? (safeStage - 1) * ROUNDS_PER_STAGE + roundIndex
+    : 10 + ((((safeStage - 5) * ROUNDS_PER_STAGE + roundIndex - 1) % 10) + 10) % 10;
+  return LEVEL_PROGRESSION[levelIndex]?.motifs ?? LEVEL_PROGRESSION[0].motifs;
 }
 
 function shuffledOptions(options: GateOption[], rng: () => number): GateTuple {
@@ -389,6 +598,11 @@ function enemyCountFor(rng: () => number): number {
   return ENEMY_COUNT_MIN + Math.floor(rng() * (ENEMY_COUNT_MAX - ENEMY_COUNT_MIN + 1));
 }
 
+/** 第 21 关起逐级提高的敌人等级倍率（密度由段长/母题轮换与宝石引导提供） */
+function enemyBoostFor(stage: number): number {
+  return stage >= 5 ? 1 + Math.min(0.25, (stage - 5) * 0.05) : 1;
+}
+
 function gemAmountFor(stage: number, roundIndex: number, rng: () => number): number {
   return clamp(
     3 + Math.floor(rng() * 3) + (stage >= 2 ? 1 : 0) + Math.floor((stage + roundIndex) / 4),
@@ -436,7 +650,7 @@ function planGateRun(spec: MotifSpec, ctx: PlanContext, rowSeed: number): Planne
 }
 
 function planGemSlalom(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
-  const count = clamp((spec.trail ?? 5) + (ctx.stage >= 2 ? 1 : 0), 4, 8);
+  const count = clamp((spec.trail ?? 5) + (ctx.stage >= 5 ? 1 : 0), 4, 8);
   const step = 1.9 + ctx.rng() * 0.4; // 1.9–2.3m，斜线/之字换道
   let lane = rndInt(ctx.rng, 0, 2);
   let dir = ctx.rng() < 0.5 ? 1 : -1;
@@ -457,37 +671,43 @@ function planGemSlalom(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
   return plan;
 }
 
-/** 蛇形长怪列：4–5 个单道敌群事件沿 ±1 车道确定性换道，队首 1 只 ×1.5 高等级角魔，总计 12–20 只 */
+/** 蛇形长怪列：3–5 个单道敌群事件沿原创车道路径换道，队首 ×1.45–1.60 高等级角魔，总计 12–20 只 */
 function planSerpentine(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
-  const eventCount = clamp(4 + (spec.long ? 1 : 0) + (ctx.stage >= 3 ? 1 : 0), 4, 5);
+  const eventCount = clamp(spec.rows ?? (spec.long ? 5 : 4), 3, 5);
   const step = 4.4 + ctx.rng() * 1.6; // 4.4–6.0m
-  let lane = rndInt(ctx.rng, 0, 2);
+  let lane = spec.path?.[0] !== undefined ? clampLane(spec.path[0]) : rndInt(ctx.rng, 0, 2);
   let dir = ctx.rng() < 0.5 ? 1 : -1;
   const lanes: number[] = [];
   for (let i = 0; i < eventCount; i += 1) {
     lanes.push(lane);
-    if (i + 1 < eventCount && ctx.rng() >= 0.25) {
-      const next = shiftLane(lane, dir);
-      lane = next.lane;
-      dir = next.dir;
+    if (i + 1 < eventCount) {
+      const planned = spec.path?.[i + 1];
+      if (planned !== undefined) lane = clampLane(planned);
+      else if (ctx.rng() >= 0.25) {
+        const next = shiftLane(lane, dir);
+        lane = next.lane;
+        dir = next.dir;
+      }
     }
   }
-  const totalEnemies = spec.long ? rndInt(ctx.rng, 15, 20) : rndInt(ctx.rng, 12, 16);
+  const totalEnemies = spec.long || ctx.stage >= 5 ? rndInt(ctx.rng, 18, 20) : rndInt(ctx.rng, 12, 16);
+  const leaderCount = eventCount <= 3 ? 2 : 1;
   const remainingEvents = eventCount - 1;
-  const baseCount = Math.floor((totalEnemies - 1) / remainingEvents);
-  let remainder = totalEnemies - 1 - baseCount * remainingEvents;
-  const counts: number[] = [1];
+  const baseCount = Math.floor((totalEnemies - leaderCount) / remainingEvents);
+  let remainder = totalEnemies - leaderCount - baseCount * remainingEvents;
+  const counts: number[] = [leaderCount];
   for (let i = 0; i < remainingEvents; i += 1) {
     const extra = remainder > 0 ? 1 : 0;
     if (remainder > 0) remainder -= 1;
-    counts.push(clamp(baseCount + extra, 3, 5));
+    counts.push(clamp(baseCount + extra, 1, ENEMY_COUNT_MAX));
   }
   const leaderLevel = Math.round(ctx.baseEnemy * (1.45 + ctx.rng() * 0.15));
+  const boost = enemyBoostFor(ctx.stage);
   const plan: PlannedEvent[] = [];
   for (let i = 0; i < eventCount; i += 1) {
     const slots = emptyHazard();
     slots[laneOf(lanes[i], ctx.flip)] = enemySlot(
-      i === 0 ? leaderLevel : enemyLevelFor(ctx.baseEnemy, ctx.rng),
+      i === 0 ? Math.round(leaderLevel * boost) : enemyLevelFor(ctx.baseEnemy, ctx.rng, boost),
       counts[i],
     );
     plan.push({ rel: Math.round(i * step * 10) / 10, kind: 'hazard', slots });
@@ -507,11 +727,17 @@ function planSerpentine(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
 
 /** 长刺毯：5–8 排相同 1–2 道紧刺（至少留 1 空道），安全道配 4–6 颗斜线引导宝石 */
 function planSpikeCarpet(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
-  const rows = clamp((spec.rows ?? 6) + (ctx.stage >= 2 ? 1 : 0), 5, 8);
+  const rows = clamp(spec.rows ?? 6, 5, 8);
   const step = 1.85 + ctx.rng() * 0.25; // 1.85–2.10m
-  const safeLane = rndInt(ctx.rng, 0, 2);
-  const trapCount = ctx.rng() < 0.5 ? 1 : 2;
-  const trapLanes = [0, 1, 2].filter((l) => l !== safeLane).slice(0, trapCount);
+  let trapLanes: number[];
+  if (spec.lanes && spec.lanes.length > 0) {
+    const unique = spec.lanes.map((l) => clampLane(l)).filter((l, i, arr) => arr.indexOf(l) === i);
+    trapLanes = unique.slice(0, 2);
+  } else {
+    const safeLane = rndInt(ctx.rng, 0, 2);
+    const trapCount = ctx.rng() < 0.5 ? 1 : 2;
+    trapLanes = [0, 1, 2].filter((l) => l !== safeLane).slice(0, trapCount);
+  }
   const freeLanes = [0, 1, 2].filter((l) => !trapLanes.includes(l));
   const plan: PlannedEvent[] = [];
   for (let r = 0; r < rows; r += 1) {
@@ -537,9 +763,9 @@ function planSpikeCarpet(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
 
 /** 散刺回廊：2–4 排单道陷阱，间距 8.5–11m、错落换道，始终留 2 空道 */
 function planSpikeStagger(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
-  const rows = clamp((spec.rows ?? 2) + (ctx.stage >= 4 ? 1 : 0), 2, 4);
+  const rows = clamp(spec.rows ?? 2, 2, 4);
   const step = 8.5 + ctx.rng() * 2.5;
-  let lane = rndInt(ctx.rng, 0, 2);
+  let lane = spec.path?.[0] !== undefined ? clampLane(spec.path[0]) : rndInt(ctx.rng, 0, 2);
   const lanes: number[] = [];
   const plan: PlannedEvent[] = [];
   for (let r = 0; r < rows; r += 1) {
@@ -547,7 +773,8 @@ function planSpikeStagger(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
     const slots = emptyHazard();
     slots[laneOf(lane, ctx.flip)] = trapSlot();
     plan.push({ rel: Math.round(r * step * 10) / 10, kind: 'hazard', slots });
-    lane = (lane + 1 + Math.floor(ctx.rng() * 2)) % 3;
+    const planned = spec.path?.[r + 1];
+    lane = planned !== undefined ? clampLane(planned) : (lane + 1 + Math.floor(ctx.rng() * 2)) % 3;
   }
   const guideLane = (lanes[0] + 1) % 3;
   for (let k = 0; k < 3; k += 1) {
@@ -565,20 +792,22 @@ function planSpikeStagger(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
 function planLevelCheck(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
   const count = clamp(spec.rows ?? 1, 1, 3);
   const step = 9.5 + ctx.rng() * 2.5;
-  let lane = rndInt(ctx.rng, 0, 2);
+  let lane = spec.path?.[0] !== undefined ? clampLane(spec.path[0]) : rndInt(ctx.rng, 0, 2);
   const lanes: number[] = [];
   const plan: PlannedEvent[] = [];
+  const boost = enemyBoostFor(ctx.stage);
   for (let r = 0; r < count; r += 1) {
     lanes.push(lane);
     const level = Math.max(
       ELITE_ENEMY_LEVEL,
       Math.round(ELITE_ENEMY_LEVEL * ctx.scale * (1.15 + ctx.rng() * 0.45)),
-      Math.round(ctx.baseEnemy * (1.15 + ctx.rng() * 0.65)),
+      Math.round(ctx.baseEnemy * boost * (1.15 + ctx.rng() * 0.65)),
     );
     const slots = emptyHazard();
     slots[laneOf(lane, ctx.flip)] = enemySlot(level, 1 + Math.floor(ctx.rng() * 2));
     plan.push({ rel: Math.round(r * step * 10) / 10, kind: 'hazard', slots });
-    lane = (lane + 1 + Math.floor(ctx.rng() * 2)) % 3;
+    const planned = spec.path?.[r + 1];
+    lane = planned !== undefined ? clampLane(planned) : (lane + 1 + Math.floor(ctx.rng() * 2)) % 3;
   }
   const used = new Set(lanes);
   const guideLane = [0, 1, 2].find((l) => !used.has(l)) ?? (lanes[0] + 1) % 3;
@@ -594,11 +823,51 @@ function planLevelCheck(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
   return plan;
 }
 
-/** 刺毯飞跃：跳台前 3 颗引导宝石，跳台后 4–9m 放 1–3 排 3 道全陷阱（全部落在 14m 飞行窗口内） */
-function planJumpCarpet(ctx: PlanContext): PlannedEvent[] {
+/** 三路等级墙：三条 lane 全为角魔（每道 1–2 只），弱道 ≈ baseEnemy×0.9–1.15、强道 ≈ ×1.7–2.3，弱道位置由种子打乱 */
+function planLevelWall(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
+  const order = [0, 1, 2];
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(ctx.rng() * (i + 1));
+    const tmp = order[i];
+    order[i] = order[j];
+    order[j] = tmp;
+  }
+  const weakLane = spec.wall?.weakLane !== undefined && spec.wall.weakLane >= 0 && spec.wall.weakLane <= 2
+    ? spec.wall.weakLane
+    : order[0];
+  const weakFactor = clamp(spec.wall?.weak ?? 0.9 + ctx.rng() * 0.25, 0.9, 1.15);
+  const strongFactor = clamp(spec.wall?.strong ?? 1.7 + ctx.rng() * 0.6, 1.7, 2.3);
+  const weak = Math.max(1, Math.round(ctx.baseEnemy * weakFactor));
+  const strong = Math.max(
+    weak + 1,
+    Math.ceil(weak * 1.4),
+    Math.round(ctx.baseEnemy * strongFactor * enemyBoostFor(ctx.stage)),
+  );
+  const count = clamp(spec.count ?? rndInt(ctx.rng, 1, 2), 1, 2);
+  const slots = emptyHazard();
+  for (let lane = 0; lane < 3; lane += 1) {
+    slots[laneOf(lane, ctx.flip)] = enemySlot(lane === weakLane ? weak : strong, count);
+  }
+  const trail = clamp(spec.trail ?? 2, 2, 3);
+  // 引导宝石放在墙前弱道，提前提示玩家该斩哪一路
+  const wallRel = Math.round(trail * 2.2 * 10) / 10;
+  const plan: PlannedEvent[] = [{ rel: wallRel, kind: 'hazard', slots }];
+  for (let k = 0; k < trail; k += 1) {
+    plan.push({
+      rel: Math.round(k * 2.2 * 10) / 10,
+      kind: 'gem',
+      lane: laneOf(weakLane, ctx.flip),
+      amount: gemAmountFor(ctx.stage, ctx.roundIndex, ctx.rng),
+    });
+  }
+  return plan;
+}
+
+/** 刺毯飞跃：跳台前 3 颗引导宝石，跳台后 5–9m 放 1–3 排 3 道全陷阱（全部落在 14m 飞行窗口内） */
+function planJumpCarpet(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
   const jumpRel = 8;
   const jumpLane = laneOf(rndInt(ctx.rng, 0, 2), ctx.flip);
-  const trapRows = rndInt(ctx.rng, 1, 3);
+  const trapRows = clamp(spec.rows ?? rndInt(ctx.rng, 1, 3), 1, 3);
   const trapStep = 1.9 + ctx.rng() * 0.3;
   const plan: PlannedEvent[] = [];
   for (let k = 0; k < 3; k += 1) {
@@ -618,6 +887,42 @@ function planJumpCarpet(ctx: PlanContext): PlannedEvent[] {
     });
   }
   return plan;
+}
+
+/**
+ * 三路等级墙的弱道等级按「到达墙前的贪心可达等级 ×0.9」封顶：
+ * 与 validateStage 使用同一套门 / 击杀累计规则，保证弱道永远可斩、强道仍保持威慑。
+ */
+function tuneLevelWalls(events: TrackEvent[], startLevel: number): void {
+  let level = startLevel;
+  for (const event of events) {
+    if (event.kind === 'gate') {
+      for (const gate of event.gates) level = Math.max(level, applyGateEffect(level, gate.effect));
+      continue;
+    }
+    if (event.kind !== 'hazard') continue;
+    if (isLevelWall(event.slots)) {
+      let weakLane = 0;
+      let weakLevel = Infinity;
+      for (let lane = 0; lane < 3; lane += 1) {
+        const slot = event.slots[lane];
+        if (slot && slot.kind === 'enemy' && slot.level < weakLevel) {
+          weakLevel = slot.level;
+          weakLane = lane;
+        }
+      }
+      const weak = event.slots[weakLane];
+      if (weak && weak.kind === 'enemy') {
+        const capped = Math.min(weak.level, Math.max(1, Math.floor(level * 0.9)));
+        if (capped !== weak.level) event.slots[weakLane] = enemySlot(capped, weak.count);
+      }
+    }
+    for (const slot of event.slots) {
+      if (slot && slot.kind === 'enemy' && level >= slot.level) {
+        level = Math.max(level, killEnemyLevel(level, slot.level));
+      }
+    }
+  }
 }
 
 function normalSegment(stage: number, round: number): Segment {
@@ -642,7 +947,8 @@ function normalSegment(stage: number, round: number): Segment {
       case 'spike-carpet': plan = planSpikeCarpet(spec, ctx); break;
       case 'spike-stagger': plan = planSpikeStagger(spec, ctx); break;
       case 'level-check': plan = planLevelCheck(spec, ctx); break;
-      case 'jump-carpet': plan = planJumpCarpet(ctx); break;
+      case 'level-wall': plan = planLevelWall(spec, ctx); break;
+      case 'jump-carpet': plan = planJumpCarpet(spec, ctx); break;
     }
     plan.sort((a, b) => a.rel - b.rel);
     plans.push(plan);
@@ -692,6 +998,7 @@ function normalSegment(stage: number, round: number): Segment {
     cursor = motifStart + widths[m] + (m < gaps.length ? gaps[m] : 0);
     if (cursor <= lastD + 0.1) cursor = Math.round((lastD + minGap) * 10) / 10;
   }
+  tuneLevelWalls(events, stageStartLevel(stage));
   // push 已按严格递增的 d 追加，events 天然有序、id 与顺序一致
   return { stage, round, isBoss: false, length, events };
 }
@@ -827,6 +1134,11 @@ function isTrapOnlyHazard(slots: HazardTuple): boolean {
   return slots.every((slot) => slot === null || slot.kind === 'trap');
 }
 
+/** 三路等级墙：三条 lane 全为 enemy（无空道、无陷阱），要求存在可斩弱道 */
+function isLevelWall(slots: HazardTuple): boolean {
+  return slots.every((slot) => slot !== null && slot.kind === 'enemy');
+}
+
 interface HazardShape {
   readonly enemyLanes: readonly number[];
   readonly trapLanes: readonly number[];
@@ -869,6 +1181,8 @@ function relationBetween(a: StructuralEvent, b: StructuralEvent): Relation {
   if (a.kind === 'hazard' && b.kind === 'hazard') {
     const sa = shapeOf(a.slots);
     const sb = shapeOf(b.slots);
+    // 三路等级墙按独立母题组处理，与其它 hazard 组保持 ≥8m
+    if (isLevelWall(a.slots) || isLevelWall(b.slots)) return gap >= 8 ? 'separate' : 'invalid';
     if (sa.trapOnly && sb.trapOnly) {
       if (!sa.fullTrap && !sb.fullTrap && gap >= 1.6 && gap <= 4.2) return 'carpet';
       if (sa.fullTrap && sb.fullTrap && gap >= 1.6 && gap <= 4.2) return 'jump-trap-row';
@@ -905,7 +1219,9 @@ function validLane(lane: number): boolean {
  * - 每普通段 2–4 排门、8–24 个 hazard、0–2 个跳台、≥3 个 hazard 母题组、
  *   ≥1 条 ≥4 颗 gem 引导线、≥4 种事件签名；相邻段签名不同、不同大关不完全相同；
  * - 每行 hazard 至少一条安全路径（空道 / 可斩敌群 / 3 道全 trap 由 4–12m 内跳台覆盖），
- *   level-check 必 ≥ ELITE_ENEMY_LEVEL 且留 ≥2 空道；Boss 等级可达。
+ *   level-check 必 ≥ ELITE_ENEMY_LEVEL 且留 ≥2 空道；level-wall 三条 lane 全 enemy，
+ *   弱道 ≤ 可达等级 ×0.9 且前方 ≥9m 有成长门、强道 ≥ 弱道 ×1.4、每道 1–2 只；Boss 等级可达。
+ * - 每个普通段 3–8 个 hazard 母题组（含 level-wall 独立组）。
  */
 export function validateStage(stage: number): StageValidation {
   const issues: string[] = [];
@@ -925,6 +1241,7 @@ export function validateStage(stage: number): StageValidation {
       issues.push(`${tag}：段长越界（${segment.length}）`);
     }
     const sorted = [...segment.events].sort((a, b) => a.d - b.d);
+    const structural = sorted.filter((ev): ev is StructuralEvent => ev.kind !== 'gem');
     if (sorted.length !== segment.events.length) issues.push(`${tag}：事件存在重复距离`);
     for (let i = 1; i < sorted.length; i += 1) {
       if (sorted[i].d <= sorted[i - 1].d) issues.push(`${tag}：事件未按距离严格递增`);
@@ -992,7 +1309,8 @@ export function validateStage(stage: number): StageValidation {
       hazardRows += 1;
       if (event.slots.length !== 3) issues.push(`${tag}：hazard 没有覆盖三条道`);
       const shape = shapeOf(event.slots);
-      const jumpCover = shape.trapOnly && sorted.some((candidate) =>
+      const wall = isLevelWall(event.slots);
+      const jumpCover = shape.trapOnly && structural.some((candidate) =>
         candidate.kind === 'jump' &&
         validLane(candidate.lane) &&
         event.d - candidate.d >= 4 &&
@@ -1002,8 +1320,16 @@ export function validateStage(stage: number): StageValidation {
         jumpCover ||
         shape.emptyLanes > 0 ||
         event.slots.some((slot) => slot !== null && slot.kind === 'enemy' && level >= slot.level);
-      if (shape.emptyLanes === 0 && !jumpCover) issues.push(`${tag}：事件 ${event.id} 三条道全被堵死且无跳台覆盖`);
+      if (shape.emptyLanes === 0 && !jumpCover && !wall) issues.push(`${tag}：事件 ${event.id} 三条道全被堵死且无跳台覆盖`);
       if (!passable) issues.push(`${tag}：事件 ${event.id} 没有可通过的路线（等级 ${level}）`);
+      if (wall) {
+        const weakEnough = event.slots.some((slot) =>
+          slot !== null && slot.kind === 'enemy' && level * 0.9 >= slot.level,
+        );
+        if (!weakEnough) issues.push(`${tag}：等级墙 ${event.id} 弱道等级高于可达等级 ×0.9（等级 ${level}）`);
+        const gateBefore = structural.some((prev) => prev.kind === 'gate' && event.d - prev.d >= 9);
+        if (!gateBefore) issues.push(`${tag}：等级墙 ${event.id} 之前 9m 内没有成长门`);
+      }
       for (const slot of event.slots) {
         if (!slot || slot.kind !== 'enemy') continue;
         if (slot.level < 1 || slot.count < 1 || slot.count > ENEMY_COUNT_MAX) {
@@ -1014,7 +1340,6 @@ export function validateStage(stage: number): StageValidation {
     }
 
     // 结构事件（不含宝石）的间距与母题组聚类校验
-    const structural = sorted.filter((ev): ev is StructuralEvent => ev.kind !== 'gem');
     const relations = structural.slice(0, -1).map((_, index) => relationBetween(structural[index], structural[index + 1]));
     for (let index = 0; index < relations.length; index += 1) {
       if (relations[index] === 'invalid') {
@@ -1032,6 +1357,24 @@ export function validateStage(stage: number): StageValidation {
         j += 1;
         continue;
       }
+      // 三路等级墙：单行 3 道 enemy 作为独立 hazard 组
+      if (ev.kind === 'hazard' && isLevelWall(ev.slots)) {
+        hazardGroups += 1;
+        for (let lane = 0; lane < 3; lane += 1) {
+          const slot = ev.slots[lane];
+          if (!slot || slot.kind !== 'enemy' || slot.count < 1 || slot.count > 2 || slot.level < 1) {
+            issues.push(`${tag}：等级墙 ${ev.id} 车道 ${lane} 不是 1–2 只的合法角魔`);
+          }
+        }
+        const strong = Math.max(...ev.slots.map((slot) => (slot?.kind === 'enemy' ? slot.level : 0)));
+        const weak = Math.min(...ev.slots.map((slot) => (slot?.kind === 'enemy' ? slot.level : Infinity)));
+        if (strong < Math.ceil(weak * 1.4)) {
+          issues.push(`${tag}：等级墙 ${ev.id} 强弱道等级差不足`);
+        }
+        j += 1;
+        continue;
+      }
+
       if (ev.kind === 'jump') {
         let k = j + 1;
         while (k < structural.length && (relations[k - 1] === 'jump-cover' || relations[k - 1] === 'jump-trap-row')) k += 1;
@@ -1138,7 +1481,7 @@ export function validateStage(stage: number): StageValidation {
       if (gateRows < 2 || gateRows > 4) issues.push(`${tag}：门排数 ${gateRows} 不在 2–4`);
       if (hazardRows < 8 || hazardRows > 24) issues.push(`${tag}：hazard 事件数 ${hazardRows} 不在 8–24`);
       if (longestTrail < 4) issues.push(`${tag}：缺少 ≥4 个 gem 事件的宝石引导线`);
-      if (hazardGroups < 3) issues.push(`${tag}：hazard 母题组数 ${hazardGroups} 少于 3`);
+      if (hazardGroups < 3 || hazardGroups > 8) issues.push(`${tag}：hazard 母题组数 ${hazardGroups} 不在 3–8`);
       if (new Set(sorted.map(eventSignature)).size < 4) issues.push(`${tag}：事件签名种类少于 4`);
     }
   }

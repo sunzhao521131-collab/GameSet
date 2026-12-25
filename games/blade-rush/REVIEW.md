@@ -50,7 +50,7 @@
 
 ## 同风格原创美术复核
 
-**结论：PASS**（第 16 轮「棱镜星旅 / Prism Star Odyssey」造型 / 角色原创美术 + 第 18 轮地图色调回旧并排复核通过；真机触控 / iOS Safari 音频 / 低端机帧率等未验证边界见本节末）。
+**结论：PASS**（第 16 轮「棱镜星旅 / Prism Star Odyssey」造型 / 角色原创美术 + 第 18 轮地图色调回旧并排复核通过；真机触控 / iOS Safari 音频 / 低端机帧率等未验证边界见本节末）。**第 19 轮无美术 / 主题 / 资产变更**（仅 `core.ts` 前 20 关递进表 + `world.ts` 池微调），沿用上述 PASS 结论，AI 概念参考仍仅本地只读 4 张未变。
 
 - **保留的抽象风格特征**：第三人称追尾 3 道构图、明亮多主题氛围、圆润亮面玩具质感、清晰信息层级（等级牌 / 门 / 宝石 / 顶部 HUD 两级分区）、短促明亮的打击反馈与连斩爽点；不复用任何原版具体表达。
 - **我们的原创差异（5 组，非仅换色）**：① 原创题材「棱镜星旅」陶瓷 / 树脂 / 果冻星灵世界观，替代原版火柴人 + 救村庄叙事；② 主角「棱晶游侠」（珍珠白 / 淡紫陶瓷甲 + 玻璃鳍冠 + 极光青护目镜带 + 胸口四角星徽 + 短披肩飘带 + 青→薄荷→粉渐变月牙棱镜双刃）；③ 怪物 / 精英 / Boss 结构（水滴形「软糖星兽」+ 星形天线 / 螺旋腮红、陶瓷甲片「暮星甲兽」+ 月牙冠角 / 青星裂纹、「星核巨像」+ 弯月王冠 / 星晕环 / 棱镜水晶巨拳 / 发光星核）；④ 三主题「极光云港 / 琥珀暮谷 / 萤光翠涧」与**去龙终点**（黑白格 + 上行 7 级 / 星徽白平台 / 下行 7 级彩虹阶梯，平台仅金色星徽 / 星环纹）；⑤ 自有配色 tokens（珍珠白 `#f7f4ff`、淡紫 `#c9b8ff`、极光青 `#5cf2e0`、棱镜粉 `#ff7ac8`、蜜桃珊瑚 `#ff9f8a`、暖金 `#ffd36e`、黑曜靛 `#231a3f` 等）、釉青 / 淡紫 / 暖金 / 洋红等级牌、原创 SVG 图标与系统字体 / 中文原创文案。
@@ -85,7 +85,16 @@
 
 ## 关卡数据与节奏复核
 
-**结论：PASS**（第 18 轮关卡第二版原创设计通过；原版精确流程 / 第 3 关 / Boss 关细节仍【待验证】，本机多关采集阻塞见本节末与「备注」）。
+**结论：PASS**（第 19 轮前 20 关显式递进表 + `level-wall` 原创设计通过；原版第 3 关以后实机未采集到，本轮 20 关为基于原版抽象机制 / 节奏 / 难度曲线的我方原创递进设计，**不是原版关卡数据复刻**；原版精确流程 / 数值 / Boss 关细节仍【待验证】，本机两次采集阻塞见本节末与「备注」）。
+
+- **第 19 轮更新与验证依据（PASS，2026-12-26；`core.ts` 为主，`world.ts` 仅池微调，`BladeRush.ts` 未改）**：
+  - 设计与实现：`LEVEL_PROGRESSION` 前 20 个普通段显式递进表（stage 1..4 × round 1..5，`levelIndex = (stage-1)*5+roundIndex`），每关独立 name / 母题序列 / 参数，前松后紧；8 母题新增 `level-wall`（单 hazard 行三 lane 全 enemy、count 1–2，弱道 ≤ 墙前贪心可达×0.9、两强道 ≥ max(weak+1, ceil(weak×1.4), round(baseEnemy×1.7–2.3×boost))，种子确定性选弱道 + 墙前弱道 2 引导宝石 + ≥9 m 必有成长门）；20 关中 12 关含 `level-wall`（L5/7/9/10/12/14/15/16/17/18/19/20）、16 关含 `level-check`、12 关含 `jump-carpet`；段长沿用 `[244,256,268,252,276]` ±4 m（clamp 232–280；Stage1 240/252/264/248/272），Boss 段 60 m / Boss d=54 / 3 门 + 3 宝石 + 1 障碍 + Boss 不变；`stage ≥ 5` 按 `(stage-5)*5+roundIndex` 在后 10 关确定性轮换并叠加 `enemyBoostFor(stage)`（≤1.25×）与 `stageScaleFor`、slalom / 蛇列密度提升。`validateStage` 更新可通过性（空 lane / 可斩 enemy / 3 道全 trap 需 jump 覆盖；level-wall 弱道 ≤ 可达×0.9 且前有成长门）、聚类支持 level-wall 独立组、每段门 2–4 / hazard 8–26 / jump 0–2 / ≥3 组 / ≥4 签名 / 相邻不同 / Boss 可达；逐关统计见 `DESIGN.md` 第 3.6 节。
+  - 20 关事件统计（门 g / hazard h / 跳台 j / 宝石点 gem / 总数 n，长度 m）：L1 启程 240 n24 g2 h8 j0 gem14；L2 长蛇 252 n30 g2 h9 j0 gem19；L3 星刺 264 n26 g2 h9 j0 gem15；L4 飞跃 248 n31 g2 h11 j1 gem17；L5 港区试炼 272 n34 g3 h13 j0 gem18（`level-wall` d=165 lanes `E2@Lv402 / E2@Lv402 / E2@Lv165`）；L6 冰海初探 244 n29 g3 h11 j0 gem15；L7 双毯 256 n29 g2 h13 j1 gem13；L8 刺影长廊 268 n35 g3 h18 j0 gem14；L9 等级试炼 252 n31 g3 h10 j1 gem17；L10 冰海终场 276 n36 g3 h16 j0 gem17；L11 赤霞起步 248 n35 g2 h13 j1 gem19；L12 双跳毯 260 n42 g3 h17 j1 gem21；L13 长链 272 n38 g2 h17 j1 gem18；L14 角魔阵 256 n36 g3 h18 j0 gem15；L15 赤霞终场 280 n43 g3 h17 j1 gem22；L16 碧晶起步 240 n35 g2 h14 j1 gem18；L17 双壁 252 n38 g3 h18 j1 gem16；L18 刺毯迷宫 264 n46 g2 h20 j1 gem23；L19 魔潮 248 n44 g3 h22 j1 gem18；L20 终局试炼 272 n54 g4 h23 j1 gem26。
+  - 自动化与三视口：`npm run typecheck` 全仓 0 错误；编译 core 验证 `validateStage(1..10)` 全 true（10/10）、确定性 true、`LEVEL_PROGRESSION` 20；`npm run build` 成功（bundle `blade-rush-BV8w0UJF.js`）；`npm run smoke -- blade-rush --build` 三视口（1280×720 / 390×844 / 844×390）通过。
+  - 1280×720 实机自动跑关·胜利（`startLevel=999`，schedule 换道）：检查点 `16.27 / 33.43 / 51.37 / 68.48 / 87.30` s 横幅「第 1–5 关 完成!」+500/+525/+550/+575/+600；Boss 胜利 `92.17` s 横幅「第 1 关 通过!」、`93.28` s 结算 825（x2 1,650）；0 console error / warn；L5 `level-wall` 以高等级通过。
+  - 1280×720 实机自动跑关·失败（`startLevel=1`，仅 gems 门 + 适度成长 + 避强敌；L5 wall 走弱道 lane2 斩 `E2@Lv165`）：检查点 `16.05 / 32.85 / 50.46 / 66.99 / 85.33` s；Boss 失败「等级不足!」`90.34` s、gameover `92.94` s；0 console error / warn；实机确认三路等级墙可走弱道通过，最终等级仍 <900 触发 Boss 失败。
+  - 原创性与授权核对：未复制原版地图 / 坐标 / 障碍组合 / 关卡序列 / 整表数值 / 生成表，未用脚本批量迁移；20 关每关 ≥2 抽象差异点、逐项登记见 `DESIGN.md` 第 5.0 节；**授权使用关卡数据：无**，全部自有原创；12 张商店实机截图与已录 stage1 / stage2 仅作抽象观察，不可复用清单不变；原版第 3 关以后实机未采集到，本轮 20 关为基于原版抽象节奏的原创递进设计。
+  - 边界：`level-wall` 走错强道且等级不足会直接失败、墙前 ≥9 m 换道窗口偏紧，需真机 / 手玩调平；20 关仅 Stage1（L1–L5）实机跑通，L6–L20 仅 `validateStage` / 生成器静态验证；Boss 胜 / 败为种子 + 脚本换道；真机触控 / iOS 音频 / 低端机帧率未测。
 
 - **保留的机制与节奏（抽象）**：自动前进 + 3 道换道、等级门驱动成长、按等级压制长列敌群、陷阱扣血 / 停顿、跳台弹跳飞越、斜向宝石引导、多门成长走廊、关底 Boss 检验、检查点连续推进与失败结算；仅借鉴原版可见抽象节奏，不复制表达。
 - **原版多关观察摘要（2026-12-25 第 18 轮，仅抽象；证据 `analysis/round18/s1m1.jpg`、`s1m2.jpg`、`s2m1.jpg`、`s2m2.jpg` 来自已录 `original_stage1_2026-12-25.mp4` 165s / `original_stage2_2026-12-25.mp4` 82.5s）**：
@@ -105,10 +114,10 @@
 - **检查项**：
   - [x] `ANALYSIS.md` 只有抽象机制 / 节奏拆解、不可复用清单与我方原创对应，无原版地图 / 布局 / 关卡序列 / 整表数据
   - [x] 布局、障碍组合、关卡顺序、数值表为原创；没有 1:1 复刻或脚本批量迁移
-  - [x] `validateStage` 全过（第 17 轮与第 18 轮第二版均 1..10 全 true）、确定性通过、自动跑关 0 console error / warn
+  - [x] `validateStage` 全过（第 17 轮、第 18 轮第二版与第 19 轮均 1..10 全 true）、确定性通过、自动跑关 0 console error / warn
   - [x] 授权项合规：无授权数据，全部自有原创并已登记
-  - [x] 第 18 轮第二版未使用原版坐标 / 组合 / 序列 / 数值表，每轮 ≥2 抽象差异点，未点广告、未录新关卡（仅用已录 stage1/stage2）
-- **未验证边界**：真机触控 / iOS Safari 音频 / 低端机帧率未测；390×844 / 844×390 以 smoke 自动门禁与三视口构建检查为准，未重跑整段连续流程；Boss 胜 / 败路径以脚本换道与 `startLevel=999` / `startLevel=1` 实测，新密度难度未长期手玩调平；本机 Play Games PC 广告遮挡下未获取新关卡，原版第 3 关及 Boss 关未录屏或精确细节待核对【待验证】。
+  - [x] 第 18 轮第二版与第 19 轮前 20 关递进表均未使用原版坐标 / 组合 / 序列 / 数值表，每关 ≥2 抽象差异点，未点广告、未录新关卡（仅用已录 stage1/stage2 + 12 张商店实机截图抽象观察）
+- **未验证边界**：真机触控 / iOS Safari 音频 / 低端机帧率未测；390×844 / 844×390 以 smoke 自动门禁与三视口构建检查为准，未重跑整段连续流程；Boss 胜 / 败路径以脚本换道与 `startLevel=999` / `startLevel=1` 实测，新密度难度未长期手玩调平；第 19 轮 20 关仅 Stage1（L1–L5）实机跑通，L6–L20 仅静态验证，`level-wall` 走错强道直接失败 / 换道窗口偏紧待手玩调平；本机 Play Games PC 两次采集均被弹窗 + 广告遮挡且 ADB offline，原版第 3 关以后与 Boss 关未录屏或精确细节待核对【待验证】。
 
 ## 和原版的差异（原创性）
 
@@ -131,6 +140,7 @@
   - 第 15 轮连续关卡流程与终点坡道收尾仍守净室：`advanceSegment` 跨段继承等级/得分/宝石/生命、普通段检查点自动单倍发奖与皮肤进度推进、终点彩虹阶梯上行 7 级→白色平台飞龙→下行 7 级收尾（`FINISH_RAMP_*` / `finishStepTop` / `finishRampLift` / `createFinishRampGeometry`）均为我方按用户反馈自洽设计的原创程序化实现，不复制原版关卡数据、模型、贴图、文案或 UI；原版从出发到 Boss 是否全程无中断与检查点精确奖励规则仍【待验证】。
   - 第 16–17 轮「棱镜星旅」美术与 7 母题关卡重做仍守净室：① 美术按 `docs/tools/original-art.md` 重做为珍珠白 / 淡紫陶瓷 + 深靛软胶 + 极光青 / 蜜桃珊瑚 / 暖金点缀的「棱镜星旅」，三主题「极光云港 / 琥珀暮谷 / 萤光翠涧」、主角「棱晶游侠」、普通怪「软糖星兽」、精英「暮星甲兽」、Boss「星核巨像」全部 three.js / Canvas 程序化原创重绘；**删除终点飞龙**，仅保留黑白格 + 彩虹阶梯 + 星徽白平台；AI 概念参考 4 张（`hy-image-3.5-official` 2K，纯原创文字 prompt、`referenceCount = 0`）仅留本地 `analysis/art-wb/` 作只读参考，未提交、未构建、未用原版截图 / 录屏 / 第三方 IP 输入。② 关卡按 `docs/tools/original-levels.md` 只借鉴抽象节奏，自主设计变长段（232–276 m）、7 母题、R1–R5 配方、Boss 段与重写 `validateStage`、池扩容（敌单体 120 / 陷阱 24 / 宝石 40 等），不复制原版布局 / 坐标 / 障碍组合 / 关卡序列 / 数值表，无授权使用数据。详见上方「同风格原创美术复核」「关卡数据与节奏复核」。
   - 第 18 轮色调回旧与关卡第二版仍守净室：① 环境按用户反馈去粉 / 蜜桃 pastel，恢复晴空港（亮青蓝）/ 赤霞谷（桃橙）/ 碧晶涧（靛蓝→薄荷）旧色板与旧 `THEME_LOOKS`，门 / 跳台 / 陷阱 / 阶梯 / 宝石回旧色系，但保留第 16 轮新几何造型与「棱镜星旅」角色 / 怪物 / Boss / 皮肤武器配色及去龙终点；AI 概念参考仍仅本地只读 4 张未变。② 关卡按已录原版 stage1 / stage2 抽象观察重新设计为第二版 7 母题（蛇形敌链 / 密集刺毯 / 等级墙 / 宝石蛇行 / 错落散刺 / 跳台刺毯 / 成长门）+ R1–R5 配方 + 段长 `[244,256,268,252,276]` + 重写 `validateStage` + 池扩容（门 40 / 敌牌 32 / 敌单体 180 / 陷阱 72 / 宝石 96 / 跳台 8），不复制原版长蛇坐标 / 刺毯排位 / 巨型角魔等级墙布局 / START BOOST / 蓝箭头弹射板 / 棋盘格坡道 / 彩虹台阶 / 龙序列 / 整表数值，无授权使用数据。原版采集按净室规避广告，未点广告 / 激励视频 / 内购，未用广告拦截或跳过，代理仅联网、已 `-Off` 恢复。
+  - 第 19 轮前 20 关显式递进与 `level-wall` 仍守净室：仅借鉴原版抽象机制 / 节奏 / 难度曲线（自动前进 + 3 道换道 + 等级门成长 + 按等级压制敌群 + 多道等级墙检验 + 关底 Boss + 前松后紧），新增 `level-wall` 原创母题（单 hazard 行三路全 enemy、弱道封顶墙前贪心可达×0.9、两强道强度差 ≥ ceil(weak×1.4)、种子确定性选弱道 + 引导宝石 + ≥9 m 成长门）与 `LEVEL_PROGRESSION` 20 关显式表（每关独立 name / 母题序列 / 参数，12 关含 wall、16 关含 check、12 关含 jump，`stage ≥ 5` 后 10 关轮换 + ≤1.25× `enemyBoostFor`），不复制原版商店截图可见的 Lv300/Lv300/Lv30 / Lv150/Lv150 三路等级墙具体排位与数值表，不复制原版第 1–20 关布局 / 坐标 / 组合 / 序列 / 整表数值 / 生成表，无授权使用数据；`world.ts` 仅池微调、`BladeRush.ts` 与美术 / 主题 / 资产均未改。2026-12-26 二次开代理采集仍被「当你不在时 120 双倍」离线奖励弹窗 + AdMob 广告遮挡且 Play Games ADB offline，按净室**未点广告 / 激励视频、未拦截广告、未绕过登录 / 广告**，已 Alt+F4 关游戏、`proxy -Off` 恢复系统代理、`adb kill-server`；原版第 3 关以后实机未采集到，本轮 20 关为原创递进设计而非复刻。
 - 我们的原创内容：代码、程序化 three.js 几何与 CanvasTexture、3 个原创 SVG 图标、WebAudio 音效、UI 与中文文案、关卡生成算法与数值表（第 16 轮造型 / 角色 + 第 18 轮环境色调回旧与关卡第二版 7 母题为现行版本）、`stageStartLevel` 等级重置规则、商店外观条目（含两位通关解锁角色）、弹簧跳台与弹跳飞行弧线及检查点 / 结算视觉。
 
 ## 待复核 / 待确认
@@ -177,6 +187,9 @@
 - [x] **第 18 轮两项已实现并验证**：① 地图色调回旧（`theme-skyport.jpg`、`run-t23/42/59.jpg`、`r18-mosA/B.jpg` 粉色主导消除，三主题旧蓝青 / 橙红 / 青绿紫，终点仍无龙，`typecheck` 0、`build blade-rush-DTAPDVGP.js`）；② 关卡第二版（`validateStage(1..10)` 全 true、确定性 true、Stage1 统计、胜负两路 1280×720 自动跑关 0 console error / warn、`smoke --build` 三视口通过）；同风格原创美术复核与关卡数据与节奏复核均 PASS，无授权数据。
 - [x] **第 18 轮本机原版采集阻塞（诚实记录）**：2026-12-25 `google-play-proxy.ps1 -On` 开启（Clash 7897，play.google.com 经代理可达）；MuMu VM0 `io.supercent.hitrun` 10.10.0 因 PairIP `libpairipcore.so SIGSEGV` 启动即崩溃（未解包 / 未绕过）；Google Play 游戏 PC 成功进入游戏但被「当你不在时 +80 双倍」离线奖励弹窗 + 顶部 AdMob 广告覆盖，关闭 X 被广告遮挡 / 点外部无效，遵循净室未点广告 / 激励视频 / 内购、未拦截广告，未录到可用新关卡；已关闭游戏、`proxy -Off` 恢复系统代理、关闭 MuMu VM0；改用已录 `original_stage1_2026-12-25.mp4`（165s）/ `original_stage2_2026-12-25.mp4`（82.5s）逐帧抽象分析（`analysis/round18/s1m1..s2m2.jpg`）。
 - [ ] **第 18 轮仍待验证**：真机触控滑动阈值手感、iOS Safari 首次手势音频解锁、低端机在 180 敌池 / 72 陷阱池 / 96 宝石池下的帧率与内存稳定性；390×844 / 844×390 仅 smoke 与三视口构建检查，未重跑整段连续关卡；Boss 胜 / 败以脚本换道 + `startLevel=999` / `startLevel=1` 实测，新密度难度未长期手玩调平；原版第 3 关及 Boss 关未录屏、本机广告遮挡下未获取新关卡，精确布局 / 数值 / 演出仍【待验证】。
+- [x] **第 19 轮已实现并验证**：`LEVEL_PROGRESSION` 20 关显式递进表 + `level-wall` 三路等级墙 + `validateStage` 更新 + `world.ts` 池微调；`typecheck` 全仓 0、`validateStage(1..10)` 10/10、确定性 true、`LEVEL_PROGRESSION` 20、`build blade-rush-BV8w0UJF.js`、`smoke --build` 三视口通过；1280×720 实机胜利（检查点 16.27/33.43/51.37/68.48/87.30 s，Boss 胜利 92.17 s / 结算 93.28 s 825，L5 wall 高等级通过）与失败（检查点 16.05/32.85/50.46/66.99/85.33 s，L5 弱道 lane2 斩 `E2@Lv165` 通过，Boss「等级不足!」90.34 s / gameover 92.94 s）均 0 console error / warn；关卡数据与节奏复核 PASS，无授权数据，同风格原创美术复核 PASS（无美术变更）。
+- [ ] **第 19 轮本机原版采集二次阻塞（2026-12-26，诚实记录）**：`google-play-proxy.ps1 -On` 开启（Clash 7897，play.google.com 经代理可达），Play Games PC 原版（快捷方式「碰撞与逃跑：独行」，crosvm 831×1400）启动成功，但仍被「当你不在时 120 双倍」离线奖励弹窗 + 顶部 AdMob 广告（Peppa Learning / Reddit 等轮播）遮挡，仅可见「双倍」激励视频按钮，关闭区被广告覆盖；Play Games PC 自带 `current/emulator/adb.exe` 与 host `adbproxy.exe listen 6520 38068`，`adb connect localhost:6520` / `127.0.0.1:38068` 均 `offline`（重启 Google adb server 后仍 offline；guest 日志 adbproxy 服务周期退出重启），无法 `adb shell input/screencap`；`SendInput` 鼠标点击（宝石 / 时钟 / 弹窗外）与键盘 VK_BROWSER_BACK / ESC / BACKSPACE 对弹窗均无效；MuMu VM0 冷启原版 10.10.0 仍 PairIP `libpairipcore.so SIGSEGV`。按净室**未点广告 / 激励视频、未拦截广告、未绕过登录 / 广告**，已 Alt+F4 关游戏、`proxy -Off` 恢复系统代理、`adb kill-server`；广告不进核心证据。仅用已录 `original_stage1_2026-12-25.mp4`（165s）/ `original_stage2_2026-12-25.mp4`（82.5s）与 12 张商店实机截图 `analysis/reference/gp-01..12.jpg` 抽象分析，原版第 3 关以后仍未录到。
+- [ ] **第 19 轮仍待验证**：真机触控滑动阈值手感、iOS Safari 首次手势音频解锁、低端机帧率与内存稳定性未测；390×844 / 844×390 仅 smoke 三视口 + 截图；20 关仅 Stage1（L1–L5）实机跑通，L6–L20 仅 `validateStage` / 生成器静态验证；`level-wall` 走错强道且等级不足会直接失败、墙前 ≥9 m 换道窗口偏紧，需真机 / 手玩调平；Boss 胜 / 败为种子 + 脚本换道；原版第 3 关以后未录屏，精确布局 / 数值 / 演出仍【待验证】。
 
 ## 备注
 
@@ -184,4 +197,5 @@
 - 页面可能改版；以「访问日期」2026-12-23 为准。
 - 更细的逐图观察、数值锚点、视觉锚点与第 16 / 17 / 18 轮抽象风格 / 机制节奏拆解见本地 `analysis/ANALYSIS.md`；第 16 轮 AI 概念候选与 prompt 摘要见本地 `analysis/art-wb/CANDIDATES.md`（第 18 轮未变），第 16 / 17 轮实机截图见本地 `analysis/round16-17/`，第 18 轮色调回旧截图与胜负跑关帧见本地 `analysis/round18/theme-skyport.jpg`、`run-t23.jpg`、`run-t42.jpg`、`run-t59.jpg`、`r18-mosA.jpg`、`r18-mosB.jpg`，原版 stage1 / stage2 逐帧抽象观察见 `analysis/round18/s1m1.jpg`、`s1m2.jpg`、`s2m1.jpg`、`s2m2.jpg`（以上均为 ignored，不提交、不进构建）。
 - 第 18 轮 Google Play 代理采集按 `docs/tools/google-play.md` 仅用于联网访问，未抓包 / 流量分析、未拉 APK / OBB、未解包 / 反编译；MuMu VM0 的 PairIP 崩溃未绕过；Play Games PC 遇离线奖励弹窗 + AdMob 广告遮挡，未点广告 / 激励视频 / 内购、未用广告拦截或跳过、广告未进核心证据；已 `proxy -Off` 恢复系统代理并关闭 MuMu VM0，后续分析只用已录 `original_stage1_2026-12-25.mp4` / `original_stage2_2026-12-25.mp4`。
+- 第 19 轮（2026-12-26）二次代理采集同样仅用于联网访问，不抓包 / 流量分析、不拉 APK / OBB、不解包 / 反编译、不绕过区域 / 登录 / 广告 / 内购；Play Games PC 离线奖励弹窗「当你不在时 120 双倍」+ 顶部 AdMob 轮播广告遮挡，Play Games ADB（`adbproxy.exe listen 6520 38068`）连接 `offline`、SendInput 点击与 VK_BROWSER_BACK / ESC / BACKSPACE 无效，MuMu VM0 仍 PairIP `libpairipcore.so SIGSEGV`；**未点广告 / 激励视频、未拦截广告、未绕过登录 / 广告**，广告不进核心证据；已 Alt+F4 关游戏、`proxy -Off` 恢复系统代理、`adb kill-server`。商店 12 张实机截图 `analysis/reference/gp-01..12.jpg` 与已录 stage1 / stage2 仅作抽象观察（多生物群系、Lv300/Lv300/Lv30 三路等级墙、Lv150/Lv150、Lv10 长蛇、弹簧跳台、斜向 / 弧线大宝石、冰原 Boss 等），不提取坐标 / 关卡组合 / 数值表；本轮前二十关为我方原创递进设计，非原版关卡复刻，无授权数据。
 - 任何 AI 图像 / 概念均未作为游戏资产提交或构建；全部游戏内资产为原创 three.js / Canvas / CSS / WebAudio 程序化实现。

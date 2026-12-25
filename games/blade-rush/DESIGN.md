@@ -3,7 +3,14 @@
 > 这个文件提交进仓库，是开发合同；数值与规则以已验收实现的 `core.ts` / `BladeRush.ts` / `world.ts` / `Sfx.ts` / `style.css` 为唯一事实。
 > 原版链接、截图索引等复核材料放在同目录的 `REVIEW.md`；原始截图/录屏只留在 `analysis/`（ignored，不提交）。
 >
-> **第 16 / 17 / 18 轮当前状态覆盖（2026-12-25，现行实现）**：以下第 1–15 轮的流程 / 数值 / 界面 / 美术描述保留作演进记录，与现行实现冲突处以本节、第 3.5 / 3.6 / 5 / 6 / 7 / 9 节与第 11 节「第 18 轮验收清单」为准。
+> **第 19 轮当前状态覆盖（2026-12-26，现行实现）**：以下第 1–18 轮的流程 / 数值 / 界面 / 美术描述保留作演进记录；与现行实现冲突处以本段、第 3.5 / 3.6 / 5.0 / 6 / 11 / 13 节与第 11 节「第 19 轮验收清单」为准。
+> - **前 20 个普通段显式递进表（第 19 轮，与 `core.ts` 一致）**：`LEVEL_PROGRESSION` 为新设的 20 关显式表，按 `levelIndex = (stage - 1) * 5 + roundIndex` 索引（stage 1..4 × round 1..5），每关独立名称与母题序列（8 个母题：`gate-run` / `gem-slalom` / `serpentine-chain` / `spike-stagger` / `spike-carpet` / `level-check` / `jump-carpet` / `level-wall`），前松后紧；共 12 关含 `level-wall`（L5/7/9/10/12/14/15/16/17/18/19/20）、16 关含 `level-check`、12 关含 `jump-carpet`；段长沿用 `roundLengthFor` 基准 `[244,256,268,252,276]` ±4 m（clamp 232–280；Stage1 240/252/264/248/272）；Boss 段 60 m / Boss d=54 / 3 门 + 3 宝石 + 1 障碍 + Boss 不变。`stage ≥ 5` 按 `(stage - 5) * 5 + roundIndex` 在后 10 关确定性轮换，并叠加 `enemyBoostFor(stage)`（≤1.25×）与 `stageScaleFor`，slalom / 蛇列密度提升。
+> - **`level-wall` 新母题与风险**：单 hazard 行三条 lane 全为 enemy（每道 count 1–2），一条弱道 `level = max(1, round(baseEnemy × 0.9–1.15))` 且封顶为到达墙前贪心可达等级 ×0.9（确保可斩），另外两道强道 `level ≥ max(weak+1, ceil(weak×1.4), round(baseEnemy×1.7–2.3×boost))`；弱道由种子确定性选择，墙前弱道放 2 颗引导宝石，墙前 ≥9 m 必有成长门；`validateStage` 校验弱道 ≤ 可达×0.9、强道 ≥ ceil(weak×1.4)、组间距 ≥8 m、3 道合法、聚类为独立 hazard 组。走错强道且等级不足会本局失败（见第 12 节玩法风险）。
+> - **`validateStage` / `world.ts`**：`validateStage` 更新可通过性（空 lane / 可斩 enemy / 3 道全 trap 需 jump 覆盖；level-wall 行要求弱道 ≤ 可达×0.9 且前有成长门）、聚类支持 level-wall 独立组，每段门 2–4 / hazard 8–26 / jump 0–2 / ≥3 组 / ≥4 签名 / 相邻不同 / Boss 可达；`world.ts` 仅池微调（以最终代码为准），`BladeRush.ts` 未改；**美术 / 主题 / 资产无变更**（第 16 / 17 / 18 轮美术与色调回旧仍为现行）。
+> - **原版采集二次阻塞（2026-12-26）**：`google-play-proxy.ps1 -On` 开启（Clash 7897，play.google.com 经代理可达）、Play Games PC 原版成功启动（crosvm 831×1400），但仍被「当你不在时 120 双倍」离线奖励弹窗 + 顶部 AdMob 广告（Peppa Learning / Reddit 等轮播）遮挡，仅可见「双倍」激励视频按钮；Play Games ADB（`adbproxy.exe listen 6520 38068`）连接均 `offline`，`SendInput` 点击与 VK_BROWSER_BACK / ESC / BACKSPACE 无效；MuMu VM0 冷启仍 PairIP `libpairipcore.so SIGSEGV`。按净室**未点广告 / 激励视频、未拦截广告、未绕过登录 / 广告**，已 Alt+F4 关游戏、`proxy -Off` 恢复、adb kill-server。仍仅用已录 `original_stage1_2026-12-25.mp4`（165s）/ `original_stage2_2026-12-25.mp4`（82.5s）与 12 张 Google Play 商店实机截图 `analysis/reference/gp-01..12.jpg` 做抽象分析；**原版第 3 关以后实机仍未采集到，本轮「前二十关」为基于原版抽象机制 / 节奏 / 难度曲线的我方原创递进设计，不是原版关卡数据复刻**（详见第 13 节）。
+> - **净室**：20 关布局 / 组合 / 顺序 / 数值表全部自有原创，无授权使用数据，无原版素材。
+
+> **第 16 / 17 / 18 轮当前状态覆盖（2026-12-25，已被第 19 轮前 20 关递进表覆盖；美术 / 色调部分仍现行）**：以下第 1–15 轮的流程 / 数值 / 界面 / 美术描述保留作演进记录，与现行实现冲突处以第 19 轮状态覆盖、第 3.5 / 3.6 / 5 / 6 / 7 / 9 节与第 11 节「第 19 轮验收清单」为准。
 > - 去龙：`world.ts` 完全删除终点飞龙（`createDragonBodyGeometry` / `createDragonWingGeometry`、`FINISH_DRAGON_*`、`FinishSlot` 龙/翼、`updateFinish` 龙动画及 `clearTrack` / `releaseBindings` / `resetRun` 引用）；保留黑白格踏板 + 上行 7 级 / 星徽白平台 / 下行 7 级彩虹阶梯（第 18 轮阶梯改回旧版饱和彩虹 `[ff4b3e,ff9a2e,ffe04a,4fe06a,35d6e8,4f8cff,b06bff]`）、标签与宝石，平台装饰仅金色星徽 / 星环纹（无生物）。
 > - 原创美术「棱镜星旅 / Prism Star Odyssey」（第 16 轮造型 / 角色来源，第 18 轮环境色调回旧）：珍珠白 / 淡紫陶瓷 + 深靛软胶 + 半透明树脂 / 果冻 + 极光青 / 蜜桃珊瑚 / 暖金点缀保留于主角「棱晶游侠」、普通怪「软糖星兽」、精英「暮星甲兽」、Boss「星核巨像」与皮肤 / 武器配色；三主题恢复第 16 轮前名称与色板，保留 `ThemeId`（`skyport`「晴空港」亮青蓝 / `sunset`「赤霞谷」桃橙 / `jade`「碧晶涧」靛蓝→薄荷），去掉粉色 / 蜜桃 pastel 主导环境；6 皮肤 / 3 武器 id / price / unlockOnly / shape 与动画 rig 契约不变；AI 概念参考 4 张仅留 `analysis/art-wb/`，不提交、不作游戏资产，最终全部 three.js / Canvas 程序化原创重绘。
 > - 原创关卡第二版（第 18 轮，覆盖第 17 轮）：`roundLengthFor(stage, round)` 基准 `[244,256,268,252,276]`（clamp 232–280 m；Stage1 240/252/264/248/272），`ROUND_LENGTH = 240` 仅兼容；7 母题改为 `serpentine-chain` / `spike-carpet` / `level-check` / `gem-slalom` / `spike-stagger` / `jump-carpet` / `gate-run` + R1–R5 新配方 + 确定性种子 `hashSeed(stage*97+13, round*131+7)` + `mulberry32`；Boss 段 60 m（门 d=6/18/30、宝石线 d=33/35.8/38.6、hazard d=42、Boss d=54）不变；`validateStage` 重写（新间距 / 母题组聚类校验）；`world.ts` 仅扩容池（门 32→40 / 敌牌 16→32 / 敌单体 120→180 / 陷阱 24→72 / 宝石 40→96 / 跳台 4→8），回收 / 复位 / dispose / public 签名不变；`BladeRush.ts` 未改。
@@ -19,7 +26,7 @@
 ## 1. 背景与目标
 
 - 参考的原版：Supercent《Hit & Run: Solo Leveling》（Google Play 中文名「碰撞与逃跑：独行」，包名 `io.supercent.hitrun`）。
-- 原版来源（链接，或小游戏名称 + 搜索入口）与访问日期：<https://play.google.com/store/apps/details?id=io.supercent.hitrun> ，首次访问 2026-12-23，2026-12-25 第 18 轮开启代理再深入分析原版多关（采集阻塞详见第 13 节与 `REVIEW.md` / `analysis/ANALYSIS.md`）；证据为商店页文字、商店截图组（`gp-01` ~ `gp-12`）、用户实机截图（`user-screenshot.png`）与已录原版 `original_stage1_2026-12-25.mp4`（165s）/ `original_stage2_2026-12-25.mp4`（82.5s）逐帧抽象分析（`analysis/round18/s1m1..s2m2.jpg`）；未实机验证项已在 `REVIEW.md` 与 `analysis/ANALYSIS.md` 标【待验证】。
+- 原版来源（链接，或小游戏名称 + 搜索入口）与访问日期：<https://play.google.com/store/apps/details?id=io.supercent.hitrun> ，首次访问 2026-12-23，2026-12-25 第 18 轮开启代理再深入分析原版多关，2026-12-26 第 19 轮二次尝试开代理 + Play Games PC / ADB 采集仍阻塞（两次采集阻塞详见第 13 节与 `REVIEW.md` / `analysis/ANALYSIS.md`）；证据为商店页文字、12 张商店实机截图组（`gp-01` ~ `gp-12`）、用户实机截图（`user-screenshot.png`）与已录原版 `original_stage1_2026-12-25.mp4`（165s）/ `original_stage2_2026-12-25.mp4`（82.5s）逐帧抽象分析（`analysis/round18/s1m1..s2m2.jpg`）；未实机验证项已在 `REVIEW.md` 与 `analysis/ANALYSIS.md` 标【待验证】。
 - 复核包：`REVIEW.md`
 - 我们要保留的体验：自动向前奔跑 + 换道择路；等级门（`+N` / `×2` / `×3` / `+N 宝石`）驱动雪球成长；按等级压制敌群、等级不足则死；躲陷阱；关底巨型 Boss 检验成长；宝石与外观收集。
 - 差异化：净室原创角色「棱晶游侠」、敌群「软糖星兽」/ 精英「暮星甲兽」、Boss「星核巨像」（第 16 轮「棱镜星旅」造型 / 角色来源，保留 `ThemeId` 与全部动画/商店契约），环境三主题于第 18 轮恢复第 16 轮前名称与旧色板「晴空港 / 赤霞谷 / 碧晶涧」（去粉 / 蜜桃 pastel 主导）；第 1–15 轮曾使用「蓝晶刃行者 / 琥珀小怪 / 熔核巨像」造型，保留作演进记录；全部 three.js 程序化几何 + CanvasTexture + 手绘 SVG 与 WebAudio 合成音效，不使用原版截图/贴图/模型/Logo/文案；桌面键鼠完整支持与手机触屏优先；第 18 轮第二版 7 母题（`serpentine-chain` / `spike-carpet` / `level-check` / `gem-slalom` / `spike-stagger` / `jump-carpet` / `gate-run`）+ R1–R5 配方的原创确定性关卡生成器与离线公平性校验；无广告 / 无内购 / 无账号 / 无排行 / 无联机。
@@ -96,7 +103,14 @@
 - 新关卡起始等级（第 8 轮）：纯函数 `stageStartLevel(stage) = stage <= 1 ? 1 : 0`；`createRun()` 用 `stageStartLevel(1) = 1` 初始化首关，`enterNextStage(run)` 在 `stage += 1` 后设置 `run.level = stageStartLevel(run.stage)`（第 2 关起归 0），得分/宝石/生命值原样保留。
 - 速度：`speedForStage(stage) = min(23, 15 + max(0, stage - 1) × 1)` m/s（第 1 关 15，第 9 关起 23）。
 - 一大关 = 5 个变长普通段 + Boss 段（长 `BOSS_LENGTH = 60` m，Boss 位于 `BOSS_TRIGGER_D = 54` m）；普通段长度 `roundLengthFor(stage, round)` 基准 `[244, 256, 268, 252, 276]`（clamp 232–280 m；Stage1 为 `240 / 252 / 264 / 248 / 272` m），`ROUND_LENGTH = 240` 仅作兼容常量；普通段事件域 `d ∈ [12, length - 30]`，终点彩虹阶梯仍占末尾 24 m。Stage1 到 Boss 触发共约 1330 m，15 m/s 下约 88.7 s + 2.35 s Boss 演出 ≈ 91 s（第 18 轮实测胜利 92.39 s 横幅 / 93.49 s 结算）。
-- **第 18 轮现行生成器「关卡第二版」（与 `core.ts` 一致，仅复用 `TrackEvent` 的 `gate/hazard/gem/jump/boss`）**：
+- **第 19 轮现行生成器「前 20 关显式递进表」（与 `core.ts` 一致，仅复用 `TrackEvent` 的 `gate/hazard/gem/jump/boss`；以下第 18 轮第二版 7 母题作为母题库沿用，R1–R5 配方由 `LEVEL_PROGRESSION` 逐关配方取代）**：
+  - 随机源仍为 `mulberry32(hashSeed(stage × 97 + 13, round × 131 + 7))`；新增第 8 个母题 `level-wall`，母题库共 8 个（`gate-run` / `gem-slalom` / `serpentine-chain` / `spike-stagger` / `spike-carpet` / `level-check` / `jump-carpet` / `level-wall`）。
+  - **`level-wall` 三路等级墙（原创母题）**：单 hazard 行三条 lane 全为 enemy（每道 count 1–2）；一条弱道 `level = max(1, round(baseEnemy × 0.9–1.15))`，封顶为「到达墙前贪心可达等级 ×0.9」确保可斩；另外两道强道 `level ≥ max(weak + 1, ceil(weak × 1.4), round(baseEnemy × 1.7–2.3 × boost))`；弱道由种子确定性选择，墙前弱道放 2 颗引导宝石，墙前 ≥9 m 必有成长门。`validateStage` 校验：弱道 ≤ 可达×0.9、强道 ≥ ceil(weak×1.4)、组间距 ≥8 m、3 道合法、聚类为独立 hazard 组。**风险**：走错强道且等级不足直接本局失败，墙前 9 m 换道窗口偏紧（见第 12 节）。
+  - **`LEVEL_PROGRESSION` 20 关显式表**：`levelIndex = (stage - 1) * 5 + roundIndex`（stage 1..4 × round 1..5），每关独立 name / 母题序列 / 参数（rows / lanes / path / trail / carpetRows 等），前松后紧；12 关含 `level-wall`（L5/7/9/10/12/14/15/16/17/18/19/20），16 关含 `level-check`，12 关含 `jump-carpet`。逐关统计见第 3.6 节。
+  - **`stage ≥ 5` 轮换规则**：按 `(stage - 5) * 5 + roundIndex` 在后 10 关确定性轮换，叠加 `enemyBoostFor(stage)`（≤1.25×）与 `stageScaleFor`，slalom / 蛇列密度提升；相邻段不同、不同大关同段不同。Boss 段 60 m / Boss d=54 / 3 门 + 3 宝石 + 1 障碍 + Boss 不变。
+  - **`validateStage`（第 19 轮更新）**：可通过性（空 lane / 可斩 enemy / 3 道全 trap 需 jump 覆盖；level-wall 行要求弱道 ≤ 可达×0.9 且前有成长门）；聚类支持 level-wall 独立组；每段门 2–4、hazard 8–26、jump 0–2、≥3 组、≥4 签名、相邻不同、Boss 可达。`validateStage(1..10)` 全 true、确定性 true。
+  - **`world.ts` 仅池微调**（以最终代码为准），回收 / 复位 / `dispose()` / public 签名不变；`BladeRush.ts` 未改；美术 / 主题 / 资产无变更。
+- **第 18 轮生成器「关卡第二版」（历史母题库来源，与 `core.ts` 一致，仅复用 `TrackEvent` 的 `gate/hazard/gem/jump/boss`）**：
   - 随机源 `mulberry32(hashSeed(stage × 97 + 13, round × 131 + 7))`；`stage ≥ 2` 确定性轮换中间母题、奇偶翻转车道与密度小幅上升，保证相邻段不同、不同大关同段不同；全部布局 / 组合 / 顺序 / 数值表为原创确定性设计，不引用原版数据。
   - **7 个原创母题（第二版）**（同一母题内车道洗牌与数值按本轮规则生成）：
 
@@ -118,19 +132,36 @@
 
 ### 3.6 关键数值表
 
-**第 1 关（S = 1）`generateSegment(1, 1..6)` 确定性配方表（第 18 轮现行）**
+**第 19 轮现行：前 20 个普通段 `LEVEL_PROGRESSION` 显式递进表（与 `core.ts` 一致）**
 
-事件位置由母题配方 + 种子确定性生成，不固定门 / 障碍坐标；下表给出段长度、母题序列与第 18 轮实测事件统计（已通过 `validateStage(1..10)` 与确定性校验）。
+事件位置由逐关母题序列 + 种子确定性生成，不固定门 / 障碍坐标；`levelIndex = (stage - 1) * 5 + roundIndex`（stage 1..4 × round 1..5）。下表给出每关 name / 主母题与 `level-wall`·`jump-carpet` 标记 / 段长 / 实测事件统计（已通过 `validateStage(1..10)` 与确定性校验，**`LEVEL_PROGRESSION` 共 20 关**；另 16 关含 `level-check`，逐关组合见 `core.ts`）。各关完整有序母题序列与 `rows / lanes / path / trail / carpetRows` 等参数以 `core.ts` `LEVEL_PROGRESSION` 为唯一事实，本表不抄录原版任何关卡布局 / 坐标 / 组合 / 序列 / 数值表。
 
-| 段 | 段长 (m) | 母题配方（R1–R5） | 事件统计（门 / hazard / 跳台 / 宝石 / 总数） | 关键内容 |
-| --- | --- | --- | --- | --- |
-| 小关 1（R1 暖身长蛇） | 240 | `gate-run` / `gem-slalom` / `serpentine-chain` / `spike-stagger ×3` / `gate-run` | 2 / 8 / 0 / 19 / 29 | 单道蛇形敌链 + 3 组错落散刺 + 斜向宝石引导 |
-| 小关 2（R2 冰海刺毯） | 252 | `gate-run` / `serpentine-chain` / `spike-carpet + diagonal gem` / `slalom ×2` / `level-check ×2` | 3 / 14 / 0 / 19 / 36 | 5–8 排同 1–2 道密集刺毯 + 斜线宝石 + 高等级墙 |
-| 小关 3（R3 刺毯飞跃） | 264 | `gate-run` / `spike-carpet` / `jump-carpet` / `serpentine-chain 长` / `level-check ×2` / `gem-slalom ×2` / `gate-run` | 3 / 13 / 1 / 17 / 34 | 刺毯 + 跳台飞越 3 道全 trap + 长蛇链 |
-| 小关 4（R4 角魔试炼） | 248 | `gate-run` / `serpentine-chain` / `level-check ×3` / `spike-carpet + gem` / `spike-stagger` / `gem-slalom` / `gate-run` | 3 / 14 / 0 / 17 / 34 | 3 组等级墙（≥30 级、留 ≥2 空道）+ 刺毯 |
-| 小关 5（R5 终局冲刺） | 272 | `gate-run` / `serpentine-chain 长` / `spike-carpet + gem` / `jump-carpet` / `level-check ×2–3` / `spike-stagger` / `gem-slalom` / `gate-run` | 3 / 19 / 1 / 20 / 43 | 高密度混合：长蛇链 + 刺毯 + 跳台 + 等级墙 |
-| Boss 段（6） | 60 | 门 d=6/18/30 + 宝石线 d=33/35.8/38.6 + hazard d=42 + Boss d=54 | 8（总事件） | 奇数关单道敌群 / 偶数关双道陷阱（留安全道），Boss `Lv900` |
+| 关序 | 名称（stage/round） | 主母题与 wall / jump 标记 | 段长 (m) | 事件总数 n | 门 g / hazard h / 跳台 j / 宝石点 gem | 关键内容 |
+| --- | --- | --- | --- | --- | --- | --- |
+| L1 | 启程（s1r1） | `gate-run` / `gem-slalom` / `serpentine-chain` / `spike-stagger`（无 wall / 无 jump） | 240 | 24 | 2 / 8 / 0 / 14 | 前松暖身，成长门与安全道宝石引导 |
+| L2 | 长蛇（s1r2） | `serpentine-chain` 主（无 wall / 无 jump） | 252 | 30 | 2 / 9 / 0 / 19 | 蛇形敌链密度提升 |
+| L3 | 星刺（s1r3） | `spike-stagger` / `gem-slalom` 主（无 wall / 无 jump） | 264 | 26 | 2 / 9 / 0 / 15 | 错落散刺 + 斜向宝石走位 |
+| L4 | 飞跃（s1r4） | 含 `jump-carpet`（无 wall） | 248 | 31 | 2 / 11 / 1 / 17 | 首次跳台飞越 |
+| L5 | 港区试炼（s1r5） | **含 `level-wall`**（无 jump） | 272 | 34 | 3 / 13 / 0 / 18 | `level-wall` d=165，lanes `E2@Lv402 / E2@Lv402 / E2@Lv165`（弱道 lane2） |
+| L6 | 冰海初探（s2r1） | 刺毯主（无 wall / 无 jump） | 244 | 29 | 3 / 11 / 0 / 15 | 第二主题段起步，成长门增至 3 |
+| L7 | 双毯（s2r2） | **含 `level-wall`** / `jump-carpet` | 256 | 29 | 2 / 13 / 1 / 13 | 双刺毯 + 跳台 + 三路等级墙 |
+| L8 | 刺影长廊（s2r3） | `spike-carpet` 主（无 wall / 无 jump） | 268 | 35 | 3 / 18 / 0 / 14 | 高密度刺毯走廊 |
+| L9 | 等级试炼（s2r4） | **含 `level-wall`** / `jump-carpet` | 252 | 31 | 3 / 10 / 1 / 17 | 等级墙 + 跳台 |
+| L10 | 冰海终场（s2r5） | **含 `level-wall`**（无 jump） | 276 | 36 | 3 / 16 / 0 / 17 | 第二主题收尾，hazard 升至 16 |
+| L11 | 赤霞起步（s3r1） | 含 `jump-carpet`（无 wall） | 248 | 35 | 2 / 13 / 1 / 19 | 第三主题段起步，事件量上调 |
+| L12 | 双跳毯（s3r2） | **含 `level-wall`** / `jump-carpet` | 260 | 42 | 3 / 17 / 1 / 21 | 双跳毯 + 等级墙高密度 |
+| L13 | 长链（s3r3） | `serpentine-chain` 长 / `jump-carpet`（无 wall） | 272 | 38 | 2 / 17 / 1 / 18 | 长蛇链与跳台交错 |
+| L14 | 角魔阵（s3r4） | **含 `level-wall`**（无 jump） | 256 | 36 | 3 / 18 / 0 / 15 | 角魔等级墙阵与刺毯 |
+| L15 | 赤霞终场（s3r5） | **含 `level-wall`** / `jump-carpet` | 280 | 43 | 3 / 17 / 1 / 22 | 第三主题收尾，长段高密度 |
+| L16 | 碧晶起步（s4r1） | **含 `level-wall`** / `jump-carpet` | 240 | 35 | 2 / 14 / 1 / 18 | 第四主题段起步即含等级墙 |
+| L17 | 双壁（s4r2） | **含 `level-wall`**（双壁）/ `jump-carpet` | 252 | 38 | 3 / 18 / 1 / 16 | 双三路等级墙 |
+| L18 | 刺毯迷宫（s4r3） | **含 `level-wall`** / `jump-carpet` / `spike-carpet` | 264 | 46 | 2 / 20 / 1 / 23 | 高密度刺毯迷宫 |
+| L19 | 魔潮（s4r4） | **含 `level-wall`** / `jump-carpet` | 248 | 44 | 3 / 22 / 1 / 18 | 敌群与陷阱总量上升 |
+| L20 | 终局试炼（s4r5） | **含 `level-wall`** / `jump-carpet` | 272 | 54 | 4 / 23 / 1 / 26 | 20 关峰值：4 门 / 23 hazard / 54 事件 |
+| Boss 段 | 每关第 6 段 | 3 门 + 3 宝石 + 1 障碍 + Boss d=54 | 60 | 8 | 3 / 1 / 0 / 3 + Boss | 不变：Boss `BOSS_BASE_LEVEL × S(stage)` |
 
+> 汇总：20 关中 **12 关含 `level-wall`**（L5/7/9/10/12/14/15/16/17/18/19/20）、**16 关含 `level-check`**、**12 关含 `jump-carpet`**；段长沿用 `roundLengthFor` 基准 `[244,256,268,252,276]` ±4 m（clamp 232–280；Stage1 240/252/264/248/272）。第 18 轮 Stage1 配方统计（R1 2/8/0/19/29、R2 3/14/0/19/36、R3 3/13/1/17/34、R4 3/14/0/17/34、R5 3/19/1/20/43）保留作历史对照，见 `REVIEW.md`「关卡数据与节奏复核」。
+>
 > 历史数值表（第 1–15 轮）：旧版固定 120 m / 240 m 与 `8/22/36/43/50/64/78/92/106` 或 `16/44/72/93/100/128/156/184/212` 事件位已由变长配方取代；门加值 / 敌等级 / Boss 等级沿用 `BASE_GATE_ADD = [20,40,80,150,240]`、`BASE_ENEMY_LEVELS = [10,30,70,120,180]`、`ELITE_ENEMY_LEVEL = 30`、`BOSS_BASE_LEVEL = 900` 乘 `S(stage)`。
 
 **分关卡曲线（现行长度）**
@@ -143,7 +174,7 @@
 | 4 | 13.8240 | 0 | 18 | 同上（中间母题轮换 + 密度小幅上升） | 约 1330 | 12442 |
 | 5 | 33.1776 | 0 | 19 | 同上（中间母题轮换 + 密度小幅上升） | 约 1330 | 29860 |
 
-第 1 关至 Boss 触发约 `1330 / 15 ≈ 88.7 s`（第 18 轮实测检查点 16.4 / 33.65 / 51.88 / 68.89 / 87.55 s，Boss 胜利 92.39 s / 结算 93.49 s）；第 9 关起速度封顶 23 m/s（约 57.8 s 至 Boss 触发）；门加值、敌群基准与 Boss 等级继续按 `S` 指数增长，直到 `MAX_LEVEL` / `S` 上限。第 2 关起进入新关卡等级归 0，故首关贪心路线表（从 1 级起）只适用于首关。
+第 1 关至 Boss 触发约 `1330 / 15 ≈ 88.7 s`（第 19 轮实测检查点 16.27 / 33.43 / 51.37 / 68.48 / 87.30 s，Boss 胜利 92.17 s / 结算 93.28 s；第 18 轮 16.4 / 33.65 / 51.88 / 68.89 / 87.55 s，92.39 / 93.49 s）；第 9 关起速度封顶 23 m/s（约 57.8 s 至 Boss 触发）；门加值、敌群基准与 Boss 等级继续按 `S` 指数增长，直到 `MAX_LEVEL` / `S` 上限。第 2 关起进入新关卡等级归 0，故首关贪心路线表（从 1 级起）只适用于首关。
 
 ## 4. 操作与移动端
 
@@ -162,7 +193,14 @@
 
 ## 5. 内容与关卡
 
-### 5.0 第 16 / 17 / 18 轮现行内容与关卡（与 `core.ts` / `world.ts` 一致）
+### 5.0 第 16 / 17 / 18 / 19 轮现行内容与关卡（与 `core.ts` / `world.ts` 一致）
+
+> **第 19 轮增量（2026-12-26，仅 `core.ts` 关卡递进 + `world.ts` 池微调；`BladeRush.ts` 与全部美术 / 主题 / 资产不变）**：
+> - **前 20 个普通段显式递进表 `LEVEL_PROGRESSION`**：`levelIndex = (stage - 1) * 5 + roundIndex`（stage 1..4 × round 1..5），每关独立 name（L1 启程、L2 长蛇、L3 星刺、L4 飞跃、L5 港区试炼、L6 冰海初探、L7 双毯、L8 刺影长廊、L9 等级试炼、L10 冰海终场、L11 赤霞起步、L12 双跳毯、L13 长链、L14 角魔阵、L15 赤霞终场、L16 碧晶起步、L17 双壁、L18 刺毯迷宫、L19 魔潮、L20 终局试炼）与独立母题序列（8 母题：`gate-run` / `gem-slalom` / `serpentine-chain` / `spike-stagger` / `spike-carpet` / `level-check` / `jump-carpet` / `level-wall`，带 rows / lanes / path / trail / carpetRows 等参数），前松后紧；逐关事件统计与长度见第 3.6 节。12 关含 `level-wall`（L5/7/9/10/12/14/15/16/17/18/19/20）、16 关含 `level-check`、12 关含 `jump-carpet`；Boss 段 60 m / Boss d=54 / 3 门 + 3 宝石 + 1 障碍 + Boss 不变。
+> - **`level-wall` 三路等级墙规则与公平性**：单 hazard 行三条 lane 全为 enemy（每道 count 1–2），一条弱道 `level = max(1, round(baseEnemy × 0.9–1.15))` 且封顶「到达墙前贪心可达等级 ×0.9」确保可斩；另外两道强道 `level ≥ max(weak+1, ceil(weak×1.4), round(baseEnemy×1.7–2.3×boost))`；弱道由种子确定性选择，墙前弱道放 2 颗引导宝石，墙前 ≥9 m 必有成长门；`validateStage` 校验弱道 ≤ 可达×0.9、强道 ≥ ceil(weak×1.4)、组间距 ≥8 m、3 道合法、聚类为独立 hazard 组。已录原版第 2 关可见多只高等级角魔形成等级墙（抽象观察），我方 `level-wall` 仅借鉴「多道等级压制检验」这一抽象机制，其单排三路强度差 / 弱道封顶 / 引导宝石 / 校验公式全部自定。**失败风险**：走错强道且等级不足会本局失败，墙前 ≥9 m 换道窗口偏紧，需真机 / 手玩调平（见第 12 节）。
+> - **`stage ≥ 5` 轮换**：按 `(stage - 5) * 5 + roundIndex` 在后 10 关确定性轮换，并叠加 `enemyBoostFor(stage)`（≤1.25×）与 `stageScaleFor`，slalom / 蛇列密度提升；段长沿用 `roundLengthFor` 基准 `[244,256,268,252,276]` ±4 m（clamp 232–280）。
+> - **`validateStage` 更新**：可通过性（空 lane / 可斩 enemy / 3 道全 trap 需 jump 覆盖；level-wall 行要求弱道 ≤ 可达×0.9 且前有成长门）；聚类支持 level-wall 独立组；每段门 2–4、hazard 8–26、jump 0–2、≥3 组、≥4 签名、相邻不同、Boss 可达。`validateStage(1..10)` 全 true、确定性 true。
+> - **`world.ts` 池微调**（以最终代码为准），回收 / 复位 / `dispose()` / public 签名不变；美术 / 主题 / 资产无变更，第 7 / 9 节与第 9 节资产计划表均沿用第 16 / 17 / 18 轮现行版本。
 
 - **赛道 / 场景（第 16 轮新几何 + 第 18 轮地图色调回旧）**：3 条平行道（`LANE_WIDTH = 2.3`、中心 x = -2.3 / 0 / +2.3）、12 m 贴图循环、两侧护栏与循环星灯柱 / 风铃，路边景物与远景按绝对赛道距离流式加载与雾外回收；主题仍由商店装备 `save.theme` 决定，**关卡推进不自动轮换**，`ThemeId` 与价格不变，名称与色板恢复第 16 轮前旧版（用户反馈「粉色的地图不好看，改回原来的色调」）：
   - `skyport`「晴空港」：亮青蓝天空 `1f8fff→67ccff→e8fbff→9fe6ff`、雾 `d9f5ff`、路 `f2fbff`、肩 `bfefff`、车道线 `7fd4f5`、箭头 `3cc9ff`、边线 `1fb8ff`、accent `24c8ff` / `ffe066`、地面 `7fd9f5`、剪影 `3f8fe0/59b6f0/2f73c8`、道具 `e6f8ff/9fe8ff/5fc8f5`、太阳 `fff6c8/ffe27a`、hemi `d8f4ff/4f8fb8`、sun `2.2`；`drawSky` 亮青蓝 + 白云 / 淡蓝城 + 行星 / 暖金太阳，`drawRoad` 奶白 / 淡青道 + 青蓝人字箭头与青蓝边线，`drawGround` 亮青蓝镜面海，保留第 16 轮浮空城 / 圆顶 / 糖塔造型；旧版 `THEME_LOOKS`（`fogNearAdd 6 / fogFarAdd 14`、hemi `1.95` / ambient `8fd8ff 0.55` / sun `2.8` / railTop `f2fdff` / pole `e8f8ff` / lamp `9ff2ff`）。
@@ -175,7 +213,7 @@
 - **外观商店**：6 皮肤「棱晶游侠」`azure` /「蜜桃星使」`coral` /「薄荷晶客」`mint` /「暮星领主」`royal` /「樱晶剑客」`sakura` /「极光星刃」`aurora` 与 3 武器「棱镜双刃」`twin` /「流光长刃」`long` /「星云晶刃」`nova`，**id / price / unlockOnly / shape 与全部动画 rig 契约不变**；主角「棱晶游侠」为珍珠白 / 淡紫陶瓷甲 + 深靛软胶内衬关节 + 流线圆头盔 + 极光青护目镜带 + 半透明玻璃鳍冠 + 胸口四角星徽 + 圆肩甲 / 护手 / 护膝 / 靴 + 短披肩与双飘带 + 双持月牙「棱镜双刃」（青→薄荷→粉渐变 + 暖金护手 / 柄尾 + 半透明淡紫外轮廓背衬 + 柔光），保留 `playerRoot` / `playerRig` / `armL` / `armR` / `legL` / `legR` / `capeGroup` / `scarfRing` / `scarfL` / `scarfR` / `blades` / `playerLabel` / `playerShadow`。
 - **Boss「星核巨像」**：珍珠白 / 淡紫陶瓷装甲 + 深靛关节 + 暖金镶边 + 弯月王冠与星尖 + 背后星晕环 + 星芒吊饰 + 彗星披带 + 青绿→洋红多切面棱镜水晶巨拳 + 胸口发光星核 / 光晕 / 星芒；保留 `bossGroup` / `bossBody` / `bossArmL` / `bossArmR` / `bossCore` / `bossCoreGlow` / `bossRingA` / `bossRingB` / `bossShadow` / `bossLabel` / `bossParts` 与蓄力 / 反击 / 击飞死亡 / 碎裂 / 恢复 / `BOSS_SCALE = 1.2` / `BOSS_LABEL_Y = 8.15` 等契约，VFX 配色同步极光青 / 棱镜粉 / 暖金 / 白（见 `analysis/round16-17/boss-star-core-colossus.jpg`、`boss-victory.jpg`）。
 - **对象池与流式加载增量（第 17 轮兼容扩容，第 18 轮仅扩池）**：第 17 轮门 28→32、敌等级牌 6→16、敌单体 48→120、陷阱 4→24、宝石 8→40、跳台 4 且支持每排 2–3 trap（`HazardBinding.trap → traps` 数组）；第 18 轮进一步门 32→40、敌等级牌 16→32、敌单体 120→180、陷阱 24→72、宝石 40→96、跳台 4→8（粒子 360 / 斩击弧光 12 / 扩散环 8 / 径向闪光 8 不变），回收 / 复位 / `dispose()` / public 签名不变，`BladeRush.ts` 未改；普通段切换 `base += roundLengthFor(stage, round)`，Boss 段仍在 `BOSS_TRIGGER_D = 54` 触发并 `base += 54`，保证 `progress 54 → 0` 世界坐标连续；id 冲突隔离语义不变。
-- **原创关卡与授权登记（第 18 轮第二版）**（依据 `docs/tools/original-levels.md`）：全部数据为自有原创，无授权使用项；原版观察仅作抽象节奏参考，不搬运原版坐标 / 组合 / 序列 / 数值表。
+- **原创关卡与授权登记（第 19 轮现行；第 18 轮第二版为母题库来源）**（依据 `docs/tools/original-levels.md`）：全部数据为自有原创，**无授权使用项**；原版观察（已录 stage1 / stage2 + 12 张商店实机截图 `gp-01..12.jpg`）仅作抽象机制 / 节奏 / 难度曲线参考，不搬运原版地图 / 坐标 / 障碍组合 / 关卡序列 / 数值表 / 生成表；原版第 3 关以后实机未采集到，本轮「前二十关」为基于原版抽象节奏的我方原创递进设计，不是原版关卡数据复刻。
 
   | 数据项（文件 / 关卡编号） | 来源 / 权利方 | 授权依据 | 授权范围 | 使用位置 | 修改说明 | 凭证索引 | 登记日期 |
   | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -185,8 +223,20 @@
   | `validateStage` 公平性校验规则（第二版） | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `core.ts` | 累计等级贪心、范围与严格递增、按类型间距（蛇列 4.0–6.8m、刺毯 / 跳毯连续 trap 行 1.6–4.2m、散刺 7.5–12.5m、跳台覆盖 4–12m、其余结构 ≥8m、gem ≥1.6m、跳台间 ≥22m）、母题组聚类校验、每段最低量、hazard 可通过性与 Boss 可达，全为自定规则 | 无（代码即来源） | 2026-12-25 |
   | Boss 段布局（门 / 宝石线 / hazard / Boss d=54） | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `core.ts` | 自主设定 d=6/18/30、33/35.8/38.6、42、54（60 m、8 事件）；未使用原版 Boss 关数据 | 无（代码即来源） | 2026-12-25 |
   | `world.ts` 对象池扩容 | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `world.ts` | 门 40 / 敌牌 32 / 敌单体 180 / 陷阱 72 / 宝石 96 / 跳台 8；仅容量改动，回收 / 复位 / `dispose()` / public 签名不变 | 无（代码即来源） | 2026-12-25 |
+  | `LEVEL_PROGRESSION` 前 20 关显式递进表（第 19 轮） | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `core.ts` | `levelIndex = (stage-1)*5 + roundIndex`（stage 1..4 × round 1..5），L1 启程 ~ L20 终局试炼每关独立 name / 母题序列 / 参数（rows / lanes / path / trail / carpetRows 等），前松后紧；12 关含 `level-wall`、16 关含 `level-check`、12 关含 `jump-carpet`；段长沿用 `[244,256,268,252,276]` ±4 m（clamp 232–280），Boss 段 60 m / Boss d=54 不变；`stage ≥ 5` 按 `(stage-5)*5 + roundIndex` 在后 10 关确定性轮换并叠加 `enemyBoostFor(stage)`（≤1.25×）与 `stageScaleFor`、slalom / 蛇列密度提升；不是原版第 1–20 关数据复刻 | 无（代码即来源） | 2026-12-26 |
+  | `level-wall` 三路等级墙母题（第 19 轮） | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `core.ts` | 单 hazard 行三 lane 全 enemy（每道 count 1–2）；弱道 `max(1, round(baseEnemy×0.9–1.15))` 封顶到达墙前贪心可达×0.9；两强道 `≥ max(weak+1, ceil(weak×1.4), round(baseEnemy×1.7–2.3×boost))`；种子确定性选弱道，墙前弱道 2 引导宝石、≥9 m 必有成长门；仅抽象借鉴「多道等级压制检验」，不对应原版 Lv300/Lv300/Lv30 或 Lv150/Lv150 的具体排位 / 数值表 | 无（代码即来源） | 2026-12-26 |
+  | `validateStage` 第 19 轮规则更新 | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `core.ts` | 可通过性增加 level-wall 弱道 ≤ 可达×0.9 与墙前成长门校验；聚类支持 level-wall 独立组；每段门 2–4 / hazard 8–26 / jump 0–2 / ≥3 组 / ≥4 签名 / 相邻不同 / 3 道全 trap 需 jump 覆盖 / Boss 可达；`validateStage(1..10)` 全 true、确定性 true | 无（代码即来源） | 2026-12-26 |
+  | `world.ts` 第 19 轮对象池微调 | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `world.ts` | 仅池微调（以最终代码为准），配合 20 关递进的事件上限；回收 / 复位 / `dispose()` / public 签名不变，`BladeRush.ts` 未改 | 无（代码即来源） | 2026-12-26 |
 
-  **每轮相对原版的抽象差异点（≥2 / 轮，仅抽象节奏相近，布局 / 组合 / 顺序 / 数值均原创；已录原版 stage1/stage2 仅作抽象观察）**：
+  **第 19 轮 20 关相对原版的抽象差异点（每关 ≥2 点；仅借鉴原版抽象机制 / 节奏 / 难度曲线，布局 / 组合 / 顺序 / 数值全部原创，无授权数据）**：
+  - 共同抽象边界：①② 只保留「自动前进 + 3 道换道 + 等级门成长 + 按等级压制敌群 + 陷阱 / 跳台 / 宝石 + 关底 Boss + 前松后紧」的品类节奏；我方 20 关的段长、母题有序序列、车道洗牌、等级公式、事件统计与生成种子均自主设定，**不复制原版地图 / 布局 / 坐标 / 障碍组合 / 关卡序列 / 整表数值 / 生成表，未用脚本批量迁移**；商店 12 张实机截图与已录 stage1 / stage2 仅用于抽象观察与不可复用清单核对。
+  - L1 启程 ~ L4 飞跃：① 前 4 关采用 `gate-run` / `gem-slalom` / `serpentine-chain` / `spike-stagger` / `spike-carpet` 的缓坡递进（24→30→26→31 事件，240/252/264/248 m），不对应原版第 1–4 关具体排布；② L4 才首次引入 `jump-carpet`（j=1），弱道引导宝石与跳台覆盖约束为我方自定，非原版蓝箭头弹射板 / 棋盘格坡道序列。
+  - L5 港区试炼 ~ L10 冰海终场：① 首次出现原创 `level-wall`（L5 d=165，lanes `E2@Lv402 / E2@Lv402 / E2@Lv165`，弱道 lane2 + 2 引导宝石 + ≥9 m 成长门），区别于原版商店截图可见的 Lv300/Lv300/Lv30、Lv150/Lv150 三路等级墙具体摆放与数值表；② 6 关中 4 关含 `level-wall`（L5/L7/L9/L10）、2 关含 `jump-carpet`（L7/L9），长度 244–276 m、事件 29–36，顺序与统计均为我方自定。
+  - L11 赤霞起步 ~ L15 赤霞终场：① 中段密度抬升（L12 双跳毯 42 事件、L15 赤霞终场 43 事件 / 280 m），3 关含 `level-wall`（L12/L14/L15）与多组 `jump-carpet`，不逐关对应原版第 11–15 关；② `level-wall` 强度由 `baseEnemy` / `enemyBoostFor` 与我方弱道封顶公式生成，强道差 ≥ ceil(weak×1.4)，与原版巨型角魔墙的数值结构不同。
+  - L16 碧晶起步 ~ L20 终局试炼：① 后 5 关全部含 `level-wall`（L17 双壁为双墙），事件数 35→38→46→44→54、hazard 14→23、L20 达 4 门 / 23 hazard / 1 跳台 / 26 宝石点，前松后紧曲线自定；② `stage ≥ 5` 确定性轮换与 ≤1.25× `enemyBoostFor` 叠加属我方无尽递进规则，非原版关卡序列或数值表。
+  - Boss 段：① 3 门 + 3 宝石 + 1 障碍 + Boss d=54（60 m、8 事件）保持不变，不使用原版 START BOOST / 蓝箭头弹射板 / 棋盘格坡道 / 彩虹台阶 / 龙的连续序列；② Boss 等级 `BOSS_BASE_LEVEL × S(stage)`、胜负演出时序均为自定，原版 Boss 关未录屏【待验证】。
+
+  **第 18 轮每轮相对原版的抽象差异点（历史记录，母题库来源；已录原版 stage1/stage2 仅作抽象观察）**：
   - R1 暖身长蛇：① 以 `gate-run` + `gem-slalom` + `serpentine-chain`（单道 4–5 只蛇形敌链、队首 ×1.45–1.60 高等级角魔）+ `spike-stagger ×3` 起步，不对应原版开场排布；② 240 m / 29 事件（2 门 / 8 hazard / 0 跳台 / 19 宝石）为我方确定性配方，不复制原版第 1 关坐标 / 顺序 / 数量表。
   - R2 冰海刺毯：① `spike-carpet`（5–8 排同 1–2 道 trap-only + 安全道 4–6 颗斜线 / 之字宝石）+ `level-check ×2` 为原创组合与等级墙结构（1–2 只 blocker、留 ≥2 空道，非原版多只巨型角魔连续墙）；② 252 m / 36 事件（3 门 / 14 hazard / 0 跳台 / 19 宝石）由我方母题规则生成，不做原版镜像 / 等比缩放。
   - R3 刺毯飞跃：① `spike-carpet` + `jump-carpet`（跳台后 5.0–9.4 m 内 1–3 排 3 道全 trap，均在 14 m 飞行窗口）+ `serpentine-chain 长` + `level-check ×2` 原创交错，车道按种子洗牌；② 264 m / 34 事件（3 门 / 13 hazard / 1 跳台 / 17 宝石），跳台覆盖约束与间距为自定校验规则。
@@ -248,9 +298,9 @@
 
 ## 6. 数值与难度
 
-- 玩家速度：`v(stage) = min(23, 15 + max(0, stage - 1))` m/s；自动匀速，无加速度，换道与旋斩不减速；第 1 关普通段 `232/248/260/240/268` m + Boss 段 60 m（Boss 触发 d=54）约 1302 m ÷ 15 ≈ 86.8 s + 2.35 s Boss 演出 ≈ 89 s（实测胜利 88.18 s 横幅 / 89.31 s 结算），第 9 关起封顶 23 m/s（约 56.6 s 至 Boss 触发）。
+- 玩家速度：`v(stage) = min(23, 15 + max(0, stage - 1))` m/s；自动匀速，无加速度，换道与旋斩不减速；第 1 关普通段 `240/252/264/248/272` m + Boss 段 60 m（Boss 触发 d=54）约 1328 m ÷ 15 ≈ 88.5 s + 2.35 s Boss 演出 ≈ 90.9 s（第 19 轮实测胜利 92.17 s 横幅 / 93.28 s 结算；第 18 轮 92.39 / 93.49 s），第 9 关起封顶 23 m/s（约 57.8 s 至 Boss 触发）。
 - 敌人 / AI 速度：敌群、陷阱与 Boss 静止（仅有视觉呼吸/摆动，不参与碰撞位移）；碰撞仅按沿 z 轴到达事件线与所在道判定。
-- 生成间隔或密度（第 18 轮现行）：普通段长度基准 `[244,256,268,252,276]`（clamp 232–280 m；Stage1 240/252/264/248/272），事件域 `d ∈ [12, length - 30]`，由第二版 7 母题 + R1–R5 配方确定性生成，每段 2–4 门、8–24 hazard、0–2 跳台、≥3 母题组、≥4 种事件签名、≥1 条 ≥4 颗宝石线；`validateStage` 按类型校验间距（蛇列 4.0–6.8 m、刺毯 / 跳毯连续 trap 行 1.6–4.2 m、散刺 7.5–12.5 m、跳台覆盖 4–12 m、其余结构 ≥8 m、宝石 ≥1.6 m、跳台间 ≥22 m）、母题组聚类与可通过性。Boss 段 60 m：门 d=6/18/30、宝石线 d=33/35.8/38.6、hazard d=42、Boss d=54。历史固定间距 `10 m`、`8/22/…/106`、`16/44/…/212` 与第 17 轮 12–23 事件规则已由本轮母题规则取代。
+- 生成间隔或密度（第 19 轮现行）：普通段长度基准 `[244,256,268,252,276]`（clamp 232–280 m；Stage1 240/252/264/248/272），事件域 `d ∈ [12, length - 30]`，由 `LEVEL_PROGRESSION` 前 20 关显式递进表 + 8 母题（含新增 `level-wall`）确定性生成（逐关统计见第 3.6 节；20 关事件总数 24–54、门 2–4、hazard 8–23、跳台 0–1、宝石点 13–26）；`stage ≥ 5` 按 `(stage-5)*5 + roundIndex` 在后 10 关轮换并叠加 `enemyBoostFor(stage)`（≤1.25×）与 `stageScaleFor`。`validateStage` 校验每段门 2–4 / hazard 8–26 / jump 0–2 / ≥3 组 / ≥4 签名 / 相邻不同、可通过性（空 lane / 可斩 enemy / 3 道全 trap 需 jump 覆盖；level-wall 弱道 ≤ 可达×0.9 且前有成长门）、母题组聚类（含 level-wall 独立组，组间距 ≥8 m）与 Boss 可达；第 18 轮按类型间距（蛇列 4.0–6.8 m、刺毯 / 跳毯连续 trap 行 1.6–4.2 m、散刺 7.5–12.5 m、跳台覆盖 4–12 m、其余结构 ≥8 m、宝石 ≥1.6 m、跳台间 ≥22 m）作为母题内部规则沿用。Boss 段 60 m：3 门 + 3 宝石 + 1 障碍 + Boss d=54 不变。历史固定间距 `10 m`、`8/22/…/106`、`16/44/…/212` 与第 17 轮 12–23 事件规则已由母题规则取代。
 - 伤害 / 血量 / 冷却 / 无敌：每局 `MAX_HP = 3` 点生命（`createRun()` 回满，跨小关/Boss/下一关保留）；撞尖刺/路障 `damageRun(run, 1)` 扣 1 血，事件置 `resolved` 且陷阱撞碎隐藏（无重复扣血、无穿模），`hp > 0` 时停顿 `HIT_STAGGER_TIME = 0.45` s（真实时间；路面/道具/预载事件静止，仅受击姿态与特效衰减，输入无效不排队），`hp = 0` 才走 `fail()` 结算；高等级敌群与 Boss 等级不足仍直接 `fail()`。跳台触发后 `jumpTimer = JUMP_DISTANCE / max(1, run.speed)`（速度 15–23 m/s → 约 0.93–0.61 s），跳跃飞行期间无视整排陷阱与敌群、锁换道但缓冲输入（±2 格，落地立即执行）。无无敌帧、无回血道具；换道由 `damp(playerX, targetX, 15, dt)` 平滑（约 0.14–0.2 s 视觉过渡），逻辑换道即时，无额外冷却；普通旋斩/ Boss 命中视觉时长 0.36 s；敌列连斩时长 `clamp((count-1)×1.15/speed + 0.12, 0.32, 0.85)` s（模拟时间；`CHAIN_SLOW = 0.62` 慢动作下真实时长约 0.52–1.37 s），锁输入/慢动作比视觉收尾早 0.08 s 结束，期间缓冲最近 2 格输入并在结束时立即执行；Boss 连斩演出 `BOSS_END_TIME = 2.35` s（`1.25` s 结算并显示通过横幅，`2.35` s 进 `reward`；失败四阶段 `BOSS_LOSE` 至 2.9 s `fail(true)`），失败 outro `1.1` s，受击踉跄姿态 `HURT_TIME = 0.5` s。实测时序：撞陷阱后到下一个门得分间隔约 2.316 s，正常约 1.867 s，差值约 0.45 s（历史实测值，机制未变）。
 - 得分权重：见第 3.4 节（门 `+5` / `+10` / `+宝石数×2`、击杀 `敌等级×2+20`（整列一次）、宝石点 `+10`、踩跳台 `+10`、普通段检查点 `+500+(stage-1)*100+(round-1)*25`、Boss `+500×关数`）。
 - 分阶段难度参数：`S = 2.4^(stage-1)` 驱动 `BASE_GATE_ADD` 门加值、`BASE_ENEMY_LEVELS` 敌等级、`BOSS_BASE_LEVEL` Boss 等级；速度每关 +1 m/s 至 23 上限；主题只由商店装备决定，Boss 每关均为「星核巨像」（第 16 轮珍珠白 / 淡紫陶瓷甲 + 棱镜水晶巨拳造型）并随 `S` 提升等级；进入新关卡等级按 `stageStartLevel(stage)` 归 0（首关 1 级）。
@@ -259,7 +309,7 @@
 
 ### 7.0 同风格原创美术 Brief（第 16 轮「棱镜星旅 / Prism Star Odyssey」造型 / 角色来源 + 第 18 轮环境色调回旧，现行）
 
-> 依据 [`docs/tools/original-art.md`](../../docs/tools/original-art.md) 第 3 节：只借鉴原版抽象风格（追尾 3 道构图、明亮多主题、亮面玩具质感、清晰信息层级、短促明亮打击反馈），表达与资产全部自己重做。第 16 轮 brief 保留作造型 / 角色 / 道具来源；第 18 轮按用户反馈「粉色的地图不好看，改回原来的色调」只回退环境色板与对应 tokens。
+> 依据 [`docs/tools/original-art.md`](../../docs/tools/original-art.md) 第 3 节：只借鉴原版抽象风格（追尾 3 道构图、明亮多主题、亮面玩具质感、清晰信息层级、短促明亮打击反馈），表达与资产全部自己重做。第 16 轮 brief 保留作造型 / 角色 / 道具来源；第 18 轮按用户反馈「粉色的地图不好看，改回原来的色调」只回退环境色板与对应 tokens。**第 19 轮无美术 / 主题 / 资产变更**（仅 `core.ts` 前 20 关递进表与 `world.ts` 池微调），本节与第 9 节资产计划表均沿用现行版本。
 
 - **原创题材 / 世界观**：「棱镜星旅 / Prism Star Odyssey」——由星辉陶瓷、透光树脂与果冻星灵构成的光亮玩具幻想宇宙。玩家扮演穿梭于浮空星港、暮光峡谷与萤光翠涧的「棱晶游侠」，以双持月牙棱镜刃斩开成长之门、唤醒星核巨像；全程不使用原版名称、角色、Logo、叙事与「救村庄」文案。
 - **自有配色 tokens（HEX + 用途比例）**：
@@ -340,9 +390,9 @@
 - 暂停 / 恢复：`onPause()` 关闭商店、清手势残留并写存档；`onResume()` 清手势残留并解锁音频；切后台由外壳触发暂停。
 - `dispose()`：取消 `resize` 订阅与窗口/画布事件监听，移除 HUD DOM，遍历释放 `world` 中登记的全部几何体、材质、Canvas 纹理、对象池与粒子系统，关闭 `AudioContext`；连续重开 3 次不残留对象或监听器。
 
-## 9. 资产计划（第 16 / 17 / 18 轮现行）
+## 9. 资产计划（第 16 / 17 / 18 轮现行；第 19 轮无美术 / 资产变更）
 
-> 全部游戏内几何 / 材质 / 贴图 / UI / 图标 / 音效为原创 three.js 程序化 / Canvas / CSS / WebAudio，无外部图片 / 字体 / 音频 URL，无原版素材；AI 概念图仅作只读参考，不作为游戏资产提交或构建。第 18 轮仅将环境色调回旧（见第 7.0 节）与关卡第二版母题更新，**下表资产来源不变**，AI 概念参考亦未新增或变更。
+> 全部游戏内几何 / 材质 / 贴图 / UI / 图标 / 音效为原创 three.js 程序化 / Canvas / CSS / WebAudio，无外部图片 / 字体 / 音频 URL，无原版素材；AI 概念图仅作只读参考，不作为游戏资产提交或构建。第 18 轮仅将环境色调回旧（见第 7.0 节）与关卡第二版母题更新，**第 19 轮无美术 / 主题 / 资产变更**（仅前 20 关递进表与池微调），**下表资产来源不变**，AI 概念参考亦未新增或变更。
 
 | 资产 | 内容 | 工具 | 原创 / 授权来源 | 与原版差异点 |
 | --- | --- | --- | --- | --- |
@@ -563,6 +613,17 @@
 - [x] 原版多关观察与代理采集记录（诚实记录，见第 13 节）：`google-play-proxy.ps1 -On` 开启（Clash 7897，play.google.com 经代理可达）；MuMu VM0 `io.supercent.hitrun` 10.10.0 因 `libpairipcore.so SIGSEGV` 启动即崩溃（未解包 / 未绕过）；Google Play 游戏 PC 进入游戏后被「当你不在时 +80 双倍」离线奖励弹窗 + 顶部 AdMob 广告覆盖，关闭 X 被广告遮挡 / 点击外部无效，遵循净室未点广告 / 激励视频、未拦截广告，未录到可用新关卡；已关闭游戏、`proxy -Off` 恢复系统代理、关闭 MuMu VM0，改用已录 `original_stage1_2026-12-25.mp4`（165s）/ `original_stage2_2026-12-25.mp4`（82.5s）逐帧抽象分析（`analysis/round18/s1m1/s1m2/s2m1/s2m2.jpg`）。
 - [ ] 未验证/【待验证】：真机触控滑动阈值手感、iOS Safari 首次手势音频解锁、低端机帧率与内存稳定性未测；390×844 / 844×390 仅 smoke 自动门禁与三视口构建检查，未重跑整段连续关卡；Boss 胜 / 败路径以脚本 + `startLevel=999` / `startLevel=1` 实测，未长期手玩调平新密度难度；原版第 3 关及 Boss 关未录屏，精确布局 / 数值 / 演出仍【待验证】；本机 Play Games PC 广告遮挡下未获取新关卡，暂无更多原版多关证据。
 
+**第 19 轮验收清单（2026-12-26：前 20 个普通段显式递进表 + `level-wall` + 代理采集二次阻塞）**
+
+- [x] 前 20 关显式递进表：`LEVEL_PROGRESSION` 20 关（stage 1..4 × round 1..5，`levelIndex = (stage-1)*5+roundIndex`），每关独立 name / 母题序列 / 参数，前松后紧；12 关含 `level-wall`（L5/7/9/10/12/14/15/16/17/18/19/20）、16 关含 `level-check`、12 关含 `jump-carpet`；段长沿用 `[244,256,268,252,276]` ±4 m（clamp 232–280；Stage1 240/252/264/248/272）；Boss 段 60 m / Boss d=54 / 3 门 + 3 宝石 + 1 障碍 + Boss 不变；`stage ≥ 5` 按 `(stage-5)*5+roundIndex` 在后 10 关确定性轮换并叠加 `enemyBoostFor(stage)`（≤1.25×）与 `stageScaleFor`、slalom / 蛇列密度提升。
+- [x] `level-wall` 规则与校验：单 hazard 行三路全 enemy（count 1–2），弱道 `max(1, round(baseEnemy×0.9–1.15))` 且封顶墙前贪心可达×0.9，两强道 `≥ max(weak+1, ceil(weak×1.4), round(baseEnemy×1.7–2.3×boost))`；种子确定性选弱道、弱道前 2 引导宝石、墙前 ≥9 m 成长门；`validateStage` 校验弱道 ≤ 可达×0.9、强道 ≥ ceil(weak×1.4)、组间距 ≥8 m、3 道合法、聚类独立组，并更新可通过性（空 lane / 可斩 enemy / 3 道全 trap 需 jump 覆盖）；每段门 2–4 / hazard 8–26 / jump 0–2 / ≥3 组 / ≥4 签名 / 相邻不同 / Boss 可达。
+- [x] `world.ts` 仅池微调，`BladeRush.ts` 未改；美术 / 主题 / 资产无变更（第 7 / 9 节沿用现行版本）。
+- [x] 自动化与三视口验证：`npm run typecheck` 全仓 0 错误；编译 core 验证 `validateStage(1..10)` 全 true（10/10）、确定性 true、`LEVEL_PROGRESSION` 20；`npm run build` 成功（bundle `blade-rush-BV8w0UJF.js`）；`npm run smoke -- blade-rush --build` 三视口（1280×720 / 390×844 / 844×390）通过。
+- [x] 1280×720 实机自动跑关·胜利（`startLevel=999`，schedule 换道）：检查点 `16.27 / 33.43 / 51.37 / 68.48 / 87.30` s 横幅「第 1–5 关 完成!」+500/+525/+550/+575/+600；Boss 胜利 `92.17` s 横幅「第 1 关 通过!」、`93.28` s 结算 825（x2 1,650）；0 console error / warn；L5 `level-wall` 以高等级通过。
+- [x] 1280×720 实机自动跑关·失败（`startLevel=1`，仅 gems 门 + 适度成长 + 避强敌；在 L5 wall 走弱道 lane2 斩 `E2@Lv165`）：检查点 `16.05 / 32.85 / 50.46 / 66.99 / 85.33` s；Boss 失败「等级不足!」`90.34` s、gameover `92.94` s；0 console error / warn；实机确认三路等级墙可走弱道通过，最终等级仍 <900 触发 Boss 失败。
+- [x] 原创性与合规：20 关布局 / 组合 / 顺序 / 数值表全部自有原创，**无授权使用数据**；原版第 3 关以后实机未采集到，本轮「前二十关」为基于原版抽象机制 / 节奏 / 难度曲线的原创递进设计，不是原版关卡数据复刻；每关 ≥2 抽象差异点与逐项登记见第 5.0 节；原版代理采集二次阻塞见第 13 节。
+- [ ] 未验证/【待验证】：真机触控 / iOS Safari 音频 / 低端机帧率未测；390×844 / 844×390 仅 smoke 三视口 + 截图；20 关仅 Stage1（L1–L5）实机跑通，L6–L20 仅 `validateStage` / 生成器静态验证；`level-wall` 走错强道会直接失败、墙前 9 m 换道手感偏紧，需真机 / 手玩调平；Boss 胜 / 败为种子 + 脚本换道；原版第 3 关以后未录屏。
+
 **功能与内容验收**
 
 - [x] 桌面完整玩一局；开始 / 暂停 / 结束 / 重开正常，`onStart()` 重置等级与得分。
@@ -593,6 +654,7 @@
 - [ ] G5 线上 Pages 复验（`dist/` 已通过构建，线上链接待发布后复验）。
 - [ ] 第 16 / 17 轮「棱镜星旅」美术与 7 母题关卡的真机手感 / 性能（Android / iOS 真机触控滑动阈值、iOS Safari 首次手势音频解锁、低端机在 clearcoat / 顶点色合并几何与 120 敌池下的帧率与内存稳定性）；390×844 / 844×390 仅 smoke 自动门禁与三视口构建复核，未重跑整段连续关卡；原版 Boss 关未录屏，精确动画 / 数值 / 模型比例仍【待验证】。
 - [ ] 第 18 轮地图色调回旧与关卡第二版的真机手感 / 性能（Android / iOS 在 180 敌池 / 72 陷阱池 / 96 宝石池下的帧率与内存稳定性、旧色板三主题真机亮度可读性、新 7 母题密度与难度长期手玩调平）；390×844 / 844×390 仅 smoke 自动门禁与三视口构建复核，未重跑整段连续关卡；Boss 胜 / 败路径为脚本换道实测，原版第 3 关及 Boss 关与本机广告遮挡下的新关卡仍【待验证】。
+- [ ] 第 19 轮前 20 关递进与 `level-wall` 的真机手感 / 性能（真机触控换道精度、iOS Safari 首次手势音频解锁、低端机帧率与内存稳定性；`level-wall` 走错强道直接失败、墙前 ≥9 m 换道窗口偏紧需手玩调平；20 关仅 Stage1 L1–L5 实机跑通，L6–L20 仅 `validateStage` / 生成器静态验证；390×844 / 844×390 仅 smoke 三视口 + 截图；Boss 胜 / 败为种子 + 脚本换道；原版第 3 关以后实机未采集到）。
 
 ## 12. 风险与未决问题
 
@@ -603,6 +665,7 @@
 - 玩法与美术风险（第 7 轮）：按用户反馈「跳台不要一直和障碍成对出现，这样显得很单调，跳台本身可以单独出现」与「角色模型更接近原版那种风格」，新增 `paired` / `solo` 交替布局并把玩家重做为亮面玩具人偶风（大圆头半径 0.4 / 总高 2.12、豆形躯干、圆手套圆靴、短披风细围巾、深色描边+金色护手双刃）；原版玩家角色精确比例/配件/皮肤风格与跳台配对频率/是否单独出现均未实机核对【待验证】，我方每关 round 1–4 恰 2 solo + 2 paired 交替及模型尺寸为自洽回退数值，可能与原版不同；新材质 `MeshPhysicalMaterial` clearcoat 与 `bladeGuardMat` 的开销需在低端机帧率复核。
 - 玩法与美术风险（第 8 轮）：按用户反馈「进入新的关卡后，应该是level归0」「完全仿照原版游戏，做好美术素材」，我方实现 `stageStartLevel(stage)`（首关 1 级、第 2 关起归 0，得分/宝石/生命值保留）并把全部 3D 场景/角色/道具/敌人/Boss/VFX 与 HUD/教学/商店/解锁/外壳覆盖升级为原版风亮面高饱和卡通风格 + 3 个原创 SVG 图标；原版新关卡起始等级、美术素材精确造型/比例/配色/文案与 UI 逐像素一致性均未实机核对【待验证】，我方 level=0 与全套原创程序化/CanvasTexture/SVG 素材仅为净室风格模仿（不使用原版截图/贴图/模型/Logo/文案），可能与原版不同；银白果冻中档（100–279 级）按代码阈值生效但未单独截图；新增 `MeshPhysicalMaterial` clearcoat、星爆贴图与多套主题合并几何的开销需在低端机帧率复核。
 - 玩法与美术风险（第 9 轮）：按用户反馈「怪物做的再精细些，另外怪物被击飞时像原版游戏那样向上方高高的飞起来」，重做净室原创果冻/红色骷髅角魔精英几何（约 12.4k 顶点/几何，6 份共享）与高抛击飞（`ENEMY_KNOCK_GRAVITY = 16`、`vy ≈ 12.5–17.3 m/s`、峰值约 4.9–9.4 m、1.36–1.74 s 生命周期）；原版怪物精确造型/比例与击飞精确物理/规则均未实机核对【待验证】，我方数值为自洽回退，可能与原版不同；银白果冻与红色精英本轮未单独近景截图；新增顶点数与 clearcoat 材质开销需在低端机帧率复核；门板隐藏阈值收至 `z > 0.6` 消除通过后的遮挡。
+- 玩法风险（第 19 轮）：新增 `level-wall` 三路全 enemy 行中仅一条弱道可斩（弱道 ≤ 墙前贪心可达×0.9，另两强道 ≥ max(weak+1, ceil(weak×1.4), …)），走错强道且等级不足会本局直接失败；墙前 ≥9 m 必有成长门且弱道前有 2 颗引导宝石，但换道窗口在 15–23 m/s 下偏紧，需真机 / 手玩调平。20 关仅 Stage1（L1–L5）实机跑通，L6–L20 依赖 `validateStage` 与生成器静态验证。
 - 资产风险：纯程序化几何与 CanvasTexture 在低端机上的材质/纹理开销 → 共享几何与材质、Canvas 标签纹理仅在文本变化时重绘、对象池与 30 fps 预算验收；3 个原创 SVG 图标通过 `new URL('./assets/icon-*.svg', import.meta.url).href` 由 Vite 处理 hash 与子路径。
 - 未决问题：是否需要新增第 4 套主题；是否需要调整商店外观价格；发布后的真机触控手感与音频策略复核；原版血量/停顿机制与实际手感复核；原版跳台精确飞行高度/弧度/滞空时间与解锁进度界面实机核对后是否调整回退数值与视觉细节；原版角色精确比例/配件/皮肤风格与原版跳台配对频率/是否单独出现实机核对后是否调整第 7 轮回退数值与模型细节；原版新关卡起始等级与美术素材精确风格/配色/文案实机核对后是否调整第 8 轮 level=0 与原创美术方案。
 - 真机未决：iOS Safari 首次手势音频策略、Android 真机滑动阈值手感、低端机实际帧率（smoke 的无头触摸模拟不覆盖真机）。
@@ -624,3 +687,5 @@
 - [x] 第 18 轮地图色调回旧：按用户反馈将三主题环境恢复晴空港 / 赤霞谷 / 碧晶涧旧色板与旧 `THEME_LOOKS`，保留第 16 轮新几何造型与「棱镜星旅」角色 / 怪物 / Boss / 皮肤武器配色及去龙星徽终点；门 / 跳台 / 陷阱 / 阶梯 / 宝石均按旧色系原创程序化调整，无原版贴图 / 素材 / 角色 / Logo，AI 概念参考仍仅本地只读 4 张未变（见 `REVIEW.md`「同风格原创美术复核」）
 - [x] 第 18 轮关卡第二版：第二版 7 母题 / R1–R5 配方 / 段长 `[244,256,268,252,276]` / 新间距与 `validateStage` / 池扩容全部自有原创，仅复用 `TrackEvent` 事件类型；无授权使用数据，未复制原版布局 / 坐标 / 障碍组合 / 关卡序列 / 数值表，未脚本批量迁移；每轮 ≥2 抽象差异点与逐项登记见第 5.0 节（见 `REVIEW.md`「关卡数据与节奏复核」）
 - [x] 第 18 轮原版分析阻塞记录（2026-12-25）：`google-play-proxy.ps1 -On` 开启仅用于联网访问（Clash 7897，play.google.com 经代理可达），不抓包 / 不拉 APK / 不解包 / 不反编译；MuMu VM0 `io.supercent.hitrun` 10.10.0 因 PairIP `libpairipcore.so SIGSEGV` 启动即崩溃，未解包 / 未绕过；改用 Google Play 游戏 PC 进入游戏后被离线奖励弹窗 + 顶部 AdMob 广告遮挡且关闭 X 被遮挡，遵循净室**未点广告 / 激励视频 / 内购、未用广告拦截或跳过**，未录到可用新关卡；已关闭游戏并 `proxy -Off` 恢复系统代理、关闭 MuMu VM0；分析与复核仅用已录 `original_stage1_2026-12-25.mp4` / `original_stage2_2026-12-25.mp4` 逐帧抽象观察（`analysis/round18/s1m1..s2m2.jpg`，本地 ignored），广告未进核心证据；原版第 3 关及 Boss 关仍未录屏【待验证】
+- [x] 第 19 轮原版采集二次尝试与阻塞（2026-12-26）：`google-play-proxy.ps1 -On` 开启（Clash 7897，play.google.com 经代理可达），**代理仅用于联网访问，不抓包 / 流量分析、不拉 APK / OBB、不解包 / 反编译、不绕过区域 / 登录 / 广告 / 内购**；Play Games PC 原版（快捷方式「碰撞与逃跑：独行」，crosvm 831×1400）启动成功，但窗口仍被「当你不在时 120 双倍」离线奖励弹窗 + 顶部 AdMob 广告（Peppa Learning / Reddit 等轮播）遮挡，仅可见「双倍」激励视频按钮，关闭区被广告覆盖；额外排查 Play Games PC 自带 `current/emulator/adb.exe` 与 host `adbproxy.exe listen 6520 38068`，`adb connect localhost:6520` / `127.0.0.1:38068` 均 `offline`（重启 Google adb server 后仍 offline；guest 日志 adbproxy 服务周期退出重启），无法 `adb shell input/screencap`；`SendInput` 鼠标点击（宝石 / 时钟 / 弹窗外）与键盘 VK_BROWSER_BACK / ESC / BACKSPACE 对弹窗均无效；MuMu VM0 冷启原版 10.10.0 仍 PairIP `libpairipcore.so SIGSEGV`。**按净室未点广告 / 激励视频、未拦截广告、未绕过登录 / 广告**，已 Alt+F4 关游戏、`google-play-proxy.ps1 -Off` 恢复系统代理、`adb kill-server`；广告不进核心证据。可用原版素材仍为已录 `original_stage1_2026-12-25.mp4`（165s）/ `original_stage2_2026-12-25.mp4`（82.5s）与 12 张 Google Play 商店实机截图 `analysis/reference/gp-01..12.jpg`（仅抽象观察），**未提取原版坐标 / 关卡布局 / 组合 / 序列 / 数值表**；原版第 3 关以后实机未采集到，本轮「前二十关」全部为我方基于原版抽象机制 / 节奏 / 难度曲线的原创递进设计，无授权数据【待验证】
+- [x] 第 19 轮前 20 关原创性与授权登记：`LEVEL_PROGRESSION` 20 关、`level-wall` 母题与公平性公式、`validateStage` 更新、`world.ts` 池微调全部自有原创，无授权使用数据；20 关每关 ≥2 抽象差异点、逐项登记见第 5.0 节；未 1:1 复刻原版关卡，未脚本批量迁移；`ANALYSIS.md` 仅抽象机制 / 节奏拆解与不可复用清单（见 `REVIEW.md`「关卡数据与节奏复核」）
