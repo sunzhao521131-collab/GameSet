@@ -406,6 +406,15 @@
 - [x] chrome-devtools 实测：1280×720 准备态（齿轮/AD、第1关 title+节点、滑动奔跑教学、3 升级卡、隐藏得分卡）、点击初始等级升级（505→455 宝石、Lv.1→Lv.2、下次 100）、键盘左键开始并跑完第1关、奖励浮层（关卡完成/你赚取了 500/宝箱/倍率条/看视频 1,000 x2/不谢谢）、新皮肤浮层（标题/黑剪影/射线/60%→80%/看视频 +20%/下一阶段）、第 2 关 `ready`（节点1绿勾、节点2黄活动、升级卡可用）、第2关完成解锁「已解锁：绯樱剑客」100%；390×844 竖屏与 844×390 横屏准备态/结算布局正常不溢出；0 console error/warn。
 - [ ] 未验证/【待验证】：无音频录屏比对（我方仍 WebAudio 合成音效、无 BGM）、原版广告/内购未接（看视频按钮为直接发奖模拟）、商店内页/设置页/角色皮肤解锁后的完整展示未逐页对比、Boss 战完整流程与死亡/结算界面（原版录屏死亡后空白未录到）、原版精确模型/贴图/文案/数值一致性与真机触控/iOS Safari 音频/低端机帧率；本轮为净室原创程序化/CSS/SVG 风格复刻，不复制原版素材。
 
+**第 13 轮用户反馈迭代验收清单（2026-12-25：Boss 战动画必触发 + Boss 模型放大）**
+
+- [x] 用户反馈与根因：「怎么到boss哪里没有触发战斗动画？另外boss模型做的要打些（大些）」。第 6 关 Boss 段在 `d = 54` 触发 `handleBoss`，旧逻辑仅当有效等级 >= Boss 等级才进入 `mode = 'boss'`，否则当场 `fail()`，导致未选到足够等级门的玩家完全看不到 Boss 战斗动画。
+- [x] `BladeRush.ts` `handleBoss`：无论等级是否足够都进入 `mode = 'boss'` 播放战斗演出，新增 `bossWin` / `bossCountered` 标志并重置：等级足够保持原 5 连击（`BOSS_HIT_TIMES` 0.15–1.07 s）+ 1.25 s 击败（`bossScore` / `onBossDefeated` / 通过横幅）+ 2.05 s 结束进入结算；等级不足播放 `BOSS_LOSE` 失败演出——0.15 s / 0.4 s 玩家两次斩击（`world.onBossHit(0)` / `slash` 音效 / 震屏 / 闪屏）→ 0.62 s Boss 反击（强震屏 / `kickFov(-6)` / 受击闪屏 / `hurt` 音效 /「等级不足!」横幅）→ 1.25 s 调用 `fail()` 进入失败结算，不记通关、不加 `bossScore`。
+- [x] `world.ts` Boss 放大：`BOSS_SCALE = 1.35`（原 1.0；初版 1.42 顶到 HUD 后微调为 1.35）、`BOSS_OFFSET 4.6→6.0`、`BOSS_LABEL_Y = 9.2`；`bossLabel.sprite` 位置与 scale 除以 `BOSS_SCALE` 补偿，世界尺寸保持 4.1×1.54；`onBossStart` / `onBossHit` / `onBossDefeated` 特效高度乘以 `BOSS_SCALE`（约 4.1–4.8 m 胸口/头部）；`bossGroup` 统一缩放（身体/光环/阴影随动），`restoreBoss` 不重置 group 缩放；材质/部件/碎裂/池/dispose 不变。
+- [x] 自动化验证：`npm run typecheck` 0；`validateStage(1..10)` 10/10；`SITE_REPO=GameSet npm run build` 成功 `blade-rush-C0aPmTMH.js` 178,204 B sha256 `f41b3de13f3b392f…`；`smoke` 三视口、`G5 --local` / `check:dist` / `check` / `check:docs` 全过。
+- [x] chrome-devtools 1280×720 完整自动跑 5 小关到第 6 关 Boss：足够等级（走左侧加成门，1802 级 vs Lv900）触发 Boss 登场/斩击/击败并进入结算（奖励 825）；等级不足（走右侧宝石门，2 级）同样触发 Boss 登场 + 2 次斩击 + Boss 反击「等级不足!」动画后进入游戏结束（失败结算）；截图确认 Boss 模型明显放大（翼/角/水晶拳/光环/阴影），0 console error/warn。
+- [ ] 未验证/【待验证】：真机触控 / iOS Safari 音频 / 低端机帧率未测；原版精确 Boss 战流程/数值/模型比例（实际录屏未覆盖 Boss 关）仍【待验证】；Boss 名称牌在 1280×720 下与顶部「第 6 关」标题/节点区域较近，后续可继续微调构图；当前仍为净室原创程序化/CSS/SVG 风格复刻。
+
 **功能与内容验收**
 
 - [x] 桌面完整玩一局；开始 / 暂停 / 结束 / 重开正常，`onStart()` 重置等级与得分。

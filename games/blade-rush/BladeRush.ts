@@ -47,6 +47,9 @@ const CHAIN_SLOW = 0.62;
 const BOSS_HIT_TIMES: readonly number[] = [0.15, 0.38, 0.61, 0.84, 1.07];
 const BOSS_DEFEAT_TIME = 1.25;
 const BOSS_END_TIME = 2.05;
+const BOSS_LOSE_HIT_TIMES: readonly number[] = [0.15, 0.4];
+const BOSS_LOSE_COUNTER_TIME = 0.62;
+const BOSS_LOSE_END_TIME = 1.25;
 /** 奖励面板 / 皮肤面板出现后，键盘快捷继续的防误触延迟（秒） */
 const REWARD_READY_DELAY = 0.35;
 const SKIN_READY_DELAY = 0.3;
@@ -161,6 +164,8 @@ export class BladeRush implements GameModule {
   private bossTimer = 0;
   private bossHitIndex = 0;
   private bossDefeated = false;
+  private bossWin = true;
+  private bossCountered = false;
   private deadSpeed = 0;
   private visualProgress = 0;
   /** 连斩演出期间锁住换道输入（与 World 的连斩动画/逐个击杀同步），期间输入进入缓冲 */
@@ -764,6 +769,7 @@ export class BladeRush implements GameModule {
         this.renderFrozenFrame(dt, time);
         return;
       }
+      if (this.currentMode() === 'dead') return;
     }
 
     if (this.mode !== 'run') return;
@@ -922,6 +928,8 @@ export class BladeRush implements GameModule {
     this.bossTimer = 0;
     this.bossHitIndex = 0;
     this.bossDefeated = false;
+    this.bossWin = true;
+    this.bossCountered = false;
     this.chainTimer = 0;
     this.queuedShift = 0;
     this.staggerTimer = 0;
@@ -998,6 +1006,11 @@ export class BladeRush implements GameModule {
   private beginRun(direction: -1 | 1): void {
     if (this.mode !== 'ready' || this.ended || this.shopOpen) return;
     this.mode = 'run';
+    this.bossTimer = 0;
+    this.bossHitIndex = 0;
+    this.bossDefeated = false;
+    this.bossWin = true;
+    this.bossCountered = false;
     this.hideReady();
     this.finishTutorial();
     this.sfx.unlock();
@@ -1018,6 +1031,11 @@ export class BladeRush implements GameModule {
     this.pendingRoundBoss = bossRound;
     this.rewardClaimed = false;
     this.rewardReadyTimer = REWARD_READY_DELAY;
+    this.bossTimer = 0;
+    this.bossHitIndex = 0;
+    this.bossDefeated = false;
+    this.bossWin = true;
+    this.bossCountered = false;
     this.run.progress = Math.min(this.run.progress, this.run.segment.length);
     this.visualProgress = this.run.progress;
     this.chainTimer = 0;
@@ -1443,20 +1461,18 @@ export class BladeRush implements GameModule {
   private handleBoss(event: Extract<TrackEvent, { kind: 'boss' }>): void {
     event.resolved = true;
     const effectiveLevel = this.run.level * (1 + this.save.upgrades.bossAttack / 100);
-    if (effectiveLevel >= event.level) {
-      this.run.progress = event.d;
-      this.visualProgress = event.d;
-      this.mode = 'boss';
-      this.bossTimer = 0;
-      this.bossHitIndex = 0;
-      this.bossDefeated = false;
-      this.world.onBossStart(event.id);
-      this.world.addShake(0.5);
-      this.flash('boss', 0.25);
-      this.sfx.bossIntro();
-    } else {
-      this.fail();
-    }
+    this.bossWin = effectiveLevel >= event.level;
+    this.run.progress = event.d;
+    this.visualProgress = event.d;
+    this.mode = 'boss';
+    this.bossTimer = 0;
+    this.bossHitIndex = 0;
+    this.bossDefeated = false;
+    this.bossCountered = false;
+    this.world.onBossStart(event.id);
+    this.world.addShake(0.5);
+    this.flash('boss', 0.25);
+    this.sfx.bossIntro();
   }
 
   private addGems(amount: number): void {
@@ -1478,6 +1494,11 @@ export class BladeRush implements GameModule {
     this.clearCombo();
     this.deadSpeed = this.run.speed;
     this.visualProgress = this.run.progress;
+    this.bossTimer = 0;
+    this.bossHitIndex = 0;
+    this.bossDefeated = false;
+    this.bossWin = false;
+    this.bossCountered = false;
     this.world.onPlayerFail();
     this.world.clearTrack();
     this.world.addShake(0.95);
@@ -1499,6 +1520,10 @@ export class BladeRush implements GameModule {
 
   private updateBossCinematic(dt: number): void {
     this.bossTimer += dt;
+    if (!this.bossWin) {
+      this.updateBossLoseCinematic();
+      return;
+    }
     while (this.bossHitIndex < BOSS_HIT_TIMES.length && this.bossTimer >= BOSS_HIT_TIMES[this.bossHitIndex]) {
       const hit = this.bossHitIndex;
       this.bossHitIndex += 1;
@@ -1526,6 +1551,8 @@ export class BladeRush implements GameModule {
       this.bossTimer = 0;
       this.bossHitIndex = 0;
       this.bossDefeated = false;
+      this.bossWin = true;
+      this.bossCountered = false;
       this.visualProgress = this.run.progress;
       this.jumpTimer = 0;
       this.chainTimer = 0;
@@ -1536,6 +1563,32 @@ export class BladeRush implements GameModule {
       this.world.clearTrack();
       this.clearCombo();
       this.enterReward();
+    }
+  }
+
+  /** 等级不足时的 Boss 战失败演出：玩家先斩两刀，Boss 反击后进入失败 */
+  private updateBossLoseCinematic(): void {
+    while (
+      this.bossHitIndex < BOSS_LOSE_HIT_TIMES.length &&
+      this.bossTimer >= BOSS_LOSE_HIT_TIMES[this.bossHitIndex]
+    ) {
+      this.bossHitIndex += 1;
+      this.world.onBossHit(0);
+      this.sfx.slash();
+      this.world.addShake(0.4);
+      this.world.kickFov(2.4);
+      this.flash('up', 0.18);
+    }
+    if (!this.bossCountered && this.bossTimer >= BOSS_LOSE_COUNTER_TIME) {
+      this.bossCountered = true;
+      this.world.addShake(1.1);
+      this.world.kickFov(-6);
+      this.flash('hit', 0.95);
+      this.sfx.hurt();
+      this.showBanner('等级不足!', 'boss');
+    }
+    if (this.bossTimer >= BOSS_LOSE_END_TIME) {
+      this.fail();
     }
   }
 

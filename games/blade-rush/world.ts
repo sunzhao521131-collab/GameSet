@@ -38,7 +38,7 @@ const PROP_SLOTS_PER_SIDE = 10;
 const PYLON_SPAN = 204;
 const PYLON_SLOTS_PER_SIDE = 17;
 const PYLON_SPACING = 12;
-const BOSS_OFFSET = 4.6;
+const BOSS_OFFSET = 6.0;
 /** 撞到障碍物后的受击踉跄持续时间（秒） */
 const HURT_TIME = 0.5;
 /** 跳台视觉参数：台面压缩回弹时长、飞行宝石相对跳台的距离（米）、宝石躯干高度偏移（米） */
@@ -68,8 +68,12 @@ const FINISH_GEM_LOCAL_Z: readonly number[] = [20.5, 15.5, 10.5, 5.5, 0.5];
 const FINISH_LABELS: readonly string[] = ['x1.1', 'x1.2', 'x1.3', 'Lv10', 'Lv20', 'x1.4', 'x1.5'];
 /** 被连斩击飞时的重力加速度（较低重力 + 高初速 → 高高抛起） */
 const ENEMY_KNOCK_GRAVITY = 16;
-/** Boss 双拳（青色水晶拳套）动画基准高度 */
+/** Boss 双拳（青色水晶拳套）动画基准高度（局部坐标，随 bossGroup 一同缩放） */
 const BOSS_ARM_Y = 1.72;
+/** Boss 整体放大倍率（身体/光环/阴影/标签统一挂 bossGroup；restoreBoss 只重置 bossBody，不影响此值） */
+const BOSS_SCALE = 1.35;
+/** Boss 名称牌世界高度（放大后弯角顶端约 8.97×1.35/1.42≈8.53m；置于角尖上方留出间距） */
+const BOSS_LABEL_Y = 9.2;
 
 /** 彩虹阶梯某 localZ 处台阶顶面高度（米） */
 function finishStepTop(localZ: number): number {
@@ -3837,11 +3841,11 @@ export class World {
     this.bossRecoil = 0.7;
     const z = this.bossGroup.position.z;
     this.spawnRing(0, 0.12, z + 1.8, 0x5fe8ff, 1.2, 5.2, 0.55);
-    this.spawnFlash(0, 3.3, z + 2.0, 0xffffff, 1.5, 4.6, 0.32, true);
-    this.spawnFlash(0, 3.1, z + 2.0, 0xcffaff, 1.4, 4.2, 0.3);
-    this.burst(0, 3.2, z + 1.4, 0x5fe8ff, 24, 5.8, 0.7, 0.28, 3);
-    this.burst(0, 3.2, z + 1.4, 0xc06bff, 14, 4.8, 0.6, 0.24, 3);
-    this.burst(0, 3.2, z + 1.4, 0xffffff, 10, 4.4, 0.5, 0.2, 2);
+    this.spawnFlash(0, 3.3 * BOSS_SCALE, z + 2.0, 0xffffff, 1.5, 4.6, 0.32, true);
+    this.spawnFlash(0, 3.1 * BOSS_SCALE, z + 2.0, 0xcffaff, 1.4, 4.2, 0.3);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.4, 0x5fe8ff, 24, 5.8, 0.7, 0.28, 3);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.4, 0xc06bff, 14, 4.8, 0.6, 0.24, 3);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.4, 0xffffff, 10, 4.4, 0.5, 0.2, 2);
   }
 
   onBossHit(hitIndex: number): void {
@@ -3850,14 +3854,14 @@ export class World {
     const z = this.bossGroup.position.z;
     const color = hitIndex % 2 === 0 ? this.weaponGlow : 0x9ff7ff;
     this.triggerSlash(0.3);
-    this.spawnSlash(0, 3.0, z + 2.6, color, 1.1, 4.1, 0.32, (hitIndex % 2 === 0 ? 1 : -1) * 10, hitIndex * 0.8);
-    this.spawnSlash(0, 2.8, z + 2.4, 0xffffff, 0.8, 2.9, 0.24, (hitIndex % 2 === 0 ? -1 : 1) * 12, 0.3);
+    this.spawnSlash(0, 3.0 * BOSS_SCALE, z + 2.6, color, 1.1, 4.1, 0.32, (hitIndex % 2 === 0 ? 1 : -1) * 10, hitIndex * 0.8);
+    this.spawnSlash(0, 2.8 * BOSS_SCALE, z + 2.4, 0xffffff, 0.8, 2.9, 0.24, (hitIndex % 2 === 0 ? -1 : 1) * 12, 0.3);
     this.spawnRing(0, 0.12, z + 1.4, 0x5fe8ff, 1.0, 4.8, 0.38);
-    this.spawnFlash(0, 3.2, z + 2.1, 0xffffff, 1.5, 4.9, 0.26, true);
-    this.spawnFlash(0, 3.1, z + 2.0, 0xcffaff, 1.4, 4.4, 0.26);
-    this.burst(0, 3.2, z + 1.2, 0x5fe8ff, 18, 6.2, 0.55, 0.26, 4);
-    this.burst(0, 3.2, z + 1.2, color, 10, 5.2, 0.45, 0.22, 3);
-    this.burst(0, 3.2, z + 1.2, 0xffffff, 8, 4.8, 0.4, 0.2, 3);
+    this.spawnFlash(0, 3.2 * BOSS_SCALE, z + 2.1, 0xffffff, 1.5, 4.9, 0.26, true);
+    this.spawnFlash(0, 3.1 * BOSS_SCALE, z + 2.0, 0xcffaff, 1.4, 4.4, 0.26);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.2, 0x5fe8ff, 18, 6.2, 0.55, 0.26, 4);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.2, color, 10, 5.2, 0.45, 0.22, 3);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.2, 0xffffff, 8, 4.8, 0.4, 0.2, 3);
   }
 
   onBossDefeated(): void {
@@ -3876,16 +3880,16 @@ export class World {
       part.vel.set(Math.cos(angle) * speed, 3.8 + (index % 4) * 1.4, 2.0 + (index % 3) * 1.3);
       part.spin.set((index % 2 === 0 ? 1 : -1) * (2 + index * 0.3), (index % 3 - 1) * 2.2, (index % 2 === 0 ? -1 : 1) * (1.6 + index * 0.25));
     });
-    this.burst(0, 3.2, z + 1.4, 0x5fe8ff, 26, 8.4, 0.9, 0.32, 4);
-    this.burst(0, 3.2, z + 1.4, 0xc06bff, 20, 7.2, 0.85, 0.3, 3);
-    this.burst(0, 3.2, z + 1.4, 0xffffff, 16, 6.8, 0.75, 0.28, 3);
-    this.burst(0, 3.2, z + 1.4, 0xff7ae0, 12, 5.8, 0.65, 0.24, 2);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.4, 0x5fe8ff, 26, 8.4, 0.9, 0.32, 4);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.4, 0xc06bff, 20, 7.2, 0.85, 0.3, 3);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.4, 0xffffff, 16, 6.8, 0.75, 0.28, 3);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.4, 0xff7ae0, 12, 5.8, 0.65, 0.24, 2);
     this.spawnRing(0, 0.12, z + 1.8, 0x5fe8ff, 1.4, 7.0, 0.65);
     this.spawnRing(0, 0.12, z + 1.8, 0xffffff, 0.9, 4.6, 0.45);
-    this.spawnFlash(0, 3.4, z + 2.1, 0xffffff, 2.1, 7.4, 0.46, true);
-    this.spawnFlash(0, 3.3, z + 2.1, 0xcffaff, 2.0, 7.0, 0.45);
-    this.spawnSlash(0, 3.2, z + 2.6, 0xffffff, 1.5, 5.6, 0.44, 8, 0.2);
-    this.spawnSlash(0, 3.2, z + 2.6, 0x5fe8ff, 1.1, 4.8, 0.52, -10, 1.2);
+    this.spawnFlash(0, 3.4 * BOSS_SCALE, z + 2.1, 0xffffff, 2.1, 7.4, 0.46, true);
+    this.spawnFlash(0, 3.3 * BOSS_SCALE, z + 2.1, 0xcffaff, 2.0, 7.0, 0.45);
+    this.spawnSlash(0, 3.2 * BOSS_SCALE, z + 2.6, 0xffffff, 1.5, 5.6, 0.44, 8, 0.2);
+    this.spawnSlash(0, 3.2 * BOSS_SCALE, z + 2.6, 0x5fe8ff, 1.1, 4.8, 0.52, -10, 1.2);
   }
 
   onPlayerFail(): void {
@@ -4448,6 +4452,7 @@ export class World {
   private buildBoss(): void {
     this.root.add(this.bossGroup);
     this.bossGroup.visible = false;
+    this.bossGroup.scale.setScalar(BOSS_SCALE);
     this.bossGroup.add(this.bossBody);
 
     // 巨型黑褐/炭黑角魔：厚重身躯 + 暗色装甲/尖刺 + 青色水晶拳套 + 发光核心
@@ -4679,10 +4684,13 @@ export class World {
 
     this.bossShadow = new THREE.Mesh(this.geoDisc, this.shadowMat);
     this.bossShadow.position.set(0, 0.04, 0);
+    // 局部 3.2 经 BOSS_SCALE 后世界尺寸约 4.54，与放大后的肩宽/拳距匹配
     this.bossShadow.scale.set(3.2, 1, 3.2);
     this.bossGroup.add(this.bossShadow);
 
-    this.bossLabel.sprite.position.set(0, 7.0, 0.25);
+    // 名称牌补偿 group 缩放：世界尺寸保持 4.1×1.54，世界高度固定在 BOSS_LABEL_Y
+    this.bossLabel.sprite.position.set(0, BOSS_LABEL_Y / BOSS_SCALE, 0.25);
+    this.bossLabel.sprite.scale.set(4.1 / BOSS_SCALE, 1.54 / BOSS_SCALE, 1);
     this.bossGroup.add(this.bossLabel.sprite);
   }
 
