@@ -472,3 +472,50 @@
 - 真机触控/多指手感、iOS Safari 音频策略与滚动惯性、低端机实际帧率/GPU 性能、玩家主观反馈未测；CDP 与无头视口/触摸模拟不覆盖真机手感、音频策略与真实性能。
 - 轨迹中 6 个场景（`core [1,2,3,5]` / `full [1,2,3,5,7,9]`）单次 ≤0.134 s 的短暂糖线擦过未消除；判断为切绳/松手瞬间的一闪，不影响静态可读性与解谜，未为避免破坏既有高难解再改关卡。
 - G5 `build` / `smoke` / `check:dist` / Pages 发布与线上复验未在本轮执行，由 ZCode 发布轮完成并另行记录。
+
+## 2026-12-25 R13 复核与验证记录（纸箱背景去云朵）
+
+> 用户反馈「背景不要有云朵，就参考原版的纸箱背景」（连续两次强调）。本节为 R13 复核与验证记录；R12 及以前各节原文保留为历史。**G5 / 线上复验未在本轮执行，由 ZCode 发布轮做。**
+
+### 改动范围审计与净室声明
+
+| 项 | 结果 |
+| --- | --- |
+| 源码改动 | **仅 `games/candy-rope/render.ts`，+937/−492**（5810 → 6255 行），仅背景、整页/舞台边框拼贴与风角小标相关 |
+| 云朵残留 | `grep -i -E "cloud|纸云|小卷云|云朵" render.ts` → **0 命中**（注释同步清理）；`tracePaperCloud` / `drawPaperCloud` 及 4 处调用随旧剪贴簿底层删除；同批删除 `drawPatternPatch` / `tracePaperHill` / `drawPaperHills` / `drawPaperLaceStrip` / `drawDoodleStarJar` / `drawDoodleSpool` / `drawDoodleScissors` / `drawStageNotebookBase` / `drawStageNotebookDoodles` |
+| 风角小标 | `drawWindCornerMark`（2746–2807）由「小卷云 + 箭头」改为卷曲风线/纸箭头（无云朵团块），仍按 `atan2(ay,ax)` 指示顺风方向，4 处调用点 3303–3306 不变 |
+| 未改 | 风区主体、玩法绘制、`DrawState`、`levels.ts`、`CandyRope.ts`、`style.css`、`game.json`、物理/判定/道具/进度、测试脚本、`analysis/visual13/` 截图、`OCCLUSION-R12.md`、`docs/ROADMAP.md`、`shared/`、`tools/`、`package.json` |
+| 背景实现 | `drawCardboardBoxBase`（2369–2682）/ `drawCardboardBoxDetails`（2683–2745）/ `drawStageBorderCollage`（1648–1667）/ `drawBoxFluteEdge`（1802–1876）等新增重写；`paintBackground` 2969–3186（调用点 3106–3137 区域）离屏缓存一次绘制（`bgKey`/dpr/固定种子），无图片/字体/`shadowBlur`/`filter`/`lighter`/新依赖 |
+| 净室 | 仅借鉴原版纸箱场景的抽象风格特征（瓦楞纸箱内部、折盖、折痕接缝、胶带、纸标签涂鸦等），不复制原版素材、贴图、文字、Logo、角色与关卡数据；全部原创 Canvas2D；原版截图只留在 `analysis/` |
+| Git / 构建 | 未 `git add` / `commit` / `push`；未 build / smoke / preview / dev / typecheck（本轮仅文档与缩略图收尾） |
+
+### 纸箱背景、ZCode 目检与指标
+
+- 新背景「打开的瓦楞纸箱内部」：四块梯形内壁向中央浅奶油底板收拢（暖棕渐变、11px 瓦楞暗/亮条纹、折痕接缝、四角径向暗部、四边压暗、底板内阴影与底部折线、四边瓦楞撕切边）；箱壁/折盖/四角/底部布置牛皮纸胶带、透明胶带补丁、订书钉、撕边标签（原创几何图标/条码状竖线/抽象手写线）、邮票、圆形双圈印章、尺子/绳圈/旋涡/糖纸/棒棒糖/星星/圆点/波浪铅笔涂鸦、水渍与压痕；整页页边保留牛皮纸工作台与瓦楞纸箱边/胶带语言；无天空/云朵/纸山坡/花边，中央玩法区低对比浅奶油底，无高饱和金橙或成片蓝。
+- **ZCode 目检**：`r13-scene01`、`r13-wind-scene16`、`r13-portrait-scene01`、`r13-landscape-scene16`、`r13-hint-scene01`——画面无云朵、纸箱内壁/瓦楞/折痕/胶带/标签印章/涂鸦清楚、中心干净、风区与提示金引导清晰、三视口正常。
+- 指标（最终源码 `.zcode/tmp/r13-shot5.log`）：桌面 1280×720 场景 1 边缘 gradMean 13.54 / blockVar 1050.48 / meanLuma 144.47，中心 3.52 / 431.10 / 230.86，提示检测区 `goldBox=0`；竖屏 390×844 边缘 8.66 / 794.04 / 142.78，中心 2.08 / 320.36 / 230.52，`goldBox=0`；提示激活 `goldBefore=0 → goldAfter=273`、`diffPixels=1606`；风区冷色覆盖 scene13 `0.1080`（非风区对照 `0.0387`）、scene16 `0.1007`（`0.0548`）、scene25 `0.1262`（`0.0579`）、scene29 `0.1057`（`0.0194`）、竖屏 scene13 `0.1077`（`0.0393`）、横屏 scene16 `0.1010`（`0.0540`）；`ctrlGold` 全 0；动画帧差分 `0.1008–0.1193`；缓存直接绘制 `bgPaintMs [16, 21.2, 15.2, 13.4]` ms，resize 观察上界 `resizePaintMs [189.9, 187, 178.1, 187.4]` ms（含 ResizeObserver/外层调度，非纯背景绘制耗时；高于 ~120 ms 经验目标，属观察上界，未改外壳）。详报见本地 `analysis/ART-R13.md`。
+
+### 测试结果（R13 实现任务自测）
+
+| 脚本 / 命令 | 结果 |
+| --- | --- |
+| `npm run typecheck` | 0 错（ZCode 独立检查同） |
+| `npm run check:game -- candy-rope` | G0–G4 全过（ZCode 独立检查同） |
+| `test-r11-hint.mjs` | 48/48，`ERRORS=0` |
+| `test-g3.mjs` | 13/13，`ERRORS=0` |
+| `test-r10.mjs`（桌面 1–30） | 31/31，`ERRORS=0` |
+| `shot-r13-cardboard.mjs` | `SHOTS=9 ERRORS=0` |
+| `test-g6.mjs` / `test-g7.mjs` / `test-g8.mjs` / `test-r10.mjs` 手机 | **本轮未复跑**（仅视觉背景变化） |
+
+> **G5 `build` / `smoke` / `check:dist` / Pages 发布与线上复验尚未执行，由 ZCode 发布轮做，本轮不声称已跑 G5。**
+
+### 截图索引、缩略图与 WorkBuddy 记录
+
+- 本地截图（`games/candy-rope/analysis/visual13/`，不提交，9 张）：`r13-scene01.png`、`r13-hint-scene01.png`、`r13-wind-scene13.png`、`r13-wind-scene16.png`、`r13-wind-scene25.png`、`r13-wind-scene29.png`、`r13-portrait-scene01.png`、`r13-portrait-wind-scene13.png`、`r13-landscape-scene16.png`。
+- 缩略图：`games/candy-rope/thumbnail.png` 由 `analysis/visual13/r13-wind-scene16.png`（1280×720，纸箱内壁 + 场景 16 反向风区 + 细绳 + 三按钮）经 PIL LANCZOS 缩放为 **960×540 RGB（612182 B，>100KB）**；`game.json` 保持 `"thumbnail": "thumbnail.png"`。
+- WorkBuddy 任务/模型：`candy-rope-r13-cardboard`（`deepseek-v4.1-flash`，sunzhao 免费账号 `quota_ok`）、`candy-rope-r13-docs` / `-roadmap`（`hy4.1-flash`）；全部免费额度。
+
+### 未验证项（R13）
+
+- 真机触控/多指、iOS Safari 音频/滚动、低端机帧率/GPU 性能、玩家主观反馈未测；无头 Chrome 视口/触摸模拟不覆盖真机手感与性能。
+- 本轮仅桌面 r10 全量 + 抽样提示回归（g6/g7/g8 与手机 r10 未复跑）；`resizePaintMs` 观察上界高于 ~120 ms 经验目标；线上复验待发布轮；R12 轨迹 <0.2 s 短暂擦过未消除（遗留）。
