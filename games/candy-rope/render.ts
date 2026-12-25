@@ -509,7 +509,185 @@ function traceBuddyBody(
   ctx.closePath();
 }
 
-/** 圆润蓬松亮黄糖星：亮黄渐变 + 厚橙棕/深棕描边 + 高光 + 暖黄光晕 */
+/** 手撕纸五角星路径：保持五角星中心/半径语义，顶点做轻微不等边抖动 */
+function traceTornStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outer: number,
+  inner: number,
+  rotation: number,
+  seed: number,
+  jitter: number,
+): void {
+  const px = new Float64Array(10);
+  const py = new Float64Array(10);
+  for (let i = 0; i < 10; i++) {
+    const baseR = i % 2 === 0 ? outer : inner;
+    const h1 = hash01(i * 1.7 + 0.5, seed);
+    const h2 = hash01(i * 2.9 + 1.3, seed + 13);
+    const r = baseR * (1 - jitter * h1);
+    const angle = rotation - Math.PI / 2 + (i * Math.PI) / 5 + (h2 - 0.5) * jitter * 0.9;
+    px[i] = cx + Math.cos(angle) * r;
+    py[i] = cy + Math.sin(angle) * r;
+  }
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const prev = (i + 9) % 10;
+    const next = (i + 1) % 10;
+    const round = i % 2 === 0 ? 0.42 : 0.32;
+    const ax = px[i] + (px[prev] - px[i]) * round;
+    const ay = py[i] + (py[prev] - py[i]) * round;
+    const bx = px[i] + (px[next] - px[i]) * round;
+    const by = py[i] + (py[next] - py[i]) * round;
+    if (i === 0) ctx.moveTo(ax, ay);
+    else ctx.lineTo(ax, ay);
+    ctx.quadraticCurveTo(px[i], py[i], bx, by);
+  }
+  ctx.closePath();
+}
+
+const STAR_SPRITE_OUTER = 32;
+const STAR_SPRITE_EXTENT = 40;
+const STAR_SPRITE_PX = 320;
+let starSprite: HTMLCanvasElement | null = null;
+let starGlowSprite: HTMLCanvasElement | null = null;
+
+function buildStarGlowSprite(): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = 128;
+  cv.height = 128;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return cv;
+  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,226,116,0.62)');
+  g.addColorStop(0.5, 'rgba(255,200,90,0.24)');
+  g.addColorStop(1, 'rgba(255,196,84,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  return cv;
+}
+
+/** 手撕纸拼贴五角星精灵：2~3 层黄/金/橙/奶油黄纸片 + 折面高光 + 粗深棕描边 */
+function buildStarSprite(): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = STAR_SPRITE_PX;
+  cv.height = STAR_SPRITE_PX;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return cv;
+  const s = STAR_SPRITE_PX / (STAR_SPRITE_EXTENT * 2);
+  ctx.scale(s, s);
+  ctx.translate(STAR_SPRITE_EXTENT, STAR_SPRITE_EXTENT);
+
+  const outer = STAR_SPRITE_OUTER;
+  const inner = outer * 0.58;
+
+  // 纸片叠层投影（偏移剪影，无 shadowBlur）
+  ctx.save();
+  ctx.translate(1.8, 2.8);
+  traceTornStar(ctx, 0, 0, outer * 0.99, inner * 0.99, 0.055, 0x71a3, 0.07);
+  ctx.fillStyle = 'rgba(58,30,12,0.26)';
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.translate(3.0, 4.6);
+  traceTornStar(ctx, 0, 0, outer * 0.97, inner * 0.97, 0.055, 0x71a3, 0.07);
+  ctx.fillStyle = 'rgba(58,30,12,0.12)';
+  ctx.fill();
+  ctx.restore();
+
+  // 底层橙棕纸星（略大、手撕不等边）
+  traceTornStar(ctx, 0, 0, outer, inner, 0.055, 0x71a3, 0.07);
+  const backGrad = ctx.createLinearGradient(-outer * 0.7, -outer * 0.75, outer * 0.6, outer * 0.75);
+  backGrad.addColorStop(0, '#f0a437');
+  backGrad.addColorStop(0.55, '#d78224');
+  backGrad.addColorStop(1, '#b45c16');
+  ctx.fillStyle = backGrad;
+  ctx.fill();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#6a3410';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  // 中层金黄纸星（略小、反向微转）
+  traceTornStar(ctx, 0, 0, outer * 0.88, inner * 0.9, -0.045, 0x83b7, 0.06);
+  const midGrad = ctx.createLinearGradient(-outer * 0.55, -outer * 0.65, outer * 0.55, outer * 0.65);
+  midGrad.addColorStop(0, '#fff07a');
+  midGrad.addColorStop(0.48, '#ffd645');
+  midGrad.addColorStop(1, '#f0a024');
+  ctx.fillStyle = midGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(122,62,16,0.78)';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // 顶层折面：左上亮面 / 右下暗面 + 折痕高光与暗线
+  ctx.save();
+  traceTornStar(ctx, 0, 0, outer * 0.88, inner * 0.9, -0.045, 0x83b7, 0.06);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255,248,190,0.5)';
+  ctx.beginPath();
+  ctx.moveTo(0, -outer * 0.98);
+  ctx.lineTo(outer * 0.95, -outer * 0.25);
+  ctx.lineTo(0, outer * 0.08);
+  ctx.lineTo(-outer * 0.95, -outer * 0.3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(210,104,20,0.22)';
+  ctx.beginPath();
+  ctx.moveTo(0, outer * 0.1);
+  ctx.lineTo(outer * 0.9, outer * 0.36);
+  ctx.lineTo(0, outer * 0.98);
+  ctx.lineTo(-outer * 0.9, outer * 0.42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.lineCap = 'round';
+  const creaseAngles = [-Math.PI / 2, -Math.PI / 2 + (Math.PI * 2) / 5, -Math.PI / 2 - (Math.PI * 2) / 5];
+  for (let i = 0; i < creaseAngles.length; i++) {
+    const a = creaseAngles[i];
+    ctx.strokeStyle = i === 1 ? 'rgba(255,252,220,0.72)' : 'rgba(255,246,196,0.5)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * outer * 0.08, Math.sin(a) * outer * 0.08);
+    ctx.lineTo(Math.cos(a) * outer * 0.86, Math.sin(a) * outer * 0.86);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(176,84,18,0.28)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(outer * 0.78, outer * 0.36);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-outer * 0.78, outer * 0.36);
+  ctx.stroke();
+  ctx.restore();
+
+  // 内层奶油黄小亮星
+  traceTornStar(ctx, 0, 0, outer * 0.54, inner * 0.6, 0.1, 0x95c1, 0.08);
+  const coreGrad = ctx.createRadialGradient(-outer * 0.16, -outer * 0.2, 1, 0, 0, outer * 0.58);
+  coreGrad.addColorStop(0, 'rgba(255,253,222,0.92)');
+  coreGrad.addColorStop(0.55, 'rgba(255,236,144,0.68)');
+  coreGrad.addColorStop(1, 'rgba(255,206,80,0.2)');
+  ctx.fillStyle = coreGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(160,82,20,0.4)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // 左上高光弧 + 小亮点
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.beginPath();
+  ctx.ellipse(-outer * 0.25, -outer * 0.34, outer * 0.19, outer * 0.085, -0.62, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.beginPath();
+  ctx.arc(-outer * 0.04, -outer * 0.5, outer * 0.05, 0, TAU);
+  ctx.fill();
+
+  return cv;
+}
+
+/** 手撕纸拼贴五角星：柔和暖光晕 + 纸片叠层星体（精灵缓存，旋转/缩放绘制） */
 function drawGlossyStar(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -518,99 +696,219 @@ function drawGlossyStar(
   rotation: number,
   glowStrength: number,
 ): void {
-  const inner = outer * 0.58;
-
   if (glowStrength > 0.001) {
+    const glowSprite = starGlowSprite ?? (starGlowSprite = buildStarGlowSprite());
     const glowR = outer * 2.2;
-    const glow = ctx.createRadialGradient(cx, cy, outer * 0.25, cx, cy, glowR);
-    glow.addColorStop(0, `rgba(255,214,90,${(0.5 * glowStrength).toFixed(3)})`);
-    glow.addColorStop(0.55, `rgba(255,196,84,${(0.18 * glowStrength).toFixed(3)})`);
-    glow.addColorStop(1, 'rgba(255,196,84,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(cx, cy, glowR, 0, TAU);
-    ctx.fill();
+    ctx.save();
+    ctx.globalAlpha *= clamp(glowStrength, 0, 1);
+    ctx.drawImage(glowSprite, cx - glowR, cy - glowR, glowR * 2, glowR * 2);
+    ctx.restore();
   }
 
-  // 底部接触阴影
-  ctx.fillStyle = 'rgba(60,32,14,0.22)';
+  // 底部柔和接触阴影
+  ctx.fillStyle = 'rgba(60,32,14,0.2)';
   ctx.beginPath();
-  ctx.ellipse(cx, cy + outer * 0.46, outer * 0.62, outer * 0.2, 0, 0, TAU);
+  ctx.ellipse(cx, cy + outer * 0.48, outer * 0.62, outer * 0.18, 0, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = 'rgba(48,20,10,0.14)';
+  ctx.fillStyle = 'rgba(48,20,10,0.13)';
   ctx.beginPath();
-  ctx.ellipse(cx, cy + outer * 0.52, outer * 0.36, outer * 0.11, 0, 0, TAU);
+  ctx.ellipse(cx, cy + outer * 0.54, outer * 0.36, outer * 0.1, 0, 0, TAU);
   ctx.fill();
 
-  // 亮黄糖星主体
-  starPath(ctx, cx, cy, outer, inner, rotation);
-  const fill = ctx.createLinearGradient(
-    cx - outer * 0.62,
-    cy - outer * 0.72,
-    cx + outer * 0.55,
-    cy + outer * 0.7,
-  );
-  fill.addColorStop(0, '#fff67a');
-  fill.addColorStop(0.45, '#ffd83a');
-  fill.addColorStop(1, '#ffb31f');
-  ctx.fillStyle = fill;
-  ctx.fill();
-
-  // 厚描边：深棕外圈 + 橙棕内圈
+  const sprite = starSprite ?? (starSprite = buildStarSprite());
+  const k = outer / STAR_SPRITE_OUTER;
+  const ext = STAR_SPRITE_EXTENT * k;
   ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = '#7d4110';
-  ctx.lineWidth = Math.max(3.8, outer * 0.21);
-  ctx.stroke();
-  ctx.strokeStyle = '#a45a18';
-  ctx.lineWidth = Math.max(2.4, outer * 0.13);
-  ctx.stroke();
+  ctx.translate(cx, cy);
+  ctx.rotate(rotation);
+  ctx.drawImage(sprite, -ext, -ext, ext * 2, ext * 2);
   ctx.restore();
+}
 
-  // 内部亮面与暖金内阴影
+const CANDY_SPRITE_EXTENT = 60;
+const CANDY_SPRITE_PX = 320;
+let candySprite: HTMLCanvasElement | null = null;
+
+/** 粗细收尖的旋涡带（填充多边形，沿螺旋中线渐变宽度） */
+function fillSwirlRibbon(
+  ctx: CanvasRenderingContext2D,
+  r0: number,
+  r1: number,
+  startAngle: number,
+  sweep: number,
+  widthMid: number,
+  color: string,
+): void {
+  const segs = 28;
+  const xs = new Float64Array(segs + 1);
+  const ys = new Float64Array(segs + 1);
+  const ws = new Float64Array(segs + 1);
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const r = r0 + (r1 - r0) * Math.pow(t, 1.08);
+    const a = startAngle + sweep * t;
+    xs[i] = Math.cos(a) * r;
+    ys[i] = Math.sin(a) * r;
+    ws[i] = 0.5 + widthMid * Math.pow(Math.sin(Math.PI * clamp(t * 0.94 + 0.03, 0, 1)), 0.72);
+  }
+  ctx.beginPath();
+  for (let i = 0; i <= segs; i++) {
+    const prev = i === 0 ? 0 : i - 1;
+    const next = i === segs ? segs : i + 1;
+    const tx = xs[next] - xs[prev];
+    const ty = ys[next] - ys[prev];
+    const len = Math.hypot(tx, ty) || 1;
+    const hx = (-ty / len) * ws[i] * 0.5;
+    const hy = (tx / len) * ws[i] * 0.5;
+    if (i === 0) ctx.moveTo(xs[i] + hx, ys[i] + hy);
+    else ctx.lineTo(xs[i] + hx, ys[i] + hy);
+  }
+  for (let i = segs; i >= 0; i--) {
+    const prev = i === 0 ? 0 : i - 1;
+    const next = i === segs ? segs : i + 1;
+    const tx = xs[next] - xs[prev];
+    const ty = ys[next] - ys[prev];
+    const len = Math.hypot(tx, ty) || 1;
+    const nx = -ty / len;
+    const ny = tx / len;
+    ctx.lineTo(xs[i] - nx * ws[i] * 0.5, ys[i] - ny * ws[i] * 0.5);
+  }
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+/** 红橙亮面旋涡硬糖精灵：多层体积渐变 + 3 股收尖奶油旋涡 + 内圈斜面 + 高光/反光 */
+function buildCandySprite(): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = CANDY_SPRITE_PX;
+  cv.height = CANDY_SPRITE_PX;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return cv;
+  const s = CANDY_SPRITE_PX / (CANDY_SPRITE_EXTENT * 2);
+  ctx.scale(s, s);
+  ctx.translate(CANDY_SPRITE_EXTENT, CANDY_SPRITE_EXTENT);
+
+  // 暖橙柔光
+  const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, 48);
+  glow.addColorStop(0, 'rgba(255,158,66,0.32)');
+  glow.addColorStop(0.6, 'rgba(255,140,54,0.12)');
+  glow.addColorStop(1, 'rgba(255,150,60,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, 48, 0, TAU);
+  ctx.fill();
+
+  // 接触阴影（略椭圆，贴在糖底）
+  ctx.fillStyle = 'rgba(84,38,16,0.26)';
+  ctx.beginPath();
+  ctx.ellipse(0, 5.5, 27, 24.5, 0, 0, TAU);
+  ctx.fill();
+
+  // 红橙亮面硬糖底：深红 → 亮橙 → 暖黄多层体积渐变
+  const body = ctx.createRadialGradient(-8, -9, 2, 0, 0, 31);
+  body.addColorStop(0, '#ffd562');
+  body.addColorStop(0.24, '#ffa93c');
+  body.addColorStop(0.52, '#ff7226');
+  body.addColorStop(0.78, '#e6401a');
+  body.addColorStop(1, '#b3230f');
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.arc(0, 0, 27, 0, TAU);
+  ctx.fill();
+
   ctx.save();
-  starPath(ctx, cx, cy, outer, inner, rotation);
+  ctx.beginPath();
+  ctx.arc(0, 0, 27, 0, TAU);
   ctx.clip();
-  const sheen = ctx.createRadialGradient(
-    cx - outer * 0.26,
-    cy - outer * 0.3,
-    outer * 0.04,
-    cx - outer * 0.12,
-    cy - outer * 0.16,
-    outer * 1.02,
-  );
-  sheen.addColorStop(0, 'rgba(255,254,224,0.85)');
-  sheen.addColorStop(0.32, 'rgba(255,244,170,0.38)');
-  sheen.addColorStop(0.68, 'rgba(255,208,112,0)');
-  sheen.addColorStop(1, 'rgba(188,94,20,0.34)');
-  ctx.fillStyle = sheen;
-  ctx.fillRect(cx - outer * 1.15, cy - outer * 1.15, outer * 2.3, outer * 2.3);
+
+  // 旋涡间隙深橙红细带
+  for (let k = 0; k < 3; k++) {
+    const start = k * (TAU / 3) + 0.32 + TAU / 6;
+    fillSwirlRibbon(ctx, 3.0, 28.5, start, 1.35, 4.2, 'rgba(204,52,16,0.42)');
+  }
+  // 3 股奶油黄旋涡：深色投影带 → 奶油带 → 细高光带
+  for (let k = 0; k < 3; k++) {
+    const start = k * (TAU / 3) + 0.32;
+    fillSwirlRibbon(ctx, 2.2, 29.5, start + 0.07, 1.62, 8.6, 'rgba(158,42,12,0.4)');
+  }
+  for (let k = 0; k < 3; k++) {
+    const start = k * (TAU / 3) + 0.32;
+    fillSwirlRibbon(ctx, 2.2, 29.5, start, 1.62, 6.6, k % 2 === 0 ? '#ffe7a0' : '#fff3cb');
+  }
+  for (let k = 0; k < 3; k++) {
+    const start = k * (TAU / 3) + 0.32;
+    fillSwirlRibbon(ctx, 3.2, 26.5, start + 0.06, 1.42, 2.2, 'rgba(255,255,255,0.55)');
+  }
+
+  // 内圈斜面 / 边光 + 右下暗部
+  const innerShade = ctx.createRadialGradient(3, 5, 10, 2, 4, 29.5);
+  innerShade.addColorStop(0, 'rgba(140,26,8,0)');
+  innerShade.addColorStop(0.68, 'rgba(140,26,8,0)');
+  innerShade.addColorStop(1, 'rgba(118,20,8,0.42)');
+  ctx.fillStyle = innerShade;
+  ctx.fillRect(-28, -28, 56, 56);
+
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255,232,170,0.5)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 22.6, Math.PI * 1.08, Math.PI * 1.46);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,190,110,0.36)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, 22.6, Math.PI * 0.12, Math.PI * 0.4);
+  ctx.stroke();
+
+  // 小亮点
+  ctx.fillStyle = 'rgba(255,246,214,0.5)';
+  for (const [dx, dy, dr] of CANDY_DOTS) {
+    ctx.beginPath();
+    ctx.arc(dx, dy, dr * 0.9, 0, TAU);
+    ctx.fill();
+  }
   ctx.restore();
 
-  // 高光斑（左上主高光 + 小高光点）
+  // 外圈深红棕粗描边 + 内圈橙红边光
+  ctx.strokeStyle = '#6b1c10';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 27, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,150,80,0.32)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 25.2, 0, TAU);
+  ctx.stroke();
+
+  // 左上白色弧形高光 + 小高光点
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 4.8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, 0, 17.5, Math.PI * 1.04, Math.PI * 1.46);
+  ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.88)';
   ctx.beginPath();
-  ctx.ellipse(
-    cx - outer * 0.24,
-    cy - outer * 0.3,
-    outer * 0.21,
-    outer * 0.115,
-    -0.62,
-    0,
-    TAU,
-  );
+  ctx.ellipse(-9, -11, 5.5, 3.4, -0.5, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  ctx.fillStyle = 'rgba(255,255,255,0.72)';
   ctx.beginPath();
-  ctx.arc(cx - outer * 0.02, cy - outer * 0.47, outer * 0.07, 0, TAU);
+  ctx.arc(-15.5, -2, 2, 0, TAU);
   ctx.fill();
-
-  // 内圈柔光边
-  starPath(ctx, cx, cy, outer * 0.84, inner * 0.84, rotation);
-  ctx.strokeStyle = 'rgba(255,250,200,0.58)';
-  ctx.lineWidth = Math.max(1.2, outer * 0.052);
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.beginPath();
+  ctx.arc(-2.5, -16.5, 1.4, 0, TAU);
+  ctx.fill();
+  // 右下反光弧
+  ctx.strokeStyle = 'rgba(255,236,190,0.48)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 20.5, Math.PI * 0.12, Math.PI * 0.42);
   ctx.stroke();
+
+  return cv;
 }
 
 function drawSparkle(
@@ -677,7 +975,33 @@ function traceTornRect(
   ctx.closePath();
 }
 
-/** 牛皮纸拼贴纸片：手撕边 + 柔和投影 + 轻微亮边/暗边 */
+/** 纸片柔和投影：多层偏移剪影叠加（静态缓存路径使用，避免 shadowBlur） */
+function fillTornShadow(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  seed: number,
+  jag: number,
+  dx: number,
+  dy: number,
+  alpha: number,
+  spread = 6,
+): void {
+  const layers = 3;
+  for (let k = 0; k < layers; k++) {
+    const grow = ((layers - k) / layers) * spread;
+    ctx.save();
+    ctx.translate(dx * (1 - k * 0.18), dy * (1 - k * 0.18));
+    traceTornRect(ctx, cx, cy, w + grow * 2, h + grow * 2, seed, jag);
+    ctx.fillStyle = `rgba(52,28,12,${((alpha / layers) * (1.25 - k * 0.2)).toFixed(3)})`;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+/** 牛皮纸拼贴纸片：手撕边 + 多层柔和投影 + 纸纤维纹理 + 轻微亮边/暗边 */
 function drawPaperScrap(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -692,27 +1016,40 @@ function drawPaperScrap(
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(rot);
-  ctx.save();
-  ctx.shadowColor = 'rgba(52,28,12,0.34)';
-  ctx.shadowBlur = 13;
-  ctx.shadowOffsetY = 6;
+  fillTornShadow(ctx, 0, 0, w, h, seed, jag, 3, 6, 0.36, 6);
   traceTornRect(ctx, 0, 0, w, h, seed, jag);
   ctx.fillStyle = fill;
   ctx.fill();
+  ctx.save();
+  traceTornRect(ctx, 0, 0, w, h, seed, jag);
+  ctx.clip();
+  const sheen = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+  sheen.addColorStop(0, 'rgba(255,248,226,0.26)');
+  sheen.addColorStop(0.5, 'rgba(255,244,214,0.04)');
+  sheen.addColorStop(1, 'rgba(74,42,18,0.16)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  const fiberN = clamp(Math.round((w * h) / 900), 6, 46);
+  for (let i = 0; i < fiberN; i++) {
+    const fx = (hash01(i * 1.7 + 0.3, seed) - 0.5) * w;
+    const fy = (hash01(i * 2.9 + 1.1, seed + 17) - 0.5) * h;
+    const fl = 5 + hash01(i * 3.3, seed + 29) * 14;
+    const fa = hash01(i * 4.1, seed + 41) * Math.PI;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(84,50,22,0.1)' : 'rgba(255,244,214,0.16)';
+    ctx.lineWidth = 0.9 + hash01(i, seed + 7) * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.lineTo(fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl);
+    ctx.stroke();
+  }
   ctx.restore();
   traceTornRect(ctx, 0, 0, w, h, seed, jag);
-  const sheen = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
-  sheen.addColorStop(0, 'rgba(255,246,220,0.2)');
-  sheen.addColorStop(0.55, 'rgba(255,240,205,0.04)');
-  sheen.addColorStop(1, 'rgba(80,45,20,0.1)');
-  ctx.fillStyle = sheen;
-  ctx.fill();
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(255,244,214,0.32)';
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(255,244,214,0.42)';
+  ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(74,44,23,0.22)';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = 'rgba(74,44,23,0.3)';
+  ctx.lineWidth = 1.1;
   ctx.stroke();
   ctx.restore();
 }
@@ -751,13 +1088,23 @@ function drawTape(
   ctx.rotate(rot);
   // 叠层投影（偏移剪影，避免动态层 shadowBlur）
   ctx.save();
-  ctx.translate(2, 3);
+  ctx.translate(2.4, 3.4);
   trace();
   ctx.fillStyle = 'rgba(52,28,12,0.22)';
   ctx.fill();
   ctx.restore();
+  ctx.save();
+  ctx.translate(1.1, 1.6);
   trace();
-  ctx.fillStyle = 'rgba(244,226,176,0.76)';
+  ctx.fillStyle = 'rgba(52,28,12,0.12)';
+  ctx.fill();
+  ctx.restore();
+  trace();
+  const tapeGrad = ctx.createLinearGradient(x0, y0, x1, y1);
+  tapeGrad.addColorStop(0, 'rgba(251,238,196,0.84)');
+  tapeGrad.addColorStop(0.5, 'rgba(244,226,176,0.74)');
+  tapeGrad.addColorStop(1, 'rgba(231,208,152,0.8)');
+  ctx.fillStyle = tapeGrad;
   ctx.fill();
   ctx.save();
   ctx.clip();
@@ -769,15 +1116,27 @@ function drawTape(
     ctx.lineTo(i + 3, y1);
     ctx.stroke();
   }
+  // 微褶：斜向细亮/暗线
+  for (let i = 0; i < 3; i++) {
+    const wx = x0 + w * (0.2 + i * 0.3);
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255,252,238,0.34)' : 'rgba(150,110,60,0.16)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(wx, y0 + 1);
+    ctx.quadraticCurveTo(wx + 3, 0, wx - 1.5, y1 - 1);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(255,252,238,0.22)';
+  ctx.fillRect(x0, y0, w, Math.max(2, h * 0.18));
   ctx.restore();
   trace();
-  ctx.strokeStyle = 'rgba(150,110,60,0.32)';
+  ctx.strokeStyle = 'rgba(150,110,60,0.34)';
   ctx.lineWidth = 1.2;
   ctx.stroke();
   ctx.restore();
 }
 
-/** 瓦楞纸板条：交替细条纹表现瓦楞芯 + 深棕描边 */
+/** 瓦楞纸板条：手撕边 + 沿长向楞纹（竖向/横向）+ 深棕描边 */
 function drawCorrugatedStrip(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -786,53 +1145,62 @@ function drawCorrugatedStrip(
   h: number,
   rot: number,
   vertical: boolean,
+  seed = 0x51a7,
 ): void {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(rot);
-  ctx.save();
-  ctx.shadowColor = 'rgba(52,28,12,0.3)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 4;
-  roundRectPath(ctx, -w / 2, -h / 2, w, h, 4);
-  ctx.fillStyle = '#b07b45';
-  ctx.fill();
-  ctx.restore();
-  roundRectPath(ctx, -w / 2, -h / 2, w, h, 4);
-  ctx.fillStyle = '#b07b45';
+  fillTornShadow(ctx, 0, 0, w, h, seed, 1.8, 2.6, 4.6, 0.34, 4);
+  traceTornRect(ctx, 0, 0, w, h, seed, 1.8);
+  const base = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+  base.addColorStop(0, '#ca9762');
+  base.addColorStop(0.5, '#b07b45');
+  base.addColorStop(1, '#946237');
+  ctx.fillStyle = base;
   ctx.fill();
   ctx.save();
-  roundRectPath(ctx, -w / 2, -h / 2, w, h, 4);
+  traceTornRect(ctx, 0, 0, w, h, seed, 1.8);
   ctx.clip();
   if (vertical) {
-    for (let y = -h / 2 + 2, i = 0; y < h / 2; y += 7, i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#a8743f' : '#8f5f33';
-      ctx.fillRect(-w / 2, y, w, 3.4);
-    }
-  } else {
+    // 竖向楞纹：沿纸条长向的瓦楞芯沟槽
     for (let x = -w / 2 + 2, i = 0; x < w / 2; x += 7, i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#a8743f' : '#8f5f33';
-      ctx.fillRect(x, -h / 2, 3.4, h);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(214,162,108,0.5)' : 'rgba(116,74,38,0.46)';
+      ctx.fillRect(x, -h / 2, 3.2, h);
+      ctx.fillStyle = 'rgba(255,238,204,0.2)';
+      ctx.fillRect(x + 3.2, -h / 2, 1.1, h);
     }
+    const edge = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+    edge.addColorStop(0, 'rgba(58,32,14,0.28)');
+    edge.addColorStop(0.28, 'rgba(58,32,14,0)');
+    edge.addColorStop(0.72, 'rgba(58,32,14,0)');
+    edge.addColorStop(1, 'rgba(58,32,14,0.26)');
+    ctx.fillStyle = edge;
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+  } else {
+    for (let y = -h / 2 + 2, i = 0; y < h / 2; y += 7, i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(214,162,108,0.5)' : 'rgba(116,74,38,0.46)';
+      ctx.fillRect(-w / 2, y, w, 3.2);
+      ctx.fillStyle = 'rgba(255,238,204,0.2)';
+      ctx.fillRect(-w / 2, y + 3.2, w, 1.1);
+    }
+    const edge = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+    edge.addColorStop(0, 'rgba(58,32,14,0.26)');
+    edge.addColorStop(0.28, 'rgba(58,32,14,0)');
+    edge.addColorStop(0.72, 'rgba(58,32,14,0)');
+    edge.addColorStop(1, 'rgba(58,32,14,0.28)');
+    ctx.fillStyle = edge;
+    ctx.fillRect(-w / 2, -h / 2, w, h);
   }
   ctx.restore();
-  roundRectPath(ctx, -w / 2, -h / 2, w, h, 4);
+  traceTornRect(ctx, 0, 0, w, h, seed, 1.8);
   ctx.strokeStyle = COCOA;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.2;
+  ctx.lineJoin = 'round';
   ctx.stroke();
+  traceTornRect(ctx, 0, 0, w - 4, h - 4, seed, 1.4);
   ctx.strokeStyle = 'rgba(255,238,204,0.32)';
-  ctx.lineWidth = 1.2;
-  if (vertical) {
-    ctx.beginPath();
-    ctx.moveTo(-w / 2 + 3, -h / 2 + 4);
-    ctx.lineTo(-w / 2 + 3, h / 2 - 4);
-    ctx.stroke();
-  } else {
-    ctx.beginPath();
-    ctx.moveTo(-w / 2 + 4, -h / 2 + 3);
-    ctx.lineTo(w / 2 - 4, -h / 2 + 3);
-    ctx.stroke();
-  }
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -950,6 +1318,30 @@ function drawDoodleArrow(
   ctx.restore();
 }
 
+/** 铅笔涂鸦：一簇小圆点（克制点缀） */
+function drawDoodleDots(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  count: number,
+  r: number,
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.fillStyle = `rgba(74,44,23,${alpha.toFixed(3)})`;
+  for (let i = 0; i < count; i++) {
+    const angle = i * 1.9 + 0.5;
+    const dist = r * (0.4 + i * 0.42);
+    const px = x + Math.cos(angle) * dist;
+    const py = y + Math.sin(angle) * dist * 0.8;
+    const rr = r * (0.16 + hash01(i + 1, x * 0.13 + y * 0.07) * 0.12);
+    ctx.beginPath();
+    ctx.arc(px, py, rr, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 /** 铅笔折痕线 */
 function drawCrease(
   ctx: CanvasRenderingContext2D,
@@ -985,26 +1377,42 @@ function drawGroundBoard(ctx: CanvasRenderingContext2D): void {
     ctx.fillRect(x, GROUND_Y + 2, 4, STAGE_HEIGHT - GROUND_Y);
   }
 
-  // 撕边浅牛皮纸地面托板（y≈1159..1203）
-  ctx.save();
-  ctx.shadowColor = 'rgba(52,28,12,0.34)';
-  ctx.shadowBlur = 12;
-  ctx.shadowOffsetY = 6;
+  // 撕边浅牛皮纸地面托板（y≈1159..1203）：多层投影 + 纸纤维 + 深棕描边
+  fillTornShadow(ctx, STAGE_WIDTH / 2, 1181, STAGE_WIDTH + 30, 44, 0x91a7, 5.5, 2, 7, 0.4, 6);
   traceTornRect(ctx, STAGE_WIDTH / 2, 1181, STAGE_WIDTH + 30, 44, 0x91a7, 5.5);
   const board = ctx.createLinearGradient(0, 1159, 0, 1203);
-  board.addColorStop(0, '#f0d5a6');
-  board.addColorStop(0.55, '#e3bd86');
+  board.addColorStop(0, '#f5dcae');
+  board.addColorStop(0.55, '#e6c18a');
   board.addColorStop(1, '#cfa166');
   ctx.fillStyle = board;
   ctx.fill();
+  ctx.save();
+  traceTornRect(ctx, STAGE_WIDTH / 2, 1181, STAGE_WIDTH + 30, 44, 0x91a7, 5.5);
+  ctx.clip();
+  for (let i = 0; i < 42; i++) {
+    const fx = hash01(i * 2.1 + 0.7, 0x91a7) * STAGE_WIDTH;
+    const fy = 1161 + hash01(i * 3.7 + 1.3, 0x91a7 + 5) * 38;
+    const fl = 6 + hash01(i * 4.3, 0x91a7 + 11) * 14;
+    const fa = hash01(i * 5.1, 0x91a7 + 17) * Math.PI;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(104,66,30,0.12)' : 'rgba(255,246,220,0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.lineTo(fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl);
+    ctx.stroke();
+  }
   ctx.restore();
   traceTornRect(ctx, STAGE_WIDTH / 2, 1181, STAGE_WIDTH + 30, 44, 0x91a7, 5.5);
   ctx.strokeStyle = COCOA;
-  ctx.lineWidth = 3.4;
+  ctx.lineWidth = 3.2;
   ctx.lineJoin = 'round';
   ctx.stroke();
+  traceTornRect(ctx, STAGE_WIDTH / 2, 1179, STAGE_WIDTH + 18, 35, 0x91a7, 4.4);
+  ctx.strokeStyle = 'rgba(255,246,220,0.4)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
 
-  // 托板下沿瓦楞芯条纹
+  // 托板下沿瓦楞芯条纹（竖向楞纹）
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 1196, STAGE_WIDTH, 12);
@@ -1057,6 +1465,212 @@ interface FxRing {
 }
 
 const MAX_FX_RINGS = 24;
+
+/** 整页边缘的牛皮纸拼贴：角落多层撕边纸片 + 瓦楞条 + 胶带 + 涂鸦 + 侧栏拼贴 */
+function drawPageCollage(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  sx: number,
+  sy: number,
+  sh: number,
+  sideSpace: number,
+  base: number,
+): void {
+  const cs = clamp(base * 0.27, 126, 330);
+  const corners: readonly (readonly [number, number, number, number, number])[] = [
+    [0, 0, 1, 1, 301],
+    [w, 0, -1, 1, 331],
+    [0, h, 1, -1, 361],
+    [w, h, -1, -1, 391],
+  ];
+  for (const [cx, cy, dx, dy, seed] of corners) {
+    drawPaperScrap(
+      ctx,
+      cx + dx * cs * 0.26,
+      cy + dy * cs * 0.19,
+      cs * 1.16,
+      cs * 0.8,
+      dx * dy * 0.055,
+      '#b9824e',
+      seed,
+      8,
+    );
+    drawPaperScrap(
+      ctx,
+      cx + dx * cs * 0.2,
+      cy + dy * cs * 0.15,
+      cs * 0.84,
+      cs * 0.56,
+      -dx * dy * 0.035,
+      '#e3bb83',
+      seed + 7,
+      7,
+    );
+    drawPaperScrap(
+      ctx,
+      cx + dx * cs * 0.135,
+      cy + dy * cs * 0.1,
+      cs * 0.5,
+      cs * 0.32,
+      dx * 0.03,
+      '#f4dfbb',
+      seed + 13,
+      5,
+    );
+    drawTape(
+      ctx,
+      cx + dx * cs * 0.34,
+      cy + dy * cs * 0.23,
+      clamp(cs * 0.32, 48, 88),
+      clamp(cs * 0.1, 15, 27),
+      dx * 0.56,
+    );
+    if (dx > 0) {
+      drawCorrugatedStrip(
+        ctx,
+        cx + dx * cs * 0.1,
+        cy + dy * cs * 0.62,
+        20,
+        clamp(cs * 0.5, 80, 190),
+        0.012 * dy,
+        true,
+        seed + 19,
+      );
+    } else {
+      drawCorrugatedStrip(
+        ctx,
+        cx + dx * cs * 0.62,
+        cy + dy * cs * 0.1,
+        clamp(cs * 0.5, 80, 190),
+        20,
+        0.01 * dy,
+        false,
+        seed + 19,
+      );
+    }
+    drawDoodleHeart(ctx, cx + dx * cs * 0.44, cy + dy * cs * 0.38, clamp(cs * 0.055, 9, 15), dx * 0.18, 0.11);
+    drawDoodleDots(ctx, cx + dx * cs * 0.18, cy + dy * cs * 0.42, 4, clamp(cs * 0.045, 7, 11), 0.12);
+  }
+
+  if (sideSpace > 90) {
+    const colW = clamp(sideSpace * 0.68, 100, 310);
+    const colH = clamp(base * 0.36, 120, 300);
+    const tw = clamp(base * 0.12, 46, 84);
+    const th = tw * 0.32;
+    // 左侧栏拼贴
+    drawPaperScrap(ctx, sx * 0.5, h * 0.33, colW, colH, -0.055, '#d8ac74', 501, 8);
+    drawPaperScrap(ctx, sx * 0.46, h * 0.42, colW * 0.78, colH * 0.62, 0.045, '#efd3a3', 503, 6);
+    drawPaperScrap(ctx, sx * 0.5, h * 0.72, colW * 0.92, colH * 0.9, 0.05, '#c6915a', 505, 8);
+    drawPaperScrap(ctx, sx * 0.52, h * 0.8, colW * 0.7, colH * 0.5, -0.04, '#e6c089', 507, 6);
+    // 右侧栏拼贴
+    drawPaperScrap(ctx, w - sx * 0.5, h * 0.38, colW * 0.95, colH, 0.055, '#e6c089', 511, 8);
+    drawPaperScrap(ctx, w - sx * 0.46, h * 0.48, colW * 0.74, colH * 0.58, -0.045, '#f0d7ad', 513, 6);
+    drawPaperScrap(ctx, w - sx * 0.5, h * 0.76, colW, colH * 0.86, -0.04, '#c6915a', 515, 8);
+    drawPaperScrap(ctx, w - sx * 0.48, h * 0.84, colW * 0.72, colH * 0.48, 0.05, '#efd3a3', 517, 6);
+    // 胶带
+    drawTape(ctx, sx * 0.5 - colW * 0.24, h * 0.33 - colH * 0.42, tw, th, -0.55);
+    drawTape(ctx, sx * 0.5 + colW * 0.28, h * 0.33 + colH * 0.38, tw * 0.9, th, 0.5);
+    drawTape(ctx, w - sx * 0.5 + colW * 0.26, h * 0.38 - colH * 0.42, tw, th, 0.55);
+    drawTape(ctx, w - sx * 0.5 - colW * 0.24, h * 0.38 + colH * 0.38, tw * 0.9, th, -0.5);
+    // 侧栏竖向瓦楞条
+    drawCorrugatedStrip(ctx, sx * 0.16, h * 0.5, 22, clamp(h * 0.34, 120, 300), 0.012, true, 521);
+    drawCorrugatedStrip(ctx, w - sx * 0.16, h * 0.62, 22, clamp(h * 0.32, 110, 280), -0.012, true, 523);
+    // 涂鸦
+    drawDoodleStar(ctx, sx * 0.5 + colW * 0.18, h * 0.2, 15, 0.2, 0.12);
+    drawDoodleHeart(ctx, sx * 0.5 - colW * 0.14, h * 0.56, 14, -0.15, 0.11);
+    drawDoodleSpiral(ctx, sx * 0.5 + colW * 0.1, h * 0.88, 15, 0.3, 0.11);
+    drawDoodleWave(ctx, sx * 0.2, h * 0.46, sx * 0.8, h * 0.48, 8, 0.1);
+    drawDoodleArrow(ctx, sx * 0.7, h * 0.13, sx * 0.88, h * 0.19, 0.1);
+    drawDoodleStar(ctx, w - sx * 0.5 - colW * 0.18, h * 0.26, 15, -0.25, 0.12);
+    drawDoodleHeart(ctx, w - sx * 0.5 + colW * 0.14, h * 0.62, 14, 0.2, 0.11);
+    drawDoodleSpiral(ctx, w - sx * 0.5 - colW * 0.1, h * 0.92, 15, -0.4, 0.11);
+    drawDoodleWave(ctx, w - sx * 0.8, h * 0.56, w - sx * 0.2, h * 0.58, -8, 0.1);
+    drawDoodleArrow(ctx, w - sx * 0.7, h * 0.1, w - sx * 0.88, h * 0.16, 0.1);
+    drawDoodleDots(ctx, sx * 0.26, h * 0.9, 5, 9, 0.11);
+    drawDoodleDots(ctx, w - sx * 0.26, h * 0.72, 5, 9, 0.11);
+    drawCrease(ctx, sx * 0.18, h * 0.08, sx * 0.82, h * 0.94, 0.07);
+    drawCrease(ctx, w - sx * 0.18, h * 0.08, w - sx * 0.82, h * 0.94, 0.07);
+  } else {
+    const topM = sy;
+    const botM = h - (sy + sh);
+    if (topM > 40) {
+      drawPaperScrap(ctx, w * 0.5, topM * 0.28, w * 0.72, topM * 0.62, -0.015, '#d8ac74', 541, 5);
+      drawPaperScrap(ctx, w * 0.32, topM * 0.22, w * 0.4, topM * 0.45, 0.025, '#f0d7ad', 543, 4);
+      drawTape(ctx, w * 0.2, topM * 0.34, 54, 17, -0.5);
+      drawTape(ctx, w * 0.82, topM * 0.3, 52, 16, 0.5);
+      drawDoodleHeart(ctx, w * 0.5, topM * 0.26, 11, -0.12, 0.11);
+      drawDoodleDots(ctx, w * 0.66, topM * 0.36, 4, 7, 0.11);
+      drawCorrugatedStrip(ctx, w * 0.08, topM * 0.5, 18, topM * 0.56, 0.012, true, 547);
+      drawCorrugatedStrip(ctx, w * 0.92, topM * 0.5, 18, topM * 0.56, -0.012, true, 549);
+    }
+    if (botM > 26) {
+      drawPaperScrap(ctx, w * 0.5, h - botM * 0.28, w * 0.8, botM * 0.7, 0.012, '#c6915a', 551, 5);
+      drawPaperScrap(ctx, w * 0.68, h - botM * 0.26, w * 0.36, botM * 0.46, -0.02, '#e6c089', 553, 4);
+      drawTape(ctx, w * 0.78, h - botM * 0.34, 50, 16, 0.48);
+      drawDoodleSpiral(ctx, w * 0.14, h - botM * 0.35, 12, 0.3, 0.1);
+      drawDoodleWave(ctx, w * 0.6, h - botM * 0.32, w * 0.86, h - botM * 0.32, 5, 0.1);
+    }
+  }
+}
+
+/** 舞台内缘的撕裂牛皮纸拼贴边框：集中在边缘与四角，中央保持干净奶油底 */
+function drawStageBorderCollage(ctx: CanvasRenderingContext2D): void {
+  // 外层深牛皮纸撕边条（大部分在裁切线外，只露不规则内缘）
+  drawPaperScrap(ctx, 360, -10, 920, 94, -0.006, '#c9935a', 401, 6);
+  drawPaperScrap(ctx, 360, STAGE_HEIGHT + 10, 920, 94, 0.005, '#bd8650', 403, 6);
+  drawPaperScrap(ctx, -10, 640, 98, 1400, 0.006, '#c9935a', 405, 6);
+  drawPaperScrap(ctx, STAGE_WIDTH + 10, 640, 98, 1400, -0.006, '#bd8650', 407, 6);
+  // 中层牛皮纸
+  drawPaperScrap(ctx, 360, -14, 920, 70, 0.008, '#e6c089', 411, 5);
+  drawPaperScrap(ctx, -14, 640, 78, 1400, -0.005, '#e6c089', 413, 5);
+  drawPaperScrap(ctx, STAGE_WIDTH + 14, 640, 78, 1400, 0.005, '#e6c089', 415, 5);
+  // 内层奶油纸窄边
+  drawPaperScrap(ctx, 360, -18, 920, 54, -0.004, '#f6e5c8', 421, 4);
+  drawPaperScrap(ctx, -18, 640, 60, 1400, 0.004, '#f7e8ce', 423, 4);
+  drawPaperScrap(ctx, STAGE_WIDTH + 18, 640, 60, 1400, -0.004, '#f7e8ce', 425, 4);
+
+  // 四角多层撕边纸片
+  drawPaperScrap(ctx, 46, 42, 156, 114, -0.06, '#d8ac74', 431, 6);
+  drawPaperScrap(ctx, 31, 29, 106, 76, -0.02, '#f0d7ad', 433, 5);
+  drawPaperScrap(ctx, 22, 20, 68, 46, 0.05, '#f8ead0', 435, 4);
+  drawPaperScrap(ctx, STAGE_WIDTH - 46, 42, 156, 114, 0.06, '#d8ac74', 437, 6);
+  drawPaperScrap(ctx, STAGE_WIDTH - 31, 29, 106, 76, 0.02, '#f0d7ad', 439, 5);
+  drawPaperScrap(ctx, STAGE_WIDTH - 22, 20, 68, 46, -0.05, '#f8ead0', 441, 4);
+  drawPaperScrap(ctx, 46, 1112, 152, 104, 0.05, '#d8ac74', 443, 6);
+  drawPaperScrap(ctx, 29, 1124, 98, 68, 0.02, '#efd3a3', 445, 5);
+  drawPaperScrap(ctx, STAGE_WIDTH - 46, 1112, 152, 104, -0.05, '#d8ac74', 447, 6);
+  drawPaperScrap(ctx, STAGE_WIDTH - 29, 1124, 98, 68, -0.02, '#efd3a3', 449, 5);
+
+  // 边缘窄条瓦楞纸（竖向楞纹）
+  drawCorrugatedStrip(ctx, 24, 392, 20, 280, 0.012, true, 451);
+  drawCorrugatedStrip(ctx, STAGE_WIDTH - 24, 352, 20, 240, -0.012, true, 453);
+  drawCorrugatedStrip(ctx, 24, 902, 20, 230, -0.01, true, 455);
+  drawCorrugatedStrip(ctx, STAGE_WIDTH - 24, 922, 20, 260, 0.01, true, 457);
+
+  // 角落斜贴胶带
+  drawTape(ctx, 92, 62, 60, 19, -0.55);
+  drawTape(ctx, STAGE_WIDTH - 90, 56, 58, 18, 0.5);
+  drawTape(ctx, 84, 1128, 56, 18, 0.5);
+  drawTape(ctx, STAGE_WIDTH - 84, 1136, 56, 18, -0.5);
+
+  // 边缘淡铅笔涂鸦
+  drawDoodleHeart(ctx, 120, 108, 12, -0.15, 0.11);
+  drawDoodleSpiral(ctx, 604, 112, 13, 0.3, 0.11);
+  drawDoodleArrow(ctx, 94, 262, 68, 314, 0.1);
+  drawDoodleDots(ctx, 662, 250, 4, 8, 0.12);
+  drawDoodleWave(ctx, 476, 84, 652, 92, 5, 0.09);
+  drawDoodleSpiral(ctx, 88, 1024, 12, -0.3, 0.1);
+  drawDoodleHeart(ctx, 626, 1008, 11, 0.2, 0.1);
+  drawDoodleDots(ctx, 52, 742, 4, 7, 0.1);
+  drawDoodleArrow(ctx, STAGE_WIDTH - 92, 958, STAGE_WIDTH - 66, 1008, 0.1);
+
+  // 角落折痕（不穿过中央玩法区）
+  drawCrease(ctx, 124, 0, 172, 122, 0.055);
+  drawCrease(ctx, STAGE_WIDTH - 124, 0, STAGE_WIDTH - 172, 122, 0.055);
+  drawCrease(ctx, 0, 1018, 132, 1106, 0.045);
+  drawCrease(ctx, STAGE_WIDTH, 1018, STAGE_WIDTH - 132, 1106, 0.045);
+}
 
 export class CanvasRenderer {
   readonly canvas: HTMLCanvasElement;
@@ -1230,29 +1844,41 @@ export class CanvasRenderer {
     ctx.clearRect(0, 0, this.bg.width, this.bg.height);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // 整页：暖牛皮纸底
+    // 整页：暖牛皮纸底 + 纸面大块柔和明暗斑
     const page = ctx.createLinearGradient(0, 0, w * 0.35, h);
-    page.addColorStop(0, '#c99a63');
-    page.addColorStop(0.5, '#c08e57');
+    page.addColorStop(0, '#cda06a');
+    page.addColorStop(0.5, '#c3905a');
     page.addColorStop(1, '#b8844f');
     ctx.fillStyle = page;
     ctx.fillRect(0, 0, w, h);
 
     let glow = ctx.createRadialGradient(w * 0.18, h * 0.16, 0, w * 0.18, h * 0.16, Math.max(w, h) * 0.55);
-    glow.addColorStop(0, 'rgba(255,238,206,0.22)');
-    glow.addColorStop(1, 'rgba(255,238,206,0)');
+    glow.addColorStop(0, 'rgba(255,240,212,0.24)');
+    glow.addColorStop(1, 'rgba(255,240,212,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
 
     glow = ctx.createRadialGradient(w * 0.85, h * 0.86, 0, w * 0.85, h * 0.86, Math.max(w, h) * 0.5);
-    glow.addColorStop(0, 'rgba(86,50,22,0.16)');
+    glow.addColorStop(0, 'rgba(86,50,22,0.18)');
     glow.addColorStop(1, 'rgba(86,50,22,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
 
+    for (let i = 0; i < 4; i++) {
+      const mx = hash01(i + 1, 17.3) * w;
+      const my = hash01(i + 5, 29.7) * h;
+      const mr = Math.max(w, h) * (0.18 + hash01(i + 9, 41.1) * 0.16);
+      const blot = ctx.createRadialGradient(mx, my, 0, mx, my, mr);
+      const dark = i % 2 === 0;
+      blot.addColorStop(0, dark ? 'rgba(84,48,20,0.09)' : 'rgba(255,240,208,0.1)');
+      blot.addColorStop(1, dark ? 'rgba(84,48,20,0)' : 'rgba(255,240,208,0)');
+      ctx.fillStyle = blot;
+      ctx.fillRect(0, 0, w, h);
+    }
+
     // 细纸纤维噪点（克制）
     const rand = mulberry32(0x5eedc0de);
-    const fiberCount = Math.min(260, Math.round((w * h) / 5200));
+    const fiberCount = Math.min(340, Math.round((w * h) / 4200));
     for (let i = 0; i < fiberCount; i++) {
       const x = rand() * w;
       const y = rand() * h;
@@ -1265,7 +1891,7 @@ export class CanvasRenderer {
       ctx.arc(x, y, r, 0, TAU);
       ctx.fill();
     }
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 110; i++) {
       const x = rand() * w;
       const y = rand() * h;
       const len = 6 + rand() * 16;
@@ -1286,78 +1912,52 @@ export class CanvasRenderer {
     const base = Math.min(w, h);
     const sideSpace = Math.min(sx, w - (sx + sw));
 
-    // 整页牛皮纸拼贴：大纸片 + 瓦楞条 + 胶带 + 涂鸦（舞台盖住中间，主要装饰留白）
-    const pageScraps: readonly (readonly [number, number, number, number, number, string, number])[] = [
-      [0.14, 0.16, 0.34, 0.24, -0.055, '#d8ac74', 11],
-      [0.86, 0.24, 0.32, 0.26, 0.05, '#e6c089', 23],
-      [0.18, 0.62, 0.3, 0.28, 0.04, '#c6915a', 37],
-      [0.84, 0.74, 0.34, 0.3, -0.045, '#efd3a3', 41],
-      [0.5, 0.06, 0.42, 0.16, -0.02, '#d8ac74', 53],
-      [0.5, 0.94, 0.46, 0.18, 0.025, '#b9824e', 67],
-      [0.08, 0.88, 0.24, 0.22, -0.07, '#e6c089', 71],
-      [0.93, 0.54, 0.22, 0.28, 0.06, '#c6915a', 83],
-    ];
-    for (const [nx, ny, nw, nh, rot, fill, seed] of pageScraps) {
-      const pw = clamp(base * nw * 1.15, 110, 420);
-      const ph = clamp(base * nh, 80, 360);
-      drawPaperScrap(ctx, w * nx, h * ny, pw, ph, rot, fill, seed, Math.min(8, base * 0.02));
-    }
-    if (sideSpace > 90) {
-      const colW = clamp(sideSpace * 0.72, 90, 300);
-      const colH = clamp(base * 0.3, 90, 260);
-      drawPaperScrap(ctx, sx * 0.5, h * 0.34, colW, colH, -0.06, '#e6c089', 101, 7);
-      drawPaperScrap(ctx, sx * 0.48, h * 0.74, colW * 0.86, colH * 0.9, 0.05, '#efd3a3', 113, 7);
-      drawPaperScrap(ctx, w - sx * 0.5, h * 0.42, colW * 0.92, colH, 0.055, '#d8ac74', 127, 7);
-      drawPaperScrap(ctx, w - sx * 0.48, h * 0.8, colW, colH * 0.88, -0.04, '#c6915a', 139, 7);
-      const tw = clamp(base * 0.1, 42, 78);
-      const th = tw * 0.32;
-      drawTape(ctx, sx * 0.5 - colW * 0.28, h * 0.34 - colH * 0.44, tw, th, -0.55);
-      drawTape(ctx, sx * 0.5 + colW * 0.3, h * 0.34 + colH * 0.4, tw * 0.9, th, 0.5);
-      drawTape(ctx, w - sx * 0.5 + colW * 0.28, h * 0.42 - colH * 0.42, tw, th, 0.55);
-      drawTape(ctx, w - sx * 0.5 - colW * 0.26, h * 0.42 + colH * 0.42, tw * 0.9, th, -0.5);
-      drawDoodleStar(ctx, sx * 0.5 + colW * 0.16, h * 0.2, 15, 0.2, 0.13);
-      drawDoodleHeart(ctx, sx * 0.5 - colW * 0.12, h * 0.56, 14, -0.15, 0.11);
-      drawDoodleSpiral(ctx, sx * 0.5 + colW * 0.1, h * 0.86, 16, 0.3, 0.12);
-      drawDoodleWave(ctx, sx * 0.16, h * 0.46, sx * 0.84, h * 0.48, 8, 0.11);
-      drawDoodleArrow(ctx, sx * 0.7, h * 0.12, sx * 0.88, h * 0.18, 0.11);
-      drawDoodleStar(ctx, w - sx * 0.5 - colW * 0.16, h * 0.26, 15, -0.25, 0.13);
-      drawDoodleHeart(ctx, w - sx * 0.5 + colW * 0.14, h * 0.62, 14, 0.2, 0.11);
-      drawDoodleSpiral(ctx, w - sx * 0.5 - colW * 0.1, h * 0.92, 15, -0.4, 0.12);
-      drawDoodleWave(ctx, w - sx * 0.84, h * 0.56, w - sx * 0.16, h * 0.58, -8, 0.11);
-      drawDoodleArrow(ctx, w - sx * 0.7, h * 0.1, w - sx * 0.88, h * 0.16, 0.11);
-      drawCrease(ctx, sx * 0.18, h * 0.08, sx * 0.82, h * 0.94, 0.08);
-      drawCrease(ctx, w - sx * 0.18, h * 0.08, w - sx * 0.82, h * 0.94, 0.08);
-    } else {
-      drawDoodleStar(ctx, w * 0.12, h * 0.045, 14, -0.2, 0.12);
-      drawDoodleHeart(ctx, w * 0.88, h * 0.04, 12, 0.2, 0.11);
-      drawDoodleSpiral(ctx, w * 0.1, h * 0.955, 14, 0.3, 0.11);
-      drawDoodleWave(ctx, w * 0.72, h * 0.975, w * 0.9, h * 0.975, 5, 0.1);
-      drawCrease(ctx, w * 0.06, 0, w * 0.22, h * 0.1, 0.08);
-    }
-    // 瓦楞纸板条（页面边缘）
-    drawCorrugatedStrip(ctx, Math.max(14, w * 0.018), h * 0.32, 22, clamp(h * 0.32, 110, 300), 0.015, true);
-    drawCorrugatedStrip(ctx, w - Math.max(14, w * 0.018), h * 0.68, 22, clamp(h * 0.3, 100, 280), -0.015, true);
-    drawCorrugatedStrip(ctx, w * 0.5, h - Math.max(10, h * 0.02), clamp(w * 0.3, 120, 420), 18, 0.008, false);
+    // 整页牛皮纸拼贴：角落/侧栏多层撕边纸片 + 瓦楞条 + 胶带 + 涂鸦（舞台盖住中间，主要装饰留边）
+    drawPageCollage(ctx, w, h, sx, sy, sh, sideSpace, base);
 
-    // 舞台面板投影
-    ctx.save();
-    ctx.shadowColor = 'rgba(52,28,12,0.42)';
-    ctx.shadowBlur = 26;
-    ctx.shadowOffsetY = 9;
+    // 整页四周柔和暖暗角
+    const pageVignette = ctx.createRadialGradient(
+      w * 0.5,
+      h * 0.5,
+      Math.min(w, h) * 0.3,
+      w * 0.5,
+      h * 0.5,
+      Math.max(w, h) * 0.72,
+    );
+    pageVignette.addColorStop(0, 'rgba(64,36,16,0)');
+    pageVignette.addColorStop(0.7, 'rgba(64,36,16,0.06)');
+    pageVignette.addColorStop(1, 'rgba(64,36,16,0.24)');
+    ctx.fillStyle = pageVignette;
+    ctx.fillRect(0, 0, w, h);
+
+    // 舞台面板投影：多层偏移剪影（静态缓存，避免 shadowBlur）
+    for (let k = 0; k < 4; k++) {
+      const grow = (3 - k) * 3;
+      roundRectPath(
+        ctx,
+        sx - grow,
+        sy + 6 + (3 - k) * 2.5,
+        sw + grow * 2,
+        sh + grow * 2,
+        radius + grow,
+      );
+      ctx.fillStyle = `rgba(52,28,12,${(0.1 + k * 0.03).toFixed(3)})`;
+      ctx.fill();
+    }
     roundRectPath(ctx, sx, sy, sw, sh, radius);
     ctx.fillStyle = '#8f5f33';
     ctx.fill();
-    ctx.restore();
 
-    // 舞台内部：纸盒内页
+    // 舞台内部：纸盒内页（大面积干净奶油/浅牛皮纸底）
     ctx.save();
     roundRectPath(ctx, sx, sy, sw, sh, radius);
     ctx.clip();
 
     const stageBg = ctx.createLinearGradient(0, sy, 0, sy + sh);
-    stageBg.addColorStop(0, '#e8c38f');
-    stageBg.addColorStop(0.45, '#e3bd86');
-    stageBg.addColorStop(1, '#d3a66c');
+    stageBg.addColorStop(0, '#f9e9cd');
+    stageBg.addColorStop(0.42, '#f6e2c4');
+    stageBg.addColorStop(0.78, '#f2dcbb');
+    stageBg.addColorStop(1, '#ecd2ad');
     ctx.fillStyle = stageBg;
     ctx.fillRect(sx, sy, sw, sh);
 
@@ -1365,25 +1965,33 @@ export class CanvasRenderer {
     ctx.translate(sx, sy);
     ctx.scale(layout.scale, layout.scale);
 
-    // 舞台内细纸纤维
+    // 中央柔和奶油亮面，保持玩法区低对比
+    const stageGlow = ctx.createRadialGradient(360, 520, 90, 360, 560, 780);
+    stageGlow.addColorStop(0, 'rgba(255,250,236,0.52)');
+    stageGlow.addColorStop(0.6, 'rgba(255,246,224,0.14)');
+    stageGlow.addColorStop(1, 'rgba(255,246,224,0)');
+    ctx.fillStyle = stageGlow;
+    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+
+    // 舞台内细纸纤维与颗粒
     const sRand = mulberry32(0x77aa11);
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 230; i++) {
       const fx = sRand() * STAGE_WIDTH;
       const fy = sRand() * STAGE_HEIGHT;
       ctx.fillStyle =
         i % 2 === 0
-          ? `rgba(110,72,34,${(0.06 + sRand() * 0.07).toFixed(3)})`
-          : `rgba(255,244,214,${(0.08 + sRand() * 0.1).toFixed(3)})`;
+          ? `rgba(110,72,34,${(0.05 + sRand() * 0.06).toFixed(3)})`
+          : `rgba(255,244,214,${(0.07 + sRand() * 0.09).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(fx, fy, 0.8 + sRand() * 1.6, 0, TAU);
       ctx.fill();
     }
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 64; i++) {
       const fx = sRand() * STAGE_WIDTH;
       const fy = sRand() * STAGE_HEIGHT;
       const fl = 8 + sRand() * 18;
       const fa = sRand() * Math.PI;
-      ctx.strokeStyle = i % 2 === 0 ? 'rgba(110,72,34,0.08)' : 'rgba(255,244,214,0.1)';
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(110,72,34,0.07)' : 'rgba(255,244,214,0.1)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(fx, fy);
@@ -1391,37 +1999,21 @@ export class CanvasRenderer {
       ctx.stroke();
     }
 
-    // 舞台内叠层纸片（低对比，不抢玩法）
-    drawPaperScrap(ctx, 92, 148, 168, 118, -0.045, '#efd3a3', 211, 5);
-    drawPaperScrap(ctx, 642, 620, 150, 232, 0.05, '#d8ac74', 223, 5);
-    drawPaperScrap(ctx, 118, 1012, 180, 108, 0.04, '#e6c089', 233, 5);
-    drawTape(ctx, 136, 96, 58, 19, -0.5);
-    drawTape(ctx, 586, 738, 54, 18, 0.52);
+    // 边缘与四角的多层撕边拼贴边框（中央留净）
+    drawStageBorderCollage(ctx);
 
-    // 舞台内瓦楞条与折痕
-    drawCorrugatedStrip(ctx, 28, 520, 18, 320, 0.012, true);
-    drawCorrugatedStrip(ctx, STAGE_WIDTH - 28, 900, 18, 240, -0.012, true);
-    drawCrease(ctx, STAGE_WIDTH / 2, 0, STAGE_WIDTH / 2, GROUND_Y - 12, 0.05);
-    drawCrease(ctx, 0, STAGE_HEIGHT * 0.46, STAGE_WIDTH, STAGE_HEIGHT * 0.46, 0.045);
-
-    // 边缘淡涂鸦
-    drawDoodleStar(ctx, 648, 168, 16, 0.2, 0.1);
-    drawDoodleSpiral(ctx, 96, 892, 15, 0.3, 0.1);
-    drawDoodleHeart(ctx, 634, 1064, 13, -0.15, 0.09);
-    drawDoodleWave(ctx, 520, 92, 664, 104, 6, 0.09);
-    drawDoodleArrow(ctx, 112, 330, 84, 396, 0.09);
-
-    // 轻微暖色暗角
+    // 柔和暖色暗角（压在边框上统一氛围，中心保持干净）
     const vignette = ctx.createRadialGradient(
       STAGE_WIDTH / 2,
-      STAGE_HEIGHT * 0.45,
-      280,
+      STAGE_HEIGHT * 0.46,
+      300,
       STAGE_WIDTH / 2,
       STAGE_HEIGHT * 0.5,
-      840,
+      880,
     );
     vignette.addColorStop(0, 'rgba(96,58,24,0)');
-    vignette.addColorStop(1, 'rgba(96,58,24,0.16)');
+    vignette.addColorStop(0.72, 'rgba(96,58,24,0.05)');
+    vignette.addColorStop(1, 'rgba(96,58,24,0.18)');
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
 
@@ -1462,15 +2054,18 @@ export class CanvasRenderer {
     ctx.stroke();
     ctx.restore();
 
-    // 手机横屏两侧的提示
+    // 手机横屏两侧的提示（文字柔光用描边模拟，避免 shadowBlur）
     if (layout.landscape && h < 520 && sx > 120) {
       ctx.save();
       ctx.fillStyle = '#3f2714';
       ctx.font = `700 13px ${FONT_STACK}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.shadowColor = 'rgba(255,236,200,0.95)';
-      ctx.shadowBlur = 6;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255,236,200,0.95)';
+      ctx.lineWidth = 4;
+      ctx.strokeText('竖屏游玩更甜', sx * 0.5, h * 0.55);
+      ctx.strokeText('竖屏游玩更甜', w - sx * 0.5, h * 0.55);
       ctx.fillText('竖屏游玩更甜', sx * 0.5, h * 0.55);
       ctx.fillText('竖屏游玩更甜', w - sx * 0.5, h * 0.55);
       ctx.restore();
@@ -2943,27 +3538,57 @@ export class CanvasRenderer {
 
     ctx.save();
 
-    // 坐姿下方撕边牛皮纸小纸片 + 叠层投影
-    ctx.fillStyle = 'rgba(52,28,12,0.26)';
+    // 坐姿下方撕边瓦楞纸片 + 叠层投影
+    ctx.fillStyle = 'rgba(52,28,12,0.24)';
     ctx.beginPath();
-    ctx.ellipse(mx, my + 121, 80, 8, 0, 0, TAU);
+    ctx.ellipse(mx, my + 121, 82, 8.5, 0, 0, TAU);
     ctx.fill();
     ctx.save();
+    ctx.translate(mx, my + 108);
+    ctx.rotate(-0.012);
+    // 底层深一点的牛皮纸撕片
+    ctx.save();
     ctx.translate(2, 4);
-    traceTornRect(ctx, mx, my + 108, 184, 30, 0x3c0d, 3.6);
+    traceTornRect(ctx, 0, 0, 190, 31, 0x3c0d, 3.8);
     ctx.fillStyle = 'rgba(52,28,12,0.22)';
     ctx.fill();
     ctx.restore();
-    traceTornRect(ctx, mx, my + 108, 184, 30, 0x3c0d, 3.6);
-    const scrapGrad = ctx.createLinearGradient(0, my + 93, 0, my + 123);
-    scrapGrad.addColorStop(0, '#f1d5a8');
+    traceTornRect(ctx, 0, 0, 190, 31, 0x3c0d, 3.8);
+    ctx.fillStyle = '#c9925b';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(63,39,20,0.8)';
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    // 上层浅牛皮纸 + 竖向瓦楞纹
+    ctx.save();
+    ctx.translate(0, -2);
+    traceTornRect(ctx, 0, 0, 180, 27, 0x4d1e, 3.4);
+    const scrapGrad = ctx.createLinearGradient(0, -14, 0, 14);
+    scrapGrad.addColorStop(0, '#f6dfb4');
+    scrapGrad.addColorStop(0.55, '#eccd99');
     scrapGrad.addColorStop(1, '#d9b47c');
     ctx.fillStyle = scrapGrad;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(63,39,20,0.85)';
+    ctx.save();
+    traceTornRect(ctx, 0, 0, 180, 27, 0x4d1e, 3.4);
+    ctx.clip();
+    for (let x = -90 + 4, i = 0; x < 90; x += 8, i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(176,123,69,0.24)' : 'rgba(255,244,214,0.22)';
+      ctx.fillRect(x, -15, 2.6, 30);
+    }
+    ctx.restore();
+    traceTornRect(ctx, 0, 0, 180, 27, 0x4d1e, 3.4);
+    ctx.strokeStyle = 'rgba(63,39,20,0.86)';
     ctx.lineWidth = 2.6;
     ctx.lineJoin = 'round';
     ctx.stroke();
+    traceTornRect(ctx, 0, -1.5, 168, 20, 0x4d1e, 2.8);
+    ctx.strokeStyle = 'rgba(255,246,220,0.36)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
 
     // 极轻暖光晕
     const halo = ctx.createRadialGradient(mx, my + 28, 18, mx, my + 28, 126);
@@ -2982,12 +3607,13 @@ export class CanvasRenderer {
     ctx.arc(mx, my + 28, 126, 0, TAU);
     ctx.fill();
 
-    // 矮胖坐姿身体：亮草绿 / 苹果绿渐变
+    // 矮胖坐姿身体：果冻体积感（亮草绿→深绿 + 左上高光弧 + 底部透光/暗部 + 肚皮柔光）
     traceBuddyBody(ctx, mx, my, topY, bottomY);
     const body = ctx.createLinearGradient(0, topY, 0, bottomY);
-    body.addColorStop(0, '#a8e85a');
-    body.addColorStop(0.42, '#6fce38');
-    body.addColorStop(1, '#43a326');
+    body.addColorStop(0, '#bdf36c');
+    body.addColorStop(0.3, '#8adf46');
+    body.addColorStop(0.68, '#5fc032');
+    body.addColorStop(1, '#3d9422');
     ctx.fillStyle = body;
     ctx.fill();
 
@@ -2995,36 +3621,70 @@ export class CanvasRenderer {
     traceBuddyBody(ctx, mx, my, topY, bottomY);
     ctx.clip();
     // 左上柔和高光
-    const topLight = ctx.createRadialGradient(mx - 24, topY + 26, 4, mx - 16, topY + 40, 96);
-    topLight.addColorStop(0, 'rgba(232,255,180,0.5)');
-    topLight.addColorStop(0.45, 'rgba(200,245,140,0.14)');
+    const topLight = ctx.createRadialGradient(mx - 26, topY + 24, 4, mx - 16, topY + 42, 98);
+    topLight.addColorStop(0, 'rgba(244,255,196,0.58)');
+    topLight.addColorStop(0.42, 'rgba(204,248,146,0.16)');
     topLight.addColorStop(1, 'rgba(200,245,140,0)');
     ctx.fillStyle = topLight;
-    ctx.fillRect(mx - 90, topY - 4, 180, 150);
-    // 底部暖暗部
-    const bottomShade = ctx.createLinearGradient(0, my + 48, 0, bottomY);
-    bottomShade.addColorStop(0, 'rgba(36,96,22,0)');
-    bottomShade.addColorStop(1, 'rgba(36,96,22,0.38)');
+    ctx.fillRect(mx - 92, topY - 4, 184, 154);
+    // 右侧/底部暖暗部
+    const bottomShade = ctx.createLinearGradient(mx - 20, my + 40, mx + 30, bottomY);
+    bottomShade.addColorStop(0, 'rgba(34,92,20,0)');
+    bottomShade.addColorStop(1, 'rgba(30,84,18,0.42)');
     ctx.fillStyle = bottomShade;
-    ctx.fillRect(mx - 90, my + 48, 180, bottomY - my - 44);
+    ctx.fillRect(mx - 92, my + 34, 184, bottomY - my - 30);
+    // 底部边缘透光 / 反光弧
+    ctx.strokeStyle = 'rgba(214,255,150,0.3)';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.ellipse(mx, my + 48, 68, 54, 0, Math.PI * 0.18, Math.PI * 0.82);
+    ctx.stroke();
+    // 左缘透光
+    ctx.strokeStyle = 'rgba(226,255,170,0.24)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.ellipse(mx, my + 44, 74, 58, 0, Math.PI * 0.72, Math.PI * 1.04);
+    ctx.stroke();
     // 浅黄绿肚皮柔光
-    const belly = ctx.createRadialGradient(mx, my + 74, 4, mx, my + 74, 38);
-    belly.addColorStop(0, 'rgba(200,240,138,0.85)');
-    belly.addColorStop(0.6, 'rgba(200,240,138,0.4)');
+    const belly = ctx.createRadialGradient(mx, my + 74, 4, mx, my + 74, 40);
+    belly.addColorStop(0, 'rgba(224,250,160,0.9)');
+    belly.addColorStop(0.55, 'rgba(200,240,138,0.42)');
     belly.addColorStop(1, 'rgba(200,240,138,0)');
     ctx.fillStyle = belly;
     ctx.beginPath();
-    ctx.ellipse(mx, my + 74, 36, 27, 0, 0, TAU);
+    ctx.ellipse(mx, my + 74, 37, 28, 0, 0, TAU);
     ctx.fill();
+    // 左上果冻高光弧（白/浅黄绿）
+    ctx.strokeStyle = 'rgba(255,255,232,0.5)';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.ellipse(mx - 30, topY + 34, 33, 21, -0.55, Math.PI * 1.02, Math.PI * 1.72);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,245,0.42)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(mx - 28, topY + 33, 29, 17, -0.55, Math.PI * 1.12, Math.PI * 1.56);
+    ctx.stroke();
+    // 果冻小亮点
+    ctx.fillStyle = 'rgba(255,255,235,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(mx - 38, topY + 52, 7, 4, -0.6, 0, TAU);
+    ctx.fill();
+    // 内缘浅色透光描边
+    traceBuddyBody(ctx, mx, my, topY, bottomY);
+    ctx.strokeStyle = 'rgba(220,255,164,0.26)';
+    ctx.lineWidth = 7;
+    ctx.stroke();
     ctx.restore();
 
     traceBuddyBody(ctx, mx, my, topY, bottomY);
     ctx.strokeStyle = BUDDY_OUTLINE;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 4.4;
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // 两侧短小绿色手臂（短圆筒状，圆头 + 指缝小线）
+    // 两侧短小绿色手臂（短圆筒状 + 圆润手掌/指缝线/高光）
     for (const side of SIDES) {
       const sx = mx + side * 52;
       const sy = my + 40 + upperBob * 0.5;
@@ -3033,67 +3693,103 @@ export class CanvasRenderer {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.strokeStyle = BUDDY_OUTLINE;
-      ctx.lineWidth = 19;
+      ctx.lineWidth = 19.5;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.quadraticCurveTo(mx + side * 64, sy + 5, hx, hy);
       ctx.stroke();
-      ctx.strokeStyle = '#6fce38';
-      ctx.lineWidth = 11.5;
+      ctx.strokeStyle = '#5cbd31';
+      ctx.lineWidth = 12;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.quadraticCurveTo(mx + side * 64, sy + 5, hx, hy);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(168,232,90,0.7)';
-      ctx.lineWidth = 3.6;
+      ctx.strokeStyle = 'rgba(182,240,100,0.82)';
+      ctx.lineWidth = 4.2;
       ctx.beginPath();
-      ctx.moveTo(sx + side * 2, sy - 2);
-      ctx.quadraticCurveTo(mx + side * 62, sy + 2, hx - side * 2, hy - 4);
+      ctx.moveTo(sx + side * 2, sy - 3);
+      ctx.quadraticCurveTo(mx + side * 62, sy + 1, hx - side * 2, hy - 5);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(38,102,22,0.3)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(sx + side * 3, sy + 4);
+      ctx.quadraticCurveTo(mx + side * 62, sy + 8, hx - side * 2, hy + 5);
       ctx.stroke();
       ctx.restore();
+      // 手掌：深棕描边 + 径向渐变 + 掌部高光 + 指缝线
       ctx.fillStyle = BUDDY_OUTLINE;
       ctx.beginPath();
-      ctx.ellipse(hx, hy, 13.2, 11.6, side * 0.35, 0, TAU);
+      ctx.ellipse(hx, hy, 13.6, 12, side * 0.35, 0, TAU);
       ctx.fill();
-      const hand = ctx.createRadialGradient(hx - 3, hy - 4, 1, hx, hy, 12);
-      hand.addColorStop(0, '#a8e85a');
-      hand.addColorStop(0.6, '#6fce38');
-      hand.addColorStop(1, '#4aad2b');
+      const hand = ctx.createRadialGradient(hx - 3.5, hy - 4.5, 1, hx, hy, 12.5);
+      hand.addColorStop(0, '#bdf36c');
+      hand.addColorStop(0.55, '#6fce38');
+      hand.addColorStop(1, '#4aa72a');
       ctx.fillStyle = hand;
       ctx.beginPath();
-      ctx.ellipse(hx, hy, 9.8, 8.6, side * 0.35, 0, TAU);
+      ctx.ellipse(hx, hy, 10.2, 8.8, side * 0.35, 0, TAU);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(47,107,28,0.7)';
-      ctx.lineWidth = 1.6;
+      ctx.fillStyle = 'rgba(240,255,205,0.5)';
+      ctx.beginPath();
+      ctx.ellipse(hx - 3, hy - 3.6, 3.6, 2.1, -0.5, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(44,100,26,0.72)';
+      ctx.lineWidth = 1.7;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(hx + side * 1, hy - 3);
-      ctx.lineTo(hx + side * 1.5, hy + 2.5);
-      ctx.moveTo(hx + side * 5.4, hy - 1.5);
-      ctx.lineTo(hx + side * 5.9, hy + 3.2);
+      ctx.moveTo(hx + side * 1, hy - 3.4);
+      ctx.quadraticCurveTo(hx + side * 1.6, hy, hx + side * 1.2, hy + 3);
+      ctx.moveTo(hx + side * 5.6, hy - 1.8);
+      ctx.quadraticCurveTo(hx + side * 6.2, hy + 0.8, hx + side * 5.8, hy + 3.4);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(44,100,26,0.36)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(
+        hx - side * 1.5,
+        hy + 1.5,
+        4.2,
+        side > 0 ? -0.9 : Math.PI - 0.9,
+        side > 0 ? 0.8 : Math.PI + 0.8,
+      );
       ctx.stroke();
     }
 
-    // 底部两只小绿脚
+    // 底部两只小绿脚（圆润脚掌 + 脚趾线/高光/底部暗面）
     for (const side of SIDES) {
       const fx = mx + side * 26;
       const fy = my + 101;
       ctx.fillStyle = BUDDY_OUTLINE;
       ctx.beginPath();
-      ctx.ellipse(fx, fy, 20, 12.5, side * 0.08, 0, TAU);
+      ctx.ellipse(fx, fy, 20.6, 13, side * 0.08, 0, TAU);
       ctx.fill();
-      const foot = ctx.createLinearGradient(0, fy - 10, 0, fy + 11);
-      foot.addColorStop(0, '#8edc4a');
-      foot.addColorStop(0.6, '#5fc032');
+      const foot = ctx.createLinearGradient(0, fy - 11, 0, fy + 12);
+      foot.addColorStop(0, '#a8e85a');
+      foot.addColorStop(0.5, '#6fce38');
       foot.addColorStop(1, '#3a8f22');
       ctx.fillStyle = foot;
       ctx.beginPath();
-      ctx.ellipse(fx, fy, 16.4, 9.2, side * 0.08, 0, TAU);
+      ctx.ellipse(fx, fy, 16.8, 9.6, side * 0.08, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = 'rgba(32,84,20,0.3)';
+      ctx.strokeStyle = 'rgba(240,255,205,0.5)';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.ellipse(fx, fy + 4.2, 11, 3.4, side * 0.08, 0, TAU);
+      ctx.ellipse(fx, fy, 12.2, 6.2, side * 0.08, Math.PI * 1.12, Math.PI * 1.62);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(32,84,20,0.32)';
+      ctx.beginPath();
+      ctx.ellipse(fx, fy + 4.4, 11.4, 3.4, side * 0.08, 0, TAU);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(44,100,26,0.62)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(fx - 4.5, fy + 1.8);
+      ctx.quadraticCurveTo(fx - 4.2, fy + 4.6, fx - 3.4, fy + 6.4);
+      ctx.moveTo(fx + 4.5, fy + 1.8);
+      ctx.quadraticCurveTo(fx + 4.2, fy + 4.6, fx + 3.4, fy + 6.4);
+      ctx.stroke();
     }
 
     // 嘴巴：视觉中心严格对齐 (mx, my)
@@ -3115,15 +3811,15 @@ export class CanvasRenderer {
     }
     mouthRy = Math.max(8, mouthRy);
 
-    ctx.fillStyle = 'rgba(48,26,12,0.16)';
+    ctx.fillStyle = 'rgba(48,26,12,0.18)';
     ctx.beginPath();
     ctx.ellipse(mx, my + 2, mouthRx + 2.5, mouthRy + 2.5, 0, 0, TAU);
     ctx.fill();
 
     const mouthGrad = ctx.createLinearGradient(0, my - mouthRy, 0, my + mouthRy);
-    mouthGrad.addColorStop(0, '#7d1010');
-    mouthGrad.addColorStop(0.55, '#a41a1a');
-    mouthGrad.addColorStop(1, '#b51f1f');
+    mouthGrad.addColorStop(0, '#5e0b0f');
+    mouthGrad.addColorStop(0.5, '#8a1215');
+    mouthGrad.addColorStop(1, '#ad1c1c');
     ctx.fillStyle = mouthGrad;
     ctx.beginPath();
     ctx.ellipse(mx, my, mouthRx, mouthRy, 0, 0, TAU);
@@ -3133,13 +3829,22 @@ export class CanvasRenderer {
     ctx.beginPath();
     ctx.ellipse(mx, my, mouthRx, mouthRy, 0, 0, TAU);
     ctx.clip();
+    // 口腔上沿内阴影（深红）
+    ctx.fillStyle = 'rgba(54,5,9,0.42)';
+    ctx.beginPath();
+    ctx.ellipse(mx, my - mouthRy * 0.94, mouthRx * 1.04, mouthRy * 0.62, 0, 0, TAU);
+    ctx.fill();
     if (mouthRy > 11) {
       const tongueY = my + mouthRy * 0.48;
-      ctx.fillStyle = '#e34a4a';
+      const tongueGrad = ctx.createLinearGradient(0, tongueY - mouthRy * 0.42, 0, tongueY + mouthRy * 0.42);
+      tongueGrad.addColorStop(0, '#ff8a72');
+      tongueGrad.addColorStop(0.55, '#f25c50');
+      tongueGrad.addColorStop(1, '#d63c3a');
+      ctx.fillStyle = tongueGrad;
       ctx.beginPath();
       ctx.ellipse(mx, tongueY, mouthRx * 0.56, mouthRy * 0.42, 0, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,156,146,0.55)';
+      ctx.fillStyle = 'rgba(255,186,170,0.58)';
       ctx.beginPath();
       ctx.ellipse(
         mx - mouthRx * 0.16,
@@ -3166,9 +3871,9 @@ export class CanvasRenderer {
       const toothW = 8;
       const edgeFactor = 0.76;
       const edgeY = my - mouthRy * Math.sqrt(1 - edgeFactor * edgeFactor);
-      ctx.fillStyle = '#fffaf0';
-      ctx.strokeStyle = 'rgba(63,39,20,0.8)';
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = '#fffdf5';
+      ctx.strokeStyle = 'rgba(63,39,20,0.85)';
+      ctx.lineWidth = 1.5;
       ctx.lineJoin = 'round';
       for (const side of SIDES) {
         const tx = mx + side * mouthRx * edgeFactor;
@@ -3183,7 +3888,7 @@ export class CanvasRenderer {
     }
 
     ctx.strokeStyle = BUDDY_OUTLINE;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.ellipse(mx, my, mouthRx, mouthRy, 0, 0, TAU);
     ctx.stroke();
@@ -3193,53 +3898,112 @@ export class CanvasRenderer {
     ctx.ellipse(mx, my, mouthRx * 0.86, mouthRy * 0.86, 0, Math.PI * 1.14, Math.PI * 1.86);
     ctx.stroke();
 
-    // 弱化腮红（嘴两侧轻橙红）
+    // 淡粉腮红（嘴两侧轻粉红）
     for (const side of SIDES) {
       const bx = mx + side * 57;
       const by = my + 8 + upperBob * 0.2;
-      const blushAlpha = happy ? 0.42 : sad ? 0.16 : 0.28;
-      const blush = ctx.createRadialGradient(bx, by, 1, bx, by, 15);
-      blush.addColorStop(0, `rgba(255,120,80,${(blushAlpha * 0.6).toFixed(3)})`);
-      blush.addColorStop(1, 'rgba(255,120,80,0)');
+      const blushAlpha = happy ? 0.52 : sad ? 0.18 : 0.34;
+      const blush = ctx.createRadialGradient(bx, by, 1, bx, by, 16);
+      blush.addColorStop(0, `rgba(255,150,150,${(blushAlpha * 0.72).toFixed(3)})`);
+      blush.addColorStop(1, 'rgba(255,150,150,0)');
       ctx.fillStyle = blush;
       ctx.beginPath();
-      ctx.ellipse(bx, by, 15, 9, 0, 0, TAU);
+      ctx.ellipse(bx, by, 16, 9.5, 0, 0, TAU);
       ctx.fill();
     }
 
-    // 头顶绿色小呆毛 / 叶芽卷（随呼吸轻摆）
+    // 头顶双叶卷曲嫩芽（带叶脉/高光，随呼吸轻摆）
     const sway = Math.sin(time * 1.9 + 0.4) * 0.12 + (near > 0.05 ? Math.sin(time * 5.2) * 0.05 : 0);
     ctx.save();
     ctx.translate(mx + 2, topY + 3);
     ctx.rotate(sway);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    // 茎：深棕绿描边 + 亮绿茎 + 高光
     ctx.strokeStyle = '#2f6b1c';
     ctx.lineWidth = 6.4;
     ctx.beginPath();
     ctx.moveTo(0, 2);
-    ctx.quadraticCurveTo(-3, -14, 1, -23);
-    ctx.quadraticCurveTo(3, -30, -5, -31);
+    ctx.quadraticCurveTo(-3, -11, 0, -21);
+    ctx.quadraticCurveTo(1, -25, 1, -27);
     ctx.stroke();
-    ctx.strokeStyle = '#7ed957';
+    ctx.strokeStyle = '#6fce38';
     ctx.lineWidth = 3.4;
     ctx.beginPath();
     ctx.moveTo(0, 2);
-    ctx.quadraticCurveTo(-3, -14, 1, -23);
-    ctx.quadraticCurveTo(3, -30, -5, -31);
+    ctx.quadraticCurveTo(-3, -11, 0, -21);
+    ctx.quadraticCurveTo(1, -25, 1, -27);
     ctx.stroke();
-    ctx.fillStyle = '#2f6b1c';
+    ctx.strokeStyle = 'rgba(200,245,140,0.7)';
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.arc(-5, -31, 5.2, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#a8e85a';
+    ctx.moveTo(-1, 0);
+    ctx.quadraticCurveTo(-4, -11, -1, -20);
+    ctx.stroke();
+    // 左小叶
+    ctx.save();
+    ctx.translate(-1, -21);
+    ctx.rotate(-0.35);
     ctx.beginPath();
-    ctx.arc(-5, -31, 3.2, 0, TAU);
+    ctx.moveTo(0, 2);
+    ctx.bezierCurveTo(-9, 1, -14, -6, -12, -12);
+    ctx.bezierCurveTo(-6, -12, -1, -7, 0, 2);
+    ctx.closePath();
+    const leafL = ctx.createLinearGradient(0, -12, -10, 2);
+    leafL.addColorStop(0, '#d2f78c');
+    leafL.addColorStop(0.5, '#8adf46');
+    leafL.addColorStop(1, '#5fc032');
+    ctx.fillStyle = leafL;
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.strokeStyle = '#2f6b1c';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(47,107,28,0.6)';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(-6, -32.2, 1.2, 0, TAU);
+    ctx.moveTo(-1, 0);
+    ctx.quadraticCurveTo(-5, -4, -9, -9);
+    ctx.moveTo(-4, -4);
+    ctx.lineTo(-4, -9);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,235,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(-7, -8, 2.6, 1.2, -0.7, 0, TAU);
     ctx.fill();
+    ctx.restore();
+    // 右大叶
+    ctx.save();
+    ctx.translate(1, -22);
+    ctx.rotate(0.38);
+    ctx.beginPath();
+    ctx.moveTo(0, 2);
+    ctx.bezierCurveTo(8, 2, 16, -4, 15, -13);
+    ctx.bezierCurveTo(8, -13, 2, -7, 0, 2);
+    ctx.closePath();
+    const leafR = ctx.createLinearGradient(0, -13, 12, 2);
+    leafR.addColorStop(0, '#d8fa96');
+    leafR.addColorStop(0.45, '#8adf46');
+    leafR.addColorStop(1, '#52b62c');
+    ctx.fillStyle = leafR;
+    ctx.fill();
+    ctx.strokeStyle = '#2f6b1c';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(47,107,28,0.6)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(1, 0);
+    ctx.quadraticCurveTo(7, -5, 12, -10);
+    ctx.moveTo(6, -4);
+    ctx.lineTo(5, -9);
+    ctx.moveTo(9, -7);
+    ctx.lineTo(11, -5);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,235,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(8, -8, 3.2, 1.4, -0.6, 0, TAU);
+    ctx.fill();
+    ctx.restore();
     ctx.restore();
 
     // 两只大白眼：在嘴巴上方并排
@@ -3255,13 +4019,21 @@ export class CanvasRenderer {
 
     if (happy) {
       ctx.strokeStyle = BUDDY_OUTLINE;
-      ctx.lineWidth = 4.4;
+      ctx.lineWidth = 4.8;
       for (const side of SIDES) {
         const ex = mx + side * eyeX;
         ctx.beginPath();
         ctx.moveTo(ex - 13, eyeY + 5);
         ctx.quadraticCurveTo(ex, eyeY - 14, ex + 13, eyeY + 5);
         ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(ex - 8, eyeY + 1.5);
+        ctx.quadraticCurveTo(ex, eyeY - 9.5, ex + 8, eyeY + 1.5);
+        ctx.stroke();
+        ctx.strokeStyle = BUDDY_OUTLINE;
+        ctx.lineWidth = 4.8;
       }
     } else {
       for (const side of SIDES) {
@@ -3272,15 +4044,23 @@ export class CanvasRenderer {
           ctx.ellipse(ex, eyeY, erx, ery, 0, 0, TAU);
           ctx.fill();
           ctx.strokeStyle = BUDDY_LINE;
-          ctx.lineWidth = 2.8;
+          ctx.lineWidth = 3;
           ctx.stroke();
+          ctx.fillStyle = '#5a341c';
+          ctx.beginPath();
+          ctx.arc(ex + lookDx * 1.6, eyeY + 5, 6.2, 0, TAU);
+          ctx.fill();
           ctx.fillStyle = '#24140e';
           ctx.beginPath();
-          ctx.arc(ex + lookDx * 1.6, eyeY + 5, 5.2, 0, TAU);
+          ctx.arc(ex + lookDx * 1.6, eyeY + 5, 5.1, 0, TAU);
           ctx.fill();
           ctx.fillStyle = 'rgba(255,255,255,0.9)';
           ctx.beginPath();
           ctx.arc(ex + lookDx * 1.6 - 1.7, eyeY + 3.4, 1.7, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.6)';
+          ctx.beginPath();
+          ctx.arc(ex + lookDx * 1.6 + 1.5, eyeY + 6.4, 0.85, 0, TAU);
           ctx.fill();
           // 上眼睑下垂
           ctx.save();
@@ -3315,43 +4095,53 @@ export class CanvasRenderer {
           ctx.stroke();
         } else if (blink) {
           ctx.strokeStyle = BUDDY_OUTLINE;
-          ctx.lineWidth = 3.8;
+          ctx.lineWidth = 4;
           ctx.beginPath();
           ctx.moveTo(ex - 12, eyeY + 1);
           ctx.quadraticCurveTo(ex, eyeY + 6, ex + 12, eyeY + 1);
           ctx.stroke();
         } else {
           const white = ctx.createRadialGradient(ex - 5, eyeY - 6, 1, ex, eyeY, ery * 1.15);
-          white.addColorStop(0, '#fffdf5');
-          white.addColorStop(0.68, '#fbf3e2');
-          white.addColorStop(1, '#f2ead8');
+          white.addColorStop(0, '#fffef8');
+          white.addColorStop(0.68, '#fcf5e6');
+          white.addColorStop(1, '#f1e8d4');
           ctx.fillStyle = white;
           ctx.beginPath();
           ctx.ellipse(ex, eyeY, erx, ery, 0, 0, TAU);
           ctx.fill();
           ctx.strokeStyle = BUDDY_LINE;
-          ctx.lineWidth = 2.8;
+          ctx.lineWidth = 3;
           ctx.stroke();
+          // 眼底柔和内阴影
+          ctx.fillStyle = 'rgba(178,148,108,0.16)';
+          ctx.beginPath();
+          ctx.ellipse(ex, eyeY + ery * 0.56, erx * 0.74, ery * 0.24, 0, 0, TAU);
+          ctx.fill();
 
           const px = ex + lookDx * 5.0;
           const py = eyeY + lookDy * 4.3;
-          const pr = 5.2 + near * 0.5;
+          const pr = 5.4 + near * 0.5;
+          // 深棕虹膜外环 + 深棕大瞳孔 + 双高光
+          ctx.fillStyle = '#5a341c';
+          ctx.beginPath();
+          ctx.arc(px, py, pr + 1.15, 0, TAU);
+          ctx.fill();
           ctx.fillStyle = '#24140e';
           ctx.beginPath();
           ctx.arc(px, py, pr, 0, TAU);
           ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,0.95)';
+          ctx.fillStyle = 'rgba(255,255,255,0.96)';
           ctx.beginPath();
-          ctx.arc(px - 1.9, py - 2.1, 1.9, 0, TAU);
+          ctx.arc(px - 2.0, py - 2.3, 2.05, 0, TAU);
           ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,0.7)';
+          ctx.fillStyle = 'rgba(255,255,255,0.76)';
           ctx.beginPath();
-          ctx.arc(px + 1.8, py + 1.7, 0.95, 0, TAU);
+          ctx.arc(px + 1.9, py + 1.8, 1.0, 0, TAU);
           ctx.fill();
 
           // 上眼睑 / 小眉线
-          ctx.strokeStyle = 'rgba(63,39,20,0.42)';
-          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = 'rgba(63,39,20,0.45)';
+          ctx.lineWidth = 2.4;
           ctx.beginPath();
           ctx.ellipse(ex, eyeY, erx + 1.2, ery + 1.2, 0, Math.PI * 1.12, Math.PI * 1.88);
           ctx.stroke();
@@ -3388,100 +4178,17 @@ export class CanvasRenderer {
   }
 
   private drawCandy(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const sprite = candySprite ?? (candySprite = buildCandySprite());
     ctx.save();
     ctx.translate(state.candyX, state.candyY);
     ctx.rotate(state.candyRot + (state.candyInBubble ? Math.sin(state.time * 2.2) * 0.05 : 0));
-
-    // 暖橙柔光
-    const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, 48);
-    glow.addColorStop(0, 'rgba(255,150,60,0.32)');
-    glow.addColorStop(1, 'rgba(255,150,60,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, 48, 0, TAU);
-    ctx.fill();
-
-    // 接触阴影
-    ctx.fillStyle = 'rgba(84,38,16,0.28)';
-    ctx.beginPath();
-    ctx.arc(0, 5, 27, 0, TAU);
-    ctx.fill();
-
-    // 红橙旋涡硬糖底
-    const body = ctx.createRadialGradient(-9, -10, 3, 0, 0, 30);
-    body.addColorStop(0, '#ffb24a');
-    body.addColorStop(0.4, '#ff7a2c');
-    body.addColorStop(0.76, '#ef4a1e');
-    body.addColorStop(1, '#cf3415');
-    ctx.fillStyle = body;
-    ctx.beginPath();
-    ctx.arc(0, 0, 27, 0, TAU);
-    ctx.fill();
-
-    // 奶油黄旋涡臂（从中心旋转展开）+ 底部深色内阴影
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, 0, 27, 0, TAU);
-    ctx.clip();
-    ctx.lineCap = 'round';
-    for (let k = 0; k < 4; k++) {
-      const start = k * (TAU / 4) + 0.35;
-      ctx.strokeStyle = 'rgba(160,52,18,0.35)';
-      ctx.lineWidth = 8;
-      windSpiralPath(ctx, 0, 0, 2.5, 26, start, 1.5, 14);
-      ctx.stroke();
-      ctx.strokeStyle = k % 2 === 0 ? '#ffe9a6' : '#fff4cf';
-      ctx.lineWidth = 5.6;
-      windSpiralPath(ctx, 0, 0, 2.5, 26, start, 1.5, 14);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = 1.8;
-      windSpiralPath(ctx, 0, 0, 4, 22, start + 0.05, 1.35, 12);
-      ctx.stroke();
-    }
-    const innerShade = ctx.createRadialGradient(5, 9, 4, 4, 8, 30);
-    innerShade.addColorStop(0, 'rgba(150,30,10,0)');
-    innerShade.addColorStop(0.68, 'rgba(150,30,10,0)');
-    innerShade.addColorStop(1, 'rgba(128,24,8,0.36)');
-    ctx.fillStyle = innerShade;
-    ctx.fillRect(-28, -28, 56, 56);
-    ctx.fillStyle = 'rgba(255,246,214,0.55)';
-    for (const [sx, sy, sr] of CANDY_DOTS) {
-      ctx.beginPath();
-      ctx.arc(sx, sy, sr * 0.9, 0, TAU);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // 外圈深红棕粗描边
-    ctx.strokeStyle = '#7a2412';
-    ctx.lineWidth = 3.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, 27, 0, TAU);
-    ctx.stroke();
-
-    // 左上白色弧形高光 + 小高光点
-    ctx.strokeStyle = 'rgba(255,255,255,0.86)';
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(0, 0, 17.5, Math.PI * 1.06, Math.PI * 1.46);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.beginPath();
-    ctx.ellipse(-9, -11, 5.5, 3.4, -0.5, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.beginPath();
-    ctx.arc(-15.5, -2, 2, 0, TAU);
-    ctx.fill();
-    // 右下反光弧
-    ctx.strokeStyle = 'rgba(255,236,190,0.45)';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 20.5, Math.PI * 0.12, Math.PI * 0.42);
-    ctx.stroke();
-
+    ctx.drawImage(
+      sprite,
+      -CANDY_SPRITE_EXTENT,
+      -CANDY_SPRITE_EXTENT,
+      CANDY_SPRITE_EXTENT * 2,
+      CANDY_SPRITE_EXTENT * 2,
+    );
     ctx.restore();
   }
 
