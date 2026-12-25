@@ -388,3 +388,87 @@
 - 真机触控/多指手感、iOS Safari 音频策略与滚动惯性、低端机实际帧率/GPU 性能未测；CDP 与无头视口/触摸模拟不覆盖真机手感、音频策略与真实性能。
 - 玩家主观反馈未收集；提示辅助在高难 30 场景中的实际帮助程度仍需真人体验评估。
 - 线上完整全量复跑未做，线上复验待发布轮；G5 `build` / `smoke` / `check:dist` / Pages 发布由 ZCode 发布轮执行并另行记录。
+
+## 2026-12-25 R12 复核与验证记录（遮挡修复 + 背景/风向重做 + 细绳）
+
+> 用户附截图（场景 29「弹垫接力」）反馈「不要出现这种角色挡住了绳子的关卡」，随后「目前关卡背景看着比较空，重新设计下美术」「目前风向美术做的也不好，也重新设计下美术」，之后追加「绳子做的再细点」。本轮只改 `levels.ts` 4 处（遮挡修复）与 `render.ts` 背景/风向/`drawRopes`（美术重做与细绳），不改物理、判定、机制、道具、提示逻辑与进度；设计口径见 `DESIGN.md` §5 / §7 / §9 / §18，遮挡审计与美术细节见本地 `analysis/OCCLUSION-R12.md` / `analysis/ART-R12.md`（gitignored，不提交）。R6–R11 复核记录保留为历史；本轮新截图在 `analysis/visual12/`（不提交）。
+
+### 改动范围审计
+
+| 项目 | 结果 |
+| --- | --- |
+| `levels.ts` | **仅 4 处（+14/−9）**：文件头 R12 说明 2 行；场景 4 `mouth` `(680,490)→(680,560)` 与切 C 窗口注释；场景 6 `mouth` `(640,480)→(640,550)` 与切 B 窗口注释；场景 29 `mouth` `(265,450)→(270,565)`、左松绳 C 锚点 `(160,480)→(100,430)`、`hintGuide[29]` 第 2 步同步 `x1:72,y1:430,x2:128,y2:430,ropes:[2]` 与解法注释；其余 27 场景未改，机制/名称/难度/3 星标准保留；同步本地 `.zcode/tmp/r10-solutions.mjs` 场景 4/6/29 |
+| `render.ts` | **仅背景、风向与 `drawRopes`**：背景新增 `drawStageNotebookBase` / `drawStageNotebookDoodles` 与 helper/常量（行 1706–2299）、`drawPageCollage` 页边增强（1617–1643）、`paintBackground` 调用点（2667–2671）；风向 `drawWind`（2771–3265）+ `drawWindCornerMark`（2301–2333）+ `WIND_*` 常量（232–347）；细绳 `drawRopes`（4105–4185） |
+| 未改 | 物理、判定、风区物理与 `DrawState`、`CandyRope.ts`、`style.css`、`game.json`、提示逻辑与 `hintGuide` 机制、关卡机制、选关、进度 v2、WebAudio 11 个音效、`docs/ROADMAP.md`、`shared/`、`tools/`、`package.json`、测试脚本；无新依赖、无外部素材/图片/字体 |
+| 文档与缩略图 | `DESIGN.md`（§1/§2/§5/§6/§7/§8/§9/§11/§12/§13 现状同步 + 新增 §18）、`REVIEW.md`（本节）、`thumbnail.png`（960×540）；本地 `analysis/ART-R12.md`、`analysis/OCCLUSION-R12.md`、`analysis/visual12/` 不提交 |
+| Git | 未执行 `git add` / `commit` / `push`；未运行 build / smoke / preview / dev（由 ZCode 负责） |
+
+### 遮挡审计结果（`.zcode/tmp/audit-r12-occlusion.mjs`）
+
+- 口径：团仔 `core` 框 `x±95`、`y∈[my-38,my+124]`，按 `render.ts` 实测 `full` 框 `x±95`、`y∈[my-68,my+131]`；绳线按二次贝塞尔含线宽 10、锚点 17、糖钉 26/脉冲 29、移动糖钉 64 点全周期扫掠；初始静态 + 120 Hz 解法轨迹（margin 0/8）。
+- 修复前：场景 29 初始静态命中 `rope2-line` 与 `rope2-anchor`（锚点 `(160,480)` 与松绳 C→糖被团仔挡住）；场景 4/6 轨迹糖线扫过团仔框。
+- 修复后：30 场景初始静态 `core`/`full` 命中 `0`（m0/m8）；30/30 `SOLUTIONS` 均 3 星 win；场景 4/6/29 轨迹遮挡已消除。轨迹残余 `core [1,2,3,5]`、`full [1,2,3,5,7,9]`，单次最长约 `0.134 s`（均 <0.2 s，属进入嘴前切绳/松手瞬间短暂擦过，未消除并在 `analysis/OCCLUSION-R12.md` 注明）。
+- 稳健性（`.zcode/tmp/r12-sim-check.log`）：场景 29 切 A 3 星窗口 `[0.745,1.725]`（约 0.98 s）；时机 ±0.15/±0.25 s、切位 ±10/20 px 共 24 组全 3 星 win；9 种坏解（全切@0、错序、窗口外、留绳等）均 fail/timeout 不能 3 星；场景 4 `tA 0.97 fail / 1.07–1.37 win / 1.47 fail ground`，场景 6 `0.95 fail / 1.05–1.35 win / 1.45 fail face`。
+
+### 美术重做设计与 ZCode 目检结论
+
+- **背景**：R9 奶油底较空 → 原创「牛皮纸糖果工坊剪贴簿」：极淡格纹底、过渡区浅撕边纸片、加宽侧栏纸幅、底部两层纸山坡、顶部扇贝纸花边、4 朵纸云、格纹/菱格/圆点/斜纹低饱和贴片、缝线，以及糖纸/棒棒糖/旋涡糖/星星罐/绳轴/剪刀涂鸦；整页页边少量缝线/糖纸涂鸦；只在 `paintBackground` 离屏缓存绘制一次（固定种子），中央 `stageGlow` 保持低对比；无图片/字体/`shadowBlur`/`filter`/新依赖。
+- **风向**：旧淡蓝/白薄飘带 → 原创「纸艺气流」：淡蓝圆角风区 + 边缘晕染 + 纸纹短线 + 流动虚线边框、3 条青蓝纸艺飘带（错位纸影/墨蓝纸边/奶油高光/卷曲风头）、6 条流动虚线风丝、5 个奶油纸箭头、5 个墨蓝小旋涡、13 个带勾边糖尘/纸屑、四角小卷云箭头；顺风局部坐标系支持任意方向（含负向）；主体半透明中心通透，不遮玩法/提示；无 `shadowBlur`/`filter`/`lighter`；每帧最多 7 个渐变并复用固定 scratch 数组；不改风物理/`DrawState`。
+- **指标**（`analysis/ART-R12.md`）：背景边缘梯度能量 `+21–25%`、中心仅 `+0.6–0.8`；风区冷色覆盖率 `3.2–8.3×`、平均色差 `+40–77%`、0.6 s 两帧动画像素差 `+27–56%`；提示兼容检测区 gold `0→261`、差异 1619 像素；背景缓存 resize 重绘观察上界约 `80.5/95.8 ms`（含布局与一个观察周期，非低端机实测）。
+- **ZCode 目检**：`art-bg-scene01`、`art-wind-scene16`、`art-wind-scene25`、`art-wind-scene29`、`art-hint-scene01`、`art-portrait-wind-scene13`、`rope-thin-zoom-scene01`、`rope-thin-scene01/16/29`、`level-scene29-init/hint`——背景饱满且中心干净、风区清晰有方向不挡玩法、提示金色引导清楚、细绳清晰不粗重、场景 29 团仔不再挡绳/锚点。
+
+### 细绳参数与实测
+
+| 项 | R11 旧值 | R12 当前值 |
+| --- | --- | --- |
+| 绳体 `width` | `14 − 4.5·stretch`（9.5–14） | `8.5 − 2.6·stretch`（5.9–8.5） |
+| 深色描边 | `width + 5`（总宽 14.5–19） | `width + 3.5`（总宽 9.4–12） |
+| 受力高光 | `width + 13` | `width + 8` |
+| 暗部 / 高光 / 股纹 / 中脊 | 按旧 width 比例 | 按新 width 比例缩小，线宽 ≥1 px |
+| 锚点侧小绳结 | `7.2 / 4.8 / 1.7` | `5.2 / 3.3 / 1.2` |
+
+- 颜色、采样、锚点、物理不变。横截线实测：桌面 `19.94→11.96` 逻辑 px（屏幕约 10→6 px，−40%）、竖屏 `18.85→11.31`（物理 20→12 px）、横屏 `17.78→13.33`（物理 8→6 px，受 0.45 缩放量化影响，中心深棕 `RGB(88,59,38)` 仍清晰）。
+
+### 净室声明与测试结果
+
+- 净室：遮挡修复只改自有原创关卡 mouth/锚点/解法；背景/风向/细绳全部原创 Canvas2D（延续 R9/R11 自有牛皮纸手绘语言），无原版素材/文案/截图/新素材/新依赖；原版截图只留在 `analysis/playtest/`，未作为游戏素材或图生图底图。
+
+| 脚本 / 命令 | 结果 |
+| --- | --- |
+| `test-r11-hint.mjs`（含 30 场景 guide↔SOLUTIONS 校验；ZCode 美术+细绳后独立复跑亦 48/48） | `SUMMARY total=48 pass=48 fail=0`，`ERRORS=0` |
+| `test-r10.mjs` 桌面 1280×720 / `MOBILE=1` 手机竖屏 390×844（1–30 + 0 error） | 31/31、31/31，`ERRORS=0` |
+| `test-g3.mjs` | 13/13，0 console/page error |
+| `test-g6.mjs` | 首次 21/22（A2 关闭按钮开启动画 43.9916 px < 44 已知偶发），重跑 22/22，`ERRORS=0` |
+| `test-g7.mjs` / `test-g8.mjs` | 22/22、24/24，0 console/page error |
+| `npm run typecheck` / `npm run check:game -- candy-rope` | 0 错（期间一次全仓失败源于其他会话未提交 `games/blade-rush/world.ts`，非 candy-rope，后已恢复 0 错）；G0–G4 全过 |
+| `audit-r12-occlusion.mjs --margin 0 / 8` | 30/30 3 星、初始静态 0 命中 |
+| `npm run check`（只读） | 0 失败 0 警告 |
+
+> **G5 `build` / `smoke` / `check:dist` / Pages 发布与线上复验尚未执行，由 ZCode 发布轮做，本轮不声称已跑 G5。**
+
+### 截图索引与缩略图（本地 `analysis/visual12/`，不提交）
+
+| 项目 | 文件 | 说明 |
+| --- | --- | --- |
+| 关卡遮挡 | `level-scene29-init.png` / `-portrait.png` / `-landscape.png` / `-hint.png`、`level-scene04-init.png`、`level-scene06-init.png` | 场景 29 团仔 `(270,565)` 不遮绳/锚点；场景 4 `(680,560)`、场景 6 `(640,550)` 新嘴位；场景 29 hint 与 `hintGuide[29][0]` 一致 |
+| 背景与风向 | `art-bg-scene01.png`、`art-hint-scene01.png`、`art-wind-scene13/16/25/29/30.png`、`art-portrait-bg-scene01.png`、`art-portrait-wind-scene13.png`、`art-landscape-bg-scene01.png`、`art-landscape-wind-scene16.png` | 桌面/竖屏/横屏新背景、提示兼容、正向与反向风区 |
+| 细绳 | `rope-before-scene01.png`、`rope-before-scene16.png`、`rope-thin-scene01.png`、`rope-thin-scene16.png`、`rope-thin-scene29.png`、`rope-thin-portrait-scene01.png`、`rope-thin-landscape-scene16.png`、`rope-thin-zoom-scene01.png` | 改前对照与细绳三视口/放大图 |
+| 缩略图 | `games/candy-rope/thumbnail.png` | 由 `rope-thin-scene29.png`（1280×720）PIL LANCZOS 缩放为 **960×540 RGBA，696216 B**（>100KB）；展示修复后的场景 29、新背景、新风向、细绳与三枚道具按钮；`game.json` 保持 `"thumbnail": "thumbnail.png"` |
+
+### WorkBuddy 任务、模型与 credits fallback 事件
+
+| 任务 key | 模型 | 内容 |
+| --- | --- | --- |
+| `candy-rope-r12-levels` | `deepseek-v4.1-flash` | 场景 4/6/29 遮挡修复与主要测试；输出报告前触发 429 中断，未写报告 |
+| `candy-rope-r12-levels-finish` | `hy4.1-flash` | 审计复核、缺失检查、截图与 `analysis/OCCLUSION-R12.md` 收尾（未改数据） |
+| `candy-rope-r12-art` | `deepseek-v4.1-flash`（`sunzhao521131@gmail.com` 免费账号） | 背景与风向美术重做 |
+| `candy-rope-r12-rope-thin` | `hy4.1-flash` | 细绳调整与实测 |
+| `candy-rope-r12-docs` / `-roadmap` | `hy4.1-flash` | 文档与缩略图收尾 |
+
+- **如实记录**：`candy-rope-r12-art` 首次启动时当前账号免费额度用尽，包装脚本触发 credits fallback 到付费变体（`-sg` 通道）；发现后立即终止、丢弃并回退该次未完成的 `render.ts` 改动，切换免费账号 `sunzhao521131@gmail.com` 重新执行，最终采用产物全部来自免费额度（除该次短暂误触发外未用付费通道）。
+
+### 未验证项（R12）
+
+- 真机触控/多指手感、iOS Safari 音频策略与滚动惯性、低端机实际帧率/GPU 性能、玩家主观反馈未测；CDP 与无头视口/触摸模拟不覆盖真机手感、音频策略与真实性能。
+- 轨迹中 6 个场景（`core [1,2,3,5]` / `full [1,2,3,5,7,9]`）单次 ≤0.134 s 的短暂糖线擦过未消除；判断为切绳/松手瞬间的一闪，不影响静态可读性与解谜，未为避免破坏既有高难解再改关卡。
+- G5 `build` / `smoke` / `check:dist` / Pages 发布与线上复验未在本轮执行，由 ZCode 发布轮完成并另行记录。

@@ -230,12 +230,12 @@ interface WindBand {
   readonly alpha: number;
 }
 const WIND_BANDS: readonly WindBand[] = [
-  { off: -0.42, seed: 0.1, len: 0.86, thick: 0.34, amp: 0.06, alpha: 0.9 },
-  { off: 0.08, seed: 0.47, len: 0.78, thick: 0.42, amp: 0.075, alpha: 0.8 },
-  { off: 0.5, seed: 0.79, len: 0.7, thick: 0.28, amp: 0.05, alpha: 0.78 },
+  { off: -0.48, seed: 0.1, len: 0.9, thick: 0.32, amp: 0.06, alpha: 0.5 },
+  { off: 0.46, seed: 0.47, len: 0.84, thick: 0.36, amp: 0.072, alpha: 0.46 },
+  { off: 0, seed: 0.79, len: 0.72, thick: 0.2, amp: 0.045, alpha: 0.28 },
 ];
 
-interface WindGust {
+interface WindRibbon {
   readonly off: number;
   readonly seed: number;
   readonly speed: number;
@@ -244,11 +244,14 @@ interface WindGust {
   readonly bend: number;
   readonly wobble: number;
   readonly sway: number;
+  readonly thick: number;
+  readonly curl: number;
+  readonly alpha: number;
 }
-const WIND_GUSTS: readonly WindGust[] = [
-  { off: -0.5, seed: 0.02, speed: 0.145, len: 0.62, travel: 0.64, bend: 0.18, wobble: 5.5, sway: 1.9 },
-  { off: 0.05, seed: 0.35, speed: 0.12, len: 0.56, travel: 0.68, bend: -0.16, wobble: 6.5, sway: 2.3 },
-  { off: 0.48, seed: 0.68, speed: 0.165, len: 0.58, travel: 0.6, bend: 0.2, wobble: 4.5, sway: 1.7 },
+const WIND_RIBBONS: readonly WindRibbon[] = [
+  { off: -0.58, seed: 0.04, speed: 0.11, len: 0.68, travel: 0.7, bend: 0.17, wobble: 5, sway: 1.7, thick: 0.62, curl: 1.08, alpha: 0.8 },
+  { off: 0.56, seed: 0.37, speed: 0.09, len: 0.62, travel: 0.74, bend: -0.15, wobble: 5.5, sway: 2.0, thick: 0.54, curl: 0.98, alpha: 0.74 },
+  { off: -0.16, seed: 0.69, speed: 0.125, len: 0.54, travel: 0.66, bend: 0.12, wobble: 4.2, sway: 1.5, thick: 0.4, curl: 0.86, alpha: 0.56 },
 ];
 
 interface WindWisp {
@@ -264,14 +267,29 @@ interface WindWisp {
   readonly alpha: number;
 }
 const WIND_WISPS: readonly WindWisp[] = [
-  { off: -0.72, seed: 0.05, speed: 0.115, len: 0.34, bend: 0.14, color: 1, dash: [36, 60], hook: false, width: 4.2, alpha: 0.62 },
-  { off: 0.66, seed: 0.22, speed: 0.095, len: 0.42, bend: -0.16, color: 0, dash: null, hook: true, width: 4.6, alpha: 0.7 },
-  { off: -0.28, seed: 0.41, speed: 0.13, len: 0.28, bend: 0.12, color: 2, dash: [32, 52], hook: false, width: 3.6, alpha: 0.56 },
-  { off: 0.18, seed: 0.58, speed: 0.105, len: 0.38, bend: -0.13, color: 0, dash: [44, 70], hook: false, width: 4.0, alpha: 0.64 },
-  { off: -0.52, seed: 0.73, speed: 0.12, len: 0.25, bend: -0.1, color: 1, dash: null, hook: true, width: 4.4, alpha: 0.68 },
-  { off: 0.78, seed: 0.88, speed: 0.09, len: 0.45, bend: 0.15, color: 2, dash: [40, 66], hook: false, width: 4.8, alpha: 0.6 },
+  { off: -0.74, seed: 0.05, speed: 0.115, len: 0.36, bend: 0.13, color: 0, dash: [38, 46], hook: false, width: 4.4, alpha: 0.72 },
+  { off: 0.72, seed: 0.22, speed: 0.095, len: 0.44, bend: -0.15, color: 1, dash: null, hook: true, width: 5.2, alpha: 0.8 },
+  { off: -0.3, seed: 0.41, speed: 0.13, len: 0.3, bend: 0.11, color: 1, dash: [34, 40], hook: false, width: 4.0, alpha: 0.68 },
+  { off: 0.26, seed: 0.58, speed: 0.105, len: 0.38, bend: -0.12, color: 0, dash: [46, 52], hook: false, width: 4.2, alpha: 0.7 },
+  { off: -0.54, seed: 0.73, speed: 0.12, len: 0.27, bend: -0.1, color: 2, dash: null, hook: true, width: 4.8, alpha: 0.76 },
+  { off: 0.82, seed: 0.88, speed: 0.09, len: 0.46, bend: 0.14, color: 2, dash: [42, 48], hook: false, width: 5.4, alpha: 0.68 },
 ];
-const WIND_WISP_COLORS = ['#fff8e6', '#7fd4f5', '#ffe4a3'] as const;
+const WIND_WISP_COLORS = ['#256f8a', '#2f8ba8', '#3aa69c'] as const;
+
+interface WindArrow {
+  readonly off: number;
+  readonly seed: number;
+  readonly speed: number;
+  readonly size: number;
+  readonly alpha: number;
+}
+const WIND_ARROWS: readonly WindArrow[] = [
+  { off: -0.62, seed: 0.08, speed: 0.13, size: 17, alpha: 0.86 },
+  { off: 0.62, seed: 0.3, speed: 0.115, size: 16, alpha: 0.82 },
+  { off: -0.28, seed: 0.52, speed: 0.15, size: 14, alpha: 0.74 },
+  { off: 0.26, seed: 0.74, speed: 0.14, size: 14, alpha: 0.72 },
+  { off: 0.04, seed: 0.9, speed: 0.16, size: 13, alpha: 0.62 },
+];
 
 interface WindSwirl {
   readonly off: number;
@@ -284,13 +302,13 @@ interface WindSwirl {
   readonly alpha: number;
 }
 const WIND_SWIRLS: readonly WindSwirl[] = [
-  { off: -0.62, seed: 0.12, speed: 0.085, radius: 15, turns: 1.1, color: 1, spin: 0.35, alpha: 0.6 },
-  { off: 0.54, seed: 0.33, speed: 0.07, radius: 12, turns: 0.95, color: 0, spin: -0.28, alpha: 0.55 },
-  { off: -0.14, seed: 0.51, speed: 0.1, radius: 10, turns: 1.0, color: 2, spin: 0.42, alpha: 0.5 },
-  { off: 0.78, seed: 0.72, speed: 0.06, radius: 13.5, turns: 1.15, color: 1, spin: -0.3, alpha: 0.52 },
-  { off: -0.78, seed: 0.9, speed: 0.095, radius: 9.5, turns: 0.85, color: 0, spin: 0.38, alpha: 0.46 },
+  { off: -0.66, seed: 0.12, speed: 0.085, radius: 18, turns: 1.1, color: 1, spin: 0.4, alpha: 0.78 },
+  { off: 0.58, seed: 0.33, speed: 0.07, radius: 15, turns: 0.95, color: 0, spin: -0.32, alpha: 0.72 },
+  { off: -0.12, seed: 0.51, speed: 0.1, radius: 12, turns: 1.0, color: 2, spin: 0.46, alpha: 0.64 },
+  { off: 0.8, seed: 0.72, speed: 0.06, radius: 16, turns: 1.15, color: 1, spin: -0.34, alpha: 0.68 },
+  { off: -0.8, seed: 0.9, speed: 0.095, radius: 11, turns: 0.85, color: 0, spin: 0.42, alpha: 0.6 },
 ];
-const WIND_SWIRL_COLORS = ['#fff8e6', '#9ef0e0', '#7fd4f5'] as const;
+const WIND_SWIRL_COLORS = ['#256f8a', '#2f8ba8', '#3aa69c'] as const;
 
 interface WindParticle {
   readonly off: number;
@@ -318,7 +336,7 @@ const WIND_PARTICLES: readonly WindParticle[] = [
   { off: -0.1, seed: 0.66, speed: 0.125, size: 5.2, kind: 2, color: 4, spin: 2.8, tail: false },
   { off: 0.8, seed: 0.91, speed: 0.07, size: 3.8, kind: 2, color: 3, spin: -2.2, tail: false },
 ];
-const WIND_PARTICLE_COLORS = ['#fff8e6', '#ffe4a3', '#7fd4f5', '#9ef0e0', '#ffd9a8'] as const;
+const WIND_PARTICLE_COLORS = ['#fff8e6', '#bfeaf7', '#7fd4f5', '#9ef0e0', '#5bb8cf'] as const;
 
 /** 风区采样 scratch（固定长度，避免每帧分配数组） */
 const WIND_SAMPLE_N = 24;const WIND_X = new Float64Array(WIND_SAMPLE_N);
@@ -1596,6 +1614,11 @@ function drawPageCollage(
     drawDoodleDots(ctx, w - sx * 0.26, h * 0.72, 5, 9, 0.11);
     drawCrease(ctx, sx * 0.18, h * 0.08, sx * 0.82, h * 0.94, 0.07);
     drawCrease(ctx, w - sx * 0.18, h * 0.08, w - sx * 0.82, h * 0.94, 0.07);
+    // 页边缝线与糖纸涂鸦（小幅增强整页拼贴）
+    drawStitchLine(ctx, sx * 0.1, h * 0.1, sx * 0.1, h * 0.9, 12, 10, 0.15, 2);
+    drawStitchLine(ctx, w - sx * 0.1, h * 0.1, w - sx * 0.1, h * 0.9, 12, 10, 0.15, 2);
+    drawDoodleCandyWrapper(ctx, sx * 0.5, h * 0.12, clamp(colW * 0.13, 14, 24), -0.2, 0.14);
+    drawDoodleCandyWrapper(ctx, w - sx * 0.5, h * 0.9, clamp(colW * 0.13, 14, 24), 0.2, 0.14);
   } else {
     const topM = sy;
     const botM = h - (sy + sh);
@@ -1616,6 +1639,8 @@ function drawPageCollage(
       drawDoodleSpiral(ctx, w * 0.14, h - botM * 0.35, 12, 0.3, 0.1);
       drawDoodleWave(ctx, w * 0.6, h - botM * 0.32, w * 0.86, h - botM * 0.32, 5, 0.1);
     }
+    if (topM > 40) drawStitchLine(ctx, w * 0.12, topM * 0.72, w * 0.88, topM * 0.72, 12, 9, 0.14, 2);
+    if (botM > 26) drawStitchLine(ctx, w * 0.12, h - botM * 0.72, w * 0.88, h - botM * 0.72, 12, 9, 0.14, 2);
   }
 }
 
@@ -1675,6 +1700,639 @@ function drawStageBorderCollage(ctx: CanvasRenderingContext2D): void {
   drawCrease(ctx, STAGE_WIDTH - 124, 0, STAGE_WIDTH - 172, 122, 0.055);
   drawCrease(ctx, 0, 1018, 132, 1106, 0.045);
   drawCrease(ctx, STAGE_WIDTH, 1018, STAGE_WIDTH - 132, 1106, 0.045);
+}
+
+/** 手缝虚线：深棕线 + 偏移奶油高光，模拟布料/纸片缝线 */
+function drawStitchLine(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  dash = 10,
+  gap = 8,
+  alpha = 0.22,
+  width = 1.8,
+): void {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.setLineDash([dash, gap]);
+  ctx.strokeStyle = `rgba(74,44,23,${alpha.toFixed(3)})`;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(255,244,214,${(alpha * 0.75).toFixed(3)})`;
+  ctx.lineWidth = Math.max(0.8, width * 0.55);
+  ctx.beginPath();
+  ctx.moveTo(x1 + 1.2, y1 + 1.4);
+  ctx.lineTo(x2 + 1.2, y2 + 1.4);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 图案拼贴纸片：撕边纸片 + 低对比印刷图案（0 圆点 / 1 格纹 / 2 菱格 / 3 斜纹） */
+function drawPatternPatch(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  rot: number,
+  kind: 0 | 1 | 2 | 3,
+  fill: string,
+  accent: string,
+  seed: number,
+): void {
+  drawPaperScrap(ctx, cx, cy, w, h, rot, fill, seed, 5);
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  traceTornRect(ctx, 0, 0, w - 6, h - 6, seed, 4);
+  ctx.clip();
+  if (kind === 0) {
+    ctx.fillStyle = accent;
+    for (let y = -h / 2 + 12, row = 0; y < h / 2 - 6; y += 16, row++) {
+      const ox = row % 2 === 0 ? 0 : 8;
+      for (let x = -w / 2 + 10 + ox; x < w / 2 - 6; x += 16) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.1, 0, TAU);
+        ctx.fill();
+      }
+    }
+  } else if (kind === 1) {
+    for (let x = -w / 2; x < w / 2; x += 18) {
+      ctx.fillStyle = accent;
+      ctx.fillRect(x, -h / 2, 9, h);
+    }
+    for (let y = -h / 2; y < h / 2; y += 18) {
+      ctx.fillStyle = accent;
+      ctx.fillRect(-w / 2, y, w, 9);
+    }
+  } else if (kind === 2) {
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    for (let d = -w - h; d < w + h; d += 18) {
+      ctx.beginPath();
+      ctx.moveTo(-w / 2 + d, -h / 2);
+      ctx.lineTo(-w / 2 + d + h, h / 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-w / 2 + d, -h / 2);
+      ctx.lineTo(-w / 2 + d - h, h / 2);
+      ctx.stroke();
+    }
+  } else {
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 5;
+    for (let d = -w - h; d < w + h; d += 16) {
+      ctx.beginPath();
+      ctx.moveTo(-w / 2 + d, -h / 2);
+      ctx.lineTo(-w / 2 + d + h * 0.6, h / 2);
+      ctx.stroke();
+    }
+  }
+  // 淡奶油罩染压低图案对比，让纸片融入奶油底
+  ctx.fillStyle = 'rgba(250,236,208,0.22)';
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.restore();
+}
+
+/** 纸云轮廓（居中，宽 w 高 h） */
+function tracePaperCloud(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const hw = w / 2;
+  const hh = h / 2;
+  ctx.beginPath();
+  ctx.moveTo(-hw * 0.86, hh * 0.62);
+  ctx.bezierCurveTo(-hw * 1.02, hh * 0.1, -hw * 0.72, -hh * 0.36, -hw * 0.42, -hh * 0.12);
+  ctx.bezierCurveTo(-hw * 0.36, -hh * 0.92, hw * 0.22, -hh, hw * 0.3, -hh * 0.24);
+  ctx.bezierCurveTo(hw * 0.66, -hh * 0.5, hw * 1.02, -hh * 0.02, hw * 0.82, hh * 0.42);
+  ctx.bezierCurveTo(hw * 0.6, hh * 0.86, -hw * 0.6, hh * 0.9, -hw * 0.86, hh * 0.62);
+  ctx.closePath();
+}
+
+/** 纸云：叠层投影 + 手撕纸边 + 纸纤维 + 柔和高光/暗部 */
+function drawPaperCloud(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  rot: number,
+  fill: string,
+  alpha: number,
+  seed: number,
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  for (let k = 0; k < 2; k++) {
+    ctx.save();
+    ctx.translate(2.5 + k * 2, 4 + k * 2.5);
+    tracePaperCloud(ctx, w + k * 6, h + k * 4);
+    ctx.fillStyle = k === 0 ? 'rgba(52,28,12,0.2)' : 'rgba(52,28,12,0.1)';
+    ctx.fill();
+    ctx.restore();
+  }
+  tracePaperCloud(ctx, w, h);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.save();
+  tracePaperCloud(ctx, w, h);
+  ctx.clip();
+  const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+  g.addColorStop(0, 'rgba(255,252,240,0.42)');
+  g.addColorStop(1, 'rgba(120,96,66,0.16)');
+  ctx.fillStyle = g;
+  ctx.fillRect(-w / 2 - 8, -h / 2 - 8, w + 16, h + 16);
+  for (let i = 0; i < 5; i++) {
+    const fx = (hash01(i + 1, seed) - 0.5) * w * 0.7;
+    const fy = (hash01(i + 7, seed + 11) - 0.5) * h * 0.5;
+    const fl = 5 + hash01(i + 3, seed + 23) * 8;
+    const fa = hash01(i + 5, seed + 37) * Math.PI;
+    ctx.strokeStyle = 'rgba(74,44,23,0.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.lineTo(fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl);
+    ctx.stroke();
+  }
+  ctx.restore();
+  tracePaperCloud(ctx, w, h);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(74,44,23,0.28)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,248,230,0.4)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 纸山坡轮廓：横跨舞台底部的波浪撕边纸层 */
+function tracePaperHill(ctx: CanvasRenderingContext2D, baseY: number, amp: number, seed: number): void {
+  const startY = baseY + (hash01(0.4, seed) - 0.5) * amp;
+  ctx.beginPath();
+  ctx.moveTo(-24, STAGE_HEIGHT + 10);
+  ctx.lineTo(-24, startY);
+  let px = -24;
+  for (let i = 1; i <= 13; i++) {
+    const nx = -24 + i * 60;
+    const ny = baseY + (hash01(i * 1.7 + 0.4, seed) - 0.5) * amp;
+    const cxp = px + 30;
+    const cyp = baseY + (hash01(i * 2.3 + 0.9, seed) - 0.5) * amp * 2.2;
+    ctx.quadraticCurveTo(cxp, cyp, nx, ny);
+    px = nx;
+  }
+  ctx.lineTo(STAGE_WIDTH + 24, STAGE_HEIGHT + 10);
+  ctx.closePath();
+}
+
+/** 舞台底部两层纸山坡（在地面托板之后绘制，作为糖果工坊的地平纸景） */
+function drawPaperHills(ctx: CanvasRenderingContext2D): void {
+  const layers: readonly { readonly y: number; readonly amp: number; readonly fill: string; readonly seed: number }[] = [
+    { y: 1108, amp: 24, fill: '#ead4ae', seed: 0x61a1 },
+    { y: 1136, amp: 18, fill: '#dfc294', seed: 0x62b3 },
+  ];
+  for (const layer of layers) {
+    ctx.save();
+    tracePaperHill(ctx, layer.y, layer.amp, layer.seed);
+    ctx.save();
+    ctx.translate(0, 5);
+    ctx.fillStyle = 'rgba(52,28,12,0.12)';
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = layer.fill;
+    ctx.fill();
+    ctx.save();
+    tracePaperHill(ctx, layer.y, layer.amp, layer.seed);
+    ctx.clip();
+    for (let i = 0; i < 26; i++) {
+      const fx = hash01(i * 2.1 + 0.6, layer.seed + 3) * STAGE_WIDTH;
+      const fy = layer.y - layer.amp + hash01(i * 3.3 + 1.2, layer.seed + 9) * 110;
+      const fl = 6 + hash01(i * 4.7, layer.seed + 17) * 12;
+      const fa = hash01(i * 5.3, layer.seed + 29) * Math.PI;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(96,62,28,0.12)' : 'rgba(255,246,220,0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl);
+      ctx.stroke();
+    }
+    ctx.restore();
+    tracePaperHill(ctx, layer.y, layer.amp, layer.seed);
+    ctx.strokeStyle = 'rgba(74,44,23,0.28)';
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** 顶部纸花边：直边 + 半圆扇贝垂边 + 小圆孔 + 描边 */
+function drawPaperLaceStrip(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  y: number,
+  w: number,
+  depth: number,
+  fill: string,
+  alpha: number,
+  seed: number,
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const x0 = cx - w / 2;
+  const n = Math.max(4, Math.round(w / (depth * 1.25)));
+  const step = w / n;
+  const trace = (): void => {
+    ctx.beginPath();
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x0 + w, y);
+    ctx.lineTo(x0 + w, y + depth * 0.35);
+    for (let i = n - 1; i >= 0; i--) {
+      const sx = x0 + (i + 1) * step;
+      const ex = x0 + i * step;
+      ctx.quadraticCurveTo((sx + ex) / 2, y + depth * 1.35, ex, y + depth * 0.35);
+    }
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.translate(0, 3);
+  trace();
+  ctx.fillStyle = 'rgba(52,28,12,0.16)';
+  ctx.fill();
+  ctx.restore();
+  trace();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(74,44,23,0.22)';
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < n; i++) {
+    const mx = x0 + (i + 0.5) * step;
+    ctx.beginPath();
+    ctx.arc(mx + (hash01(i + 1, seed) - 0.5) * 3, y + depth * 0.62, Math.max(1.4, depth * 0.1), 0, TAU);
+    ctx.stroke();
+  }
+  trace();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(74,44,23,0.26)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 铅笔涂鸦：糖纸扭结糖 */
+function drawDoodleCandyWrapper(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rot: number,
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  doodleStyle(ctx, alpha, Math.max(1.6, r * 0.11));
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 0.62, r * 0.46, 0, 0, TAU);
+  ctx.stroke();
+  for (const s of SIDES) {
+    ctx.beginPath();
+    ctx.moveTo(s * r * 0.58, -r * 0.2);
+    ctx.lineTo(s * r * 1.12, -r * 0.52);
+    ctx.lineTo(s * r * 0.94, 0);
+    ctx.lineTo(s * r * 1.12, r * 0.52);
+    ctx.lineTo(s * r * 0.58, r * 0.2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(s * r * 0.68, -r * 0.08);
+    ctx.lineTo(s * r * 1.0, -r * 0.28);
+    ctx.moveTo(s * r * 0.68, r * 0.08);
+    ctx.lineTo(s * r * 1.0, r * 0.28);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.32, -r * 0.12);
+  ctx.quadraticCurveTo(0, -r * 0.36, r * 0.32, -r * 0.1);
+  ctx.moveTo(-r * 0.32, r * 0.12);
+  ctx.quadraticCurveTo(0, r * 0.34, r * 0.32, r * 0.1);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 铅笔涂鸦：棒棒糖（糖盘 + 旋纹 + 糖棍） */
+function drawDoodleLollipop(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rot: number,
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  doodleStyle(ctx, alpha, Math.max(1.6, r * 0.12));
+  ctx.beginPath();
+  ctx.moveTo(0, r * 0.82);
+  ctx.lineTo(0, r * 1.78);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.78, 0, TAU);
+  ctx.stroke();
+  windSpiralPath(ctx, 0, 0, r * 0.68, r * 0.12, 0.4, TAU * 1.15, 18);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.56, Math.PI * 1.05, Math.PI * 1.38);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 铅笔涂鸦：两端扭结的旋涡硬糖 */
+function drawDoodleSwirlCandy(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rot: number,
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  doodleStyle(ctx, alpha, Math.max(1.6, r * 0.12));
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.stroke();
+  windSpiralPath(ctx, 0, 0, r * 0.86, r * 0.14, 0.2, TAU * 1.4, 22);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.55, Math.PI * 1.08, Math.PI * 1.4);
+  ctx.stroke();
+  for (const s of SIDES) {
+    ctx.beginPath();
+    ctx.moveTo(s * r * 0.96, -r * 0.24);
+    ctx.lineTo(s * r * 1.36, -r * 0.42);
+    ctx.lineTo(s * r * 1.24, 0);
+    ctx.lineTo(s * r * 1.36, r * 0.42);
+    ctx.lineTo(s * r * 0.96, r * 0.24);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** 铅笔涂鸦：装满小星星的玻璃罐 */
+function drawDoodleStarJar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  rot: number,
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  doodleStyle(ctx, alpha, Math.max(1.6, w * 0.055));
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.36, -h * 0.36);
+  ctx.quadraticCurveTo(-w * 0.46, 0, -w * 0.34, h * 0.42);
+  ctx.quadraticCurveTo(0, h * 0.54, w * 0.34, h * 0.42);
+  ctx.quadraticCurveTo(w * 0.46, 0, w * 0.36, -h * 0.36);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.4, -h * 0.36);
+  ctx.lineTo(w * 0.4, -h * 0.36);
+  ctx.moveTo(-w * 0.34, -h * 0.5);
+  ctx.lineTo(w * 0.34, -h * 0.5);
+  ctx.moveTo(-w * 0.34, -h * 0.5);
+  ctx.lineTo(-w * 0.34, -h * 0.36);
+  ctx.moveTo(w * 0.34, -h * 0.5);
+  ctx.lineTo(w * 0.34, -h * 0.36);
+  ctx.stroke();
+  starPath(ctx, -w * 0.14, -h * 0.02, w * 0.17, w * 0.08, -0.2);
+  ctx.stroke();
+  starPath(ctx, w * 0.16, h * 0.08, w * 0.15, w * 0.07, 0.25);
+  ctx.stroke();
+  starPath(ctx, -w * 0.02, h * 0.24, w * 0.12, w * 0.055, 0.05);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.28, -h * 0.18);
+  ctx.quadraticCurveTo(-w * 0.32, h * 0.04, -w * 0.24, h * 0.24);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 铅笔涂鸦：绕绳木轴 */
+function drawDoodleSpool(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rot: number,
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  doodleStyle(ctx, alpha, Math.max(1.6, r * 0.12));
+  for (const s of SIDES) {
+    ctx.beginPath();
+    ctx.ellipse(0, s * r * 0.72, r * 0.86, r * 0.26, 0, 0, TAU);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.58, -r * 0.72);
+  ctx.lineTo(-r * 0.58, r * 0.72);
+  ctx.moveTo(r * 0.58, -r * 0.72);
+  ctx.lineTo(r * 0.58, r * 0.72);
+  ctx.stroke();
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.56, i * r * 0.22);
+    ctx.quadraticCurveTo(0, i * r * 0.22 + r * 0.14, r * 0.56, i * r * 0.22);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(r * 0.58, r * 0.3);
+  ctx.quadraticCurveTo(r * 1.02, r * 0.46, r * 0.9, r * 0.9);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 铅笔涂鸦：糖果剪刀 */
+function drawDoodleScissors(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rot: number,
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  doodleStyle(ctx, alpha, Math.max(1.6, r * 0.11));
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.14, -r * 0.2);
+  ctx.lineTo(r * 0.96, -r * 0.5);
+  ctx.lineTo(r * 0.08, r * 0.06);
+  ctx.moveTo(-r * 0.14, r * 0.2);
+  ctx.lineTo(r * 0.96, r * 0.5);
+  ctx.lineTo(r * 0.08, -r * 0.06);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.09, 0, TAU);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.56, -r * 0.32, r * 0.3, r * 0.22, 0.3, 0, TAU);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.56, r * 0.32, r * 0.3, r * 0.22, -0.3, 0, TAU);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 舞台内部「牛皮纸糖果工坊剪贴簿」底层拼贴：淡格纹底 + 侧栏纸片/图案贴片 + 花边/纸云/纸山（静态缓存） */
+function drawStageNotebookBase(ctx: CanvasRenderingContext2D): void {
+  // 极淡大格纹与奶油小圆点，给大面积奶油底增加纸张层次（中心保持低对比）
+  ctx.save();
+  ctx.strokeStyle = 'rgba(150,104,58,0.05)';
+  ctx.lineWidth = 1;
+  for (let x = 44; x < STAGE_WIDTH; x += 44) {
+    ctx.beginPath();
+    ctx.moveTo(x, 96);
+    ctx.lineTo(x, GROUND_Y - 40);
+    ctx.stroke();
+  }
+  for (let y = 100; y < GROUND_Y - 40; y += 44) {
+    ctx.beginPath();
+    ctx.moveTo(36, y);
+    ctx.lineTo(STAGE_WIDTH - 36, y);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(255,250,238,0.14)';
+  for (let y = 100, r = 0; y < GROUND_Y - 40; y += 44, r++) {
+    for (let x = 44, c = 0; x < STAGE_WIDTH; x += 44, c++) {
+      if ((r + c) % 2 === 0) continue;
+      ctx.beginPath();
+      ctx.arc(x, y, 2, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // 过渡区浅色撕边纸片（把侧栏与奶油中心自然衔接，低对比）
+  drawPaperScrap(ctx, 118, 560, 108, 190, -0.045, '#f2debd', 651, 6);
+  drawPaperScrap(ctx, 122, 850, 96, 140, 0.05, '#eedab8', 653, 5);
+  drawPaperScrap(ctx, STAGE_WIDTH - 118, 520, 108, 190, 0.04, '#f0dcba', 655, 6);
+  drawPaperScrap(ctx, STAGE_WIDTH - 122, 820, 96, 140, -0.05, '#eedab8', 657, 5);
+
+  // 左右内页奶油牛皮纸窄幅（加宽边缘拼贴）
+  drawPaperScrap(ctx, 8, 640, 96, 1250, 0.004, '#f1dcb9', 601, 5);
+  drawPaperScrap(ctx, STAGE_WIDTH - 8, 640, 96, 1250, -0.004, '#f1dcb9', 603, 5);
+
+  // 底部纸山坡（在边缘拼贴与地面托板之后仍可见）
+  drawPaperHills(ctx);
+
+  // 顶部纸花边
+  drawPaperLaceStrip(ctx, STAGE_WIDTH / 2, 44, 404, 24, '#f7e7cb', 0.95, 631);
+
+  // 纸云（顶部两角 + 底部纸坡上方，低对比）
+  drawPaperCloud(ctx, 108, 150, 86, 42, -0.04, '#e9e4d4', 0.72, 641);
+  drawPaperCloud(ctx, STAGE_WIDTH - 108, 148, 82, 40, 0.05, '#e6e1d2', 0.7, 643);
+  drawPaperCloud(ctx, 116, 1034, 86, 38, 0.03, '#ece4d2', 0.62, 645);
+  drawPaperCloud(ctx, STAGE_WIDTH - 116, 1032, 82, 36, -0.04, '#e9e1cf', 0.6, 647);
+
+  // 侧栏图案贴片：格纹 / 圆点 / 菱格 / 斜纹（低饱和）
+  drawPatternPatch(ctx, 42, 400, 54, 180, -0.02, 1, '#efd9b5', 'rgba(176,120,74,0.36)', 611);
+  drawPatternPatch(ctx, 44, 720, 54, 180, 0.02, 2, '#ecd6b2', 'rgba(160,110,66,0.34)', 613);
+  drawPatternPatch(ctx, STAGE_WIDTH - 42, 400, 54, 180, 0.02, 0, '#e9d9bd', 'rgba(120,150,158,0.42)', 615);
+  drawPatternPatch(ctx, STAGE_WIDTH - 44, 720, 54, 180, -0.02, 3, '#e6d2b0', 'rgba(150,120,80,0.3)', 617);
+
+  // 底部纸坡上的两块小贴片（左侧牛皮纸菱格 / 右侧灰绿格纹）
+  drawPatternPatch(ctx, 158, 1104, 92, 46, -0.05, 2, '#efdcb9', 'rgba(168,118,72,0.34)', 621);
+  drawPatternPatch(ctx, STAGE_WIDTH - 158, 1102, 92, 46, 0.05, 1, '#dfe4d2', 'rgba(108,140,116,0.34)', 623);
+}
+
+/** 舞台内缘手绘涂鸦与缝线：糖纸 / 棒棒糖 / 旋涡糖 / 星星罐 / 绳轴 / 剪刀 + 虚线缝线（低对比边缘分布） */
+function drawStageNotebookDoodles(ctx: CanvasRenderingContext2D): void {
+  // 两侧与顶部的虚线缝线
+  drawStitchLine(ctx, 104, 180, 104, 1040, 10, 9, 0.16, 1.8);
+  drawStitchLine(ctx, STAGE_WIDTH - 104, 190, STAGE_WIDTH - 104, 1030, 10, 9, 0.16, 1.8);
+  drawStitchLine(ctx, 176, 88, STAGE_WIDTH - 176, 88, 12, 9, 0.16, 1.8);
+
+  // 左侧涂鸦
+  drawDoodleLollipop(ctx, 64, 200, 24, -0.12, 0.17);
+  drawDoodleSpool(ctx, 64, 560, 21, 0.1, 0.17);
+  drawDoodleCandyWrapper(ctx, 62, 880, 21, -0.18, 0.17);
+  drawDoodleSwirlCandy(ctx, 62, 985, 21, 0.1, 0.17);
+
+  // 右侧涂鸦
+  drawDoodleSwirlCandy(ctx, 654, 200, 22, -0.1, 0.17);
+  drawDoodleScissors(ctx, 652, 332, 20, -0.12, 0.18);
+  drawDoodleLollipop(ctx, 654, 560, 22, 0.14, 0.17);
+  drawDoodleStarJar(ctx, 654, 882, 54, 68, 0.06, 0.17);
+
+  // 边角小星与圆点
+  drawDoodleStar(ctx, 132, 238, 12, 0.2, 0.14);
+  drawDoodleStar(ctx, STAGE_WIDTH - 132, 250, 12, -0.2, 0.14);
+  drawDoodleDots(ctx, 126, 690, 4, 8, 0.13);
+  drawDoodleDots(ctx, STAGE_WIDTH - 126, 690, 4, 8, 0.13);
+
+  // 底部纸坡上的小波浪与星
+  drawDoodleWave(ctx, 150, 1126, 292, 1130, 5, 0.12);
+  drawDoodleWave(ctx, STAGE_WIDTH - 292, 1130, STAGE_WIDTH - 150, 1126, -5, 0.12);
+  drawDoodleStar(ctx, 300, 1110, 10, 0.15, 0.12);
+  drawDoodleStar(ctx, STAGE_WIDTH - 300, 1110, 10, -0.15, 0.12);
+}
+
+/** 风区四角风向小标：小卷云 + 顺风箭头（奶油衬底 + 墨蓝勾边，局部 x 为风向） */
+function drawWindCornerMark(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angle: number,
+  size: number,
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.globalAlpha = alpha;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const traceArrow = (): void => {
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.7, 0);
+    ctx.lineTo(size * 0.5, 0);
+    ctx.moveTo(size * 0.08, -size * 0.5);
+    ctx.lineTo(size * 0.68, 0);
+    ctx.lineTo(size * 0.08, size * 0.5);
+  };
+  ctx.strokeStyle = 'rgba(255,248,230,0.85)';
+  ctx.lineWidth = 4.4;
+  traceArrow();
+  ctx.stroke();
+  windSpiralPath(ctx, -size * 0.98, 0, size * 0.42, size * 0.12, 0.5, TAU * 0.9, 12);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(34,66,86,0.62)';
+  ctx.lineWidth = 2.2;
+  traceArrow();
+  ctx.stroke();
+  windSpiralPath(ctx, -size * 0.98, 0, size * 0.42, size * 0.12, 0.5, TAU * 0.9, 12);
+  ctx.stroke();
+  ctx.restore();
 }
 
 export class CanvasRenderer {
@@ -2005,8 +2663,12 @@ export class CanvasRenderer {
       ctx.stroke();
     }
 
+    // 舞台内部「牛皮纸糖果工坊剪贴簿」底层拼贴（淡格纹 / 侧栏纸片 / 图案贴片 / 花边 / 纸云 / 纸山）
+    drawStageNotebookBase(ctx);
     // 边缘与四角的多层撕边拼贴边框（中央留净）
     drawStageBorderCollage(ctx);
+    // 边缘手绘涂鸦与缝线（糖纸 / 棒棒糖 / 旋涡糖 / 星星罐 / 绳轴 / 剪刀）
+    drawStageNotebookDoodles(ctx);
 
     // 柔和暖色暗角（压在边框上统一氛围，中心保持干净）
     const vignette = ctx.createRadialGradient(
@@ -2105,7 +2767,7 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  /** 糖霜风区：柔光雾底 + 波浪气流带 + 阵风飘带与卷曲风头 + 风丝 / 小旋涡 + 糖尘星屑 */
+  /** 纸艺气流风区：淡蓝圆角纸区 + 纸纹/虚线边框 + 四角风向小标 + 顺风纸艺飘带（卷曲风头）+ 流动虚线/纸箭头/小旋涡 + 糖尘纸屑 */
   private drawWind(
     ctx: CanvasRenderingContext2D,
     wind: { readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly ax: number; readonly ay: number },
@@ -2141,20 +2803,62 @@ export class CanvasRenderer {
     roundRectPath(ctx, x1, y1, w, h, corner);
     ctx.clip();
 
-    // 大面积极柔和椭圆雾底（纸盒天空：淡天蓝 → 奶白 → 淡金 → 透明，无硬边）
+    // ---------- 0) 风区纸面提示：淡蓝圆角纸区 + 边缘纸纹晕染 ----------
+    roundRectPath(ctx, x1, y1, w, h, corner);
+    ctx.fillStyle = 'rgba(127,212,245,0.12)';
+    ctx.fill();
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(halfW, halfH);
-    const fog = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    fog.addColorStop(0, 'rgba(127,212,245,0.2)');
-    fog.addColorStop(0.45, 'rgba(255,248,230,0.13)');
-    fog.addColorStop(0.78, 'rgba(255,228,163,0.08)');
-    fog.addColorStop(1, 'rgba(158,240,224,0)');
-    ctx.fillStyle = fog;
+    const tint = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    tint.addColorStop(0, 'rgba(127,212,245,0)');
+    tint.addColorStop(0.55, 'rgba(127,212,245,0.06)');
+    tint.addColorStop(0.84, 'rgba(91,184,207,0.16)');
+    tint.addColorStop(1, 'rgba(91,184,207,0.24)');
+    ctx.fillStyle = tint;
     ctx.beginPath();
     ctx.arc(0, 0, 1, 0, TAU);
     ctx.fill();
     ctx.restore();
+
+    // 顺风方向纸纹短线（低对比静态纸纹）
+    ctx.save();
+    ctx.strokeStyle = 'rgba(38,86,106,0.1)';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 42; i++) {
+      const gx = x1 + 14 + hash01(i * 1.9 + 0.4, 0x71ad) * (w - 28);
+      const gy = y1 + 14 + hash01(i * 2.7 + 1.1, 0x72bf) * (h - 28);
+      const gl = 10 + hash01(i * 3.3, 0x73c1) * 20;
+      ctx.beginPath();
+      ctx.moveTo(gx - dx * gl * 0.5, gy - dy * gl * 0.5);
+      ctx.lineTo(gx + dx * gl * 0.5, gy + dy * gl * 0.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 纸胶带式圆角虚线边框：奶油衬底 + 顺风流动的墨蓝虚线
+    ctx.save();
+    roundRectPath(ctx, x1 + 2, y1 + 2, w - 4, h - 4, Math.max(6, corner - 2));
+    ctx.strokeStyle = 'rgba(255,248,230,0.6)';
+    ctx.lineWidth = 5.5;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(34,66,86,0.58)';
+    ctx.lineWidth = 2.8;
+    ctx.setLineDash([16, 11]);
+    ctx.lineDashOffset = -((time * 22) % 27);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+    ctx.restore();
+
+    // 四角风向小标（小卷云箭头，指向下风方向）
+    const markSize = clamp(Math.min(w, h) * 0.05, 14, 22);
+    const markInset = corner * 0.55 + markSize * 1.05;
+    drawWindCornerMark(ctx, x1 + markInset, y1 + markInset, angle, markSize, 0.7);
+    drawWindCornerMark(ctx, x2 - markInset, y1 + markInset, angle, markSize, 0.7);
+    drawWindCornerMark(ctx, x1 + markInset, y2 - markInset, angle, markSize, 0.7);
+    drawWindCornerMark(ctx, x2 - markInset, y2 - markInset, angle, markSize, 0.7);
 
     // 以下在顺风局部坐标系绘制：局部 x = 风向，局部 y = 垂直方向
     ctx.save();
@@ -2163,7 +2867,7 @@ export class CanvasRenderer {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // ---------- 1) 宽而柔的波浪气流带（极光 / 柔软空气） ----------
+    // ---------- 1) 宽而柔的底气流带（低透明青蓝纸晕） ----------
     for (let b = 0; b < WIND_BANDS.length; b++) {
       const band = WIND_BANDS[b];
       const len = chord * band.len;
@@ -2189,10 +2893,10 @@ export class CanvasRenderer {
       }
       const grad = ctx.createLinearGradient(-len * 0.5 + drift, 0, len * 0.5 + drift, 0);
       grad.addColorStop(0, 'rgba(127,212,245,0)');
-      grad.addColorStop(0.16, 'rgba(127,212,245,0.18)');
-      grad.addColorStop(0.42, 'rgba(255,248,230,0.22)');
-      grad.addColorStop(0.68, 'rgba(255,228,163,0.14)');
-      grad.addColorStop(0.86, 'rgba(158,240,224,0.12)');
+      grad.addColorStop(0.16, 'rgba(127,212,245,0.26)');
+      grad.addColorStop(0.45, 'rgba(255,248,230,0.24)');
+      grad.addColorStop(0.72, 'rgba(91,184,207,0.22)');
+      grad.addColorStop(0.88, 'rgba(158,240,224,0.16)');
       grad.addColorStop(1, 'rgba(158,240,224,0)');
       ctx.globalAlpha = band.alpha * breathe;
       ctx.fillStyle = grad;
@@ -2207,28 +2911,29 @@ export class CanvasRenderer {
     }
     ctx.globalAlpha = 1;
 
-    // ---------- 2) 主角：3 条大号阵风飘带（带卷曲风头） ----------
-    const gustW = clamp(perpSpan * 0.065, 9, 22);
-    const curlR = clamp(perpSpan * 0.11, 14, 26);
-    const curlW = clamp(perpSpan * 0.019, 4.5, 6);
-    const coreW = clamp(perpSpan * 0.0085, 2.1, 3);
+    // ---------- 2) 主角：3 条纸艺飘带（青蓝纸面 + 墨蓝纸边 + 奶油高光 + 卷曲风头） ----------
+    const baseW = clamp(perpSpan * 0.155, 22, 48);
+    const coreW = clamp(perpSpan * 0.01, 2.4, 3.6);
+    const curlBaseR = clamp(perpSpan * 0.13, 16, 32);
+    const curlW = clamp(perpSpan * 0.028, 6.5, 9.5);
     const gn = 18;
-    for (let g = 0; g < WIND_GUSTS.length; g++) {
-      const gust = WIND_GUSTS[g];
-      const t = (((time * gust.speed + gust.seed) % 1) + 1) % 1;
+    for (let r = 0; r < WIND_RIBBONS.length; r++) {
+      const ribbon = WIND_RIBBONS[r];
+      const t = (((time * ribbon.speed + ribbon.seed) % 1) + 1) % 1;
       const rawEnv = Math.sin(Math.PI * t);
       const env = rawEnv * rawEnv * (3 - 2 * rawEnv);
       if (env <= 0.015) continue;
-      const gx = (t - 0.5) * chord * gust.travel;
-      const gy = gust.off * perpSpan + Math.sin(time * gust.sway + gust.seed * 11) * gust.wobble;
-      const len = chord * gust.len;
-      const amp = perpSpan * gust.bend;
+      const gx = (t - 0.5) * chord * ribbon.travel;
+      const gy = ribbon.off * perpSpan + Math.sin(time * ribbon.sway + ribbon.seed * 11) * ribbon.wobble;
+      const len = chord * ribbon.len;
+      const amp = perpSpan * ribbon.bend;
       const x0 = gx - len / 2;
       const x3 = gx + len / 2;
       const c1x = gx - len / 6;
       const c1y = gy + amp;
       const c2x = gx + len / 6;
       const c2y = gy - amp;
+      const ribbonW = baseW * ribbon.thick;
 
       for (let i = 0; i <= gn; i++) {
         const u = i / gn;
@@ -2244,12 +2949,12 @@ export class CanvasRenderer {
         const ny = tx;
         let prof: number;
         if (u < 0.64) {
-          const r = u / 0.64;
-          prof = Math.pow(Math.sin(r * Math.PI * 0.5), 1.15);
+          const ru = u / 0.64;
+          prof = Math.pow(Math.sin(ru * Math.PI * 0.5), 1.15);
         } else {
-          prof = 1 - 0.28 * ((u - 0.64) / 0.36);
+          prof = 1 - 0.26 * ((u - 0.64) / 0.36);
         }
-        const half = gustW * 0.5 * prof;
+        const half = ribbonW * 0.5 * prof;
         WIND_X[i] = bx + nx * half;
         WIND_Y[i] = by + ny * half;
         WIND_NX[i] = bx - nx * half;
@@ -2258,28 +2963,28 @@ export class CanvasRenderer {
         WIND_CY[i] = by;
       }
 
-      // 外圈低透明柔光（仅柔光层用 lighter）
+      // 错位纸影（静态偏移剪影，避免 shadowBlur）
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = env;
-      ctx.strokeStyle = 'rgba(127,212,245,0.22)';
-      ctx.lineWidth = gustW * 1.75;
+      ctx.translate(2, 3.4);
+      ctx.globalAlpha = env * ribbon.alpha * 0.24;
+      ctx.fillStyle = '#22425a';
       ctx.beginPath();
-      ctx.moveTo(x0, gy);
-      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, x3, gy);
-      ctx.stroke();
+      ctx.moveTo(WIND_X[0], WIND_Y[0]);
+      for (let i = 1; i <= gn; i++) ctx.lineTo(WIND_X[i], WIND_Y[i]);
+      for (let i = gn; i >= 0; i--) ctx.lineTo(WIND_NX[i], WIND_NY[i]);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
 
-      // 渐细飘带本体：奶白 → 亮天蓝 → 淡金 → 淡青 → 透明
+      // 纸带本体渐变：天蓝 → 青蓝 → 薄荷 → 透明
       const grad = ctx.createLinearGradient(x0, gy, x3, gy);
-      grad.addColorStop(0, 'rgba(255,248,230,0)');
-      grad.addColorStop(0.14, 'rgba(255,248,230,0.82)');
-      grad.addColorStop(0.45, 'rgba(127,212,245,0.68)');
-      grad.addColorStop(0.72, 'rgba(255,228,163,0.52)');
-      grad.addColorStop(0.9, 'rgba(158,240,224,0.3)');
-      grad.addColorStop(1, 'rgba(158,240,224,0.08)');
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = env;
+      grad.addColorStop(0, 'rgba(127,212,245,0)');
+      grad.addColorStop(0.12, 'rgba(127,212,245,0.7)');
+      grad.addColorStop(0.42, 'rgba(91,184,207,0.76)');
+      grad.addColorStop(0.72, 'rgba(158,240,224,0.66)');
+      grad.addColorStop(0.9, 'rgba(127,212,245,0.42)');
+      grad.addColorStop(1, 'rgba(127,212,245,0)');
+      ctx.globalAlpha = env * ribbon.alpha;
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.moveTo(WIND_X[0], WIND_Y[0]);
@@ -2288,9 +2993,14 @@ export class CanvasRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // 上缘高光芯线
+      // 墨蓝纸边描边
+      ctx.strokeStyle = 'rgba(34,66,86,0.5)';
+      ctx.lineWidth = clamp(coreW * 0.85, 1.8, 2.8);
+      ctx.stroke();
+
+      // 上缘奶油高光芯线
       ctx.strokeStyle = 'rgba(255,248,230,0.92)';
-      ctx.lineWidth = coreW;
+      ctx.lineWidth = clamp(coreW * 1.05, 2.2, 3.4);
       ctx.beginPath();
       for (let i = 2; i <= gn; i++) {
         const hx = (WIND_CX[i] + WIND_X[i]) * 0.5;
@@ -2300,7 +3010,7 @@ export class CanvasRenderer {
       }
       ctx.stroke();
 
-      // 前端卷曲螺旋风头（固定顺风卷起方向，下游端）
+      // 前端卷曲风头（固定顺风卷起方向，下游端）
       const headX = WIND_CX[gn];
       const headY = WIND_CY[gn];
       let htx = x3 - c2x;
@@ -2308,34 +3018,28 @@ export class CanvasRenderer {
       const htm = Math.hypot(htx, hty) || 1;
       htx /= htm;
       hty /= htm;
-      const rr = curlR * (1 + 0.08 * Math.sin(time * 2.0 + gust.seed * 9));
+      const rr = curlBaseR * ribbon.curl * (1 + 0.07 * Math.sin(time * 2 + ribbon.seed * 9));
       const scx = headX + hty * rr;
       const scy = headY - htx * rr;
       const startA = Math.atan2(htx, -hty);
 
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = env;
-      ctx.strokeStyle = 'rgba(127,212,245,0.24)';
-      ctx.lineWidth = curlW * 1.9;
+      // 卷头：墨蓝外描边 + 青蓝主体 + 奶油高光
+      ctx.strokeStyle = 'rgba(34,66,86,0.58)';
+      ctx.lineWidth = curlW + 5;
       windSpiralPath(ctx, scx, scy, rr, 3.5, startA, -TAU * 1.25, 24);
       ctx.stroke();
-      ctx.restore();
-
-      ctx.globalAlpha = env;
-      ctx.strokeStyle = 'rgba(255,248,230,0.95)';
+      ctx.strokeStyle = 'rgba(91,184,207,0.88)';
       ctx.lineWidth = curlW;
       windSpiralPath(ctx, scx, scy, rr, 3.5, startA, -TAU * 1.25, 24);
       ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(255,228,163,0.9)';
-      ctx.lineWidth = coreW;
+      ctx.strokeStyle = 'rgba(255,248,230,0.92)';
+      ctx.lineWidth = clamp(coreW, 2.2, 3.2);
       windSpiralPath(ctx, scx, scy, rr * 0.98, 4.2, startA, -TAU * 1.2, 22);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
 
-    // ---------- 3) 辅助风丝（弯曲弧线 + 流动光段 + 小卷钩） ----------
+    // ---------- 3) 流动虚线风丝（顺风流动虚线 / 小卷钩） ----------
     for (let i = 0; i < WIND_WISPS.length; i++) {
       const wisp = WIND_WISPS[i];
       const t = (((time * wisp.speed + wisp.seed) % 1) + 1) % 1;
@@ -2359,7 +3063,7 @@ export class CanvasRenderer {
       if (wisp.dash) {
         const period = wisp.dash[0] + wisp.dash[1];
         ctx.setLineDash(wisp.dash);
-        ctx.lineDashOffset = -((time * 52 + wisp.seed * 60) % period);
+        ctx.lineDashOffset = -((time * 58 + wisp.seed * 60) % period);
       }
       ctx.beginPath();
       ctx.moveTo(x0, gy);
@@ -2374,20 +3078,70 @@ export class CanvasRenderer {
         const htm = Math.hypot(htx, hty) || 1;
         htx /= htm;
         hty /= htm;
-        const hr = clamp(perpSpan * 0.042, 9, 15);
+        const hr = clamp(perpSpan * 0.045, 9, 16);
         const ccx = x3 + hty * hr;
         const ccy = gy - htx * hr;
         const startA = Math.atan2(htx, -hty);
-        ctx.globalAlpha = env * Math.min(0.75, wisp.alpha + 0.08);
-        ctx.lineWidth = clamp(wisp.width * 0.95, 3.5, 4.5);
+        ctx.lineWidth = clamp(wisp.width + 2.2, 5, 6.4);
+        ctx.strokeStyle = 'rgba(34,66,86,0.45)';
+        windSpiralPath(ctx, ccx, ccy, hr, hr * 0.32, startA, -TAU * 0.82, 14);
+        ctx.stroke();
+        ctx.lineWidth = clamp(wisp.width * 0.95, 3.4, 4.6);
+        ctx.strokeStyle = WIND_WISP_COLORS[wisp.color % WIND_WISP_COLORS.length];
         windSpiralPath(ctx, ccx, ccy, hr, hr * 0.32, startA, -TAU * 0.82, 14);
         ctx.stroke();
       }
       ctx.restore();
     }
 
-    // ---------- 4) 小旋涡 / 小卷风 ----------
-    const swirlScale = clamp(perpSpan / 300, 0.55, 1.15);
+    // ---------- 4) 顺风纸箭头（奶油纸面 + 墨蓝勾边 + 错位纸影） ----------
+    for (let i = 0; i < WIND_ARROWS.length; i++) {
+      const arrow = WIND_ARROWS[i];
+      const t = (((time * arrow.speed + arrow.seed) % 1) + 1) % 1;
+      const rawEnv = Math.sin(Math.PI * t);
+      const env = rawEnv * rawEnv * (3 - 2 * rawEnv);
+      if (env <= 0.02) continue;
+      const axp = (t - 0.5) * chord * 0.86;
+      const ayp = arrow.off * perpSpan + Math.sin(time * 1.15 + arrow.seed * 17) * 5;
+      const s = arrow.size;
+      ctx.save();
+      ctx.translate(axp, ayp);
+      ctx.globalAlpha = env * arrow.alpha;
+      const traceArrow = (): void => {
+        ctx.beginPath();
+        ctx.moveTo(s, 0);
+        ctx.lineTo(-s * 0.78, -s * 0.62);
+        ctx.lineTo(-s * 0.36, 0);
+        ctx.lineTo(-s * 0.78, s * 0.62);
+        ctx.closePath();
+      };
+      ctx.save();
+      ctx.translate(1.6, 2.4);
+      traceArrow();
+      ctx.fillStyle = 'rgba(34,66,86,0.22)';
+      ctx.fill();
+      ctx.restore();
+      traceArrow();
+      ctx.fillStyle = 'rgba(255,248,230,0.94)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(34,66,86,0.66)';
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      // 箭尾速度线
+      ctx.strokeStyle = 'rgba(63,159,188,0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-s * 1.15, -s * 0.3);
+      ctx.lineTo(-s * 0.78, -s * 0.3);
+      ctx.moveTo(-s * 1.05, s * 0.3);
+      ctx.lineTo(-s * 0.78, s * 0.3);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ---------- 5) 小旋涡 / 小卷风（墨蓝描边 + 青蓝/薄荷主体） ----------
+    const swirlScale = clamp(perpSpan / 300, 0.6, 1.2);
     for (let i = 0; i < WIND_SWIRLS.length; i++) {
       const sw = WIND_SWIRLS[i];
       const t = (((time * sw.speed + sw.seed) % 1) + 1) % 1;
@@ -2399,21 +3153,29 @@ export class CanvasRenderer {
       const rot = time * sw.spin + sw.seed * TAU;
       ctx.save();
       ctx.globalAlpha = env * sw.alpha;
-      ctx.strokeStyle = WIND_SWIRL_COLORS[sw.color % WIND_SWIRL_COLORS.length];
-      ctx.lineWidth = clamp(r * 0.26, 2.8, 4);
+      ctx.strokeStyle = 'rgba(34,66,86,0.52)';
+      ctx.lineWidth = clamp(r * 0.3, 4, 5.6);
       windSpiralPath(ctx, sx, sy, r, Math.max(2.5, r * 0.24), rot, -TAU * sw.turns, 18);
+      ctx.stroke();
+      ctx.strokeStyle = WIND_SWIRL_COLORS[sw.color % WIND_SWIRL_COLORS.length];
+      ctx.lineWidth = clamp(r * 0.24, 2.6, 4);
+      windSpiralPath(ctx, sx, sy, r, Math.max(2.5, r * 0.24), rot, -TAU * sw.turns, 18);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,248,230,0.86)';
+      ctx.lineWidth = 1.6;
+      windSpiralPath(ctx, sx, sy, r * 0.94, Math.max(2.5, r * 0.24), rot, -TAU * sw.turns * 0.8, 14);
       ctx.stroke();
       ctx.restore();
     }
     ctx.restore();
 
-    // ---------- 5) 糖尘 / 星屑 / 糖粒（世界坐标，位置 clamp 在风区内） ----------
+    // ---------- 6) 糖尘 / 纸屑 / 糖粒（世界坐标，位置 clamp 在风区内） ----------
     const pSpan = chord * 0.92;
     for (let i = 0; i < WIND_PARTICLES.length; i++) {
       const p = WIND_PARTICLES[i];
       const phase = (((time * p.speed + p.seed) % 1) + 1) % 1;
       const rawA = Math.sin(Math.PI * phase);
-      const alpha = rawA * (0.65 + 0.25 * rawA);
+      const alpha = rawA * (0.68 + 0.25 * rawA);
       if (alpha <= 0.02) continue;
       const along = (phase - 0.5) * pSpan;
       const perp = p.off * perpSpan * 0.85 + Math.sin(time * 1.25 + p.seed * 15) * 6;
@@ -2464,26 +3226,32 @@ export class CanvasRenderer {
         ctx.arc(0, 0, size * 0.24, 0, TAU);
         ctx.fill();
       } else if (p.kind === 1) {
-        // 糖珠
-        ctx.globalAlpha = alpha * 0.9;
+        // 糖珠（墨蓝细勾边）
+        ctx.globalAlpha = alpha * 0.92;
         ctx.fillStyle = color;
         ctx.beginPath();
         ctx.arc(0, 0, size, 0, TAU);
         ctx.fill();
-        ctx.globalAlpha = alpha * 0.8;
+        ctx.strokeStyle = 'rgba(34,66,86,0.5)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.85;
         ctx.fillStyle = '#fff8e6';
         ctx.beginPath();
         ctx.arc(-size * 0.3, -size * 0.3, size * 0.36, 0, TAU);
         ctx.fill();
       } else {
-        // 旋转小糖叶 / 糖瓣
+        // 旋转小纸屑 / 糖叶（带墨蓝勾边）
         ctx.rotate(time * p.spin + p.seed * TAU);
-        ctx.globalAlpha = alpha * 0.88;
+        ctx.globalAlpha = alpha * 0.9;
         ctx.fillStyle = color;
         ctx.beginPath();
         ctx.ellipse(0, 0, size * 1.3, size * 0.62, 0, 0, TAU);
         ctx.fill();
-        ctx.globalAlpha = alpha * 0.55;
+        ctx.strokeStyle = 'rgba(34,66,86,0.5)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.6;
         ctx.strokeStyle = '#fff8e6';
         ctx.lineWidth = Math.max(1, size * 0.2);
         ctx.beginPath();
@@ -3349,17 +4117,17 @@ export class CanvasRenderer {
       ctx.lineJoin = 'round';
 
       // 受拉伸略变细，松弛略粗
-      const width = 14 - 4.5 * stretch;
+      const width = 8.5 - 2.6 * stretch;
 
       // 受力冷灰银高亮
       if (stretch > 0.03) {
         ctx.globalAlpha = 0.14 * stretch;
-        this.strokeRope(ctx, this.rx, this.ry, width + 13, color.light);
+        this.strokeRope(ctx, this.rx, this.ry, width + 8, color.light);
         ctx.globalAlpha = 1;
       }
 
       // 深色描边 + 中灰绳体
-      this.strokeRope(ctx, this.rx, this.ry, width + 5, color.outline);
+      this.strokeRope(ctx, this.rx, this.ry, width + 3.5, color.outline);
       this.strokeRope(ctx, this.rx, this.ry, width, color.base);
 
       // 下侧暗部
@@ -3402,15 +4170,15 @@ export class CanvasRenderer {
       const ky = rope.ay + (dy / Math.max(1, dist)) * knotD;
       ctx.fillStyle = color.outline;
       ctx.beginPath();
-      ctx.arc(kx, ky, 7.2, 0, TAU);
+      ctx.arc(kx, ky, 5.2, 0, TAU);
       ctx.fill();
       ctx.fillStyle = color.base;
       ctx.beginPath();
-      ctx.arc(kx, ky, 4.8, 0, TAU);
+      ctx.arc(kx, ky, 3.3, 0, TAU);
       ctx.fill();
       ctx.fillStyle = color.light;
       ctx.beginPath();
-      ctx.arc(kx - 1.6, ky - 1.8, 1.7, 0, TAU);
+      ctx.arc(kx - 1.2, ky - 1.3, 1.2, 0, TAU);
       ctx.fill();
       ctx.restore();
     }
