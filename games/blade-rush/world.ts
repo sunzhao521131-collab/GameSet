@@ -52,7 +52,7 @@ const LABEL_CULL_Z = -190;
 const PLAYER_LABEL_Y = 2.86;
 /** 玩家脚下阴影圆盘基准缩放（随新体型调整；跳跃分支按同一基准缩放） */
 const PLAYER_SHADOW_SCALE = 0.64;
-/** 终点组（黑白格踏板 / 彩虹阶梯 / 飞龙）参数；localZ 以 segment.length 为 0，向玩家方向（身后）为正 */
+/** 终点组（黑白格踏板 / 彩虹阶梯 / 金色星徽）参数；localZ 以 segment.length 为 0，向玩家方向（身后）为正 */
 const FINISH_STEPS = 7;
 /** 上行彩虹台阶：localZ 24 → 14（7 级升到 0.84m） */
 const FINISH_RAMP_START = 24;
@@ -170,9 +170,9 @@ const BOSS_BADGE_PLATE: PlateStyle = {
 };
 
 const GATE_TONE_COLORS: Record<GateTone, number> = {
-  add: 0x5cf2e0,
-  mult: 0xffd36e,
-  gems: 0xff7ac8,
+  add: 0x24c8ff,
+  mult: 0xffb347,
+  gems: 0xd96bd8,
 };
 
 function segmentKey(segment: Segment): string {
@@ -594,23 +594,23 @@ function buildEliteEnemyGeometry(): THREE.BufferGeometry {
 /** 陷阱底座：黑曜靛底座 + 午夜紫面板 + 暖金警示条（顶点色合并成一块） */
 function createTrapBaseGeometry(): THREE.BufferGeometry {
   const parts: ColoredPart[] = [];
-  addBox(parts, 0x231a3f, 2.08, 0.12, 1.94, 0, 0.06, 0);
+  addBox(parts, 0x1b1430, 2.08, 0.12, 1.94, 0, 0.06, 0);
   addBox(parts, 0x34246e, 2.14, 0.1, 2.0, 0, 0.17, 0);
-  addBox(parts, 0x1b1430, 1.72, 0.03, 1.56, 0, 0.226, 0);
+  addBox(parts, 0x120e22, 1.72, 0.03, 1.56, 0, 0.226, 0);
   addBox(parts, 0xffd36e, 2.16, 0.04, 0.1, 0, 0.228, 0.94);
   addBox(parts, 0xffd36e, 2.16, 0.04, 0.1, 0, 0.228, -0.94);
   addBox(parts, 0xffd36e, 0.1, 0.04, 1.9, -1.02, 0.228, 0);
   addBox(parts, 0xffd36e, 0.1, 0.04, 1.9, 1.02, 0.228, 0);
-  // 四角珊瑚警示块
+  // 四角亮红警示块
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      addBox(parts, 0xff9f8a, 0.26, 0.05, 0.26, sx * 0.84, 0.232, sz * 0.78);
+      addBox(parts, 0xff5a4e, 0.26, 0.05, 0.26, sx * 0.84, 0.232, sz * 0.78);
     }
   }
   return mergeColoredGeos(parts);
 }
 
-/** 陷阱尖刺：3 排棱镜粉/珊瑚四棱锥齿 + 黑曜靛底座段（顶点色，排成尖刺地毯） */
+/** 陷阱尖刺：3 排亮红/珊瑚四棱锥齿 + 深紫底座段（顶点色，排成尖刺地毯） */
 function createTrapSpikeGeometry(): THREE.BufferGeometry {
   const parts: ColoredPart[] = [];
   for (const z of [-0.62, 0, 0.62]) {
@@ -622,11 +622,11 @@ function createTrapSpikeGeometry(): THREE.BufferGeometry {
       const mid = new THREE.ConeGeometry(0.11, 0.2, 4);
       mid.rotateY(Math.PI / 4);
       mid.translate(x, 0.22 + 0.34 + 0.08, z);
-      parts.push({ geo: mid, color: 0xff6fb8 });
+      parts.push({ geo: mid, color: 0xff4b3e });
       const tip = new THREE.ConeGeometry(0.06, 0.16, 4);
       tip.rotateY(Math.PI / 4);
       tip.translate(x, 0.22 + 0.34 + 0.2 + 0.06, z);
-      parts.push({ geo: tip, color: 0xffc2b0 });
+      parts.push({ geo: tip, color: 0xffa06a });
     }
   }
   return mergeColoredGeos(parts);
@@ -684,11 +684,11 @@ function createFinishLabelTexture(): THREE.CanvasTexture {
       c.shadowColor = 'rgba(0,0,0,0.55)';
       c.shadowBlur = 6;
       c.shadowOffsetY = 3;
-      c.strokeStyle = 'rgba(35,26,63,0.92)';
+      c.strokeStyle = 'rgba(30,20,40,0.9)';
       c.lineWidth = 10;
       c.strokeText(text, 128, cy);
       c.restore();
-      c.strokeStyle = 'rgba(35,26,63,0.92)';
+      c.strokeStyle = 'rgba(30,20,40,0.9)';
       c.lineWidth = 8;
       c.strokeText(text, 128, cy);
       c.fillStyle = '#ffffff';
@@ -703,10 +703,10 @@ function createFinishLabelTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** 终点彩虹阶梯（上行 7 级 + 珍珠白平台 + 下行 7 级）与金边包条（顶点色合并成单 mesh） */
+/** 终点彩虹阶梯（上行 7 级 + 白色平台 + 下行 7 级，纯几何装饰无生物）与彩虹包条（顶点色合并成单 mesh） */
 function createFinishRampGeometry(): THREE.BufferGeometry {
   const parts: ColoredPart[] = [];
-  const colors = [0xff9f8a, 0xffb89a, 0xfff0a8, 0xa8ffe8, 0x5cf2e0, 0x8fa8ff, 0xc9b8ff];
+  const colors = [0xff4b3e, 0xff9a2e, 0xffe04a, 0x4fe06a, 0x35d6e8, 0x4f8cff, 0xb06bff];
   const width = ROAD_HALF_WIDTH * 2 - 0.5;
   // 上行 7 级彩虹台阶（localZ 24 → 14，升到 0.84m）
   for (let i = 0; i < FINISH_STEPS; i += 1) {
@@ -714,19 +714,19 @@ function createFinishRampGeometry(): THREE.BufferGeometry {
     const zCenter = FINISH_RAMP_START - (i + 0.5) * FINISH_UP_STEP_DEPTH;
     addBox(parts, colors[i], width, top, FINISH_UP_STEP_DEPTH, 0, top / 2, zCenter);
     for (const side of [-1, 1]) {
-      addBox(parts, 0xfff7ec, 0.22, 0.06, FINISH_UP_STEP_DEPTH, side * (width / 2 - 0.16), top + 0.02, zCenter);
+      addBox(parts, 0xf6f9ff, 0.22, 0.06, FINISH_UP_STEP_DEPTH, side * (width / 2 - 0.16), top + 0.02, zCenter);
     }
   }
-  // 珍珠白平台 + 金色边缘光条（localZ 14 → 9，高 0.9m；中央放金色星徽）
+  // 白色平台 + 彩虹/暖金青边条（localZ 14 → 9，高 0.9m；中央放暖金星徽）
   const platD = FINISH_PLATFORM_DEPTH;
-  addBox(parts, 0xefe9ff, 6.9, FINISH_PLATFORM_H, platD, 0, FINISH_PLATFORM_H / 2, FINISH_PLATFORM_Z);
-  addBox(parts, 0xfffbf2, 6.94, 0.1, platD, 0, FINISH_PLATFORM_H - 0.02, FINISH_PLATFORM_Z);
-  addBox(parts, 0xffd36e, 0.28, 0.12, platD, -3.35, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z);
-  addBox(parts, 0xffd36e, 0.28, 0.12, platD, 3.35, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z);
-  addBox(parts, 0xffd36e, 6.9, 0.12, 0.26, 0, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z - platD / 2 + 0.13);
-  addBox(parts, 0xffd36e, 6.9, 0.12, 0.26, 0, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z + platD / 2 - 0.13);
-  addBox(parts, 0x5cf2e0, 5.9, 0.05, 0.08, 0, FINISH_PLATFORM_H + 0.055, FINISH_PLATFORM_Z - platD / 2 + 0.34);
-  addBox(parts, 0xff7ac8, 5.9, 0.05, 0.08, 0, FINISH_PLATFORM_H + 0.055, FINISH_PLATFORM_Z + platD / 2 - 0.34);
+  addBox(parts, 0xe6edf5, 6.9, FINISH_PLATFORM_H, platD, 0, FINISH_PLATFORM_H / 2, FINISH_PLATFORM_Z);
+  addBox(parts, 0xffffff, 6.94, 0.1, platD, 0, FINISH_PLATFORM_H - 0.02, FINISH_PLATFORM_Z);
+  addBox(parts, 0xff4b3e, 0.28, 0.12, platD, -3.35, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z);
+  addBox(parts, 0xb06bff, 0.28, 0.12, platD, 3.35, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z);
+  addBox(parts, 0xffe04a, 6.9, 0.12, 0.26, 0, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z - platD / 2 + 0.13);
+  addBox(parts, 0x35d6e8, 6.9, 0.12, 0.26, 0, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z + platD / 2 - 0.13);
+  addBox(parts, 0xffe066, 5.9, 0.05, 0.08, 0, FINISH_PLATFORM_H + 0.055, FINISH_PLATFORM_Z - platD / 2 + 0.34);
+  addBox(parts, 0x24c8ff, 5.9, 0.05, 0.08, 0, FINISH_PLATFORM_H + 0.055, FINISH_PLATFORM_Z + platD / 2 - 0.34);
   // 下行 7 级彩虹台阶（localZ 9 → 0，降到 0；末级高度 0 不建几何，避免终点线前突降）
   for (let i = 0; i < FINISH_STEPS; i += 1) {
     const top = i === FINISH_STEPS - 1 ? 0 : (FINISH_STEPS - i) * FINISH_STEP_RISE;
@@ -734,7 +734,7 @@ function createFinishRampGeometry(): THREE.BufferGeometry {
     const zCenter = FINISH_PLATFORM_END - (i + 0.5) * FINISH_DOWN_STEP_DEPTH;
     addBox(parts, colors[FINISH_STEPS - 1 - i], width, top, FINISH_DOWN_STEP_DEPTH, 0, top / 2, zCenter);
     for (const side of [-1, 1]) {
-      addBox(parts, 0xfff7ec, 0.22, 0.06, FINISH_DOWN_STEP_DEPTH, side * (width / 2 - 0.16), top + 0.02, zCenter);
+      addBox(parts, 0xf6f9ff, 0.22, 0.06, FINISH_DOWN_STEP_DEPTH, side * (width / 2 - 0.16), top + 0.02, zCenter);
     }
   }
   return mergeColoredGeos(parts);
@@ -991,28 +991,28 @@ function createJumpPadTexture(): THREE.CanvasTexture {
   const c = canvas.getContext('2d');
   if (c) {
     c.clearRect(0, 0, 256, 256);
-    // 外圈珍珠白/暖金圆角描边
+    // 外圈浅蓝/白圆角描边
     roundRectPath(c, 6, 6, 244, 244, 44);
-    c.fillStyle = '#fff2dd';
+    c.fillStyle = '#e8fbff';
     c.fill();
-    c.strokeStyle = '#ffd36e';
+    c.strokeStyle = '#ffffff';
     c.lineWidth = 8;
     c.stroke();
-    // 深靛 → 淡紫亮面底
+    // 深靛 → 蓝紫亮面底
     const grad = c.createLinearGradient(0, 20, 0, 236);
-    grad.addColorStop(0, '#4a3aa0');
-    grad.addColorStop(0.45, '#34246e');
+    grad.addColorStop(0, '#4a5ac8');
+    grad.addColorStop(0.45, '#273a9a');
     grad.addColorStop(1, '#1b2a6b');
     roundRectPath(c, 18, 18, 220, 220, 34);
     c.fillStyle = grad;
     c.fill();
 
-    // 糖果斜纹（四角裁切内）
+    // 青蓝斜纹（四角裁切内）
     c.save();
     roundRectPath(c, 18, 18, 220, 220, 34);
     c.clip();
     for (let i = -1; i < 7; i += 1) {
-      c.fillStyle = i % 2 === 0 ? 'rgba(255,122,200,0.30)' : 'rgba(247,244,255,0.14)';
+      c.fillStyle = i % 2 === 0 ? 'rgba(36,200,255,0.28)' : 'rgba(232,251,255,0.14)';
       c.beginPath();
       c.moveTo(i * 48 - 10, 256);
       c.lineTo(i * 48 + 24, 256);
@@ -1023,23 +1023,23 @@ function createJumpPadTexture(): THREE.CanvasTexture {
     }
     c.restore();
 
-    // 极光青发光环
+    // 青色发光环
     c.save();
-    c.shadowColor = 'rgba(92,242,224,0.95)';
+    c.shadowColor = 'rgba(36,200,255,0.95)';
     c.shadowBlur = 14;
-    c.strokeStyle = '#5cf2e0';
+    c.strokeStyle = '#24c8ff';
     c.lineWidth = 12;
     c.beginPath();
     c.arc(128, 128, 86, 0, Math.PI * 2);
     c.stroke();
     c.restore();
-    c.strokeStyle = '#f7f4ff';
+    c.strokeStyle = '#ffffff';
     c.lineWidth = 4;
     c.beginPath();
     c.arc(128, 128, 86, 0, Math.PI * 2);
     c.stroke();
     // 环上四颗小星点
-    c.fillStyle = '#ffd36e';
+    c.fillStyle = '#ffe066';
     for (let i = 0; i < 4; i += 1) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
       c.beginPath();
@@ -1047,14 +1047,14 @@ function createJumpPadTexture(): THREE.CanvasTexture {
       c.fill();
     }
 
-    // 3 个向上箭头（暖金描边 + 珍珠白芯）
+    // 3 个向上箭头（暖金描边 + 白色芯）
     const drawArrow = (cy: number): void => {
       c.lineCap = 'round';
       c.lineJoin = 'round';
       c.save();
-      c.shadowColor = 'rgba(255,211,110,0.95)';
+      c.shadowColor = 'rgba(255,224,102,0.95)';
       c.shadowBlur = 10;
-      c.strokeStyle = '#ffd36e';
+      c.strokeStyle = '#ffe066';
       c.lineWidth = 22;
       c.beginPath();
       c.moveTo(74, cy + 22);
@@ -1062,7 +1062,7 @@ function createJumpPadTexture(): THREE.CanvasTexture {
       c.lineTo(182, cy + 22);
       c.stroke();
       c.restore();
-      c.strokeStyle = '#fff7ea';
+      c.strokeStyle = '#ffffff';
       c.lineWidth = 9;
       c.beginPath();
       c.moveTo(78, cy + 19);
@@ -1075,7 +1075,7 @@ function createJumpPadTexture(): THREE.CanvasTexture {
     drawArrow(182);
 
     // 四角小星
-    c.fillStyle = '#f7f4ff';
+    c.fillStyle = '#ffffff';
     for (const [dx, dy] of [
       [42, 42],
       [214, 42],
@@ -1095,7 +1095,7 @@ function createJumpPadTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** 门板牌面：珍珠白玻璃圆角门板 + 暖金细边 + 类型母题（add 极光青三箭头/星芒 / mult 暖金星芒 / gems 棱镜粉晶钻） */
+/** 门板牌面：白/青蓝/深靛圆角门板 + 青/金边框 + 类型母题（add 青蓝三箭头 / mult 暖金星芒 / gems 粉紫晶钻） */
 function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -1105,27 +1105,38 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
     c.clearRect(0, 0, 256, 232);
     const body = (): void => roundRectPath(c, 10, 10, 236, 212, 40);
     const accent =
-      tone === 'add' ? 'rgba(92,242,224,0.95)' : tone === 'mult' ? 'rgba(255,211,110,0.95)' : 'rgba(255,122,200,0.95)';
+      tone === 'add' ? 'rgba(36,200,255,0.95)' : tone === 'mult' ? 'rgba(255,179,71,0.95)' : 'rgba(217,107,216,0.95)';
+    const border = tone === 'add' ? '#24c8ff' : tone === 'mult' ? '#ffe066' : '#7fd4f5';
 
-    // 外发光 + 暖金粗边 + 珍珠白瓷面
+    // 外发光 + 青/金粗边 + 白色瓷面
     c.save();
     c.shadowColor = accent;
     c.shadowBlur = 16;
     body();
-    c.fillStyle = '#ffd36e';
+    c.fillStyle = border;
     c.fill();
     c.restore();
     body();
-    c.strokeStyle = '#fff7ea';
+    c.strokeStyle = '#ffffff';
     c.lineWidth = 3;
     c.stroke();
 
-    // 内层珍珠白 → 淡紫玻璃渐变
+    // 内层白 → 青蓝 → 深靛玻璃渐变（类型母题高对比）
     roundRectPath(c, 20, 20, 216, 192, 32);
     const grad = c.createLinearGradient(0, 20, 0, 212);
-    grad.addColorStop(0, '#fffdf7');
-    grad.addColorStop(0.55, '#f7f4ff');
-    grad.addColorStop(1, '#e6dcff');
+    if (tone === 'add') {
+      grad.addColorStop(0, '#7fe4ff');
+      grad.addColorStop(0.42, '#2f9bff');
+      grad.addColorStop(1, '#155fdc');
+    } else if (tone === 'mult') {
+      grad.addColorStop(0, '#fff2c8');
+      grad.addColorStop(0.48, '#ffb347');
+      grad.addColorStop(1, '#d95a2b');
+    } else {
+      grad.addColorStop(0, '#e8fbff');
+      grad.addColorStop(0.45, '#7fd4f5');
+      grad.addColorStop(1, '#1b2a6b');
+    }
     c.fillStyle = grad;
     c.fill();
 
@@ -1135,17 +1146,17 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
     c.clip();
     const tint = c.createLinearGradient(0, 20, 0, 212);
     if (tone === 'add') {
-      tint.addColorStop(0, 'rgba(92,242,224,0.34)');
-      tint.addColorStop(0.5, 'rgba(168,255,232,0.08)');
-      tint.addColorStop(1, 'rgba(143,216,255,0.18)');
+      tint.addColorStop(0, 'rgba(36,200,255,0.24)');
+      tint.addColorStop(0.5, 'rgba(232,251,255,0.06)');
+      tint.addColorStop(1, 'rgba(31,184,255,0.16)');
     } else if (tone === 'mult') {
-      tint.addColorStop(0, 'rgba(255,211,110,0.38)');
-      tint.addColorStop(0.5, 'rgba(255,159,138,0.08)');
-      tint.addColorStop(1, 'rgba(255,122,200,0.18)');
+      tint.addColorStop(0, 'rgba(255,224,102,0.28)');
+      tint.addColorStop(0.5, 'rgba(255,179,71,0.06)');
+      tint.addColorStop(1, 'rgba(255,95,58,0.14)');
     } else {
-      tint.addColorStop(0, 'rgba(255,122,200,0.36)');
-      tint.addColorStop(0.5, 'rgba(201,184,255,0.1)');
-      tint.addColorStop(1, 'rgba(143,216,255,0.18)');
+      tint.addColorStop(0, 'rgba(159,232,255,0.22)');
+      tint.addColorStop(0.5, 'rgba(232,251,255,0.06)');
+      tint.addColorStop(1, 'rgba(27,42,107,0.18)');
     }
     c.fillStyle = tint;
     c.fillRect(20, 20, 216, 192);
@@ -1169,9 +1180,9 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
     c.fill();
     c.restore();
 
-    // 内圈金线
+    // 内圈青/金线
     roundRectPath(c, 28, 28, 200, 176, 26);
-    c.strokeStyle = 'rgba(255,211,110,0.9)';
+    c.strokeStyle = tone === 'mult' ? 'rgba(255,242,200,0.9)' : 'rgba(255,224,102,0.9)';
     c.lineWidth = 4;
     c.stroke();
 
@@ -1195,14 +1206,14 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
     };
 
     if (tone === 'add') {
-      // 极光青三箭头 + 顶部小星芒
+      // 青蓝三箭头 + 顶部小星芒
       const drawArrow = (cx: number, cy: number, s: number): void => {
         c.lineCap = 'round';
         c.lineJoin = 'round';
         c.save();
-        c.shadowColor = 'rgba(92,242,224,0.95)';
+        c.shadowColor = 'rgba(36,200,255,0.95)';
         c.shadowBlur = 10;
-        c.strokeStyle = '#5cf2e0';
+        c.strokeStyle = '#24c8ff';
         c.lineWidth = 17 * s;
         c.beginPath();
         c.moveTo(cx - 24 * s, cy + 14 * s);
@@ -1210,7 +1221,7 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
         c.lineTo(cx + 24 * s, cy + 14 * s);
         c.stroke();
         c.restore();
-        c.strokeStyle = '#f7f4ff';
+        c.strokeStyle = '#ffffff';
         c.lineWidth = 6 * s;
         c.beginPath();
         c.moveTo(cx - 22 * s, cy + 13 * s);
@@ -1218,23 +1229,23 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
         c.lineTo(cx + 22 * s, cy + 13 * s);
         c.stroke();
       };
-      drawStar(128, 38, 13, '#5cf2e0', 'rgba(92,242,224,0.95)');
+      drawStar(128, 38, 13, '#24c8ff', 'rgba(36,200,255,0.95)');
       drawArrow(128, 74, 0.86);
       drawArrow(128, 104, 0.86);
       drawArrow(128, 134, 0.86);
     } else if (tone === 'mult') {
-      // 暖金大星芒 + 棱镜粉/珍珠白小星
-      drawStar(128, 74, 34, '#ffd36e', 'rgba(255,211,110,0.95)');
-      drawStar(128, 74, 20, '#fff7ea', 'rgba(255,255,255,0.9)');
-      drawStar(78, 58, 13, '#ff7ac8', 'rgba(255,122,200,0.9)');
-      drawStar(180, 60, 14, '#ffd36e', 'rgba(255,211,110,0.95)');
-      drawStar(196, 92, 9, '#f7f4ff', 'rgba(247,244,255,0.9)');
-      drawStar(64, 92, 8, '#ff9f8a', 'rgba(255,159,138,0.9)');
+      // 暖金大星芒 + 暖橙/白色小星
+      drawStar(128, 74, 34, '#ffe066', 'rgba(255,224,102,0.95)');
+      drawStar(128, 74, 20, '#fffdf2', 'rgba(255,255,255,0.9)');
+      drawStar(78, 58, 13, '#ff8a3d', 'rgba(255,138,61,0.9)');
+      drawStar(180, 60, 14, '#ffe066', 'rgba(255,224,102,0.95)');
+      drawStar(196, 92, 9, '#fffdf2', 'rgba(255,255,255,0.9)');
+      drawStar(64, 92, 8, '#ff5f3a', 'rgba(255,95,58,0.9)');
     } else {
-      // 棱镜粉晶钻（粉 → 淡紫高光）
+      // 粉紫晶钻（粉紫 → 淡紫高光）
       const gem = (cx: number, cy: number, s: number): void => {
         c.save();
-        c.shadowColor = 'rgba(255,122,200,0.95)';
+        c.shadowColor = 'rgba(217,107,216,0.95)';
         c.shadowBlur = 12;
         const top = cy - 32 * s;
         const mid = cy - 10 * s;
@@ -1250,7 +1261,7 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
         c.lineTo(cx, bot);
         c.lineTo(l, mid);
         c.closePath();
-        c.fillStyle = '#ff7ac8';
+        c.fillStyle = '#d96bd8';
         c.fill();
         c.beginPath();
         c.moveTo(tl, top);
@@ -1258,7 +1269,7 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
         c.lineTo(cx + 12 * s, mid);
         c.lineTo(cx - 12 * s, mid);
         c.closePath();
-        c.fillStyle = '#ffd0ee';
+        c.fillStyle = '#ffc2f0';
         c.fill();
         c.beginPath();
         c.moveTo(tl, top);
@@ -1266,7 +1277,7 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
         c.lineTo(cx, bot);
         c.lineTo(l, mid);
         c.closePath();
-        c.fillStyle = '#ff9ae0';
+        c.fillStyle = '#f28ce0';
         c.fill();
         c.beginPath();
         c.moveTo(tr, top);
@@ -1274,9 +1285,9 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
         c.lineTo(cx, bot);
         c.lineTo(cx + 12 * s, mid);
         c.closePath();
-        c.fillStyle = '#c9b8ff';
+        c.fillStyle = '#a97cff';
         c.fill();
-        c.strokeStyle = '#fff7ea';
+        c.strokeStyle = '#ffffff';
         c.lineWidth = 4 * s;
         c.lineCap = 'round';
         c.beginPath();
@@ -1286,10 +1297,10 @@ function createGateBoardTexture(tone: GateTone): THREE.CanvasTexture {
         c.restore();
       };
       gem(128, 76, 1.0);
-      drawStar(74, 54, 10, '#ffd36e', 'rgba(255,211,110,0.95)');
-      drawStar(186, 66, 9, '#c9b8ff', 'rgba(201,184,255,0.95)');
-      drawStar(62, 98, 7, '#f7f4ff', 'rgba(247,244,255,0.9)');
-      drawStar(196, 100, 7, '#ff9f8a', 'rgba(255,159,138,0.9)');
+      drawStar(74, 54, 10, '#ffe066', 'rgba(255,224,102,0.95)');
+      drawStar(186, 66, 9, '#c9a8ff', 'rgba(201,168,255,0.95)');
+      drawStar(62, 98, 7, '#ffffff', 'rgba(255,255,255,0.9)');
+      drawStar(196, 100, 7, '#9ff7e4', 'rgba(159,247,228,0.9)');
     }
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -1383,71 +1394,71 @@ function addFloatingIsland(
 function createSkyportPropGeos(): THREE.BufferGeometry[] {
   const geos: THREE.BufferGeometry[] = [];
 
-  // 0: 圆顶玻璃观景台（珍珠白底座 + 玻璃蓝穹顶 + 暖金窗点）
+  // 0: 圆顶玻璃观景台（奶白底座 + 青蓝玻璃穹顶 + 暖金窗点）
   {
     const p: ColoredPart[] = [];
-    addCyl(p, 0xf7f4ff, 1.9, 2.12, 0.46, 16, 0, 0.23, 0);
-    addCyl(p, 0xc9b8ff, 1.62, 1.82, 1.5, 16, 0, 1.21, 0);
-    addCyl(p, 0xffd36e, 1.74, 1.74, 0.18, 16, 0, 2.04, 0);
-    addSphere(p, 0x8fd8ff, 1.5, 0, 2.12, 0, 1, 0.86, 1, 16, 10);
-    addSphere(p, 0xa8ffe8, 0.9, -0.36, 2.66, 0.34, 1, 0.5, 0.8, 10, 7);
-    addCyl(p, 0xffd36e, 0.16, 0.22, 0.34, 8, 0, 3.48, 0);
-    addOcta(p, 0xffd36e, 0.3, 0, 3.82, 0, 1, 1.2, 1);
+    addCyl(p, 0xe6f8ff, 1.9, 2.12, 0.46, 16, 0, 0.23, 0);
+    addCyl(p, 0x9fe8ff, 1.62, 1.82, 1.5, 16, 0, 1.21, 0);
+    addCyl(p, 0xffe066, 1.74, 1.74, 0.18, 16, 0, 2.04, 0);
+    addSphere(p, 0x67ccff, 1.5, 0, 2.12, 0, 1, 0.86, 1, 16, 10);
+    addSphere(p, 0x9fe8ff, 0.9, -0.36, 2.66, 0.34, 1, 0.5, 0.8, 10, 7);
+    addCyl(p, 0xffe066, 0.16, 0.22, 0.34, 8, 0, 3.48, 0);
+    addOcta(p, 0xffe066, 0.3, 0, 3.82, 0, 1, 1.2, 1);
     for (let i = -2; i <= 2; i += 1) {
       const a = i * 0.36;
-      addBox(p, 0xffd36e, 0.22, 0.34, 0.08, Math.sin(a) * 1.66, 1.18, Math.cos(a) * 1.66);
+      addBox(p, 0xffe066, 0.22, 0.34, 0.08, Math.sin(a) * 1.66, 1.18, Math.cos(a) * 1.66);
     }
-    addCyl(p, 0x5cf2e0, 0.36, 0.46, 0.16, 12, 0, 2.22, 0);
+    addCyl(p, 0x24c8ff, 0.36, 0.46, 0.16, 12, 0, 2.22, 0);
     geos.push(mergeColoredGeos(p));
   }
 
   // 1: 浮空岛 + 透明水晶灌木 + 迷你玻璃亭
   {
     const p: ColoredPart[] = [];
-    addFloatingIsland(p, 0xc9b8ff, 0x4a4bb8, 0xffd36e, 0, 0.95, 1.75);
-    addCyl(p, 0xf7f4ff, 0.62, 0.72, 0.9, 12, 0.15, 1.72, 0);
-    addSphere(p, 0x8fd8ff, 0.66, 0.15, 2.14, 0, 1, 0.72, 1, 12, 8);
-    addCyl(p, 0xffd36e, 0.68, 0.72, 0.1, 12, 0.15, 2.14, 0);
+    addFloatingIsland(p, 0x9fe8ff, 0x3f8fe0, 0xffe066, 0, 0.95, 1.75);
+    addCyl(p, 0xe6f8ff, 0.62, 0.72, 0.9, 12, 0.15, 1.72, 0);
+    addSphere(p, 0x67ccff, 0.66, 0.15, 2.14, 0, 1, 0.72, 1, 12, 8);
+    addCyl(p, 0xffe066, 0.68, 0.72, 0.1, 12, 0.15, 2.14, 0);
     for (const [cx, cz, h, col] of [
-      [-0.92, 0.36, 1.1, 0x5cf2e0],
-      [-1.12, -0.2, 0.78, 0xa8ffe8],
-      [0.92, -0.3, 0.95, 0xff7ac8],
-      [0.72, 0.52, 0.68, 0x8fd8ff],
+      [-0.92, 0.36, 1.1, 0x24c8ff],
+      [-1.12, -0.2, 0.78, 0x9fe8ff],
+      [0.92, -0.3, 0.95, 0xffe066],
+      [0.72, 0.52, 0.68, 0x5fc8f5],
     ] as const) {
-      addCyl(p, 0xfff2dd, 0.05, 0.08, h * 0.45, 6, cx, 1.18 + h * 0.22, cz);
+      addCyl(p, 0xffffff, 0.05, 0.08, h * 0.45, 6, cx, 1.18 + h * 0.22, cz);
       addOcta(p, col, 0.26, cx, 1.18 + h * 0.62, cz, 0.8, 1.4, 0.8);
     }
     geos.push(mergeColoredGeos(p));
   }
 
-  // 2: 糖果条纹塔（粉/奶油交替 + 薄荷尖顶 + 金色星灯）
+  // 2: 青蓝条纹塔（青白交替 + 青蓝尖顶 + 金色星灯）
   {
     const p: ColoredPart[] = [];
-    addCyl(p, 0xf7f4ff, 1.0, 1.16, 0.42, 12, 0, 0.21, 0);
-    addCandyTower(p, 0xff7ac8, 0xfff2dd, 0xa8ffe8, 0xffd36e, 0xffe08a, 0, 0.42, 1.85, 4.2);
-    addOcta(p, 0x5cf2e0, 0.22, -0.72, 1.7, 0.62, 0.9, 1.2, 0.9);
-    addOcta(p, 0xff7ac8, 0.18, 0.78, 1.28, 0.58, 0.9, 1.2, 0.9);
+    addCyl(p, 0xe6f8ff, 1.0, 1.16, 0.42, 12, 0, 0.21, 0);
+    addCandyTower(p, 0x5fc8f5, 0xe6f8ff, 0x9fe8ff, 0xffe066, 0xffe066, 0, 0.42, 1.85, 4.2);
+    addOcta(p, 0x24c8ff, 0.22, -0.72, 1.7, 0.62, 0.9, 1.2, 0.9);
+    addOcta(p, 0xffe066, 0.18, 0.78, 1.28, 0.58, 0.9, 1.2, 0.9);
     geos.push(mergeColoredGeos(p));
   }
 
-  // 3: 星芒风铃拱门（珍珠白双柱 + 金环 + 青/粉/金星形风铃）
+  // 3: 星芒风铃拱门（白瓷双柱 + 金环 + 青/金/白星形风铃）
   {
     const p: ColoredPart[] = [];
     for (const side of [-1, 1]) {
-      addCyl(p, 0xf7f4ff, 0.13, 0.17, 3.2, 8, side * 1.05, 1.6, 0);
-      addCyl(p, 0xffd36e, 0.22, 0.24, 0.16, 10, side * 1.05, 0.1, 0);
-      addCyl(p, 0xffd36e, 0.19, 0.2, 0.14, 10, side * 1.05, 3.22, 0);
+      addCyl(p, 0xe6f8ff, 0.13, 0.17, 3.2, 8, side * 1.05, 1.6, 0);
+      addCyl(p, 0xffe066, 0.22, 0.24, 0.16, 10, side * 1.05, 0.1, 0);
+      addCyl(p, 0xffe066, 0.19, 0.2, 0.14, 10, side * 1.05, 3.22, 0);
     }
-    addCyl(p, 0xf7f4ff, 0.12, 0.12, 2.36, 8, 0, 3.56, 0, 0, 0, Math.PI / 2);
-    addCyl(p, 0xffd36e, 0.1, 0.1, 0.5, 8, 0, 3.56, 0, 0, 0, Math.PI / 2);
-    addOcta(p, 0xffd36e, 0.34, 0, 4.08, 0, 1, 1.25, 1);
+    addCyl(p, 0xe6f8ff, 0.12, 0.12, 2.36, 8, 0, 3.56, 0, 0, 0, Math.PI / 2);
+    addCyl(p, 0xffe066, 0.1, 0.1, 0.5, 8, 0, 3.56, 0, 0, 0, Math.PI / 2);
+    addOcta(p, 0xffe066, 0.34, 0, 4.08, 0, 1, 1.25, 1);
     for (const [cx, len, col] of [
-      [-0.62, 0.72, 0x5cf2e0],
-      [-0.12, 1.05, 0xff7ac8],
-      [0.42, 0.84, 0xa8ffe8],
-      [0.78, 0.58, 0xffd36e],
+      [-0.62, 0.72, 0x24c8ff],
+      [-0.12, 1.05, 0xffe066],
+      [0.42, 0.84, 0x9fe8ff],
+      [0.78, 0.58, 0x5fc8f5],
     ] as const) {
-      addCyl(p, 0xc9b8ff, 0.025, 0.025, len, 5, cx, 3.56 - len / 2, 0);
+      addCyl(p, 0x9fe8ff, 0.025, 0.025, len, 5, cx, 3.56 - len / 2, 0);
       addOcta(p, col, 0.16, cx, 3.56 - len - 0.08, 0, 0.8, 1.35, 0.8);
     }
     geos.push(mergeColoredGeos(p));
@@ -1459,54 +1470,54 @@ function createSkyportPropGeos(): THREE.BufferGeometry[] {
 function createSunsetPropGeos(): THREE.BufferGeometry[] {
   const geos: THREE.BufferGeometry[] = [];
 
-  // 0: 层叠圆润台地（梅紫 → 玫红 → 琥珀描边光）
+  // 0: 层叠圆润台地（赤褐 → 橙红 → 琥珀描边光）
   {
     const p: ColoredPart[] = [];
-    addCyl(p, 0x4a2460, 2.1, 2.4, 0.7, 16, 0, 0.35, 0);
-    addSphere(p, 0x6e2f6e, 1.85, 0, 0.95, 0, 1.18, 0.46, 1.0, 16, 9);
-    addCyl(p, 0xff9f8a, 1.45, 1.65, 0.34, 16, 0, 1.5, 0);
-    addSphere(p, 0xa8456a, 1.3, 0.08, 1.92, 0, 1.15, 0.44, 0.98, 14, 9);
-    addCyl(p, 0xffd36e, 0.92, 1.05, 0.28, 14, 0.1, 2.36, 0);
-    addSphere(p, 0xffb45a, 0.86, 0.1, 2.66, 0, 1.1, 0.4, 0.95, 12, 8);
-    addOcta(p, 0xff7ac8, 0.24, -0.52, 2.92, 0.24, 0.9, 1.3, 0.9);
-    addOcta(p, 0xffd36e, 0.2, 0.54, 2.86, -0.18, 0.9, 1.25, 0.9);
+    addCyl(p, 0x9c3c34, 2.1, 2.4, 0.7, 16, 0, 0.35, 0);
+    addSphere(p, 0xc24f3a, 1.85, 0, 0.95, 0, 1.18, 0.46, 1.0, 16, 9);
+    addCyl(p, 0xf28b52, 1.45, 1.65, 0.34, 16, 0, 1.5, 0);
+    addSphere(p, 0xe26a45, 1.3, 0.08, 1.92, 0, 1.15, 0.44, 0.98, 14, 9);
+    addCyl(p, 0xffe36e, 0.92, 1.05, 0.28, 14, 0.1, 2.36, 0);
+    addSphere(p, 0xff8a3d, 0.86, 0.1, 2.66, 0, 1.1, 0.4, 0.95, 12, 8);
+    addOcta(p, 0xffe36e, 0.24, -0.52, 2.92, 0.24, 0.9, 1.3, 0.9);
+    addOcta(p, 0xff8a3d, 0.2, 0.54, 2.86, -0.18, 0.9, 1.25, 0.9);
     geos.push(mergeColoredGeos(p));
   }
 
-  // 1: 琥珀水晶花/仙人掌（暖沙丘 + 琥珀茎 + 珊瑚花 + 粉晶）
+  // 1: 琥珀水晶花/仙人掌（赤褐沙丘 + 琥珀茎 + 珊瑚花 + 金晶）
   {
     const p: ColoredPart[] = [];
-    addSphere(p, 0xd98a78, 1.3, 0, 0.16, 0, 1.24, 0.42, 1.0, 12, 8);
-    addCyl(p, 0xffb45a, 0.3, 0.4, 2.7, 10, 0, 1.5, 0);
-    addSphere(p, 0xffd36e, 0.32, 0, 2.86, 0, 1, 0.82, 1, 12, 8);
-    addCyl(p, 0xff9f8a, 0.17, 0.2, 1.05, 8, -0.62, 1.95, 0);
-    addCyl(p, 0xff9f8a, 0.17, 0.17, 0.46, 8, -0.42, 1.58, 0, 0, 0, Math.PI / 2);
-    addCyl(p, 0xffd36e, 0.16, 0.2, 0.92, 8, 0.6, 2.32, 0);
-    addCyl(p, 0xffd36e, 0.16, 0.16, 0.44, 8, 0.4, 1.92, 0, 0, 0, Math.PI / 2);
-    addSphere(p, 0xff7ac8, 0.2, 0, 3.16, 0, 1, 1, 1, 10, 7);
-    addSphere(p, 0xfff2dd, 0.08, 0, 3.22, 0.14, 1, 1, 1, 8, 6);
-    addOcta(p, 0xff7ac8, 0.24, -0.62, 2.62, 0, 0.85, 1.3, 0.85);
-    addOcta(p, 0xfff2dd, 0.2, 0.6, 2.94, 0, 0.85, 1.3, 0.85);
+    addSphere(p, 0xe98f58, 1.3, 0, 0.16, 0, 1.24, 0.42, 1.0, 12, 8);
+    addCyl(p, 0xff8a3d, 0.3, 0.4, 2.7, 10, 0, 1.5, 0);
+    addSphere(p, 0xffe36e, 0.32, 0, 2.86, 0, 1, 0.82, 1, 12, 8);
+    addCyl(p, 0xf28b52, 0.17, 0.2, 1.05, 8, -0.62, 1.95, 0);
+    addCyl(p, 0xf28b52, 0.17, 0.17, 0.46, 8, -0.42, 1.58, 0, 0, 0, Math.PI / 2);
+    addCyl(p, 0xffe36e, 0.16, 0.2, 0.92, 8, 0.6, 2.32, 0);
+    addCyl(p, 0xffe36e, 0.16, 0.16, 0.44, 8, 0.4, 1.92, 0, 0, 0, Math.PI / 2);
+    addSphere(p, 0xffe36e, 0.2, 0, 3.16, 0, 1, 1, 1, 10, 7);
+    addSphere(p, 0xffd7a0, 0.08, 0, 3.22, 0.14, 1, 1, 1, 8, 6);
+    addOcta(p, 0xff8a3d, 0.24, -0.62, 2.62, 0, 0.85, 1.3, 0.85);
+    addOcta(p, 0xffd7a0, 0.2, 0.6, 2.94, 0, 0.85, 1.3, 0.85);
     geos.push(mergeColoredGeos(p));
   }
 
-  // 2: 漂浮天灯杆（梅紫灯柱 + 暖金灯笼 + 珊瑚灯帽）
+  // 2: 漂浮天灯杆（赤褐灯柱 + 暖金灯笼 + 珊瑚灯帽）
   {
     const p: ColoredPart[] = [];
-    addCyl(p, 0x4a2460, 0.16, 0.22, 3.4, 8, 0, 1.7, 0);
-    addCyl(p, 0xffd36e, 0.28, 0.3, 0.14, 10, 0, 0.09, 0);
-    addCyl(p, 0xffd36e, 0.26, 0.28, 0.14, 10, 0, 3.4, 0);
-    addCyl(p, 0x6e2f6e, 0.09, 0.09, 2.2, 8, 0, 3.5, 0, 0, 0, Math.PI / 2);
+    addCyl(p, 0x9c3c34, 0.16, 0.22, 3.4, 8, 0, 1.7, 0);
+    addCyl(p, 0xffe36e, 0.28, 0.3, 0.14, 10, 0, 0.09, 0);
+    addCyl(p, 0xffe36e, 0.26, 0.28, 0.14, 10, 0, 3.4, 0);
+    addCyl(p, 0xc24f3a, 0.09, 0.09, 2.2, 8, 0, 3.5, 0, 0, 0, Math.PI / 2);
     for (const [cx, cy, r] of [
       [-0.86, 2.98, 0.28],
       [-0.22, 3.16, 0.34],
       [0.5, 3.02, 0.3],
       [1.02, 2.86, 0.24],
     ] as const) {
-      addCyl(p, 0xffd36e, 0.03, 0.03, 0.34, 5, cx, cy + r + 0.24, 0);
-      addCyl(p, 0xffd36e, r, r * 0.9, r * 1.5, 10, cx, cy, 0);
-      addSphere(p, 0xff9f8a, r * 0.92, cx, cy + r * 0.78, 0, 1, 0.42, 1, 10, 6);
-      addSphere(p, 0xfff2c8, r * 0.52, cx, cy - r * 0.1, r * 0.6, 1, 1, 0.5, 8, 6);
+      addCyl(p, 0xffe36e, 0.03, 0.03, 0.34, 5, cx, cy + r + 0.24, 0);
+      addCyl(p, 0xffe36e, r, r * 0.9, r * 1.5, 10, cx, cy, 0);
+      addSphere(p, 0xf28b52, r * 0.92, cx, cy + r * 0.78, 0, 1, 0.42, 1, 10, 6);
+      addSphere(p, 0xfff4c2, r * 0.52, cx, cy - r * 0.1, r * 0.6, 1, 1, 0.5, 8, 6);
     }
     geos.push(mergeColoredGeos(p));
   }
@@ -1514,21 +1525,21 @@ function createSunsetPropGeos(): THREE.BufferGeometry[] {
   // 3: 灯笼图腾（层叠灯笼柱 + 暖金发光窗格）
   {
     const p: ColoredPart[] = [];
-    addCyl(p, 0x4a2460, 0.46, 0.58, 0.7, 10, 0, 0.35, 0);
-    addCyl(p, 0x6e2f6e, 0.3, 0.38, 2.6, 8, 0, 1.75, 0);
+    addCyl(p, 0x9c3c34, 0.46, 0.58, 0.7, 10, 0, 0.35, 0);
+    addCyl(p, 0xc24f3a, 0.3, 0.38, 2.6, 8, 0, 1.75, 0);
     for (const [y, w] of [
       [1.05, 1.15],
       [1.95, 1.45],
       [2.85, 1.15],
     ] as const) {
-      addBox(p, 0xff9f8a, w, 0.58, w * 0.72, 0, y, 0);
-      addBox(p, 0xffd36e, w * 0.72, 0.4, w * 0.78, 0, y, 0.02);
-      addBox(p, 0xff7ac8, w * 0.92, 0.1, w * 0.76, 0, y + 0.32, 0);
-      addBox(p, 0x4a2460, w * 0.96, 0.1, w * 0.8, 0, y - 0.32, 0);
+      addBox(p, 0xf28b52, w, 0.58, w * 0.72, 0, y, 0);
+      addBox(p, 0xffe36e, w * 0.72, 0.4, w * 0.78, 0, y, 0.02);
+      addBox(p, 0xff8a3d, w * 0.92, 0.1, w * 0.76, 0, y + 0.32, 0);
+      addBox(p, 0x9c3c34, w * 0.96, 0.1, w * 0.8, 0, y - 0.32, 0);
     }
-    addCyl(p, 0xffd36e, 0.22, 0.3, 0.22, 8, 0, 3.42, 0);
-    addOcta(p, 0xffd36e, 0.34, 0, 3.8, 0, 1, 1.3, 1);
-    addOcta(p, 0xff7ac8, 0.2, 0, 4.16, 0, 0.9, 1.25, 0.9);
+    addCyl(p, 0xffe36e, 0.22, 0.3, 0.22, 8, 0, 3.42, 0);
+    addOcta(p, 0xffe36e, 0.34, 0, 3.8, 0, 1, 1.3, 1);
+    addOcta(p, 0xff8a3d, 0.2, 0, 4.16, 0, 0.9, 1.25, 0.9);
     geos.push(mergeColoredGeos(p));
   }
 
@@ -1538,33 +1549,33 @@ function createSunsetPropGeos(): THREE.BufferGeometry[] {
 function createJadePropGeos(): THREE.BufferGeometry[] {
   const geos: THREE.BufferGeometry[] = [];
 
-  // 0: 发光蘑菇丛（珍珠白柄 + 薄荷/极光青伞盖 + 粉晶斑点）
+  // 0: 发光蘑菇丛（青白柄 + 薄荷/靛蓝伞盖 + 淡紫晶斑）
   {
     const p: ColoredPart[] = [];
-    addSphere(p, 0x1f9a8a, 1.35, 0, 0.14, 0, 1.2, 0.36, 1.0, 12, 8);
+    addSphere(p, 0x4652ac, 1.35, 0, 0.14, 0, 1.2, 0.36, 1.0, 12, 8);
     const shrooms: readonly (readonly [number, number, number, number, number])[] = [
-      [0, 0.16, 2.3, 1.12, 0xa8ffe8],
-      [-0.86, 0.22, 1.35, 0.72, 0x5cf2e0],
-      [0.82, -0.12, 1.7, 0.82, 0x8fd8ff],
-      [0.46, 0.52, 0.95, 0.52, 0xff7ac8],
+      [0, 0.16, 2.3, 1.12, 0x9ff7e4],
+      [-0.86, 0.22, 1.35, 0.72, 0x5ef2d6],
+      [0.82, -0.12, 1.7, 0.82, 0x7f8fe8],
+      [0.46, 0.52, 0.95, 0.52, 0xc9b8ff],
     ];
     for (const [mx, mz, h, cap, color] of shrooms) {
-      addCyl(p, 0xf7f4ff, 0.13 + cap * 0.1, 0.2 + cap * 0.12, h, 8, mx, 0.3 + h / 2, mz);
+      addCyl(p, 0xe8fff8, 0.13 + cap * 0.1, 0.2 + cap * 0.12, h, 8, mx, 0.3 + h / 2, mz);
       addSphere(p, color, cap, mx, 0.3 + h + cap * 0.1, mz, 1.18, 0.62, 1.18, 12, 8);
-      addSphere(p, 0xfff2dd, cap * 0.24, mx - cap * 0.36, 0.3 + h + cap * 0.36, mz + cap * 0.4, 1, 0.7, 0.6, 8, 6);
-      addSphere(p, 0xff7ac8, cap * 0.16, mx + cap * 0.3, 0.3 + h + cap * 0.38, mz + cap * 0.46, 1, 0.7, 0.6, 8, 6);
+      addSphere(p, 0xe8fff8, cap * 0.24, mx - cap * 0.36, 0.3 + h + cap * 0.36, mz + cap * 0.4, 1, 0.7, 0.6, 8, 6);
+      addSphere(p, 0xc9a8ff, cap * 0.16, mx + cap * 0.3, 0.3 + h + cap * 0.38, mz + cap * 0.46, 1, 0.7, 0.6, 8, 6);
     }
     geos.push(mergeColoredGeos(p));
   }
 
-  // 1: 巨型莲叶 + 水晶莲（翡翠叶面 + 淡紫/粉莲花瓣 + 金蕊）
+  // 1: 巨型莲叶 + 水晶莲（靛蓝叶面 + 薄荷/淡紫花瓣 + 金蕊）
   {
     const p: ColoredPart[] = [];
-    addCyl(p, 0x1f9a8a, 0.16, 0.22, 1.1, 8, -0.4, 0.55, 0);
-    addCyl(p, 0x2fc4a8, 1.55, 1.35, 0.16, 16, -0.4, 1.16, 0, 0.1, 0, 0);
-    addCyl(p, 0xa8ffe8, 0.5, 0.62, 0.12, 12, -0.4, 1.28, 0);
-    addCyl(p, 0x2fc4a8, 0.12, 0.18, 0.9, 8, 0.86, 0.45, 0.2);
-    addSphere(p, 0x1f9a8a, 0.82, 0.86, 0.92, 0.2, 1.1, 0.22, 1.0, 12, 8);
+    addCyl(p, 0x4652ac, 0.16, 0.22, 1.1, 8, -0.4, 0.55, 0);
+    addCyl(p, 0x6d6fd6, 1.55, 1.35, 0.16, 16, -0.4, 1.16, 0, 0.1, 0, 0);
+    addCyl(p, 0x9ff7e4, 0.5, 0.62, 0.12, 12, -0.4, 1.28, 0);
+    addCyl(p, 0x6d6fd6, 0.12, 0.18, 0.9, 8, 0.86, 0.45, 0.2);
+    addSphere(p, 0x4652ac, 0.82, 0.86, 0.92, 0.2, 1.1, 0.22, 1.0, 12, 8);
     // 莲花瓣
     for (let i = 0; i < 6; i += 1) {
       const a = (i / 6) * Math.PI * 2;
@@ -1574,38 +1585,38 @@ function createJadePropGeos(): THREE.BufferGeometry[] {
       petal.rotateZ(Math.cos(a) * 0.42);
       petal.rotateX(-Math.sin(a) * 0.42);
       petal.translate(px, 1.5, pz);
-      p.push({ geo: petal, color: i % 2 === 0 ? 0xc9b8ff : 0xff9fd8 });
+      p.push({ geo: petal, color: i % 2 === 0 ? 0xc9b8ff : 0x9ff7e4 });
     }
-    addSphere(p, 0xffd36e, 0.22, 0.86, 1.42, 0.2, 1, 0.85, 1, 10, 7);
-    addOcta(p, 0xf7f4ff, 0.18, 0.86, 1.72, 0.2, 0.8, 1.3, 0.8);
+    addSphere(p, 0xffe066, 0.22, 0.86, 1.42, 0.2, 1, 0.85, 1, 10, 7);
+    addOcta(p, 0xe8fff8, 0.18, 0.86, 1.72, 0.2, 0.8, 1.3, 0.8);
     geos.push(mergeColoredGeos(p));
   }
 
-  // 2: 珍珠芦苇丛（细长珍珠杆 + 发光穗尖）
+  // 2: 珍珠芦苇丛（细长青白杆 + 发光穗尖）
   {
     const p: ColoredPart[] = [];
-    addSphere(p, 0x1f9a8a, 1.15, 0, 0.12, 0, 1.15, 0.3, 1.0, 12, 8);
+    addSphere(p, 0x4652ac, 1.15, 0, 0.12, 0, 1.15, 0.3, 1.0, 12, 8);
     const reeds: readonly (readonly [number, number, number, number])[] = [
-      [-0.7, 0.1, 3.5, 0x5cf2e0],
-      [-0.38, -0.28, 4.1, 0xa8ffe8],
-      [0, 0.12, 4.6, 0xffd36e],
-      [0.36, -0.18, 3.8, 0xa8ffe8],
-      [0.72, 0.18, 3.2, 0xff7ac8],
-      [0.16, 0.42, 2.8, 0x5cf2e0],
+      [-0.7, 0.1, 3.5, 0x5ef2d6],
+      [-0.38, -0.28, 4.1, 0x9ff7e4],
+      [0, 0.12, 4.6, 0xffe066],
+      [0.36, -0.18, 3.8, 0x9ff7e4],
+      [0.72, 0.18, 3.2, 0xc9a8ff],
+      [0.16, 0.42, 2.8, 0x5ef2d6],
     ];
     for (const [rx, rz, h, color] of reeds) {
-      addCyl(p, 0xf7f4ff, 0.04, 0.07, h, 6, rx, 0.2 + h / 2, rz, 0, 0, rx * 0.06);
+      addCyl(p, 0xe8fff8, 0.04, 0.07, h, 6, rx, 0.2 + h / 2, rz, 0, 0, rx * 0.06);
       addSphere(p, color, 0.16, rx + rx * 0.06 * h * 0.5, 0.2 + h + 0.06, rz, 0.8, 1.5, 0.8, 8, 6);
     }
     geos.push(mergeColoredGeos(p));
   }
 
-  // 3: 水晶莲台（青玉基座 + 水晶花瓣 + 星芒灯）
+  // 3: 水晶莲台（靛蓝基座 + 薄荷/淡紫花瓣 + 星芒灯）
   {
     const p: ColoredPart[] = [];
-    addCyl(p, 0x1f9a8a, 1.15, 1.35, 0.4, 12, 0, 0.2, 0);
-    addCyl(p, 0x5cf2e0, 0.86, 1.0, 0.3, 12, 0, 0.52, 0);
-    addCyl(p, 0xa8ffe8, 0.62, 0.76, 0.24, 12, 0, 0.8, 0);
+    addCyl(p, 0x4652ac, 1.15, 1.35, 0.4, 12, 0, 0.2, 0);
+    addCyl(p, 0x5ef2d6, 0.86, 1.0, 0.3, 12, 0, 0.52, 0);
+    addCyl(p, 0x9ff7e4, 0.62, 0.76, 0.24, 12, 0, 0.8, 0);
     for (let i = 0; i < 8; i += 1) {
       const a = (i / 8) * Math.PI * 2;
       const px = Math.cos(a) * 0.64;
@@ -1614,13 +1625,13 @@ function createJadePropGeos(): THREE.BufferGeometry[] {
       petal.rotateZ(Math.cos(a) * 0.5);
       petal.rotateX(-Math.sin(a) * 0.5);
       petal.translate(px, 1.55, pz);
-      p.push({ geo: petal, color: i % 2 === 0 ? 0xc9b8ff : 0x8fd8ff });
+      p.push({ geo: petal, color: i % 2 === 0 ? 0xc9b8ff : 0x7f8fe8 });
     }
-    addOcta(p, 0xff7ac8, 0.42, 0, 2.1, 0, 0.85, 1.35, 0.85);
-    addOcta(p, 0xf7f4ff, 0.26, 0.5, 1.72, 0.22, 0.85, 1.3, 0.85);
-    addOcta(p, 0x5cf2e0, 0.24, -0.48, 1.62, -0.2, 0.85, 1.3, 0.85);
-    addCyl(p, 0xffd36e, 0.07, 0.1, 0.5, 6, 0, 2.62, 0);
-    addOcta(p, 0xffd36e, 0.28, 0, 2.96, 0, 1, 1.3, 1);
+    addOcta(p, 0xc9a8ff, 0.42, 0, 2.1, 0, 0.85, 1.35, 0.85);
+    addOcta(p, 0xe8fff8, 0.26, 0.5, 1.72, 0.22, 0.85, 1.3, 0.85);
+    addOcta(p, 0x5ef2d6, 0.24, -0.48, 1.62, -0.2, 0.85, 1.3, 0.85);
+    addCyl(p, 0xffe066, 0.07, 0.1, 0.5, 6, 0, 2.62, 0);
+    addOcta(p, 0xffe066, 0.28, 0, 2.96, 0, 1, 1.3, 1);
     geos.push(mergeColoredGeos(p));
   }
 
@@ -1656,7 +1667,7 @@ function addFarMesa(
 function createSkyportFarLayers(): FarLayerGeo[] {
   const layers: FarLayerGeo[] = [];
 
-  // 背层：深靛/紫玩具城市剪影（糖果条纹塔 + 圆顶观景厅 + 浮空岛）
+  // 背层：青蓝纸雕城市剪影（条纹塔 + 圆顶观景厅 + 浮空岛）
   {
     const p: ColoredPart[] = [];
     const xs = [-54, -42, -30, -18, -6, 6, 18, 30, 42, 54];
@@ -1664,18 +1675,18 @@ function createSkyportFarLayers(): FarLayerGeo[] {
     const ws = [6.5, 7.5, 6, 7, 6, 7, 7.5, 6, 7, 6.5];
     for (let i = 0; i < xs.length; i += 1) {
       if (i % 3 === 1) {
-        addCandyTower(p, 0x4a4bb8, 0x5a5cc8, 0x7a5fd8, 0xffd36e, 0xffd36e, xs[i], 0, ws[i], hs[i]);
+        addCandyTower(p, 0x3f8fe0, 0x59b6f0, 0x2f73c8, 0xffe066, 0xffe066, xs[i], 0, ws[i], hs[i]);
       } else {
-        addDomeHall(p, 0x3f43a8, 0x6a7fe0, 0xffd36e, 0xffd36e, xs[i], 0, ws[i] * 1.15, hs[i] * 0.62, 5.5);
+        addDomeHall(p, 0x2f73c8, 0x59b6f0, 0xffe066, 0xffe066, xs[i], 0, ws[i] * 1.15, hs[i] * 0.62, 5.5);
       }
     }
-    addFloatingIsland(p, 0x5a5cc8, 0x2f358f, 0xffd36e, -26, 20, 6.5);
-    addFloatingIsland(p, 0x5a5cc8, 0x2f358f, 0xffd36e, 28, 22, 7.2);
-    addFloatingIsland(p, 0x7a5fd8, 0x2f358f, 0xffd36e, 0, 24, 5.4);
+    addFloatingIsland(p, 0x59b6f0, 0x2f73c8, 0xffe066, -26, 20, 6.5);
+    addFloatingIsland(p, 0x59b6f0, 0x2f73c8, 0xffe066, 28, 22, 7.2);
+    addFloatingIsland(p, 0x3f8fe0, 0x2f73c8, 0xffe066, 0, 24, 5.4);
     layers.push({ geo: mergeColoredGeos(p), z: -138 });
   }
 
-  // 中层：淡紫/珍珠玻璃高塔 + 圆顶 + 浮空岛
+  // 中层：浅青/珍珠玻璃高塔 + 圆顶 + 浮空岛
   {
     const p: ColoredPart[] = [];
     const xs = [-58, -45, -32, -19, -7, 7, 19, 32, 45, 58];
@@ -1683,13 +1694,13 @@ function createSkyportFarLayers(): FarLayerGeo[] {
     const ws = [7.5, 8, 8.5, 7.5, 8, 8.5, 7.5, 8.5, 7.5, 7];
     for (let i = 0; i < xs.length; i += 1) {
       if (i % 3 === 0) {
-        addCandyTower(p, 0x7a5fd8, 0xc9b8ff, 0x5cf2e0, 0xffd36e, 0xffe08a, xs[i], 0, ws[i], hs[i] * 0.86);
+        addCandyTower(p, 0x59b6f0, 0xe6f8ff, 0x24c8ff, 0xffe066, 0xffe066, xs[i], 0, ws[i], hs[i] * 0.86);
       } else {
-        addDomeHall(p, 0x6a5fd0, 0x8fd8ff, 0xffd36e, 0xffe08a, xs[i], 0, ws[i] * 1.2, hs[i] * 0.7, 6);
+        addDomeHall(p, 0x3f8fe0, 0x9fe8ff, 0xffe066, 0xffe066, xs[i], 0, ws[i] * 1.2, hs[i] * 0.7, 6);
       }
     }
-    addFloatingIsland(p, 0xa8ffe8, 0x4a4bb8, 0xffd36e, -30, 16, 5.2);
-    addFloatingIsland(p, 0xc9b8ff, 0x4a4bb8, 0xffd36e, 26, 18, 6);
+    addFloatingIsland(p, 0x9fe8ff, 0x3f8fe0, 0xffe066, -30, 16, 5.2);
+    addFloatingIsland(p, 0xe6f8ff, 0x3f8fe0, 0xffe066, 26, 18, 6);
     layers.push({ geo: mergeColoredGeos(p), z: -124 });
   }
 
@@ -1700,20 +1711,20 @@ function createSkyportFarLayers(): FarLayerGeo[] {
     const hs = [7, 9, 6, 8, 5, 5, 8, 6, 9, 7];
     for (let i = 0; i < xs.length; i += 1) {
       if (i % 2 === 0) {
-        addFloatingIsland(p, 0xc9b8ff, 0x3a3f9a, 0x5cf2e0, xs[i], 3.4, 4.6 + (i % 3) * 0.7);
-        addDomeHall(p, 0x5f5fc8, 0x8fd8ff, 0xffd36e, 0xffd36e, xs[i], 3.6, 5.2, hs[i] * 0.42, 3.4);
+        addFloatingIsland(p, 0xe6f8ff, 0x2f73c8, 0x24c8ff, xs[i], 3.4, 4.6 + (i % 3) * 0.7);
+        addDomeHall(p, 0x3f8fe0, 0x9fe8ff, 0xffe066, 0xffe066, xs[i], 3.6, 5.2, hs[i] * 0.42, 3.4);
       } else {
-        addCandyTower(p, 0x6a5fd0, 0xfff2dd, 0xff7ac8, 0xffd36e, 0xffe08a, xs[i], 0, 5.2, hs[i]);
+        addCandyTower(p, 0x59b6f0, 0xffffff, 0x5fc8f5, 0xffe066, 0xffe066, xs[i], 0, 5.2, hs[i]);
       }
     }
     for (const [cx, cy, col] of [
-      [-38, 7.4, 0x5cf2e0],
-      [-20, 6.4, 0xff7ac8],
-      [20, 6.4, 0x5cf2e0],
-      [38, 7.4, 0xff7ac8],
+      [-38, 7.4, 0x24c8ff],
+      [-20, 6.4, 0xffe066],
+      [20, 6.4, 0x24c8ff],
+      [38, 7.4, 0xffe066],
     ] as const) {
       addOcta(p, col, 0.9, cx, cy, 0, 0.8, 1.5, 0.8);
-      addOcta(p, 0xa8ffe8, 0.55, cx + 0.7, cy - 0.3, 0, 0.8, 1.4, 0.8);
+      addOcta(p, 0x9fe8ff, 0.55, cx + 0.7, cy - 0.3, 0, 0.8, 1.4, 0.8);
     }
     layers.push({ geo: mergeColoredGeos(p), z: -111 });
   }
@@ -1724,30 +1735,30 @@ function createSkyportFarLayers(): FarLayerGeo[] {
 function createSunsetFarLayers(): FarLayerGeo[] {
   const layers: FarLayerGeo[] = [];
 
-  // 背层：层叠圆润台地（梅紫 → 玫红 → 琥珀描边光）
+  // 背层：层叠圆润台地（赤褐 → 橙红 → 琥珀描边光）
   {
     const p: ColoredPart[] = [];
     const xs = [-52, -32, -10, 12, 34, 54];
     const ws = [24, 22, 20, 22, 22, 22];
     const hs = [10, 14, 9, 13, 15, 10];
     for (let i = 0; i < xs.length; i += 1) {
-      addFarMesa(p, 0x4a2460, 0x6e2f6e, i % 2 === 0 ? 0xffd36e : 0xff9f8a, xs[i], ws[i], hs[i], 8);
+      addFarMesa(p, 0x9c3c34, 0xc24f3a, i % 2 === 0 ? 0xffe36e : 0xf28b52, xs[i], ws[i], hs[i], 8);
     }
     layers.push({ geo: mergeColoredGeos(p), z: -138 });
   }
 
-  // 中层：水晶峡谷孤峰（梅紫/玫红峰体 + 琥珀/粉晶描边光）
+  // 中层：水晶峡谷孤峰（赤褐/橙红峰体 + 琥珀描边光）
   {
     const p: ColoredPart[] = [];
     const xs = [-50, -37, -25, -13, 13, 25, 37, 50];
     const hs = [11, 16, 12, 9, 10, 15, 12, 10];
     for (let i = 0; i < xs.length; i += 1) {
       const h = hs[i];
-      addCyl(p, 0x6e2f6e, 2.4 + (i % 2) * 0.8, 4.0 + (i % 2) * 0.9, h * 0.72, 7, xs[i], h * 0.36, 0);
-      addCone(p, 0xa8456a, 2.5 + (i % 2) * 0.7, h * 0.5, 7, xs[i], h * 0.72 + h * 0.25, 0);
-      addOcta(p, 0xffd36e, 0.8 + (i % 2) * 0.3, xs[i], h * 1.08, 0, 0.8, 1.5, 0.8);
-      addOcta(p, 0xff7ac8, 0.55, xs[i] + 1.3, h * 0.92, 0, 0.8, 1.4, 0.8);
-      addCyl(p, 0xff9f8a, 2.9, 3.4, 0.7, 7, xs[i], h * 0.08, 0);
+      addCyl(p, 0xc24f3a, 2.4 + (i % 2) * 0.8, 4.0 + (i % 2) * 0.9, h * 0.72, 7, xs[i], h * 0.36, 0);
+      addCone(p, 0xe26a45, 2.5 + (i % 2) * 0.7, h * 0.5, 7, xs[i], h * 0.72 + h * 0.25, 0);
+      addOcta(p, 0xffe36e, 0.8 + (i % 2) * 0.3, xs[i], h * 1.08, 0, 0.8, 1.5, 0.8);
+      addOcta(p, 0xff8a3d, 0.55, xs[i] + 1.3, h * 0.92, 0, 0.8, 1.4, 0.8);
+      addCyl(p, 0xf28b52, 2.9, 3.4, 0.7, 7, xs[i], h * 0.08, 0);
     }
     layers.push({ geo: mergeColoredGeos(p), z: -124 });
   }
@@ -1758,10 +1769,10 @@ function createSunsetFarLayers(): FarLayerGeo[] {
     const xs = [-52, -40, -29, -20, 20, 29, 40, 52];
     for (let i = 0; i < xs.length; i += 1) {
       const h = 4.2 + (i % 3) * 1.7;
-      addCyl(p, 0x4a2460, 4.6, 5.4, h, 12, xs[i], h / 2, 0);
-      addSphere(p, 0x6e2f6e, 4.5, xs[i], h, 0, 1.08, 0.34, 0.72, 14, 8);
-      addCyl(p, 0xff9f8a, 3.4, 4.0, 0.8, 12, xs[i], h + 0.62, 0);
-      addSphere(p, 0xffd36e, 3.0, xs[i], h + 1.0, 0, 1.06, 0.26, 0.68, 12, 7);
+      addCyl(p, 0x9c3c34, 4.6, 5.4, h, 12, xs[i], h / 2, 0);
+      addSphere(p, 0xc24f3a, 4.5, xs[i], h, 0, 1.08, 0.34, 0.72, 14, 8);
+      addCyl(p, 0xf28b52, 3.4, 4.0, 0.8, 12, xs[i], h + 0.62, 0);
+      addSphere(p, 0xffe36e, 3.0, xs[i], h + 1.0, 0, 1.06, 0.26, 0.68, 12, 7);
     }
     for (const [lx, ly] of [
       [-34, 9.2],
@@ -1770,18 +1781,18 @@ function createSunsetFarLayers(): FarLayerGeo[] {
       [36, 8.8],
       [0, 12.2],
     ] as const) {
-      addSphere(p, 0xffd36e, 1.1, lx, ly, 0, 0.9, 1.15, 0.9, 10, 8);
-      addCone(p, 0xff9f8a, 1.15, 0.7, 8, lx, ly + 1.15, 0);
-      addSphere(p, 0xfff2c8, 0.55, lx, ly - 0.1, 0.7, 1, 1, 0.5, 8, 6);
+      addSphere(p, 0xffe36e, 1.1, lx, ly, 0, 0.9, 1.15, 0.9, 10, 8);
+      addCone(p, 0xf28b52, 1.15, 0.7, 8, lx, ly + 1.15, 0);
+      addSphere(p, 0xfff4c2, 0.55, lx, ly - 0.1, 0.7, 1, 1, 0.5, 8, 6);
     }
     for (const [cx, col] of [
-      [-40, 0xff7ac8],
-      [-25, 0xffd36e],
-      [25, 0xff7ac8],
-      [40, 0xffd36e],
+      [-40, 0xff8a3d],
+      [-25, 0xffe36e],
+      [25, 0xff8a3d],
+      [40, 0xffe36e],
     ] as const) {
       addOcta(p, col, 1.0, cx, 7.4, 0, 0.8, 1.5, 0.8);
-      addOcta(p, 0xff9f8a, 0.6, cx + 0.9, 7.0, 0, 0.8, 1.4, 0.8);
+      addOcta(p, 0xf28b52, 0.6, cx + 0.9, 7.0, 0, 0.8, 1.4, 0.8);
     }
     layers.push({ geo: mergeColoredGeos(p), z: -111 });
   }
@@ -1792,7 +1803,7 @@ function createSunsetFarLayers(): FarLayerGeo[] {
 function createJadeFarLayers(): FarLayerGeo[] {
   const layers: FarLayerGeo[] = [];
 
-  // 背层：层叠水晶山峰（深青/翠青 + 薄荷峰尖）
+  // 背层：层叠水晶山峰（靛蓝/蓝紫 + 薄荷峰尖）
   {
     const p: ColoredPart[] = [];
     const xs = [-50, -36, -22, -8, 6, 20, 34, 48, 58];
@@ -1800,9 +1811,9 @@ function createJadeFarLayers(): FarLayerGeo[] {
     for (let i = 0; i < xs.length; i += 1) {
       const h = hs[i];
       const w = 8 + (i % 2) * 2;
-      addCone(p, i % 2 === 0 ? 0x145a72 : 0x1a6f82, w, h, 5, xs[i], h / 2, 0);
-      addCone(p, 0x2fb8a8, w * 0.52, h * 0.36, 5, xs[i], h * 0.82, 0);
-      addOcta(p, 0xa8ffe8, w * 0.2, xs[i], h * 0.99, 0, 0.8, 1.4, 0.8);
+      addCone(p, i % 2 === 0 ? 0x303a8f : 0x4a55b8, w, h, 5, xs[i], h / 2, 0);
+      addCone(p, 0x6d6fd6, w * 0.52, h * 0.36, 5, xs[i], h * 0.82, 0);
+      addOcta(p, 0x9ff7e4, w * 0.2, xs[i], h * 0.99, 0, 0.8, 1.4, 0.8);
     }
     layers.push({ geo: mergeColoredGeos(p), z: -138 });
   }
@@ -1816,50 +1827,50 @@ function createJadeFarLayers(): FarLayerGeo[] {
       [22, 2.4, 8.5],
       [46, 1.8, 6.5],
     ] as const) {
-      addCyl(p, 0x1f8a8a, r * 0.24, r * 0.34, ly, 10, lx, ly / 2, 0);
-      addCyl(p, 0x2fc4a8, r, r * 0.82, 0.7, 16, lx, ly + 0.3, 0);
-      addCyl(p, 0xa8ffe8, r * 0.4, r * 0.52, 0.2, 12, lx, ly + 0.72, 0);
+      addCyl(p, 0x303a8f, r * 0.24, r * 0.34, ly, 10, lx, ly / 2, 0);
+      addCyl(p, 0x6d6fd6, r, r * 0.82, 0.7, 16, lx, ly + 0.3, 0);
+      addCyl(p, 0x9ff7e4, r * 0.4, r * 0.52, 0.2, 12, lx, ly + 0.72, 0);
     }
     for (const [mx, mh, mw, col] of [
-      [-32, 9.5, 3.2, 0x5cf2e0],
-      [-6, 11.5, 3.8, 0xa8ffe8],
-      [30, 10.5, 3.4, 0x5cf2e0],
-      [50, 8.5, 2.8, 0xff7ac8],
+      [-32, 9.5, 3.2, 0x5ef2d6],
+      [-6, 11.5, 3.8, 0x9ff7e4],
+      [30, 10.5, 3.4, 0x5ef2d6],
+      [50, 8.5, 2.8, 0xc9b8ff],
     ] as const) {
-      addCyl(p, 0xf7f4ff, mw * 0.18, mw * 0.26, mh, 8, mx, mh / 2, 0);
+      addCyl(p, 0xe8fff8, mw * 0.18, mw * 0.26, mh, 8, mx, mh / 2, 0);
       addSphere(p, col, mw, mx, mh + mw * 0.16, 0, 1.2, 0.62, 1.05, 12, 8);
-      addSphere(p, 0xfff2dd, mw * 0.22, mx - mw * 0.4, mh + mw * 0.46, 0.3, 1, 0.7, 0.7, 8, 6);
-      addSphere(p, 0xff7ac8, mw * 0.16, mx + mw * 0.34, mh + mw * 0.48, 0.4, 1, 0.7, 0.7, 8, 6);
+      addSphere(p, 0xe8fff8, mw * 0.22, mx - mw * 0.4, mh + mw * 0.46, 0.3, 1, 0.7, 0.7, 8, 6);
+      addSphere(p, 0xc9a8ff, mw * 0.16, mx + mw * 0.34, mh + mw * 0.48, 0.4, 1, 0.7, 0.7, 8, 6);
     }
     // 瀑布光带
-    addBox(p, 0xd8fff8, 2.0, 9.5, 0.5, -20, 5.2, 4.2);
-    addBox(p, 0xa8ffe8, 1.0, 8.2, 0.5, -20, 4.6, 4.5);
-    addBox(p, 0x5cf2e0, 0.5, 6.8, 0.5, -19.6, 4.0, 4.8);
+    addBox(p, 0xe8fff8, 2.0, 9.5, 0.5, -20, 5.2, 4.2);
+    addBox(p, 0x9ff7e4, 1.0, 8.2, 0.5, -20, 4.6, 4.5);
+    addBox(p, 0x5ef2d6, 0.5, 6.8, 0.5, -19.6, 4.0, 4.8);
     layers.push({ geo: mergeColoredGeos(p), z: -124 });
   }
 
-  // 近层：翡翠莲叶小岛 + 芦苇 + 发光蘑菇 + 水晶莲
+  // 近层：靛蓝莲叶小岛 + 芦苇 + 发光蘑菇 + 水晶莲
   {
     const p: ColoredPart[] = [];
     const xs = [-52, -40, -29, -20, 20, 29, 40, 52];
     for (let i = 0; i < xs.length; i += 1) {
       const r = 4.4 + (i % 2) * 1.5;
-      addCyl(p, 0x145a72, r * 0.35, r * 0.5, 2.2, 10, xs[i], 1.1, 0);
-      addCyl(p, 0x2fb8a8, r, r * 0.84, 0.65, 16, xs[i], 2.5, 0);
-      addCyl(p, 0xa8ffe8, r * 0.42, r * 0.54, 0.18, 12, xs[i], 2.9, 0);
-      addSphere(p, 0x5cf2e0, r * 0.28, xs[i] + r * 0.3, 3.35, 0.4, 1, 0.8, 1, 8, 6);
+      addCyl(p, 0x303a8f, r * 0.35, r * 0.5, 2.2, 10, xs[i], 1.1, 0);
+      addCyl(p, 0x6d6fd6, r, r * 0.84, 0.65, 16, xs[i], 2.5, 0);
+      addCyl(p, 0x9ff7e4, r * 0.42, r * 0.54, 0.18, 12, xs[i], 2.9, 0);
+      addSphere(p, 0x5ef2d6, r * 0.28, xs[i] + r * 0.3, 3.35, 0.4, 1, 0.8, 1, 8, 6);
     }
     for (const [px, ph, col] of [
-      [-45, 7.2, 0x5cf2e0],
-      [-34, 8.4, 0xa8ffe8],
-      [-24, 6.6, 0xffd36e],
-      [24, 7.0, 0x5cf2e0],
-      [34, 8.6, 0xa8ffe8],
-      [45, 6.8, 0xff7ac8],
+      [-45, 7.2, 0x5ef2d6],
+      [-34, 8.4, 0x9ff7e4],
+      [-24, 6.6, 0xffe066],
+      [24, 7.0, 0x5ef2d6],
+      [34, 8.6, 0x9ff7e4],
+      [45, 6.8, 0xc9a8ff],
     ] as const) {
-      addCyl(p, 0xf7f4ff, 0.14, 0.2, ph, 7, px, 2.9 + ph / 2, 0);
+      addCyl(p, 0xe8fff8, 0.14, 0.2, ph, 7, px, 2.9 + ph / 2, 0);
       addOcta(p, col, 0.8, px, 2.9 + ph + 0.5, 0, 0.8, 1.4, 0.8);
-      addOcta(p, 0xf7f4ff, 0.45, px + 0.7, 2.9 + ph * 0.72, 0, 0.8, 1.35, 0.8);
+      addOcta(p, 0xe8fff8, 0.45, px + 0.7, 2.9 + ph * 0.72, 0, 0.8, 1.35, 0.8);
     }
     layers.push({ geo: mergeColoredGeos(p), z: -111 });
   }
@@ -1867,16 +1878,16 @@ function createJadeFarLayers(): FarLayerGeo[] {
   return layers;
 }
 
-/** 圆润多瓣云朵（顶点色：顶部珍珠白、底部淡紫） */
+/** 圆润多瓣云朵（顶点色：顶部白、底部浅蓝，乘主题 cloud 色） */
 function createCloudGeometry(): THREE.BufferGeometry {
   const p: ColoredPart[] = [];
   addSphere(p, 0xffffff, 1.0, 0, 0.1, 0, 1.1, 0.9, 0.8, 12, 9);
   addSphere(p, 0xffffff, 0.78, -0.95, -0.05, 0.05, 1.0, 0.82, 0.75, 10, 8);
   addSphere(p, 0xffffff, 0.72, 0.95, -0.02, 0.02, 1.0, 0.8, 0.75, 10, 8);
   addSphere(p, 0xffffff, 0.58, 0.35, 0.42, -0.05, 1.0, 0.85, 0.75, 10, 8);
-  addSphere(p, 0xe6e0ff, 0.62, -0.4, -0.24, 0, 1.15, 0.62, 0.8, 10, 8);
-  addSphere(p, 0xe6e0ff, 0.5, 0.6, -0.28, 0.04, 1.1, 0.6, 0.78, 10, 8);
-  addSphere(p, 0xd8d0ff, 0.4, -0.05, -0.36, 0.02, 1.1, 0.55, 0.75, 8, 6);
+  addSphere(p, 0xd8ecff, 0.62, -0.4, -0.24, 0, 1.15, 0.62, 0.8, 10, 8);
+  addSphere(p, 0xd8ecff, 0.5, 0.6, -0.28, 0.04, 1.1, 0.6, 0.78, 10, 8);
+  addSphere(p, 0xbfe4ff, 0.4, -0.05, -0.36, 0.02, 1.1, 0.55, 0.75, 8, 6);
   return mergeColoredGeos(p);
 }
 
@@ -2482,35 +2493,35 @@ const THEME_LOOKS: Record<ThemeId, ThemeLook> = {
   skyport: {
     fogNearAdd: 6,
     fogFarAdd: 14,
-    hemiIntensity: 1.88,
-    ambient: 0xa8b8ff,
-    ambientIntensity: 0.56,
-    sunIntensity: 2.6,
-    railTop: 0xfff2dd,
-    pole: 0xf7f4ff,
-    lamp: 0xffd36e,
+    hemiIntensity: 1.95,
+    ambient: 0x8fd8ff,
+    ambientIntensity: 0.55,
+    sunIntensity: 2.8,
+    railTop: 0xf2fdff,
+    pole: 0xe8f8ff,
+    lamp: 0x9ff2ff,
   },
   sunset: {
     fogNearAdd: 6,
     fogFarAdd: 14,
-    hemiIntensity: 1.86,
-    ambient: 0xffb08a,
-    ambientIntensity: 0.52,
-    sunIntensity: 2.7,
-    railTop: 0xfff2dd,
-    pole: 0xffe0b8,
+    hemiIntensity: 1.9,
+    ambient: 0xffa878,
+    ambientIntensity: 0.5,
+    sunIntensity: 2.9,
+    railTop: 0xffe6b8,
+    pole: 0x8a4a2a,
     lamp: 0xffd36e,
   },
   jade: {
     fogNearAdd: 6,
     fogFarAdd: 14,
-    hemiIntensity: 1.86,
+    hemiIntensity: 1.95,
     ambient: 0x8ff2e0,
-    ambientIntensity: 0.54,
-    sunIntensity: 2.4,
-    railTop: 0xf7f4ff,
-    pole: 0xe8fff8,
-    lamp: 0xa8ffe8,
+    ambientIntensity: 0.55,
+    sunIntensity: 2.7,
+    railTop: 0xe8fff8,
+    pole: 0xe0f4ee,
+    lamp: 0xfff2a8,
   },
 };
 
@@ -2960,7 +2971,7 @@ export class World {
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
         vertexColors: true,
-        emissive: 0x3a2a14,
+        emissive: 0x24163a,
         emissiveIntensity: 0.28,
         roughness: 0.42,
         metalness: 0.22,
@@ -2971,7 +2982,7 @@ export class World {
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
         vertexColors: true,
-        emissive: 0x6a1a4a,
+        emissive: 0x7a1e12,
         emissiveIntensity: 0.36,
         roughness: 0.24,
         metalness: 0.24,
@@ -3016,8 +3027,8 @@ export class World {
     this.jumpCoilGeo = this.track(new THREE.TorusGeometry(0.15, 0.046, 6, 12));
     this.jumpPadMat = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x34246e,
-        emissive: 0x2a1a6a,
+        color: 0x273a9a,
+        emissive: 0x1b2a6b,
         emissiveIntensity: 0.5,
         roughness: 0.24,
         metalness: 0.16,
@@ -3025,8 +3036,8 @@ export class World {
     );
     this.jumpPadTrimMat = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0xfff2dd,
-        emissive: 0xffd36e,
+        color: 0xe8fbff,
+        emissive: 0xffe066,
         emissiveIntensity: 0.5,
         roughness: 0.22,
         metalness: 0.28,
@@ -3034,7 +3045,7 @@ export class World {
     );
     this.jumpPadDarkMat = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x231a3f,
+        color: 0x1b1430,
         emissive: 0x140f28,
         emissiveIntensity: 0.18,
         roughness: 0.36,
@@ -3047,7 +3058,7 @@ export class World {
     this.jumpPadRingGeo.rotateX(-Math.PI / 2);
     this.jumpPadGlowMat = this.track(
       new THREE.MeshBasicMaterial({
-        color: 0x5cf2e0,
+        color: 0x24c8ff,
         transparent: true,
         opacity: 0.74,
         blending: THREE.AdditiveBlending,
@@ -3060,7 +3071,7 @@ export class World {
     this.jumpPadGlowPlaneGeo.rotateX(-Math.PI / 2);
     this.jumpPadGlowPlaneMat = this.track(
       new THREE.MeshBasicMaterial({
-        color: 0x5cf2e0,
+        color: 0x24c8ff,
         map: this.flashTexture,
         transparent: true,
         opacity: 0.56,
@@ -4672,8 +4683,8 @@ export class World {
   }
 
   private buildGatePool(): void {
-    // 当前段最多 4 排 ×3 = 12，预载下一段最多 12；32 留足余量
-    for (let i = 0; i < 32; i += 1) {
+    // 第 18 轮：当前段最多 4 排 ×3 = 12，预载下一段最多 12 → 24；40 留足余量
+    for (let i = 0; i < 40; i += 1) {
       const group = new THREE.Group();
       const board = new THREE.Mesh(this.gateBoardGeo, this.gateBoardMats.add);
       board.position.y = 1.34;
@@ -4695,8 +4706,9 @@ export class World {
   }
 
   private buildEnemyPool(): void {
-    // 当前段 + 预载段最多各 5 列敌群（双道长列 ×2 + 精英列）→ 10 个等级牌；16 留余量
-    for (let i = 0; i < 16; i += 1) {
+    // 第 18 轮：单段蛇形长怪列 4–5 组 + 等级墙 1–3 只 = 最多 8 个敌群等级牌，
+    // 当前段 + 预载段最多 16 个；32 留足余量（击飞期间标签仍占用直到释放绑定）
+    for (let i = 0; i < 32; i += 1) {
       const label = this.track(
         new LabelSprite(400, 144, 2.55, 0.92, 68, '#ffffff', '#231a3f', 'rgba(92,242,224,0.6)', NORMAL_BADGE_PLATE),
       );
@@ -4704,8 +4716,9 @@ export class World {
       this.root.add(label.sprite);
       this.enemyLabels.push({ label, inUse: false });
     }
-    // 当前段 + 预载段最多各 5 列 ×10 = 100 只；120 留余量
-    for (let i = 0; i < 120; i += 1) {
+    // 第 18 轮：单段蛇形长怪列总计 12–20 只 + 等级墙 3×2 只 + 极端校验上界按 ENEMY_COUNT_MAX=10 预留；
+    // 当前段 + 预载段同时存在且击飞中的敌群也会占槽，180 留足余量（无每帧新建）
+    for (let i = 0; i < 180; i += 1) {
       const group = new THREE.Group();
       const body = new THREE.Mesh(this.enemyNormalGeos[i % this.enemyNormalGeos.length], this.enemyNormalMat);
       group.add(body);
@@ -4734,8 +4747,9 @@ export class World {
   }
 
   private buildTrapPool(): void {
-    // 每段最多 7 个陷阱槽（星刺回廊 2×2 + 刺毯 3），当前段 + 预载段共 14；24 留余量
-    for (let i = 0; i < 24; i += 1) {
+    // 第 18 轮：单段最坏 = 长刺毯 8 排×2 道 + 跳毯 3 排×3 道 + 散刺 4 排×1 道 = 29 槽，
+    // 当前段 + 预载段共 58；72 留足余量（回收/复位不变）
+    for (let i = 0; i < 72; i += 1) {
       const group = new THREE.Group();
       const base = new THREE.Mesh(this.geoTrapBase, this.trapBaseMat);
       group.add(base);
@@ -4748,8 +4762,9 @@ export class World {
   }
 
   private buildGemPool(): void {
-    // 每段最多 13 个宝石点（斜向采撷 4 + 跳台引导 3 + 星刺/精英引导 6），当前段 + 预载段共 26；40 留余量
-    for (let i = 0; i < 40; i += 1) {
+    // 第 18 轮：单段最坏 = 斜线宝石 8 + 刺毯引导 6 + 蛇列/散刺/等级墙引导 3×3 + 跳台引导 3 = 32，
+    // 当前段 + 预载段共 64；96 留足余量（每个 gem event 独立绑定一个槽位）
+    for (let i = 0; i < 96; i += 1) {
       const group = new THREE.Group();
       const outer = new THREE.Mesh(this.gemOuterGeo, this.gemOuterMat);
       outer.scale.set(1, 1.35, 1);
@@ -4787,8 +4802,8 @@ export class World {
       return mesh;
     };
 
-    // 当前段 + 预载段最多各 2 个跳台；4 个槽位留余量
-    for (let i = 0; i < 4; i += 1) {
+    // 第 18 轮：当前段 + 预载段最多各 2 个跳台 → 4；8 个槽位留余量
+    for (let i = 0; i < 8; i += 1) {
       const group = new THREE.Group();
       group.visible = false;
       this.root.add(group);
@@ -5224,27 +5239,23 @@ export class World {
     c.shadowBlur = 0;
     const grad = c.createLinearGradient(0, 0, 0, h);
     if (theme.id === 'skyport') {
-      grad.addColorStop(0, '#1b2a6b');
-      grad.addColorStop(0.28, '#34246e');
-      grad.addColorStop(0.52, '#5a3d8a');
-      grad.addColorStop(0.72, '#b065a0');
-      grad.addColorStop(0.86, '#ff9f8a');
-      grad.addColorStop(1, '#a8ffe8');
+      grad.addColorStop(0, '#1f8fff');
+      grad.addColorStop(0.34, '#67ccff');
+      grad.addColorStop(0.62, '#a8e6ff');
+      grad.addColorStop(0.82, '#e8fbff');
+      grad.addColorStop(1, '#9fe6ff');
     } else if (theme.id === 'sunset') {
-      grad.addColorStop(0, '#34246e');
-      grad.addColorStop(0.26, '#5a2f7a');
-      grad.addColorStop(0.48, '#9a3f86');
-      grad.addColorStop(0.68, '#e06a80');
-      grad.addColorStop(0.82, '#ff9f8a');
-      grad.addColorStop(0.93, '#ffd36e');
-      grad.addColorStop(1, '#ffe8c0');
+      grad.addColorStop(0, '#ff5f5a');
+      grad.addColorStop(0.3, '#ff9a5f');
+      grad.addColorStop(0.56, '#ffc98a');
+      grad.addColorStop(0.82, '#ffe0a6');
+      grad.addColorStop(1, '#ffb877');
     } else {
-      grad.addColorStop(0, '#0e2a5a');
-      grad.addColorStop(0.28, '#124a7a');
-      grad.addColorStop(0.52, '#1a8a8e');
-      grad.addColorStop(0.74, '#5cd8c0');
-      grad.addColorStop(0.9, '#a8ffe8');
-      grad.addColorStop(1, '#d8fff4');
+      grad.addColorStop(0, '#272c7e');
+      grad.addColorStop(0.3, '#4f58bd');
+      grad.addColorStop(0.62, '#7ac4d8');
+      grad.addColorStop(0.84, '#a6f2e2');
+      grad.addColorStop(1, '#6bc9c4');
     }
     c.fillStyle = grad;
     c.fillRect(0, 0, w, h);
@@ -5396,61 +5407,58 @@ export class World {
     };
 
     if (theme.id === 'skyport') {
-      // 闪烁星星
-      for (let i = 0; i < 46; i += 1) {
+      // 晴空微光星点（白/青蓝/暖金）
+      for (let i = 0; i < 32; i += 1) {
         const x = (i * 97 + 23) % w;
-        const y = 14 + ((i * 59 + 17) % 290);
-        const r = 0.9 + (i % 4) * 0.42;
-        const color = i % 3 === 0 ? '#a8ffe8' : i % 3 === 1 ? '#fff2dd' : '#ffb8e4';
-        drawDotStar(x, y, r, color, 0.5 + (i % 3) * 0.16);
+        const y = 14 + ((i * 59 + 17) % 250);
+        const r = 0.8 + (i % 4) * 0.36;
+        const color = i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#9fe8ff' : '#ffe066';
+        drawDotStar(x, y, r, color, 0.34 + (i % 3) * 0.12);
       }
       for (const [sx, sy, sr, sc] of [
-        [56, 74, 7, '#fff2dd'],
-        [166, 54, 5, '#a8ffe8'],
-        [302, 86, 6, '#ffb8e4'],
-        [462, 150, 5, '#fff2dd'],
-        [24, 208, 4, '#a8ffe8'],
+        [56, 74, 6, '#ffffff'],
+        [166, 54, 5, '#9fe8ff'],
+        [302, 86, 5, '#ffe066'],
+        [462, 150, 5, '#ffffff'],
       ] as const) {
-        drawStar4(sx, sy, sr, sc, 0.9);
+        drawStar4(sx, sy, sr, sc, 0.72);
       }
-      // 极光丝带（青绿/薄荷 + 粉紫）
-      drawAuroraRibbon(168, 34, 1.2, 0.4, '#5cf2e0', 26, 0.42);
-      drawAuroraRibbon(206, 26, 1.6, 2.1, '#a8ffe8', 18, 0.38);
-      drawAuroraRibbon(246, 22, 1.1, 4.0, '#ff7ac8', 20, 0.3);
-      drawAuroraRibbon(132, 18, 2.0, 1.2, '#c9b8ff', 14, 0.3);
-      // 弯月与带环行星
-      drawCrescent(412, 88, 30, '#fff2dd', 15, -10);
-      drawRingedPlanet(86, 112, 23, '#d8ccff', '#8a7ae0', '#ffd36e', -0.38);
-      // 珍珠淡紫云
-      drawCloud(86, 352, 88, 22, 0.78, '#f7f4ff', '#c9b8ff');
-      drawCloud(214, 322, 52, 15, 0.62, '#fff2dd', '#c9b8ff');
-      drawCloud(450, 366, 68, 18, 0.72, '#f7f4ff', '#c9b8ff');
-      drawCloud(310, 398, 58, 15, 0.52, '#f7f4ff', '#b8b0f0');
-      drawCloud(38, 404, 62, 16, 0.46, '#f7f4ff', '#b8b0f0');
+      // 淡青气流丝带
+      drawAuroraRibbon(172, 26, 1.2, 0.4, '#ffffff', 20, 0.22);
+      drawAuroraRibbon(214, 20, 1.6, 2.1, '#9fe8ff', 16, 0.2);
+      // 暖金太阳 + 白青带环行星
+      drawSoftSun(392, 108, 44, 'rgba(255,226,122,0.9)', '#fff6c8');
+      drawRingedPlanet(86, 142, 22, '#ffffff', '#9fe8ff', '#ffe066', -0.34);
+      // 白云
+      drawCloud(86, 352, 88, 22, 0.86, '#ffffff', '#cfeaff');
+      drawCloud(214, 322, 52, 15, 0.74, '#f4fcff', '#cfeaff');
+      drawCloud(450, 366, 68, 18, 0.8, '#ffffff', '#cfeaff');
+      drawCloud(310, 398, 58, 15, 0.6, '#f4fcff', '#bfe4ff');
+      drawCloud(38, 404, 62, 16, 0.54, '#f4fcff', '#bfe4ff');
     } else if (theme.id === 'sunset') {
-      // 稀疏星点
+      // 稀疏暖金星点
       for (let i = 0; i < 22; i += 1) {
         const x = (i * 107 + 31) % w;
         const y = 14 + ((i * 61 + 9) % 190);
-        drawDotStar(x, y, 0.9 + (i % 3) * 0.4, i % 2 === 0 ? '#fff2dd' : '#ffd0e8', 0.46 + (i % 3) * 0.14);
+        drawDotStar(x, y, 0.9 + (i % 3) * 0.4, i % 2 === 0 ? '#fff4c2' : '#ffe0a6', 0.46 + (i % 3) * 0.14);
       }
       for (const [sx, sy, sr, sc] of [
-        [64, 70, 5, '#fff2dd'],
-        [190, 46, 4, '#ffd0e8'],
-        [452, 92, 5, '#fff2dd'],
+        [64, 70, 5, '#fff4c2'],
+        [190, 46, 4, '#ffe36e'],
+        [452, 92, 5, '#fff4c2'],
       ] as const) {
         drawStar4(sx, sy, sr, sc, 0.8);
       }
       // 巨大柔光落日
-      drawSoftSun(360, 346, 74, 'rgba(255,170,110,0.95)', '#ffd36e');
-      // 彩带云
-      drawAuroraRibbon(236, 18, 1.3, 0.8, '#ff9f8a', 22, 0.32);
-      drawAuroraRibbon(270, 14, 1.7, 2.6, '#ffd36e', 16, 0.3);
-      drawCloud(104, 178, 86, 20, 0.72, '#ffe4d4', '#ffb07a');
-      drawCloud(300, 208, 70, 16, 0.62, '#ffe8d0', '#ff9f8a');
-      drawCloud(458, 152, 58, 14, 0.62, '#ffe4d4', '#ffb07a');
-      drawCloud(178, 286, 96, 16, 0.46, '#ffe8d0', '#ff9f8a');
-      drawCloud(388, 268, 60, 13, 0.4, '#ffe8d0', '#ff9f8a');
+      drawSoftSun(360, 346, 74, 'rgba(255,179,71,0.95)', '#fff4c2');
+      // 橙金彩带云
+      drawAuroraRibbon(236, 18, 1.3, 0.8, '#ff8a3d', 22, 0.28);
+      drawAuroraRibbon(270, 14, 1.7, 2.6, '#ffe36e', 16, 0.3);
+      drawCloud(104, 178, 86, 20, 0.76, '#fff1dc', '#ffb48a');
+      drawCloud(300, 208, 70, 16, 0.66, '#ffe2c8', '#ffa87a');
+      drawCloud(458, 152, 58, 14, 0.66, '#fff1dc', '#ffb48a');
+      drawCloud(178, 286, 96, 16, 0.5, '#ffe8d0', '#ffb48a');
+      drawCloud(388, 268, 60, 13, 0.44, '#ffe8d0', '#ffb48a');
       // 远处漂浮天灯
       for (const [lx, ly, lr] of [
         [92, 240, 5],
@@ -5460,46 +5468,46 @@ export class World {
         [476, 196, 3],
       ] as const) {
         drawGlow(lx, ly, lr * 4.5, 'rgba(255,211,110,0.9)', 0.45);
-        drawDotStar(lx, ly, lr * 0.6, '#fff2c8', 0.9);
+        drawDotStar(lx, ly, lr * 0.6, '#fff4c2', 0.9);
       }
     } else {
-      // 星点
+      // 星点（薄荷/白）
       for (let i = 0; i < 44; i += 1) {
         const x = (i * 103 + 47) % w;
         const y = 12 + ((i * 67 + 13) % 280);
-        drawDotStar(x, y, 0.9 + (i % 3) * 0.42, i % 2 === 0 ? '#d8fff8' : '#f7f4ff', 0.46 + (i % 3) * 0.14);
+        drawDotStar(x, y, 0.9 + (i % 3) * 0.42, i % 2 === 0 ? '#9ff7e4' : '#f2ffe0', 0.46 + (i % 3) * 0.14);
       }
       for (const [sx, sy, sr, sc] of [
-        [72, 64, 6, '#a8ffe8'],
-        [182, 96, 5, '#fff2dd'],
-        [468, 130, 5, '#a8ffe8'],
-        [36, 190, 4, '#f7f4ff'],
+        [72, 64, 6, '#9ff7e4'],
+        [182, 96, 5, '#f2ffe0'],
+        [468, 130, 5, '#9ff7e4'],
+        [36, 190, 4, '#e8fff8'],
       ] as const) {
         drawStar4(sx, sy, sr, sc, 0.85);
       }
-      // 极光带
-      drawAuroraRibbon(158, 30, 1.3, 0.7, '#5cf2e0', 24, 0.4);
-      drawAuroraRibbon(198, 22, 1.7, 2.5, '#a8ffe8', 16, 0.36);
-      drawAuroraRibbon(122, 16, 2.1, 4.4, '#8fd8ff', 13, 0.28);
+      // 薄荷极光带
+      drawAuroraRibbon(158, 30, 1.3, 0.7, '#5ef2d6', 24, 0.4);
+      drawAuroraRibbon(198, 22, 1.7, 2.5, '#9ff7e4', 16, 0.36);
+      drawAuroraRibbon(122, 16, 2.1, 4.4, '#7f8fe8', 13, 0.28);
       // 弯月
-      drawCrescent(398, 94, 28, '#f7f4ff', 14, -9);
+      drawCrescent(398, 94, 28, '#f2ffe0', 14, -9);
       // 水雾云
-      drawCloud(84, 346, 84, 21, 0.76, '#f0fff8', '#a8e8dc');
-      drawCloud(212, 316, 50, 14, 0.6, '#f7f4ff', '#a8e8dc');
-      drawCloud(452, 358, 64, 17, 0.7, '#f0fff8', '#a8e8dc');
-      drawCloud(294, 392, 56, 14, 0.5, '#f0fff8', '#9fe0d4');
-      drawCloud(38, 400, 58, 15, 0.44, '#f0fff8', '#9fe0d4');
+      drawCloud(84, 346, 84, 21, 0.76, '#e8fff8', '#a6f2e2');
+      drawCloud(212, 316, 50, 14, 0.6, '#e8fff8', '#a6f2e2');
+      drawCloud(452, 358, 64, 17, 0.7, '#e8fff8', '#a6f2e2');
+      drawCloud(294, 392, 56, 14, 0.5, '#e8fff8', '#9fe8dc');
+      drawCloud(38, 400, 58, 15, 0.44, '#e8fff8', '#9fe8dc');
       // 萤火微光
       for (let i = 0; i < 16; i += 1) {
         const x = (i * 89 + 41) % w;
         const y = 300 + ((i * 37 + 11) % 140);
-        drawGlow(x, y, 9, 'rgba(255,236,150,0.9)', 0.5);
+        drawGlow(x, y, 9, 'rgba(255,242,168,0.9)', 0.5);
       }
     }
 
     // 地平线附近柔光，让远景与天空自然衔接
     const hazeColor =
-      theme.id === 'skyport' ? 'rgba(168,255,232,0.46)' : theme.id === 'sunset' ? 'rgba(255,211,150,0.46)' : 'rgba(200,255,240,0.46)';
+      theme.id === 'skyport' ? 'rgba(232,251,255,0.46)' : theme.id === 'sunset' ? 'rgba(255,224,166,0.46)' : 'rgba(166,242,226,0.46)';
     const haze = c.createLinearGradient(0, 306, 0, 452);
     haze.addColorStop(0, 'rgba(255,255,255,0)');
     haze.addColorStop(1, hazeColor);
@@ -5519,12 +5527,12 @@ export class World {
     c.shadowBlur = 0;
     c.clearRect(0, 0, w, h);
 
-    const laneLine = theme.id === 'skyport' ? '#5cf2e0' : theme.id === 'sunset' ? '#ffd36e' : '#2fc9b0';
-    const arrowColor = theme.id === 'skyport' ? '#ff7ac8' : theme.id === 'sunset' ? '#ff7ac8' : '#1fb8a8';
-    const edgeColor = theme.id === 'skyport' ? '#5cf2e0' : theme.id === 'sunset' ? '#ff9f8a' : '#5cf2e0';
-    const shoulder = theme.id === 'skyport' ? '#c9b8ff' : theme.id === 'sunset' ? '#ffb98a' : '#a8ffe8';
-    const shoulderBand = theme.id === 'skyport' ? '#b0a0f0' : theme.id === 'sunset' ? '#ff9f8a' : '#5cf2e0';
-    const dotColor = theme.id === 'skyport' ? '#fff2dd' : theme.id === 'sunset' ? '#fff2dd' : '#f7f4ff';
+    const laneLine = theme.id === 'skyport' ? '#7fd4f5' : theme.id === 'sunset' ? '#ffb36b' : '#b7a6ff';
+    const arrowColor = theme.id === 'skyport' ? '#3cc9ff' : theme.id === 'sunset' ? '#ff7a3d' : '#7cf5df';
+    const edgeColor = theme.id === 'skyport' ? '#1fb8ff' : theme.id === 'sunset' ? '#ff5f3a' : '#5ef2d6';
+    const shoulder = theme.id === 'skyport' ? '#bfefff' : theme.id === 'sunset' ? '#ffc58a' : '#bcb0f0';
+    const shoulderBand = theme.id === 'skyport' ? '#9fe8ff' : theme.id === 'sunset' ? '#e98f58' : '#9ff7e4';
+    const dotColor = theme.id === 'skyport' ? '#ffffff' : theme.id === 'sunset' ? '#fff1d4' : '#e8fff8';
 
     // ---- 路肩 / 路缘底 ----
     c.fillStyle = shoulder;
@@ -5547,22 +5555,22 @@ export class World {
         c.fill();
       }
     }
-    // 路肩金边
-    c.fillStyle = '#ffd36e';
+    // 路肩金/青边
+    c.fillStyle = theme.id === 'skyport' ? '#ffe066' : theme.id === 'sunset' ? '#ffe36e' : '#c9a8ff';
     c.fillRect(15, 0, 3, h);
     c.fillRect(w - 18, 0, 3, h);
 
-    // ---- 路面主体（奶白/奶油蜜桃/象牙白瓷质） ----
+    // ---- 路面主体（奶白青瓷 / 奶油木板 / 淡紫薄荷瓷质） ----
     if (theme.id === 'skyport') {
-      c.fillStyle = '#fff2dd';
+      c.fillStyle = '#f2fbff';
       c.fillRect(18, 0, w - 36, h);
-      c.fillStyle = 'rgba(201,184,255,0.18)';
+      c.fillStyle = 'rgba(191,239,255,0.2)';
       c.fillRect(18, 0, 75, h);
       c.fillRect(163, 0, 75, h);
       // 瓷面接缝 + 清漆高光
-      c.fillStyle = 'rgba(201,184,255,0.5)';
+      c.fillStyle = 'rgba(127,212,245,0.46)';
       for (let y = 0; y < h; y += 128) c.fillRect(18, y, w - 36, 2);
-      c.fillStyle = 'rgba(201,184,255,0.2)';
+      c.fillStyle = 'rgba(127,212,245,0.2)';
       for (const x of [55, 128, 201]) c.fillRect(x, 0, 2, h);
       const shine = c.createLinearGradient(18, 0, 238, 0);
       shine.addColorStop(0, 'rgba(255,255,255,0.55)');
@@ -5572,14 +5580,14 @@ export class World {
       c.fillStyle = shine;
       c.fillRect(18, 0, w - 36, h);
     } else if (theme.id === 'sunset') {
-      c.fillStyle = '#fff0d8';
+      c.fillStyle = '#fff1d4';
       c.fillRect(18, 0, w - 36, h);
-      c.fillStyle = 'rgba(255,205,150,0.22)';
+      c.fillStyle = 'rgba(255,215,160,0.22)';
       c.fillRect(18, 0, 75, h);
       c.fillRect(163, 0, 75, h);
-      c.fillStyle = '#ffd9a8';
+      c.fillStyle = '#ffc58a';
       for (let y = 0; y < h; y += 64) c.fillRect(18, y, w - 36, 3);
-      c.fillStyle = 'rgba(255,159,138,0.14)';
+      c.fillStyle = 'rgba(242,139,82,0.16)';
       for (let x = 34; x < w - 20; x += 29) c.fillRect(x, 0, 2, h);
       const shine = c.createLinearGradient(18, 0, 238, 0);
       shine.addColorStop(0, 'rgba(255,255,255,0.5)');
@@ -5589,17 +5597,17 @@ export class World {
       c.fillStyle = shine;
       c.fillRect(18, 0, w - 36, h);
     } else {
-      c.fillStyle = '#f4fffb';
+      c.fillStyle = '#e4ddff';
       c.fillRect(18, 0, w - 36, h);
-      c.fillStyle = 'rgba(168,255,232,0.2)';
+      c.fillStyle = 'rgba(159,247,228,0.16)';
       c.fillRect(18, 0, 75, h);
       c.fillRect(163, 0, 75, h);
-      c.fillStyle = '#a8e8dc';
+      c.fillStyle = '#c9a8ff';
       for (let y = 0; y < h; y += 128) c.fillRect(18, y, w - 36, 2);
-      c.fillStyle = 'rgba(143,216,255,0.16)';
+      c.fillStyle = 'rgba(127,143,232,0.18)';
       for (let x = 34; x < w - 20; x += 31) c.fillRect(x, 0, 2, h);
-      // 水青波纹短线
-      c.strokeStyle = 'rgba(92,242,224,0.35)';
+      // 薄荷波纹短线
+      c.strokeStyle = 'rgba(94,242,214,0.38)';
       c.lineWidth = 2;
       for (const y of [64, 192, 320, 448]) {
         c.beginPath();
@@ -5611,7 +5619,7 @@ export class World {
         c.stroke();
       }
       const shine = c.createLinearGradient(18, 0, 238, 0);
-      shine.addColorStop(0, 'rgba(255,255,255,0.55)');
+      shine.addColorStop(0, 'rgba(255,255,255,0.5)');
       shine.addColorStop(0.2, 'rgba(255,255,255,0.05)');
       shine.addColorStop(0.8, 'rgba(255,255,255,0.05)');
       shine.addColorStop(1, 'rgba(255,255,255,0.4)');
@@ -5687,12 +5695,12 @@ export class World {
       c.fill();
       c.restore();
     };
-    drawRoadStar(128, 248, 17, '#ffd36e', 0.95);
-    drawRoadStar(128, 248, 8, '#fff7ea', 0.95);
-    drawRoadStar(58, 248, 8, theme.id === 'skyport' ? '#5cf2e0' : theme.id === 'sunset' ? '#ff9f8a' : '#5cf2e0', 0.85);
-    drawRoadStar(198, 248, 8, theme.id === 'skyport' ? '#ff7ac8' : theme.id === 'sunset' ? '#ffd36e' : '#ff7ac8', 0.85);
+    drawRoadStar(128, 248, 17, theme.id === 'jade' ? '#c9a8ff' : '#ffe066', 0.95);
+    drawRoadStar(128, 248, 8, '#ffffff', 0.95);
+    drawRoadStar(58, 248, 8, theme.id === 'skyport' ? '#24c8ff' : theme.id === 'sunset' ? '#ff8a3d' : '#5ef2d6', 0.85);
+    drawRoadStar(198, 248, 8, theme.id === 'skyport' ? '#7fd4f5' : theme.id === 'sunset' ? '#ffe36e' : '#c9a8ff', 0.85);
     // 小星点
-    c.fillStyle = theme.id === 'sunset' ? '#ff9f8a' : theme.id === 'jade' ? '#5cf2e0' : '#ffd36e';
+    c.fillStyle = theme.id === 'sunset' ? '#ff8a3d' : theme.id === 'jade' ? '#5ef2d6' : '#ffe066';
     for (let y = 24; y < h; y += 64) {
       for (const x of [58, 128, 198]) {
         c.globalAlpha = 0.55;
@@ -5713,7 +5721,7 @@ export class World {
     c.restore();
   }
 
-  /** 镜面玻璃海 / 暖沙玫瑰金 / 翡翠水面地面纹理（256 可平铺，随赛道滚动） */
+  /** 亮青蓝镜面海 / 赤褐沙金 / 靛蓝翡翠水面地面纹理（256 可平铺，随赛道滚动） */
   private drawGround(theme: ThemeDef): void {
     const c = this.groundCanvas.getContext('2d');
     if (!c) return;
@@ -5725,29 +5733,29 @@ export class World {
     c.shadowBlur = 0;
     c.clearRect(0, 0, w, h);
 
-    const base = theme.id === 'skyport' ? '#5a6fd8' : theme.id === 'sunset' ? '#d98a78' : '#1f9a8a';
-    const patchA = theme.id === 'skyport' ? '#7a8ff0' : theme.id === 'sunset' ? '#e8a88a' : '#2fc4a8';
-    const patchB = theme.id === 'skyport' ? '#6fd8e8' : theme.id === 'sunset' ? '#c97a7a' : '#177a78';
+    const base = theme.id === 'skyport' ? '#7fd9f5' : theme.id === 'sunset' ? '#e98f58' : '#4652ac';
+    const patchA = theme.id === 'skyport' ? '#9fe8ff' : theme.id === 'sunset' ? '#ffd7a0' : '#6d6fd6';
+    const patchB = theme.id === 'skyport' ? '#5fc8f5' : theme.id === 'sunset' ? '#c95a3c' : '#2a2f6a';
     const waves: readonly (readonly [string, number, number, number])[] =
       theme.id === 'skyport'
         ? [
-            ['#3f52c0', 5, 6, 0.42],
-            ['#a8ffe8', 4, 0, 0.62],
-            ['#c9b8ff', 3, 3, 0.38],
+            ['#4ab8e6', 5, 6, 0.45],
+            ['#ffffff', 4, 0, 0.62],
+            ['#9fe8ff', 3, 3, 0.38],
           ]
         : theme.id === 'sunset'
           ? [
-              ['#b86a70', 5, 6, 0.4],
-              ['#ffd36e', 4, 0, 0.6],
-              ['#ff9f8a', 3, 3, 0.38],
+              ['#c95a3c', 5, 6, 0.42],
+              ['#ffe36e', 4, 0, 0.6],
+              ['#f28b52', 3, 3, 0.38],
             ]
           : [
-              ['#157a80', 4, 7, 0.44],
-              ['#5cf2e0', 4, 0, 0.6],
-              ['#a8ffe8', 2, 3, 0.4],
+              ['#2a2f6a', 4, 7, 0.44],
+              ['#5ef2d6', 4, 0, 0.6],
+              ['#9ff7e4', 2, 3, 0.4],
             ];
-    const sparkColor = theme.id === 'skyport' ? '#fff2dd' : theme.id === 'sunset' ? '#fff2dd' : '#d8fff8';
-    const accent = theme.id === 'skyport' ? '#5cf2e0' : theme.id === 'sunset' ? '#ffd36e' : '#ffd36e';
+    const sparkColor = theme.id === 'skyport' ? '#ffffff' : theme.id === 'sunset' ? '#fff1dc' : '#e8fff8';
+    const accent = theme.id === 'skyport' ? '#ffe066' : theme.id === 'sunset' ? '#ffe36e' : '#c9a8ff';
 
     c.fillStyle = base;
     c.fillRect(0, 0, w, h);
@@ -5789,7 +5797,7 @@ export class World {
 
     if (theme.id === 'jade') {
       // 焦散亮纹
-      c.strokeStyle = 'rgba(216,255,248,0.5)';
+      c.strokeStyle = 'rgba(159,247,228,0.5)';
       c.lineWidth = 2;
       for (let i = 0; i < 6; i += 1) {
         const cx = 42 + ((i * 53 + 21) % 172);
