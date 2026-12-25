@@ -256,3 +256,64 @@
 - 真机触控 / 多指、iOS Safari 音频策略与实听、低端机实际帧率 / GPU 性能未测；CDP 与无头视口模拟不覆盖真机手感、音频策略与真实性能。
 - 线上运行时复验未做（发布后补；本地已通过构建前检查）；G5 `build` / `smoke` / `check:dist` / Pages 发布由 ZCode 发布轮次执行并另行记录，本轮不声称已跑 G5。
 - 新美术与原版/候选的主观相似度评价为净室原创工程判断，非像素级比对。
+
+## 2026-12-25 R10 复核与验证记录（关卡难度重做）
+
+> 用户反馈「美术素材做的不错；希望关卡能照着原版游戏复刻，现在的关卡难度过低」。本轮严格守净室硬边界：**不复制原版关卡数据、布局、名称、文案或素材**，只借鉴原版「难度曲线、机制递进、分段节奏、解谜强度」做原创高难关卡；本轮没有引用原版关卡数据或截图，全部 30 场景为原创数据，场景名沿用本项目上一版自有名称，30 条 `hint` 全部改为原创不剧透短提示。权威场景数据以 `games/candy-rope/levels.ts` 为准，完整解法/窗口/坏解见本地 `analysis/LEVELS-R10.md`（gitignored，不提交）；设计口径见 `DESIGN.md` §5 附录 A / §6 / §16。R6–R9 及更早复核记录保留为历史；本轮新截图在 `analysis/visual10/`（不提交）。
+
+### 改动范围审计
+
+| 项目 | 结果 |
+| --- | --- |
+| 源码改动 | **仅 `games/candy-rope/levels.ts` 场景 1–30 数据块与文件头 R10 说明注释**（坐标、机关、星位、嘴心、hint、25–30 的 par 与 `// 解法` 注释）；不改类型/导出/`LEVEL_NAMES`/映射函数/30 场景数与 5 章 10 关 × 3 场景结构 |
+| 未改文件 | `CandyRope.ts`、`render.ts`、`style.css`、`game.json`、`docs/ROADMAP.md`、`shared/`、`tools/`、`package.json`、旧/新测试脚本、`analysis/` 其它文件与截图；无新依赖/新字段/新机制 |
+| 引擎契约 | 物理、判定、道具（魔法手 3 s / 时间冻结 4 s 每场景各 1 次可选辅助）、选关、HUD、进度 v2 与美术/DOM 全部不变；每场景仍 3 颗收集星 / 500 分，10 关 30 场景全满 15000 分 |
+| 文档与缩略图 | `DESIGN.md`（当前口径改为 R10、附录 A 30 场景表、§6 难度分层、新增 §16）、`REVIEW.md`（本节）、`thumbnail.png`（960×540）；本地 `analysis/LEVELS-R10.md` 追加最终清单 |
+| Git | 未执行 `git add` / `commit` / `push`；未运行 build / smoke / preview / dev / typecheck（由 ZCode 负责） |
+
+### 难度、原创性与净室声明
+
+- 难度分层（结构化汇总，逐场景数据见 `DESIGN.md` §5 附录 A）：第 1 章 1–6 全 3 绳选绳/切序/松绳兜网/摆动时机（L1S1 也需 2 刀、0.95s 窗口）；第 2 章 7–12 糖钉（含移动糖钉）必经反弹 + 11–12 移动尖刺门；第 3 章 13–18 尖刺门/风区（±600~800）真实参与路径，16–18 为 4 绳 + 风 + 多道门 + 钉；第 4 章 19–24 糖泡上浮/悬停/点破时机 + 星门接力/回穿 + 多道移动刺门；第 5 章 25–30 弹跳垫为核心，29 双弹垫接力 + 星门，30 终章 3 绳 + 弹垫 + 糖泡 + 星门 + 风 + 5 道移动尖刺与两次关键时机（0.68–1.30s 松手、3.44–4.12s 点破）。
+- 共同标准：每场景确定性 3 星通关（3 星全收 + 入嘴）、至少 2 个有意义操作/时机（多数 2–4 步）、3 星不在简单直落线；朴素坏解（无动作 / 全切@0 / 错序 / 留陷阱绳 / 不点破 / 窗口外）不能 3 星通关；主窗口约 0.38–1.72s（设计目标 ≥0.25–0.35s，实际多数 ≥0.6s；个别 3 绳同切/后段点破约 0.44–1.10s）。
+- 净室：沿用原版难度曲线与机制递进，不复制原版关卡坐标/布局/名称/提示/文案/素材；原版截图只留在 `analysis/playtest/`，未作为游戏素材或图生图底图；30 条 `hint` 与全部关卡数据为原创。
+
+### 可解性与稳健性验证结果
+
+| 项目 | 跑了什么 | 结果 |
+| --- | --- | --- |
+| 确定性模拟器 | `.zcode/tmp/sim-r10.mjs` + `.zcode/tmp/r10-solutions.mjs`：30/30 基准 3 星、非首动作 ±0.15/±0.25s 时机扰动、swipe ±10/20px 切位扰动、151 个坏解用例 | 基准 30/30 3 星；**571 项扰动/坏解检查 0 失败** |
+| 真实浏览器桌面 | `test-r10.mjs`（新 CDP E2E，按 `SOLUTIONS` 世界坐标执行真实鼠标拖拽/点击）：全 1–30 场景断言 3 星/过关/500 分/尝试糖 ×5/进度 v2/自动推进或末景结束面板/解锁/0 error | `SUMMARY total=31 pass=31 fail=0`，`ERRORS=0` |
+| 真实浏览器手机 | `MOBILE=1 test-r10.mjs` 390×844 触摸事件全 1–30 场景（含糖泡 tap 真实触摸点破） | `SUMMARY total=31 pass=31 fail=0`，`ERRORS=0` |
+| G3 回归 | `test-g3.mjs`（改用 `SOLUTIONS[1]` 与 `runBadScene2` 坏动作） | 13/13 PASS，0 console/page error |
+| 选关回归 | `test-g6.mjs`（选关 UI 未改，R10 数据下仍通过） | 22/22 PASS，0 console/page error |
+| 道具与第 5 章回归 | `test-g7.mjs`（改用 `SOLUTIONS[1]` / `SOLUTIONS[25..30]`） | 22/22 PASS，0 console/page error |
+| 连续场景与迁移回归 | `test-g8.mjs`（改用 `SOLUTIONS[1..3]` 与 `runBadScene2`） | 24/24 PASS，0 console/page error |
+| 旧测试退役 | `test-g4.mjs` / `test-g5.mjs` 的旧关卡直落解检查不再适用，**保留历史文件不改**；已由 `test-r10.mjs` 全 30 场景真实浏览器桌面/手机 3 星/进度/解锁覆盖，作为 R10 后回归依据 | 退役说明见 `analysis/LEVELS-R10.md` §16.3 |
+| 静态与门禁 | `npm run typecheck`、`npm run check:game -- candy-rope` | 0 错；G0–G4 全部通过 |
+
+> 物理模拟器是用于设计迭代的近似复刻，最终验收以真实浏览器 `test-r10.mjs` 为准。
+
+### 截图索引与缩略图（本地 `analysis/visual10/`，不提交）
+
+| 项目 | 文件 | 说明 |
+| --- | --- | --- |
+| 过关截图 30 张 | `analysis/visual10/r10-scene01.png` … `r10-scene30.png` | 1280×720 过关横幅，3 星 / 500 分，由桌面全量回归生成 |
+| 初始布局 5 张 | `init-scene01.png` / `init-scene13.png` / `init-scene19.png` / `init-scene24.png` / `init-scene30.png` | 1280×720，未操作前、无弹窗、0 console/page error；HUD 分别为 `1/10·1/3`、`5/10·1/3`、`7/10·1/3`、`8/10·3/3`、`10/10·3/3` |
+| 缩略图 | `games/candy-rope/thumbnail.png` | 由 `analysis/visual10/init-scene30.png`（场景 30「魔法终章」，多机关全景、无弹窗、HUD `10/10·3/3`）经 PIL LANCZOS 缩放为 **960×540 RGBA，663669 B**（>100KB）；`game.json` 保持 `"thumbnail": "thumbnail.png"` |
+
+### WorkBuddy 任务、模型与免费账号说明
+
+| 任务 key | 模型 | 内容 |
+| --- | --- | --- |
+| `candy-rope-levels10a` | `deepseek-v4.1-flash` | 场景 1–15；Apple 主号 / `tetgdfdfs` 先后触发 429 频率限制，切换免费账号后完成 |
+| `candy-rope-levels10b` | `deepseek-v4.1-flash` | `wangyi-git-go` 免费账号；完成场景 16–30 |
+| `candy-rope-levels10-tests` | `deepseek-v4.1-flash` | 更新 `test-g3/g7/g8`、初始截图与 `levels.ts` 文件头 R10 说明 |
+| `candy-rope-levels10-docs` | `hy4.1-flash` | 本任务：文档与缩略图收尾 |
+
+- 实现、测试与文档全部使用免费模型白名单，未使用付费通道。
+
+### 未验证项（R10）
+
+- 真机触控/多指手感、iOS Safari 音频与滚动惯性、低端机实际帧率/GPU 性能未测；CDP 与无头视口/触摸模拟不覆盖真机手感、音频策略与真实性能。
+- 玩家主观难度/手感反馈未收集；R10 高难 30 场景的真人容错仍需体验评估。
+- 线上运行时复验未做；G5 `build` / `smoke` / `check:dist` / Pages 发布由 ZCode 发布轮次执行并另行记录，本轮不声称已跑 G5。
