@@ -8,7 +8,7 @@ export const LANE_X: readonly [number, number, number] = [-LANE_WIDTH, 0, LANE_W
 export const ROAD_HALF_WIDTH = 4.2;
 
 export const ROUNDS_PER_STAGE = 5;
-export const ROUND_LENGTH = 120;
+export const ROUND_LENGTH = 240;
 export const BOSS_LENGTH = 60;
 export const BOSS_TRIGGER_D = 54;
 export const BOSS_SEGMENT_ROUND = 6;
@@ -22,24 +22,24 @@ export const MAX_HP = 3;
 /** 撞到陷阱后的停顿时间（秒，真实时间） */
 export const HIT_STAGGER_TIME = 0.45;
 
-export const BASE_ENEMY_LEVELS: readonly number[] = [5, 25, 90, 280, 700];
+export const BASE_ENEMY_LEVELS: readonly number[] = [10, 30, 70, 120, 180];
 /** 敌群等级达到该阈值时切换为红色精英恶魔（外观分档，不影响数值与判定） */
-export const ELITE_ENEMY_LEVEL = 280;
+export const ELITE_ENEMY_LEVEL = 30;
 export const BOSS_BASE_LEVEL = 900;
-export const BASE_GATE_ADD: readonly number[] = [8, 20, 60, 200, 500];
+export const BASE_GATE_ADD: readonly number[] = [20, 40, 80, 150, 240];
 export const STAGE_SCALE_BASE = 2.4;
 export const MAX_LEVEL = 9_999_999_999_999;
 
 export const GEM_PICKUP = 5;
 export const GEM_SCORE = 10;
 /** 跳台机制：跳台距段起点距离（米）、踩台后飞行覆盖距离（米）、弹跳弧线最高点（米，非平台高度） */
-export const JUMP_PAD_D = 43;
+export const JUMP_PAD_D = 93;
 export const JUMP_DISTANCE = 14;
 /** 弹跳飞行的抛物线弧线峰值高度（米）：纯腾空飞行，不是高架平台 */
 export const JUMP_HEIGHT = 3.2;
 export const JUMP_GEM_REWARD = GEM_PICKUP;
-/** 每通关 1 关推进的新角色解锁进度（每 3 关解锁 1 个角色） */
-export const UNLOCK_STAGES_PER_CHARACTER = 3;
+/** 每通关 1 个小关推进的新角色解锁进度（每 5 关解锁 1 个角色） */
+export const UNLOCK_STAGES_PER_CHARACTER = 5;
 export const BOSS_SCORE_PER_STAGE = 500;
 export const SAVE_KEY = 'gameset:blade-rush:save';
 /** 敌群沿赛道排成一长列：最少 / 最多数量、前后间距（米） */
@@ -302,8 +302,8 @@ function normalSegment(stage: number, round: number): Segment {
   const gem1Lane = clampLane(Math.floor(rng() * 3));
   const gem2Lane = clampLane(Math.floor(rng() * 3));
 
-  // paired：跳台位于 d=50 陷阱道前方 7m，踩台飞越陷阱；
-  // solo：d=50 只留敌群、不生成陷阱，跳台从两条非敌群车道中选出，成为独立奖励型跳台。
+  // paired：跳台位于 d=93 陷阱道前方 7m，踩台飞越 d=100 陷阱（93 + 14 = 107 覆盖）；
+  // solo：d=100 只留敌群、不生成陷阱，跳台从两条非敌群车道中选出，成为独立奖励型跳台。
   const layout = jumpLayoutFor(stage, round);
   // 额外 rng 调用放在宝石之后，不改变既有敌人等级/数量与宝石车道的随机序列
   const jumpLane =
@@ -312,15 +312,15 @@ function normalSegment(stage: number, round: number): Segment {
 
   let id = 0;
   const events: TrackEvent[] = [
-    { id: ++id, kind: 'gate', d: 8, gates: gates[0], resolved: false },
-    { id: ++id, kind: 'hazard', d: 22, slots: hazardRow(h1Lane, h1Level, h1Count, null), resolved: false },
-    { id: ++id, kind: 'gate', d: 36, gates: gates[1], resolved: false },
+    { id: ++id, kind: 'gate', d: 16, gates: gates[0], resolved: false },
+    { id: ++id, kind: 'hazard', d: 44, slots: hazardRow(h1Lane, h1Level, h1Count, null), resolved: false },
+    { id: ++id, kind: 'gate', d: 72, gates: gates[1], resolved: false },
     { id: ++id, kind: 'jump', d: JUMP_PAD_D, lane: jumpLane, gems: JUMP_GEM_REWARD, resolved: false },
-    { id: ++id, kind: 'hazard', d: 50, slots: hazardRow(h2EnemyLane, h2Level, h2Count, h2TrapLane), resolved: false },
-    { id: ++id, kind: 'gem', d: 64, lane: gem1Lane, amount: GEM_PICKUP, resolved: false },
-    { id: ++id, kind: 'gate', d: 78, gates: gates[2], resolved: false },
-    { id: ++id, kind: 'gem', d: 92, lane: gem2Lane, amount: GEM_PICKUP, resolved: false },
-    { id: ++id, kind: 'gate', d: 106, gates: gates[3], resolved: false },
+    { id: ++id, kind: 'hazard', d: 100, slots: hazardRow(h2EnemyLane, h2Level, h2Count, h2TrapLane), resolved: false },
+    { id: ++id, kind: 'gem', d: 128, lane: gem1Lane, amount: GEM_PICKUP, resolved: false },
+    { id: ++id, kind: 'gate', d: 156, gates: gates[2], resolved: false },
+    { id: ++id, kind: 'gem', d: 184, lane: gem2Lane, amount: GEM_PICKUP, resolved: false },
+    { id: ++id, kind: 'gate', d: 212, gates: gates[3], resolved: false },
   ];
 
   return { stage, round, isBoss: false, length: ROUND_LENGTH, events };
@@ -351,11 +351,18 @@ export function stageStartLevel(stage: number): number {
   return stage <= 1 ? 1 : 0;
 }
 
-export function createRun(): RunState {
+/** 起始等级升级的偏移：startLevel 1 级时不额外加级 */
+export function startLevelOffsetFrom(startLevel: number): number {
+  return Math.max(0, Math.floor(startLevel) - 1);
+}
+
+/** 开局等级 = stageStartLevel(1) + 升级带来的起始等级偏移（每小关开始时重置到同一基准） */
+export function createRun(startLevelOffset = 0): RunState {
+  const offset = Math.max(0, Math.floor(startLevelOffset));
   return {
     stage: 1,
     round: 1,
-    level: stageStartLevel(1),
+    level: stageStartLevel(1) + offset,
     score: 0,
     hp: MAX_HP,
     progress: 0,
@@ -371,24 +378,30 @@ export function damageRun(run: RunState, amount = 1): boolean {
   return run.hp <= 0;
 }
 
-/** 进入当前关的下一段（普通小关 1→2→…→5→Boss） */
-export function enterNextSegment(run: RunState): Segment {
+/**
+ * 进入当前关的下一段（普通小关 1→2→…→5→Boss）。
+ * 每小关开始时等级重置为 stageStartLevel(run.stage) + 起始等级升级偏移。
+ */
+export function enterNextSegment(run: RunState, startLevelOffset = 0): Segment {
+  const offset = Math.max(0, Math.floor(startLevelOffset));
   run.progress = 0;
   if (run.round < ROUNDS_PER_STAGE) {
     run.round += 1;
   } else {
     run.round = BOSS_SEGMENT_ROUND;
   }
+  run.level = stageStartLevel(run.stage) + offset;
   run.speed = speedForStage(run.stage);
   run.segment = generateSegment(run.stage, run.round);
   return run.segment;
 }
 
-/** Boss 击败后进入下一关：等级归 0（首关开局 1 级），得分、宝石、生命值全部保留 */
-export function enterNextStage(run: RunState): Segment {
+/** Boss 击败后进入下一关：等级重置为 stageStartLevel(新 stage) + 偏移，得分、宝石、生命值全部保留 */
+export function enterNextStage(run: RunState, startLevelOffset = 0): Segment {
+  const offset = Math.max(0, Math.floor(startLevelOffset));
   run.stage += 1;
   run.round = 1;
-  run.level = stageStartLevel(run.stage);
+  run.level = stageStartLevel(run.stage) + offset;
   run.progress = 0;
   run.speed = speedForStage(run.stage);
   run.segment = generateSegment(run.stage, 1);
@@ -408,6 +421,7 @@ export interface StageValidation {
 
 /**
  * 校验一关是否公平、可通关：
+ * - 每个小关（含 Boss 段）开始时把等级重置为 stageStartLevel(stage)；
  * - 事件间距 ≥ 10m，且不越过段尾；
  * - 每排门都有成长选项（加值或倍率）；
  * - 每排敌人/陷阱至少留一条安全道，或存在一条等级足够的可通过道；
@@ -418,11 +432,11 @@ export function validateStage(stage: number): StageValidation {
   const segments: Segment[] = [];
   for (let round = 1; round <= BOSS_SEGMENT_ROUND; round += 1) segments.push(generateSegment(stage, round));
 
-  let level = stageStartLevel(stage);
   let bossLevel = 0;
   let maxLevelAtBoss = 0;
 
   for (const segment of segments) {
+    let level = stageStartLevel(stage);
     const sorted = [...segment.events].sort((a, b) => a.d - b.d);
     let previousD = 0;
     let gateRows = 0;
@@ -431,7 +445,7 @@ export function validateStage(stage: number): StageValidation {
     for (let index = 0; index < sorted.length; index += 1) {
       const event = sorted[index];
       if (event.kind === 'jump') {
-        // 跳台可插在门与障碍排之间（d=43），不参与 10m 间距与门/障碍排数统计
+        // 跳台可插在门与障碍排之间（d=93），不参与 10m 间距与门/障碍排数统计
         if (event.d > segment.length - 4) {
           issues.push(`第 ${stage} 关第 ${segment.round} 段：事件 ${event.id} 超过段尾`);
         }
@@ -838,8 +852,19 @@ export interface SaveData {
   };
   tutorialSeen: boolean;
   muted: boolean;
-  /** 通关解锁进度：每通过 1 关 +1，封顶为可解锁角色数 × 3 */
+  /** 通关解锁进度：每通过 1 个小关 +1，封顶为可解锁角色数 × 5 */
   unlockProgress: number;
+  /** 准备界面购买的永久升级 */
+  upgrades: {
+    /** 每关起始等级基准：Lv.1 为不额外加级 */
+    startLevel: number;
+    /** 离线每小时奖励的宝石数 */
+    offlineReward: number;
+    /** Boss 攻击加成百分比（判定时按 等级 × (1 + 百分比/100)） */
+    bossAttack: number;
+  };
+  /** 上次离开/存档的时间戳（毫秒），用于离线奖励结算 */
+  lastSeen: number;
 }
 
 export interface ShopResult {
@@ -887,6 +912,12 @@ export function defaultSave(): SaveData {
     tutorialSeen: false,
     muted: false,
     unlockProgress: 0,
+    upgrades: {
+      startLevel: 1,
+      offlineReward: 5,
+      bossAttack: 0.5,
+    },
+    lastSeen: 0,
   };
 }
 
@@ -945,6 +976,18 @@ export function loadSave(storage: ReadStorage | null = defaultStorage()): SaveDa
     typeof data.weapon === 'string' && owned.weapons.includes(data.weapon) ? data.weapon : fallback.weapon;
   const theme = typeof data.theme === 'string' && owned.themes.includes(data.theme) ? data.theme : fallback.theme;
 
+  const upgradesRaw =
+    data.upgrades && typeof data.upgrades === 'object' ? (data.upgrades as Record<string, unknown>) : {};
+  const numberOr = (value: unknown, fallbackValue: number): number =>
+    typeof value === 'number' && Number.isFinite(value) ? value : fallbackValue;
+  const upgrades = {
+    startLevel: Math.floor(clamp(numberOr(upgradesRaw.startLevel, fallback.upgrades.startLevel), 1, 999)),
+    offlineReward: Math.floor(clamp(numberOr(upgradesRaw.offlineReward, fallback.upgrades.offlineReward), 1, 9999)),
+    bossAttack: clamp(numberOr(upgradesRaw.bossAttack, fallback.upgrades.bossAttack), 0.5, 100),
+  };
+  const lastSeenRaw = numberOr(data.lastSeen, fallback.lastSeen);
+  const lastSeen = lastSeenRaw >= 0 ? lastSeenRaw : fallback.lastSeen;
+
   return {
     gems: Math.max(0, Math.min(MAX_LEVEL, Math.floor(gemsRaw))),
     skin,
@@ -954,6 +997,8 @@ export function loadSave(storage: ReadStorage | null = defaultStorage()): SaveDa
     tutorialSeen: data.tutorialSeen === true,
     muted: data.muted === true,
     unlockProgress: clamp(Math.floor(unlockRaw), 0, maxUnlock),
+    upgrades,
+    lastSeen,
   };
 }
 
@@ -978,7 +1023,7 @@ function ownedListFor(save: SaveData, tab: ShopTab): string[] {
   return save.owned.themes;
 }
 
-/** 读取当前解锁进度状态，不修改存档；供商店卡片与通过面板使用 */
+/** 读取当前解锁进度状态，不修改存档；供商店卡片与皮肤面板使用 */
 export function unlockStatusFor(save: SaveData): UnlockStatus {
   const unlockable = unlockableSkins();
   const need = UNLOCK_STAGES_PER_CHARACTER;
@@ -1014,7 +1059,7 @@ export function unlockStatusFor(save: SaveData): UnlockStatus {
 }
 
 /**
- * 通过一个关卡：推进解锁进度（封顶），进度满 3 时把对应角色加入已拥有列表。
+ * 通过一个关卡：推进解锁进度（封顶），进度满 5 时把对应角色加入已拥有列表。
  * 纯函数式修改传入的 save，返回本次推进结果。
  */
 export function recordStageClear(save: SaveData): StageUnlockResult {

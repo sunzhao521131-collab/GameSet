@@ -52,12 +52,30 @@ const LABEL_CULL_Z = -190;
 const PLAYER_LABEL_Y = 2.86;
 /** 玩家脚下阴影圆盘基准缩放（随新体型调整；跳跃分支按同一基准缩放） */
 const PLAYER_SHADOW_SCALE = 0.64;
-/** 敌群等级达到该阈值时切换为白色/银色亮面果冻（外观分档，不影响数值与判定） */
-const SILVER_ENEMY_LEVEL = 100;
+/** 终点组（黑白格踏板 / 彩虹阶梯 / 飞龙）参数；localZ 以 segment.length 为 0，向玩家方向（身后）为正 */
+const FINISH_STEPS = 7;
+const FINISH_RAMP_START = 24;
+const FINISH_RAMP_END = -2;
+const FINISH_RAMP_LENGTH = FINISH_RAMP_START - FINISH_RAMP_END;
+const FINISH_STEP_DEPTH = FINISH_RAMP_LENGTH / FINISH_STEPS;
+const FINISH_STEP_RISE = 0.12;
+const FINISH_PLATFORM_H = 0.9;
+const FINISH_PLATFORM_Z = -3.3;
+const FINISH_CHECKER_Z = 30;
+const FINISH_DRAGON_Z = -3.3;
+const FINISH_DRAGON_Y = 1.12;
+const FINISH_GEM_LOCAL_Z: readonly number[] = [20.5, 15.5, 10.5, 5.5, 0.5];
+const FINISH_LABELS: readonly string[] = ['x1.1', 'x1.2', 'x1.3', 'Lv10', 'Lv20', 'x1.4', 'x1.5'];
 /** 被连斩击飞时的重力加速度（较低重力 + 高初速 → 高高抛起） */
 const ENEMY_KNOCK_GRAVITY = 16;
 /** Boss 双拳（青色水晶拳套）动画基准高度 */
 const BOSS_ARM_Y = 1.72;
+
+/** 彩虹阶梯某 localZ 处台阶顶面高度（米） */
+function finishStepTop(localZ: number): number {
+  const idx = clamp(Math.floor((FINISH_RAMP_START - localZ) / FINISH_STEP_DEPTH), 0, FINISH_STEPS - 1);
+  return (idx + 1) * FINISH_STEP_RISE;
+}
 
 interface PlateStyle {
   readonly fillTop: string;
@@ -70,26 +88,16 @@ interface PlateStyle {
   readonly glowBlur: number;
 }
 
+/** 敌人等级牌：红/珊瑚粉渐变圆角横幅 + 白色粗体黑描边（橙果冻与红角魔精英共用） */
 const NORMAL_BADGE_PLATE: PlateStyle = {
-  fillTop: '#8df07a',
-  fillBottom: '#35c74f',
-  border: '#155a2c',
-  borderWidth: 12,
+  fillTop: '#ff6a55',
+  fillBottom: '#ff2e63',
+  border: '#7a1526',
+  borderWidth: 10,
   textFill: '#ffffff',
-  textStroke: '#0c3d1d',
-  glow: 'rgba(130,255,150,0.6)',
+  textStroke: '#3d0714',
+  glow: 'rgba(255,90,110,0.55)',
   glowBlur: 10,
-};
-
-const ELITE_BADGE_PLATE: PlateStyle = {
-  fillTop: '#5fdc5f',
-  fillBottom: '#1f9b38',
-  border: '#0b3a1b',
-  borderWidth: 12,
-  textFill: '#ffffff',
-  textStroke: '#063417',
-  glow: 'rgba(110,255,135,0.7)',
-  glowBlur: 12,
 };
 
 const GATE_TONE_COLORS: Record<GateTone, number> = {
@@ -676,31 +684,229 @@ function buildEliteEnemyGeometry(): THREE.BufferGeometry {
   return mergeColoredGeos(parts);
 }
 
-/** 陷阱底座：深色金属台 + 亮黄警示条（顶点色合并成一块） */
+/** 陷阱底座：浅灰白垫板 + 冷灰包边（顶点色合并成一块） */
 function createTrapBaseGeometry(): THREE.BufferGeometry {
   const parts: ColoredPart[] = [];
-  addBox(parts, 0x2a3348, 2.05, 0.16, 0.82, 0, 0.08, 0);
-  addBox(parts, 0x46557a, 2.12, 0.07, 0.88, 0, 0.18, 0);
-  addBox(parts, 0xffd447, 1.5, 0.08, 0.06, 0, 0.1, 0.43);
-  addBox(parts, 0xffd447, 1.5, 0.08, 0.06, 0, 0.1, -0.43);
-  addBox(parts, 0x161c2c, 0.3, 0.24, 0.92, -0.92, 0.12, 0);
-  addBox(parts, 0x161c2c, 0.3, 0.24, 0.92, 0.92, 0.12, 0);
+  addBox(parts, 0x9aa6b6, 2.08, 0.12, 1.94, 0, 0.06, 0);
+  addBox(parts, 0xcfd7e2, 2.14, 0.1, 2.0, 0, 0.17, 0);
+  addBox(parts, 0xf2f6fb, 2.16, 0.035, 0.1, 0, 0.228, 0.94);
+  addBox(parts, 0xf2f6fb, 2.16, 0.035, 0.1, 0, 0.228, -0.94);
+  addBox(parts, 0xe2e8f0, 0.1, 0.035, 1.9, -1.02, 0.228, 0);
+  addBox(parts, 0xe2e8f0, 0.1, 0.035, 1.9, 1.02, 0.228, 0);
   return mergeColoredGeos(parts);
 }
 
-/** 陷阱尖刺：高饱和亮红金字塔齿 + 白色高光尖端（顶点色） */
+/** 陷阱尖刺：3 排深灰黑四棱锥齿 + 略亮尖端高光（顶点色，排成尖刺地毯） */
 function createTrapSpikeGeometry(): THREE.BufferGeometry {
   const parts: ColoredPart[] = [];
-  for (const x of [-0.72, -0.36, 0, 0.36, 0.72]) {
-    const lower = new THREE.ConeGeometry(0.17, 0.6, 4);
-    lower.rotateY(Math.PI / 4);
-    lower.translate(x, 0.45, 0);
-    parts.push({ geo: lower, color: 0xff3b2e });
-    const tip = new THREE.ConeGeometry(0.086, 0.32, 4);
-    tip.rotateY(Math.PI / 4);
-    tip.translate(x, 0.9, 0);
-    parts.push({ geo: tip, color: 0xfff2ee });
+  for (const z of [-0.62, 0, 0.62]) {
+    for (const x of [-0.72, -0.36, 0, 0.36, 0.72]) {
+      const lower = new THREE.ConeGeometry(0.15, 0.34, 4);
+      lower.rotateY(Math.PI / 4);
+      lower.translate(x, 0.22 + 0.17, z);
+      parts.push({ geo: lower, color: 0x1e232b });
+      const tip = new THREE.ConeGeometry(0.078, 0.22, 4);
+      tip.rotateY(Math.PI / 4);
+      tip.translate(x, 0.22 + 0.34 + 0.11, z);
+      parts.push({ geo: tip, color: 0x3a424f });
+    }
   }
+  return mergeColoredGeos(parts);
+}
+
+/** 黑白格踏板贴图：8×4 棋盘格 + 白色包边与斜向高光 */
+function createCheckeredTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const c = canvas.getContext('2d');
+  if (c) {
+    const cols = 8;
+    const rows = 4;
+    for (let r = 0; r < rows; r += 1) {
+      for (let col = 0; col < cols; col += 1) {
+        c.fillStyle = (r + col) % 2 === 0 ? '#f6f9ff' : '#171c26';
+        c.fillRect(col * 32, r * 32, 32, 32);
+      }
+    }
+    c.strokeStyle = 'rgba(255,255,255,0.85)';
+    c.lineWidth = 4;
+    c.strokeRect(2, 2, 252, 124);
+    const grad = c.createLinearGradient(0, 0, 256, 128);
+    grad.addColorStop(0, 'rgba(255,255,255,0.22)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0)');
+    grad.addColorStop(1, 'rgba(120,200,255,0.16)');
+    c.fillStyle = grad;
+    c.fillRect(0, 0, 256, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+/** 彩虹阶梯文字图集：7 行白色粗斜体小字 + 深色描边/阴影（每级台阶一条） */
+function createFinishLabelTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64 * FINISH_STEPS;
+  const c = canvas.getContext('2d');
+  if (c) {
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.font = 'italic 900 42px "Arial Black","PingFang SC","Microsoft YaHei",system-ui,sans-serif';
+    FINISH_LABELS.forEach((text, i) => {
+      const cy = i * 64 + 34;
+      c.save();
+      c.shadowColor = 'rgba(0,0,0,0.55)';
+      c.shadowBlur = 6;
+      c.shadowOffsetY = 3;
+      c.strokeStyle = 'rgba(30,20,40,0.9)';
+      c.lineWidth = 10;
+      c.strokeText(text, 128, cy);
+      c.restore();
+      c.strokeStyle = 'rgba(30,20,40,0.9)';
+      c.lineWidth = 8;
+      c.strokeText(text, 128, cy);
+      c.fillStyle = '#ffffff';
+      c.fillText(text, 128, cy);
+    });
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+/** 终点彩虹阶梯 + 白色平台 + 彩虹包边（7 级彩色台阶，顶点色合并成单 mesh） */
+function createFinishRampGeometry(): THREE.BufferGeometry {
+  const parts: ColoredPart[] = [];
+  const colors = [0xff4b3e, 0xff9a2e, 0xffe04a, 0x4fe06a, 0x35d6e8, 0x4f8cff, 0xb06bff];
+  const width = ROAD_HALF_WIDTH * 2 - 0.5;
+  for (let i = 0; i < FINISH_STEPS; i += 1) {
+    const top = (i + 1) * FINISH_STEP_RISE;
+    const zCenter = FINISH_RAMP_START - (i + 0.5) * FINISH_STEP_DEPTH;
+    addBox(parts, colors[i], width, top, FINISH_STEP_DEPTH, 0, top / 2, zCenter);
+    for (const side of [-1, 1]) {
+      addBox(parts, 0xf6f9ff, 0.22, 0.06, FINISH_STEP_DEPTH, side * (width / 2 - 0.16), top + 0.02, zCenter);
+    }
+  }
+  // 白色平台 + 彩虹边条
+  const platD = 2.6;
+  addBox(parts, 0xe6edf5, 6.9, FINISH_PLATFORM_H, platD, 0, FINISH_PLATFORM_H / 2, FINISH_PLATFORM_Z);
+  addBox(parts, 0xffffff, 6.94, 0.1, platD, 0, FINISH_PLATFORM_H - 0.02, FINISH_PLATFORM_Z);
+  addBox(parts, 0xff4b3e, 0.28, 0.12, platD, -3.35, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z);
+  addBox(parts, 0xb06bff, 0.28, 0.12, platD, 3.35, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z);
+  addBox(parts, 0xffe04a, 6.9, 0.12, 0.26, 0, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z - platD / 2 + 0.13);
+  addBox(parts, 0x35d6e8, 6.9, 0.12, 0.26, 0, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z + platD / 2 - 0.13);
+  return mergeColoredGeos(parts);
+}
+
+/** 终点飞龙身体（红橙色有翼飞龙，面向 +z / 玩家，脚底 y≈0；顶点色合并） */
+function createDragonBodyGeometry(): THREE.BufferGeometry {
+  const body = 0xff5a2a;
+  const bodyLight = 0xff8a3a;
+  const bodyDark = 0xd83a1c;
+  const belly = 0xffc27a;
+  const horn = 0xfff0c8;
+  const dark = 0x2a0d0c;
+  const eye = 0xffe066;
+  const parts: ColoredPart[] = [];
+  const add = (geo: THREE.BufferGeometry, color: number): void => {
+    parts.push({ geo, color });
+  };
+
+  // 躯干 + 浅色肚皮
+  add(sphereAt(0, 1.05, 0, 0.52, 0.92, 1.05, 1.35, 14, 10), body);
+  add(sphereAt(0, 0.92, 0.24, 0.4, 0.78, 0.88, 0.8, 12, 8), belly);
+  // 脖子 + 头 + 吻部 + 下颌
+  add(capsuleBetween(vec(0, 1.28, 0.3), vec(0, 1.68, 0.56), 0.25, 8, 4), body);
+  add(sphereAt(0, 1.86, 0.66, 0.33, 1.0, 0.92, 1.05, 12, 9), body);
+  add(sphereAt(0, 1.75, 0.98, 0.24, 0.95, 0.72, 1.15, 10, 8), bodyLight);
+  add(sphereAt(0, 1.6, 0.95, 0.17, 0.9, 0.5, 1.0, 8, 6), bodyDark);
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.09, 1.8, 1.21, 0.035, 1, 1, 0.7, 6, 4), dark);
+    add(sphereAt(side * 0.17, 1.95, 0.9, 0.075, 1, 1, 0.75, 8, 6), dark);
+    add(sphereAt(side * 0.18, 1.95, 0.94, 0.045, 1, 1, 0.6, 6, 4), eye);
+  }
+  for (const [tx, ty, tz] of [
+    [-0.1, 1.65, 1.12],
+    [0, 1.63, 1.17],
+    [0.1, 1.65, 1.12],
+  ] as const) {
+    add(coneBetween(vec(tx, ty, tz), vec(tx, ty - 0.11, tz + 0.02), 0.035, 5), 0xfffdf2);
+  }
+  // 双角 + 耳鳍
+  for (const side of [-1, 1]) {
+    add(coneBetween(vec(side * 0.15, 2.08, 0.56), vec(side * 0.34, 2.5, 0.42), 0.075, 8), horn);
+    add(coneBetween(vec(side * 0.27, 1.98, 0.62), vec(side * 0.5, 2.1, 0.44), 0.06, 6), bodyLight);
+  }
+  // 背棘
+  for (let i = 0; i < 4; i += 1) {
+    const z = 0.3 - i * 0.32;
+    const y = 1.48 - i * 0.04;
+    add(coneBetween(vec(0, y, z), vec(0, y + 0.28 - i * 0.03, z - 0.12), 0.09, 5), 0xffd166);
+  }
+  // 长尾（多段弯曲 + 尾刺 + 尾尖）
+  const tailPts: readonly (readonly [number, number, number, number])[] = [
+    [0, 1.0, -0.5, 0.19],
+    [0.05, 0.86, -0.98, 0.16],
+    [0.16, 0.82, -1.42, 0.13],
+    [0.34, 0.94, -1.82, 0.1],
+    [0.5, 1.18, -2.12, 0.075],
+  ];
+  let prev = vec(0, 1.02, -0.35);
+  tailPts.forEach(([x, y, z, r]) => {
+    const p = vec(x, y, z);
+    add(capsuleBetween(prev, p, r, 8, 4), body);
+    prev = p;
+  });
+  add(coneBetween(prev, vec(0.58, 1.44, -2.34), 0.065, 7), bodyLight);
+  addOcta(parts, 0xffd166, 0.14, 0.6, 1.48, -2.4, 0.7, 1.3, 0.9);
+  // 后腿 + 脚爪
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.3, 0.9, 0.08, 0.24, 0.95, 0.9, 1.0, 10, 7), bodyDark);
+    add(capsuleBetween(vec(side * 0.33, 0.82, 0.1), vec(side * 0.4, 0.36, 0.2), 0.15, 8, 4), body);
+    add(sphereAt(side * 0.42, 0.16, 0.38, 0.18, 1.0, 0.7, 1.35, 8, 6), bodyDark);
+    for (let t = -1; t <= 1; t += 1) {
+      add(coneBetween(vec(side * 0.42 + t * 0.07, 0.13, 0.54), vec(side * 0.42 + t * 0.09, 0.1, 0.68), 0.035, 5), horn);
+    }
+  }
+  // 前爪
+  for (const side of [-1, 1]) {
+    add(sphereAt(side * 0.3, 1.2, 0.42, 0.15, 1, 0.95, 1, 8, 6), body);
+    add(capsuleBetween(vec(side * 0.34, 1.15, 0.46), vec(side * 0.42, 0.84, 0.72), 0.1, 8, 4), body);
+    add(sphereAt(side * 0.44, 0.78, 0.82, 0.12, 1, 0.85, 1.15, 8, 6), bodyDark);
+  }
+  return mergeColoredGeos(parts);
+}
+
+/** 终点飞龙单侧蝙蝠翼（右翼，枢轴在原点；左翼用 scale.x=-1 镜像；顶点色合并） */
+function createDragonWingGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0.05);
+  shape.quadraticCurveTo(0.35, 0.42, 0.78, 0.52);
+  shape.lineTo(1.32, 0.62);
+  shape.quadraticCurveTo(1.2, 0.3, 1.08, 0.08);
+  shape.quadraticCurveTo(1.26, -0.12, 1.2, -0.36);
+  shape.quadraticCurveTo(0.96, -0.2, 0.82, -0.12);
+  shape.quadraticCurveTo(0.86, -0.38, 0.74, -0.56);
+  shape.quadraticCurveTo(0.52, -0.32, 0.38, -0.2);
+  shape.quadraticCurveTo(0.32, -0.48, 0.18, -0.6);
+  shape.quadraticCurveTo(0.1, -0.3, 0, -0.12);
+  shape.closePath();
+  const parts: ColoredPart[] = [{ geo: new THREE.ShapeGeometry(shape, 6), color: 0xff8a3a }];
+  parts.push(part(capsuleBetween(vec(0, 0.05, 0.01), vec(1.32, 0.62, 0.01), 0.05, 6, 3), 0xc23a1c));
+  parts.push(part(capsuleBetween(vec(0.04, 0.03, 0.015), vec(0.82, -0.12, 0.015), 0.038, 6, 3), 0xc23a1c));
+  parts.push(part(capsuleBetween(vec(0.04, 0.02, 0.015), vec(0.38, -0.2, 0.015), 0.032, 6, 3), 0xc23a1c));
+  parts.push(part(coneBetween(vec(1.28, 0.58, 0.01), vec(1.48, 0.74, 0.01), 0.05, 6), 0xfff0c8));
   return mergeColoredGeos(parts);
 }
 
@@ -1567,6 +1773,7 @@ class LabelSprite {
   private readonly fill: string;
   private readonly stroke: string;
   private readonly glow: string;
+  private readonly italic: boolean;
   private plate: PlateStyle | null;
   private text = '';
 
@@ -1580,6 +1787,7 @@ class LabelSprite {
     stroke: string,
     glow: string,
     plate: PlateStyle | null = null,
+    italic = false,
   ) {
     this.canvas = document.createElement('canvas');
     this.canvas.width = width;
@@ -1591,6 +1799,7 @@ class LabelSprite {
     this.fill = fill;
     this.stroke = stroke;
     this.glow = glow;
+    this.italic = italic;
     this.plate = plate;
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -1637,14 +1846,14 @@ class LabelSprite {
     const c = this.context;
     const { width, height } = this.canvas;
     c.clearRect(0, 0, width, height);
-    c.font = `900 ${this.fontPx}px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif`;
+    c.font = `${this.italic ? 'italic ' : ''}900 ${this.fontPx}px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.lineJoin = 'round';
     c.lineCap = 'round';
-    const x = width / 2;
-    const y = height / 2 + this.fontPx * 0.05;
     const plate = this.plate;
+    const x = plate ? width / 2 + this.fontPx * 0.14 : width / 2;
+    const y = height / 2 + this.fontPx * 0.05;
     if (plate) {
       this.drawPlate(c, plate);
       c.save();
@@ -1681,7 +1890,7 @@ class LabelSprite {
     const y = margin;
     const w = width - margin * 2;
     const h = height - margin * 2;
-    const r = h / 2;
+    const r = h * 0.3;
     const roundRect = (rx: number, ry: number, rw: number, rh: number, rr: number): void => {
       const radius = Math.min(rr, rw / 2, rh / 2);
       c.beginPath();
@@ -1724,6 +1933,27 @@ class LabelSprite {
     shine.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = shine;
     c.fillRect(x + inset, y + inset, w - inset * 2, h * 0.5);
+    c.restore();
+
+    // 左侧小火焰角标
+    c.save();
+    c.translate(margin + h * 0.34, height / 2 + 2);
+    const flame = c.createLinearGradient(0, -h * 0.24, 0, h * 0.22);
+    flame.addColorStop(0, '#fff3a0');
+    flame.addColorStop(0.5, '#ffb13b');
+    flame.addColorStop(1, '#ff5a2a');
+    c.fillStyle = flame;
+    c.strokeStyle = 'rgba(90,10,20,0.85)';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(0, -h * 0.25);
+    c.bezierCurveTo(h * 0.12, -h * 0.12, h * 0.19, -h * 0.03, h * 0.12, h * 0.11);
+    c.bezierCurveTo(h * 0.07, h * 0.21, -h * 0.08, h * 0.22, -h * 0.14, h * 0.12);
+    c.bezierCurveTo(-h * 0.2, h * 0.02, -h * 0.09, -h * 0.08, -h * 0.06, -h * 0.17);
+    c.bezierCurveTo(-h * 0.03, -h * 0.1, -h * 0.015, -h * 0.05, 0, -h * 0.25);
+    c.closePath();
+    c.fill();
+    c.stroke();
     c.restore();
   }
 }
@@ -1975,6 +2205,21 @@ interface TrapSlot {
   lane: number;
 }
 
+interface FinishSlot {
+  readonly group: THREE.Group;
+  readonly dragon: THREE.Group;
+  readonly wingL: THREE.Group;
+  readonly wingR: THREE.Group;
+  readonly gems: THREE.Group[];
+  active: boolean;
+  phase: number;
+}
+
+interface FinishBinding {
+  readonly slot: FinishSlot;
+  readonly absD: number;
+}
+
 interface HazardBinding {
   readonly id: number;
   readonly absD: number;
@@ -2045,6 +2290,7 @@ interface SegmentBindings {
   readonly gemBindings: GemBinding[];
   readonly jumpEntries: JumpBinding[];
   readonly bossBinding: BossBinding | null;
+  readonly finish: FinishBinding | null;
 }
 
 interface BossPart {
@@ -2183,6 +2429,7 @@ export class World {
   private readonly enemySlots: EnemySlot[] = [];
   private readonly enemyLabels: EnemyLabelSlot[] = [];
   private readonly trapSlots: TrapSlot[] = [];
+  private readonly finishSlots: FinishSlot[] = [];
   private readonly gemSlots: GemSlot[] = [];
   private readonly jumpSlots: JumpSlot[] = [];
   private currentBindings: SegmentBindings | null = null;
@@ -2232,10 +2479,8 @@ export class World {
   private readonly gateGlowMats: Record<GateTone, THREE.MeshBasicMaterial>;
 
   private readonly enemyNormalGeos: THREE.BufferGeometry[];
-  private readonly enemySilverGeos: THREE.BufferGeometry[];
   private readonly enemyEliteGeo: THREE.BufferGeometry;
   private readonly enemyNormalMat: THREE.MeshPhysicalMaterial;
-  private readonly enemySilverMat: THREE.MeshPhysicalMaterial;
   private readonly enemyEliteMat: THREE.MeshPhysicalMaterial;
   private readonly trapBaseMat: THREE.MeshStandardMaterial;
   private readonly trapSpikeMat: THREE.MeshStandardMaterial;
@@ -2515,16 +2760,11 @@ export class World {
     this.gateBoardMats = boardMats;
     this.gateGlowMats = glowMats;
 
-    // 敌人共享几何与材质：亮面果冻/软糖质感（普通橙色、中档银白、精英红恶魔）
+    // 敌人共享几何与材质：亮面果冻/软糖质感（普通橙色；≥ELITE_ENEMY_LEVEL 为红色骷髅角魔精英）
     this.enemyNormalGeos = [
       this.track(buildJellyEnemyGeometry(0xff8a0a)),
       this.track(buildJellyEnemyGeometry(0xff9a1a)),
       this.track(buildJellyEnemyGeometry(0xff7a12)),
-    ];
-    this.enemySilverGeos = [
-      this.track(buildJellyEnemyGeometry(0xf4f7fb)),
-      this.track(buildJellyEnemyGeometry(0xe9eff7)),
-      this.track(buildJellyEnemyGeometry(0xdfe8f2)),
     ];
     this.enemyEliteGeo = this.track(buildEliteEnemyGeometry());
     this.enemyNormalMat = this.track(
@@ -2536,18 +2776,6 @@ export class World {
         clearcoat: 0.95,
         clearcoatRoughness: 0.18,
         emissive: 0xff6a12,
-        emissiveIntensity: 0.16,
-      }),
-    );
-    this.enemySilverMat = this.track(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
-        vertexColors: true,
-        roughness: 0.28,
-        metalness: 0.05,
-        clearcoat: 0.97,
-        clearcoatRoughness: 0.16,
-        emissive: 0xbcd8f2,
         emissiveIntensity: 0.16,
       }),
     );
@@ -2568,8 +2796,8 @@ export class World {
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
         vertexColors: true,
-        roughness: 0.34,
-        metalness: 0.62,
+        roughness: 0.5,
+        metalness: 0.08,
         flatShading: true,
       }),
     );
@@ -2577,10 +2805,10 @@ export class World {
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
         vertexColors: true,
-        emissive: 0xa61510,
-        emissiveIntensity: 0.5,
-        roughness: 0.24,
-        metalness: 0.12,
+        emissive: 0x0a0d12,
+        emissiveIntensity: 0.25,
+        roughness: 0.28,
+        metalness: 0.32,
         flatShading: true,
       }),
     );
@@ -2861,9 +3089,9 @@ export class World {
       this.flashes.push({ sprite, mat, active: false, life: 0, maxLife: 0.28, startScale: 1, endScale: 3 });
     }
 
-    // 角色 / Boss 标签：角色为原版风巨大白字黑描边「N level」，Boss 更大更醒目
+    // 角色 / Boss 标签：角色为原版风巨大白字黑描边斜体「N level」，Boss 更大更醒目
     this.playerLabel = this.track(
-      new LabelSprite(768, 256, 3.35, 1.12, 100, '#ffffff', '#080810', 'rgba(0,0,0,0.55)'),
+      new LabelSprite(768, 256, 3.35, 1.12, 100, '#ffffff', '#080810', 'rgba(0,0,0,0.55)', null, true),
     );
     this.bossLabel = this.track(
       new LabelSprite(512, 192, 4.1, 1.54, 100, '#ffffff', '#120a1c', 'rgba(80,230,255,0.9)'),
@@ -2878,6 +3106,7 @@ export class World {
     this.buildGemPool();
     this.buildJumpPool();
     this.buildBoss();
+    this.buildFinishPool();
 
     this.currentTheme = getTheme('skyport');
     this.setTheme('skyport');
@@ -3110,6 +3339,14 @@ export class World {
       slot.active = false;
       slot.group.visible = false;
     }
+    for (const slot of this.finishSlots) {
+      slot.active = false;
+      slot.group.visible = false;
+      slot.dragon.position.set(0, FINISH_DRAGON_Y, FINISH_DRAGON_Z);
+      slot.dragon.rotation.set(0, 0, 0);
+      slot.wingL.rotation.set(0, -0.35, -0.22);
+      slot.wingR.rotation.set(0, 0.35, 0.22);
+    }
     for (const slot of this.gemSlots) {
       slot.active = false;
       slot.taken = false;
@@ -3123,6 +3360,7 @@ export class World {
     this.jumpLane = 1;
     this.jumpTrailTimer = 0;
     this.playerRoot.position.y = 0;
+    this.playerShadow.position.y = 0.03;
     this.playerShadowMat.opacity = 0.26;
     this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
     this.currentBindings = null;
@@ -3189,13 +3427,12 @@ export class World {
             labelSlot.inUse = true;
             const label = labelSlot.label;
             const elite = hazard.level >= ELITE_ENEMY_LEVEL;
-            label.setPlate(elite ? ELITE_BADGE_PLATE : NORMAL_BADGE_PLATE);
-            label.setText(`Lv ${formatCompact(hazard.level)}`);
+            label.setPlate(NORMAL_BADGE_PLATE);
+            label.setText(`Lv${formatCompact(hazard.level)}`);
             label.sprite.visible = false;
             label.setOpacity(1);
             const slots: EnemySlot[] = [];
             const paletteIndex = (event.id + lane) % this.enemyNormalGeos.length;
-            const silver = hazard.level >= SILVER_ENEMY_LEVEL && !elite;
             for (let i = 0; i < hazard.count; i += 1) {
               const slot = this.enemySlots.find((item) => !item.active) ?? this.enemySlots[0];
               const formation = enemyColumnOffset(i, lane, event.id);
@@ -3215,12 +3452,8 @@ export class World {
               slot.spinZ = 0;
               slot.life = 0;
               slot.trailTimer = 0;
-              slot.body.geometry = elite
-                ? this.enemyEliteGeo
-                : silver
-                  ? this.enemySilverGeos[paletteIndex]
-                  : this.enemyNormalGeos[paletteIndex];
-              slot.body.material = elite ? this.enemyEliteMat : silver ? this.enemySilverMat : this.enemyNormalMat;
+              slot.body.geometry = elite ? this.enemyEliteGeo : this.enemyNormalGeos[paletteIndex];
+              slot.body.material = elite ? this.enemyEliteMat : this.enemyNormalMat;
               slot.group.scale.setScalar(slot.baseScale);
               slot.group.rotation.set(0, 0, 0);
               slot.group.position.set(slot.baseX, 0.04, this.lastAbsProgress - absD + slot.baseZOffset);
@@ -3299,7 +3532,18 @@ export class World {
         this.bossGroup.visible = false;
       }
     }
-    return { key: segmentKey(segment), base, segment, gateRows, hazards, gemBindings, jumpEntries, bossBinding };
+    let finish: FinishBinding | null = null;
+    if (!segment.isBoss) {
+      const slot = this.finishSlots.find((item) => !item.active) ?? this.finishSlots[0];
+      slot.active = true;
+      slot.phase = segment.stage * 1.7 + segment.round * 0.9;
+      slot.group.visible = false;
+      slot.group.position.set(0, 0, this.lastAbsProgress - (base + segment.length));
+      slot.dragon.position.set(0, FINISH_DRAGON_Y, FINISH_DRAGON_Z);
+      slot.dragon.rotation.set(0, 0, 0);
+      finish = { slot, absD: base + segment.length };
+    }
+    return { key: segmentKey(segment), base, segment, gateRows, hazards, gemBindings, jumpEntries, bossBinding, finish };
   }
 
   private resetJumpSlot(slot: JumpSlot): void {
@@ -3363,6 +3607,10 @@ export class World {
     }
     for (const jump of bindings.jumpEntries) {
       this.resetJumpSlot(jump.slot);
+    }
+    if (bindings.finish) {
+      bindings.finish.slot.active = false;
+      bindings.finish.slot.group.visible = false;
     }
     if (bindings.bossBinding) {
       if (this.bossBinding === bindings.bossBinding) this.bossBinding = null;
@@ -3692,11 +3940,11 @@ export class World {
     const z = slot.group.position.z;
     slot.active = false;
     slot.group.visible = false;
-    this.spawnRing(x, 0.12, z, 0xffb08a, 0.55, 2.4, 0.34);
-    this.spawnFlash(x, 0.72, z + 0.08, 0xfff1c8, 0.7, 2.0, 0.18);
-    this.burst(x, 0.55, z, 0xff5a3c, 14, 5.4, 0.5, 0.2, 10);
-    this.burst(x, 0.55, z, 0xffc07a, 9, 4.4, 0.42, 0.17, 8);
-    this.burst(x, 0.55, z, 0xffffff, 5, 3.6, 0.3, 0.14, 6);
+    this.spawnRing(x, 0.12, z, 0xaeb8c6, 0.55, 2.4, 0.34);
+    this.spawnFlash(x, 0.72, z + 0.08, 0xdfe6ee, 0.7, 2.0, 0.18);
+    this.burst(x, 0.55, z, 0x4a5362, 14, 5.4, 0.5, 0.2, 10);
+    this.burst(x, 0.55, z, 0x2c323c, 9, 4.4, 0.42, 0.17, 8);
+    this.burst(x, 0.55, z, 0xcfd7e2, 5, 3.6, 0.3, 0.14, 6);
   }
 
   addShake(amount: number): void {
@@ -3721,6 +3969,7 @@ export class World {
     this.updateKillPlans(dt);
     this.updateGems(dt, time, absProgress);
     this.updateJumpSlots(dt, time, absProgress);
+    this.updateFinish(time, absProgress);
     this.updateBoss(dt, time, absProgress);
     this.updateEnemyDeaths(dt);
     const wasJumping = this.jumpTimer > 0;
@@ -4039,7 +4288,7 @@ export class World {
     // 当前段 + 预载段最多各 2 列 → 4 个等级牌；6 留余量
     for (let i = 0; i < 6; i += 1) {
       const label = this.track(
-        new LabelSprite(400, 144, 2.55, 0.92, 68, '#ffffff', '#0a3d1c', 'rgba(120,255,140,0.6)', NORMAL_BADGE_PLATE),
+        new LabelSprite(400, 144, 2.55, 0.92, 68, '#ffffff', '#3d0714', 'rgba(255,90,110,0.55)', NORMAL_BADGE_PLATE),
       );
       label.sprite.visible = false;
       this.root.add(label.sprite);
@@ -4435,6 +4684,110 @@ export class World {
 
     this.bossLabel.sprite.position.set(0, 7.0, 0.25);
     this.bossGroup.add(this.bossLabel.sprite);
+  }
+
+  private buildFinishPool(): void {
+    // 普通小关终点组：当前段 + 预载段各 1 个槽位
+    const rampGeo = this.track(createFinishRampGeometry());
+    const rampMat = this.track(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.46,
+        metalness: 0.05,
+      }),
+    );
+    const checkerTex = this.track(createCheckeredTexture());
+    const checkerGeo = this.track(new THREE.PlaneGeometry(7.8, 4.0));
+    checkerGeo.rotateX(-Math.PI / 2);
+    const checkerMat = this.track(new THREE.MeshBasicMaterial({ map: checkerTex }));
+    checkerMat.toneMapped = false;
+
+    const labelTex = this.track(createFinishLabelTexture());
+    const labelMat = this.track(
+      new THREE.MeshBasicMaterial({
+        map: labelTex,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    labelMat.toneMapped = false;
+    const labelGeos: THREE.PlaneGeometry[] = [];
+    for (let i = 0; i < FINISH_STEPS; i += 1) {
+      const geo = new THREE.PlaneGeometry(1.9, 0.56);
+      geo.rotateX(-Math.PI / 2);
+      const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+      for (let v = 0; v < uv.count; v += 1) {
+        uv.setY(v, (FINISH_STEPS - 1 - i + uv.getY(v)) / FINISH_STEPS);
+      }
+      uv.needsUpdate = true;
+      labelGeos.push(this.track(geo));
+    }
+
+    const dragonBodyGeo = this.track(createDragonBodyGeometry());
+    const dragonWingGeo = this.track(createDragonWingGeometry());
+    const dragonMat = this.track(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.4,
+        metalness: 0.06,
+        side: THREE.DoubleSide,
+      }),
+    );
+
+    for (let i = 0; i < 2; i += 1) {
+      const group = new THREE.Group();
+      group.visible = false;
+      this.root.add(group);
+
+      const checker = new THREE.Mesh(checkerGeo, checkerMat);
+      checker.position.set(0, 0.035, FINISH_CHECKER_Z);
+      group.add(checker);
+
+      const ramp = new THREE.Mesh(rampGeo, rampMat);
+      group.add(ramp);
+
+      for (let s = 0; s < FINISH_STEPS; s += 1) {
+        const label = new THREE.Mesh(labelGeos[s], labelMat);
+        label.position.set(0, (s + 1) * FINISH_STEP_RISE + 0.02, FINISH_RAMP_START - (s + 0.5) * FINISH_STEP_DEPTH);
+        label.renderOrder = 1;
+        group.add(label);
+      }
+
+      const gems: THREE.Group[] = [];
+      FINISH_GEM_LOCAL_Z.forEach((localZ) => {
+        const gem = new THREE.Group();
+        const outer = new THREE.Mesh(this.gemOuterGeo, this.gemOuterMat);
+        outer.scale.set(0.58, 0.82, 0.58);
+        const inner = new THREE.Mesh(this.gemInnerGeo, this.gemInnerMat);
+        inner.scale.set(0.58, 0.82, 0.58);
+        gem.add(outer, inner);
+        gem.position.set(0, finishStepTop(localZ) + 1.02, localZ);
+        group.add(gem);
+        gems.push(gem);
+      });
+
+      const dragon = new THREE.Group();
+      dragon.position.set(0, FINISH_DRAGON_Y, FINISH_DRAGON_Z);
+      group.add(dragon);
+      dragon.add(new THREE.Mesh(dragonBodyGeo, dragonMat));
+      const wingL = new THREE.Group();
+      wingL.position.set(-0.3, 1.36, 0.12);
+      wingL.rotation.set(0, -0.35, -0.22);
+      const wingLMesh = new THREE.Mesh(dragonWingGeo, dragonMat);
+      wingLMesh.scale.x = -1;
+      wingL.add(wingLMesh);
+      dragon.add(wingL);
+      const wingR = new THREE.Group();
+      wingR.position.set(0.3, 1.36, 0.12);
+      wingR.rotation.set(0, 0.35, 0.22);
+      wingR.add(new THREE.Mesh(dragonWingGeo, dragonMat));
+      dragon.add(wingR);
+
+      this.finishSlots.push({ group, dragon, wingL, wingR, gems, active: false, phase: 0 });
+    }
   }
 
   /* ---------------------------- 绘制天空 / 路面 ---------------------------- */
@@ -5157,6 +5510,39 @@ export class World {
     }
   }
 
+  private updateFinish(time: number, absProgress: number): void {
+    for (const bindings of [this.currentBindings, this.preloadedBindings]) {
+      if (!bindings || !bindings.finish) continue;
+      const finish = bindings.finish;
+      const slot = finish.slot;
+      if (!slot.active) continue;
+      const z = absProgress - finish.absD;
+      if (z > 38 || z < -190) {
+        slot.group.visible = false;
+        continue;
+      }
+      slot.group.visible = true;
+      slot.group.position.set(0, 0, z);
+      const t = time + slot.phase;
+      slot.dragon.position.set(0, FINISH_DRAGON_Y + Math.sin(t * 1.8) * 0.12, FINISH_DRAGON_Z);
+      slot.dragon.rotation.y = Math.sin(t * 0.9) * 0.08;
+      const flap = 0.22 + Math.sin(t * 2.6) * 0.16;
+      slot.wingR.rotation.z = flap;
+      slot.wingL.rotation.z = -flap;
+      for (let i = 0; i < slot.gems.length; i += 1) {
+        slot.gems[i].rotation.y = t * 1.4 + i * 0.7;
+      }
+    }
+  }
+
+  /** 玩家在终点彩虹阶梯上的视觉抬升高度（只影响外观，不改判定/进度） */
+  private finishRampLift(progress: number): number {
+    if (this.currentIsBoss || !this.currentBindings?.finish) return 0;
+    const localZ = this.currentLength - progress;
+    if (localZ > FINISH_RAMP_START || localZ < FINISH_RAMP_END) return 0;
+    return finishStepTop(localZ);
+  }
+
   private updateBoss(dt: number, time: number, absProgress: number): void {
     const binding = this.bossBinding;
     if (!binding) return;
@@ -5212,6 +5598,7 @@ export class World {
   }
 
   private updatePlayer(dt: number, time: number, frame: WorldFrame): void {
+    const lift = this.finishRampLift(frame.progress);
     const targetX = LANE_X[clampLane(frame.targetLane)];
     const prevX = this.playerX;
     this.playerX = damp(this.playerX, targetX, 15, dt);
@@ -5239,7 +5626,8 @@ export class World {
       this.scarfR.rotation.x = damp(this.scarfR.rotation.x, -0.82, 8, dt);
       this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
       this.playerShadowMat.opacity = 0.26;
-      this.playerRoot.position.y = 0;
+      this.playerRoot.position.y = lift;
+      this.playerShadow.position.y = 0.03 + lift;
       return;
     }
 
@@ -5283,7 +5671,8 @@ export class World {
       this.scarfR.rotation.z = 0.42 + punch * 0.3;
       this.playerShadow.scale.set(PLAYER_SHADOW_SCALE + punch * 0.1, 1, PLAYER_SHADOW_SCALE + punch * 0.1);
       this.playerShadowMat.opacity = 0.26;
-      this.playerRoot.position.y = 0;
+      this.playerRoot.position.y = lift;
+      this.playerShadow.position.y = 0.03 + lift;
       this.playerLabel.sprite.position.y = PLAYER_LABEL_Y + punch * 0.12;
       return;
     }
@@ -5293,7 +5682,8 @@ export class World {
       const t = clamp(1 - this.jumpTimer / Math.max(0.01, this.jumpDuration), 0, 1);
       const height = jumpHeightAt(t);
       const hNorm = clamp(height / JUMP_HEIGHT, 0, 1);
-      this.playerRoot.position.y = height;
+      this.playerRoot.position.y = height + lift;
+      this.playerShadow.position.y = 0.03 + lift;
       const shadowScale = PLAYER_SHADOW_SCALE * (1 - 0.45 * hNorm);
       this.playerShadow.scale.set(shadowScale, 1, shadowScale);
       this.playerShadowMat.opacity = 0.26 * (1 - 0.55 * hNorm);
@@ -5351,7 +5741,8 @@ export class World {
       return;
     }
 
-    this.playerRoot.position.y = 0;
+    this.playerRoot.position.y = lift;
+    this.playerShadow.position.y = 0.03 + lift;
     this.playerShadowMat.opacity = 0.26;
     this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
     const leanTarget = -clamp(lateralVel / 18, -1, 1) * 0.36;
