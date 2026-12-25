@@ -517,18 +517,24 @@ function traceBuddyBody(
   my: number,
   topY: number,
   bottomY: number,
+  widen = 0,
+  lean = 0,
 ): void {
   const topHalf = 44;
+  const w = 1 + widen;
+  const x = (off: number): number => mx + off * w;
+  const topL = lean;
+  const midL = lean * 0.35;
   ctx.beginPath();
-  ctx.moveTo(mx - topHalf + 8, topY);
-  ctx.lineTo(mx + topHalf - 8, topY);
-  ctx.quadraticCurveTo(mx + topHalf, topY, mx + topHalf + 2, topY + 8);
-  ctx.bezierCurveTo(mx + 62, topY + 16, mx + 78, my + 22, mx + 78, my + 54);
-  ctx.bezierCurveTo(mx + 78, my + 84, mx + 58, bottomY - 6, mx + 30, bottomY);
-  ctx.bezierCurveTo(mx + 13, bottomY + 4, mx - 13, bottomY + 4, mx - 30, bottomY);
-  ctx.bezierCurveTo(mx - 58, bottomY - 6, mx - 78, my + 84, mx - 78, my + 54);
-  ctx.bezierCurveTo(mx - 78, my + 22, mx - 62, topY + 16, mx - topHalf - 2, topY + 8);
-  ctx.quadraticCurveTo(mx - topHalf, topY, mx - topHalf + 8, topY);
+  ctx.moveTo(x(-topHalf + 8) + topL, topY);
+  ctx.lineTo(x(topHalf - 8) + topL, topY);
+  ctx.quadraticCurveTo(x(topHalf) + topL, topY, x(topHalf + 2) + topL * 0.85, topY + 8);
+  ctx.bezierCurveTo(x(62) + topL * 0.55, topY + 16, x(78) + midL, my + 22, x(78), my + 54);
+  ctx.bezierCurveTo(x(78), my + 84, x(58), bottomY - 6, x(30), bottomY);
+  ctx.bezierCurveTo(x(13), bottomY + 4, x(-13), bottomY + 4, x(-30), bottomY);
+  ctx.bezierCurveTo(x(-58), bottomY - 6, x(-78), my + 84, x(-78), my + 54);
+  ctx.bezierCurveTo(x(-78) + midL, my + 22, x(-62) + topL * 0.55, topY + 16, x(-topHalf - 2) + topL * 0.85, topY + 8);
+  ctx.quadraticCurveTo(x(-topHalf) + topL, topY, x(-topHalf + 8) + topL, topY);
   ctx.closePath();
 }
 
@@ -2806,6 +2812,378 @@ function drawWindCornerMark(
   ctx.restore();
 }
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** 团仔 idle 小剧场周期（秒）；.zcode/tmp/shot-r14-buddy.mjs 复用同一组常量做取样 */
+const BUDDY_IDLE_CYCLE = 6.8;
+const BUDDY_GAZE_PERIOD = 1.85;
+const BUDDY_GAZE_X = [-0.72, 0.72, 0.12, 0, -0.36, 0.48] as const;
+const BUDDY_GAZE_Y = [0.14, 0.14, -0.62, 0.05, 0.38, -0.44] as const;
+
+/** 不规则眨眼时间表：6 个间隔 2.15–4.3s（起始间隔约 3.1–4.8s），闭眼 0.10–0.16s，第 3 次连眨两下 */
+const BUDDY_BLINK_AT: number[] = [];
+const BUDDY_BLINK_DUR: number[] = [];
+const BUDDY_BLINK_LOOP: number = (() => {
+  let t = 1.05 + hash01(0, 21.7) * 1.4;
+  for (let i = 0; i < 6; i++) {
+    BUDDY_BLINK_AT.push(t);
+    BUDDY_BLINK_DUR.push(0.1 + hash01(i, 26.3) * 0.06);
+    if (i === 2 || hash01(i, 27.1) < 0.28) {
+      BUDDY_BLINK_AT.push(t + BUDDY_BLINK_DUR[i] + 0.08);
+      BUDDY_BLINK_DUR.push(0.09 + hash01(i + 9, 26.3) * 0.03);
+    }
+    t += 2.15 + hash01(i + 1, 21.7) * 2.15;
+  }
+  return t;
+})();
+
+function buddyBlinkClosed(time: number): boolean {
+  const loop = BUDDY_BLINK_LOOP;
+  const t = ((time % loop) + loop) % loop;
+  for (let i = 0; i < BUDDY_BLINK_AT.length; i++) {
+    const local = t - BUDDY_BLINK_AT[i];
+    if (local >= 0 && local < BUDDY_BLINK_DUR[i]) {
+      const p = local / BUDDY_BLINK_DUR[i];
+      return p > 0.18 && p < 0.82;
+    }
+  }
+  return false;
+}
+
+interface BuddyIdlePose {
+  idle: number;
+  breath: number;
+  leanX: number;
+  widen: number;
+  topShift: number;
+  squash: number;
+  hopY: number;
+  hopAir: number;
+  stretch: number;
+  leafSpread: number;
+  leafShake: number;
+  leafTwitch: number;
+  gazeX: number;
+  gazeY: number;
+  yawn: number;
+  mouthRxDelta: number;
+  mouthRyDelta: number;
+  tongue: number;
+  eyeClose: number;
+  eyeSquint: number;
+  eyeWiden: number;
+  brow: number;
+  waveSide: number;
+  waveEnv: number;
+  patSide: number;
+  patEnv: number;
+  bellyPulse: number;
+  scratchSide: number;
+  scratchEnv: number;
+  footTapL: number;
+  footTapR: number;
+  footSquashL: number;
+  footSquashR: number;
+}
+
+const BUDDY_IDLE_POSE: BuddyIdlePose = {
+  idle: 0,
+  breath: 0,
+  leanX: 0,
+  widen: 0,
+  topShift: 0,
+  squash: 0,
+  hopY: 0,
+  hopAir: 0,
+  stretch: 0,
+  leafSpread: 0,
+  leafShake: 0,
+  leafTwitch: 0,
+  gazeX: 0,
+  gazeY: 0,
+  yawn: 0,
+  mouthRxDelta: 0,
+  mouthRyDelta: 0,
+  tongue: 0,
+  eyeClose: 0,
+  eyeSquint: 0,
+  eyeWiden: 0,
+  brow: 0,
+  waveSide: 0,
+  waveEnv: 0,
+  patSide: 0,
+  patEnv: 0,
+  bellyPulse: 0,
+  scratchSide: 0,
+  scratchEnv: 0,
+  footTapL: 0,
+  footTapR: 0,
+  footSquashL: 0,
+  footSquashR: 0,
+};
+
+/**
+ * R14 团仔 idle 动画姿态：只依赖 state.time 与已有状态，确定性、可循环、无每帧分配。
+ * 空闲权重在 !happy && !sad 时：playing=1，其它阶段（intro 等）0.55 只保留静息呼吸；
+ * 随 near 升高用 smoothstep(0.04, 0.32) 平滑淡出到 0，不干扰靠近期待/赢/输动画。
+ */
+function updateBuddyIdlePose(
+  pose: BuddyIdlePose,
+  time: number,
+  phase: Phase,
+  candyVisible: boolean,
+  near: number,
+  candyDx: number,
+  candyDy: number,
+  happy: boolean,
+  sad: boolean,
+): void {
+  const nearFade = 1 - smoothstep(0.04, 0.32, near);
+  const baseWeight = happy || sad ? 0 : phase === 'playing' ? 1 : 0.55;
+  const idle = baseWeight * nearFade;
+  const breath = Math.sin(time * 1.848) * 0.72 + Math.sin(time * 0.92 + 0.7) * 0.28;
+  pose.idle = idle;
+  pose.breath = breath;
+  pose.leanX = idle * (Math.sin(time * 0.74) * 1.4 + Math.sin(time * 1.86 + 0.4) * 0.5);
+  pose.widen = breath * 0.01 * idle;
+  pose.topShift = -breath * 1.4 * idle;
+  pose.squash = 0;
+  pose.hopY = 0;
+  pose.hopAir = 0;
+  pose.stretch = 0;
+  pose.leafSpread = 0;
+  pose.leafShake = 0;
+  pose.leafTwitch = 0;
+  pose.gazeX = 0;
+  pose.gazeY = 0;
+  pose.yawn = 0;
+  pose.mouthRxDelta = idle * breath * 0.5;
+  pose.mouthRyDelta = idle * breath * 0.55;
+  pose.tongue = 0;
+  pose.eyeClose = 0;
+  pose.eyeSquint = 0;
+  pose.eyeWiden = 0;
+  pose.brow = 0;
+  pose.waveSide = 0;
+  pose.waveEnv = 0;
+  pose.patSide = 0;
+  pose.patEnv = 0;
+  pose.bellyPulse = 0;
+  pose.scratchSide = 0;
+  pose.scratchEnv = 0;
+  pose.footTapL = 0;
+  pose.footTapR = 0;
+  pose.footSquashL = 0;
+  pose.footSquashR = 0;
+
+  if (idle <= 0.001) return;
+
+  // 视线：每 1.85s 在左/右/上看绳/糖果/前下/右上之间切换，0.34s 平滑过渡并停顿
+  const gp = time / BUDDY_GAZE_PERIOD;
+  const gi = Math.floor(gp);
+  const gf = gp - gi;
+  const gCount = BUDDY_GAZE_X.length;
+  const cur = Math.floor(hash01(gi * 4.1 + 0.7, 31.1) * gCount) % gCount;
+  const prev = Math.floor(hash01((gi - 1) * 4.1 + 0.7, 31.1) * gCount) % gCount;
+  const gBlend = smoothstep(0, 0.34, gf);
+  const gx = (k: number): number =>
+    k === 3 && candyVisible ? clamp(candyDx / 170, -0.85, 0.85) : BUDDY_GAZE_X[k];
+  const gy = (k: number): number =>
+    k === 3 && candyVisible ? clamp(candyDy / 170, -0.75, 0.75) : BUDDY_GAZE_Y[k];
+  pose.gazeX = (gx(prev) + (gx(cur) - gx(prev)) * gBlend) * idle;
+  pose.gazeY = (gy(prev) + (gy(cur) - gy(prev)) * gBlend) * idle;
+
+  // 偶发睁大 / 眯眼
+  const wc = 6.4;
+  const wi = Math.floor(time / wc);
+  const wt = time - wi * wc;
+  const wAt = 0.6 + hash01(wi, 37.9) * 4.6;
+  if (wt > wAt && wt < wAt + 0.6) {
+    pose.eyeWiden = Math.max(pose.eyeWiden, Math.sin(((wt - wAt) / 0.6) * Math.PI) * idle);
+  }
+  const sc = 7.3;
+  const si = Math.floor(time / sc);
+  const st = time - si * sc;
+  const sAt = 0.5 + hash01(si, 43.1) * 5.4;
+  if (st > sAt && st < sAt + 0.55) {
+    pose.eyeSquint = Math.max(pose.eyeSquint, Math.sin(((st - sAt) / 0.55) * Math.PI) * 0.7 * idle);
+  }
+
+  // 偶发舔嘴唇 / 抿嘴（舌头左右扫一下）
+  const lc = 5.9;
+  const li = Math.floor(time / lc);
+  const lt = time - li * lc;
+  const lAt = 0.7 + hash01(li, 47.3) * 3.6;
+  if (lt > lAt && lt < lAt + 0.46) {
+    const p = (lt - lAt) / 0.46;
+    const e = Math.sin(p * Math.PI) * idle;
+    pose.mouthRxDelta -= e * 1.8;
+    pose.mouthRyDelta += e * 1.0;
+    pose.tongue += Math.sin(p * Math.PI * 2) * e;
+  }
+
+  // 偶发快速抖叶
+  const tc = 4.9;
+  const ti = Math.floor(time / tc);
+  const tt = time - ti * tc;
+  if (hash01(ti, 53.7) < 0.72) {
+    const tAt = 0.5 + hash01(ti, 55.1) * 3.4;
+    if (tt > tAt && tt < tAt + 0.44) {
+      const p = (tt - tAt) / 0.44;
+      pose.leafTwitch = Math.sin(p * Math.PI * 5) * (1 - p) * 0.12 * idle;
+    }
+  }
+
+  // 脚趾/脚跟轻点：每 2.9s 一只脚轻抬 ~3.4px 后落地小压扁
+  const fc = 2.9;
+  const fi = Math.floor(time / fc);
+  const ft = time - fi * fc;
+  const fAt = 0.35 + hash01(fi, 59.1) * 1.5;
+  if (ft > fAt && ft < fAt + 0.62) {
+    const p = (ft - fAt) / 0.62;
+    const lift = Math.sin(clamp(p / 0.7, 0, 1) * Math.PI) * 3.4 * idle;
+    const sq = p > 0.7 ? Math.sin(((p - 0.7) / 0.3) * Math.PI) * 0.9 * idle : 0;
+    if (hash01(fi, 61.3) > 0.5) {
+      pose.footTapR = lift;
+      pose.footSquashR = sq;
+    } else {
+      pose.footTapL = lift;
+      pose.footSquashL = sq;
+    }
+  }
+
+  // 周期性 idle 小剧场：每 6.8s 一轮，按轮次确定性地在 5 种动作间轮换
+  const ci = Math.floor(time / BUDDY_IDLE_CYCLE);
+  const ct = time - ci * BUDDY_IDLE_CYCLE;
+  const actionType = (ci * 2 + (hash01(ci, 5.3) > 0.5 ? 1 : 0)) % 5;
+  const actionStart = 1.0 + hash01(ci, 8.9) * 1.0;
+  const actionDur = 1.15 + hash01(ci, 9.7) * 0.35;
+  const local = ct - actionStart;
+  if (local <= 0 || local >= actionDur) return;
+  const u = local / actionDur;
+
+  if (actionType === 0) {
+    // 0 伸懒腰/深呼吸：身体拉长、双臂上举外展、闭眼、叶子展开，收回轻弹
+    const env = smoothstep(0, 0.2, u) * (1 - smoothstep(0.74, 1, u));
+    const rebound = Math.sin(clamp((u - 0.76) / 0.24, 0, 1) * Math.PI);
+    const s = env * idle;
+    pose.stretch = s;
+    pose.widen -= 0.022 * s;
+    pose.topShift -= 5.2 * s;
+    pose.leafSpread = s;
+    pose.eyeClose = Math.max(
+      pose.eyeClose,
+      smoothstep(0.12, 0.32, u) * (1 - smoothstep(0.6, 0.84, u)) * idle,
+    );
+    pose.mouthRxDelta -= 1.6 * s;
+    pose.mouthRyDelta += 2.4 * s;
+    pose.bellyPulse = Math.max(pose.bellyPulse, 0.8 * s);
+    pose.squash += 0.5 * rebound * idle;
+    pose.leafShake += rebound * Math.sin(u * Math.PI * 6) * 0.05 * idle;
+  } else if (actionType === 1) {
+    // 1 好奇张望：身体轻倾，眼睛左→右/上看绳，挑眉睁大
+    const env = smoothstep(0, 0.18, u) * (1 - smoothstep(0.82, 1, u));
+    const dir = hash01(ci, 12.3) > 0.5 ? 1 : -1;
+    pose.leanX += dir * 3.2 * env * idle;
+    pose.topShift -= 1.2 * env * idle;
+    pose.gazeX = pose.gazeX * (1 - env) + Math.sin(u * Math.PI * 2) * 0.85 * dir * env * idle;
+    pose.gazeY = pose.gazeY * (1 - env) + (-0.35 * Math.sin(u * Math.PI) + 0.1) * env * idle;
+    pose.brow = Math.max(pose.brow, env * idle);
+    pose.eyeWiden = Math.max(pose.eyeWiden, env * 0.5 * idle);
+    pose.leafShake += Math.sin(u * Math.PI * 2) * 0.05 * env * idle;
+    pose.leafSpread += 0.35 * env * idle;
+  } else if (actionType === 2) {
+    // 2 打哈欠/舔嘴：嘴张圆、眯眼、身体微后仰，随后咂嘴 + 舌头扫一下
+    const open = smoothstep(0.04, 0.32, u) * (1 - smoothstep(0.54, 0.78, u));
+    const smackEnv = smoothstep(0.58, 0.68, u) * (1 - smoothstep(0.88, 1, u));
+    const smackOsc = Math.max(0, Math.sin((u - 0.58) * Math.PI * 14));
+    const yawn = open * idle;
+    pose.yawn = yawn;
+    pose.eyeSquint = Math.max(
+      pose.eyeSquint,
+      smoothstep(0.08, 0.3, u) * (1 - smoothstep(0.58, 0.8, u)) * 0.85 * idle,
+    );
+    pose.mouthRxDelta -= 10 * yawn;
+    pose.mouthRyDelta += 8.5 * yawn;
+    pose.mouthRxDelta -= 1.8 * smackEnv * idle;
+    pose.mouthRyDelta += 1.5 * smackOsc * smackEnv * idle;
+    const lickP = clamp((u - 0.5) / 0.42, 0, 1);
+    pose.tongue +=
+      Math.sin(lickP * Math.PI * 2) *
+      smoothstep(0, 0.15, lickP) *
+      (1 - smoothstep(0.82, 1, lickP)) *
+      0.9 *
+      idle;
+    pose.leanX -= (hash01(ci, 13.7) > 0.5 ? 1 : -1) * 1.8 * yawn;
+    pose.topShift -= 1.5 * yawn;
+    pose.leafShake += 0.04 * yawn;
+    pose.brow = Math.max(pose.brow, 0.4 * yawn);
+  } else if (actionType === 3) {
+    // 3 小跳 / 挥手 / 拍肚子（按轮次哈希选一种）
+    const variant = hash01(ci, 15.1);
+    if (variant < 0.34) {
+      const crouch = Math.sin(clamp(u / 0.14, 0, 1) * Math.PI);
+      const air = Math.sin(clamp((u - 0.12) / 0.56, 0, 1) * Math.PI);
+      const land = Math.sin(clamp((u - 0.68) / 0.3, 0, 1) * Math.PI);
+      const hopHeight = 5.5 + hash01(ci, 17.3) * 2.0;
+      pose.hopY = air * hopHeight * idle;
+      pose.hopAir = air * idle;
+      pose.squash += (crouch * 0.55 + land * 0.85) * idle;
+      pose.leafShake += (land * Math.sin(u * Math.PI * 10) * 0.14 + air * 0.04) * idle;
+      pose.eyeWiden = Math.max(pose.eyeWiden, air * 0.45 * idle);
+      pose.mouthRyDelta += air * 1.6 * idle;
+      pose.bellyPulse = Math.max(pose.bellyPulse, land * 0.6 * idle);
+    } else if (variant < 0.67) {
+      const env = smoothstep(0, 0.2, u) * (1 - smoothstep(0.78, 1, u));
+      const side = hash01(ci, 16.7) > 0.5 ? 1 : -1;
+      pose.waveSide = side;
+      pose.waveEnv = env * idle;
+      pose.leanX += side * 1.4 * env * idle;
+      pose.eyeSquint = Math.max(pose.eyeSquint, env * 0.22 * idle);
+      pose.mouthRyDelta += env * 1.4 * idle;
+      pose.leafShake += Math.sin(u * Math.PI * 4) * 0.05 * env * idle;
+      pose.brow = Math.max(pose.brow, env * 0.6 * idle);
+    } else {
+      const env = smoothstep(0, 0.18, u) * (1 - smoothstep(0.8, 1, u));
+      const side = hash01(ci, 16.7) > 0.5 ? 1 : -1;
+      pose.patSide = side;
+      pose.patEnv = env * idle;
+      const patOsc = 0.5 + 0.5 * Math.sin(time * 10.5);
+      pose.bellyPulse = Math.max(pose.bellyPulse, patOsc * env * idle);
+      pose.mouthRyDelta += env * 1.2 * idle;
+      pose.leanX += side * 0.8 * env * idle;
+      pose.eyeSquint = Math.max(pose.eyeSquint, env * 0.18 * idle);
+    }
+  } else {
+    // 4 挠头 / 晃叶鼓腮（按轮次哈希选一种）
+    const env = smoothstep(0, 0.2, u) * (1 - smoothstep(0.8, 1, u));
+    if (hash01(ci, 19.9) < 0.58) {
+      const side = hash01(ci, 21.3) > 0.5 ? 1 : -1;
+      pose.scratchSide = side;
+      pose.scratchEnv = env * idle;
+      pose.leanX += side * 2.2 * env * idle;
+      pose.eyeSquint = Math.max(pose.eyeSquint, env * 0.3 * idle);
+      pose.brow = Math.max(pose.brow, env * 0.5 * idle);
+      pose.leafShake += Math.sin(u * Math.PI * 6) * 0.06 * env * idle;
+      pose.mouthRxDelta -= env * 1.4 * idle;
+    } else {
+      pose.leafShake += Math.sin(u * Math.PI * 10) * 0.16 * env * idle;
+      pose.eyeSquint = Math.max(pose.eyeSquint, env * 0.35 * idle);
+      pose.eyeWiden = Math.max(pose.eyeWiden, Math.max(0, Math.sin(u * Math.PI * 4)) * 0.3 * env * idle);
+      pose.leanX += Math.sin(u * Math.PI * 10) * 0.8 * env * idle;
+      pose.mouthRyDelta += env * 1.2 * idle;
+      pose.bellyPulse = Math.max(pose.bellyPulse, env * 0.4 * idle);
+      pose.squash += Math.sin(u * Math.PI * 4) * 0.15 * env * idle;
+    }
+  }
+
+  pose.topShift += pose.squash * 4.6;
+  pose.widen += pose.squash * 0.022;
+}
+
 export class CanvasRenderer {
   readonly canvas: HTMLCanvasElement;
   layout: StageLayout;
@@ -4742,6 +5120,9 @@ export class CanvasRenderer {
     const candyDist = Math.hypot(candyDx, candyDy);
     const near = !happy && !sad && state.candyVisible ? clamp(1 - candyDist / 260, 0, 1) : 0;
 
+    const pose = BUDDY_IDLE_POSE;
+    updateBuddyIdlePose(pose, time, state.phase, state.candyVisible, near, candyDx, candyDy, happy, sad);
+
     let upperBob = Math.sin(time * 1.9) * 1.7;
     if (happy) {
       upperBob -= Math.abs(Math.sin(state.mouthEat * Math.PI * 3)) * 7;
@@ -4750,10 +5131,12 @@ export class CanvasRenderer {
     } else if (near > 0.05) upperBob -= near * (2 + Math.abs(Math.sin(time * 5.2)) * 3.2);
     else if (sad) upperBob += 2.4;
 
-    const topY = my - 30 + upperBob;
+    const bodyLift = pose.topShift;
+    const lean = pose.leanX;
+    const topY = my - 30 + upperBob + bodyLift;
     const bottomY = my + 108;
-    const eyeY = my - 34 + upperBob * 0.85;
-    const handY = my + 48 + upperBob * 0.7;
+    const eyeY = my - 34 + upperBob * 0.85 + bodyLift * 0.9;
+    const handY = my + 48 + upperBob * 0.7 + bodyLift * 0.5;
 
     ctx.save();
 
@@ -4826,8 +5209,12 @@ export class CanvasRenderer {
     ctx.arc(mx, my + 28, 126, 0, TAU);
     ctx.fill();
 
+    // idle 小跳：角色整体上移，平台/投影/光晕保持不动
+    ctx.save();
+    ctx.translate(0, -pose.hopY);
+
     // 矮胖坐姿身体：果冻体积感（亮草绿→深绿 + 左上高光弧 + 底部透光/暗部 + 肚皮柔光）
-    traceBuddyBody(ctx, mx, my, topY, bottomY);
+    traceBuddyBody(ctx, mx, my, topY, bottomY, pose.widen, lean);
     const body = ctx.createLinearGradient(0, topY, 0, bottomY);
     body.addColorStop(0, '#bdf36c');
     body.addColorStop(0.3, '#8adf46');
@@ -4837,10 +5224,17 @@ export class CanvasRenderer {
     ctx.fill();
 
     ctx.save();
-    traceBuddyBody(ctx, mx, my, topY, bottomY);
+    traceBuddyBody(ctx, mx, my, topY, bottomY, pose.widen, lean);
     ctx.clip();
     // 左上柔和高光
-    const topLight = ctx.createRadialGradient(mx - 26, topY + 24, 4, mx - 16, topY + 42, 98);
+    const topLight = ctx.createRadialGradient(
+      mx - 26 + lean * 0.7,
+      topY + 24,
+      4,
+      mx - 16 + lean * 0.7,
+      topY + 42,
+      98,
+    );
     topLight.addColorStop(0, 'rgba(244,255,196,0.58)');
     topLight.addColorStop(0.42, 'rgba(204,248,146,0.16)');
     topLight.addColorStop(1, 'rgba(200,245,140,0)');
@@ -4865,123 +5259,220 @@ export class CanvasRenderer {
     ctx.beginPath();
     ctx.ellipse(mx, my + 44, 74, 58, 0, Math.PI * 0.72, Math.PI * 1.04);
     ctx.stroke();
-    // 浅黄绿肚皮柔光
+    // 浅黄绿肚皮柔光（随呼吸/拍肚子微胀微亮）
+    const bellyRx = 37 + pose.breath * 1.5 * pose.idle + pose.bellyPulse * 2.2;
+    const bellyRy = 28 + pose.breath * 1.1 * pose.idle + pose.bellyPulse * 1.6;
     const belly = ctx.createRadialGradient(mx, my + 74, 4, mx, my + 74, 40);
     belly.addColorStop(0, 'rgba(224,250,160,0.9)');
     belly.addColorStop(0.55, 'rgba(200,240,138,0.42)');
     belly.addColorStop(1, 'rgba(200,240,138,0)');
     ctx.fillStyle = belly;
     ctx.beginPath();
-    ctx.ellipse(mx, my + 74, 37, 28, 0, 0, TAU);
+    ctx.ellipse(mx, my + 74, bellyRx, bellyRy, 0, 0, TAU);
     ctx.fill();
     // 左上果冻高光弧（白/浅黄绿）
     ctx.strokeStyle = 'rgba(255,255,232,0.5)';
     ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.ellipse(mx - 30, topY + 34, 33, 21, -0.55, Math.PI * 1.02, Math.PI * 1.72);
+    ctx.ellipse(
+      mx - 30 + lean * 0.7,
+      topY + 34,
+      33 + pose.breath * 0.8 * pose.idle,
+      21 + pose.breath * 0.5 * pose.idle,
+      -0.55,
+      Math.PI * 1.02,
+      Math.PI * 1.72,
+    );
     ctx.stroke();
     ctx.strokeStyle = 'rgba(255,255,245,0.42)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.ellipse(mx - 28, topY + 33, 29, 17, -0.55, Math.PI * 1.12, Math.PI * 1.56);
+    ctx.ellipse(
+      mx - 28 + lean * 0.7,
+      topY + 33,
+      29 + pose.breath * 0.7 * pose.idle,
+      17 + pose.breath * 0.4 * pose.idle,
+      -0.55,
+      Math.PI * 1.12,
+      Math.PI * 1.56,
+    );
     ctx.stroke();
     // 果冻小亮点
     ctx.fillStyle = 'rgba(255,255,235,0.5)';
     ctx.beginPath();
-    ctx.ellipse(mx - 38, topY + 52, 7, 4, -0.6, 0, TAU);
+    ctx.ellipse(mx - 38 + lean * 0.7, topY + 52, 7, 4 + pose.breath * 0.3 * pose.idle, -0.6, 0, TAU);
     ctx.fill();
     // 内缘浅色透光描边
-    traceBuddyBody(ctx, mx, my, topY, bottomY);
+    traceBuddyBody(ctx, mx, my, topY, bottomY, pose.widen, lean);
     ctx.strokeStyle = 'rgba(220,255,164,0.26)';
     ctx.lineWidth = 7;
     ctx.stroke();
     ctx.restore();
 
-    traceBuddyBody(ctx, mx, my, topY, bottomY);
+    traceBuddyBody(ctx, mx, my, topY, bottomY, pose.widen, lean);
     ctx.strokeStyle = BUDDY_OUTLINE;
     ctx.lineWidth = 4.4;
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // 两侧短小绿色手臂（短圆筒状 + 圆润手掌/指缝线/高光）
+    // 两侧短小绿色手臂（短圆筒状 + 圆润手掌/指缝线/高光；idle 时轻摆/手势）
     for (const side of SIDES) {
-      const sx = mx + side * 52;
-      const sy = my + 40 + upperBob * 0.5;
-      const hx = mx + side * 72;
-      const hy = handY;
+      const sx = mx + side * 52 + lean * 0.35;
+      const sy = my + 40 + upperBob * 0.5 + bodyLift * 0.4;
+      let hx = mx + side * 72 + lean * 0.45;
+      let hy = handY;
+      let cx = mx + side * 64;
+      let cy = sy + 5;
+      let handRot = 0;
+      let handScale = 1;
+
+      // 持续微摆：手掌随呼吸轻晃 + 手指微动
+      hx += side * Math.sin(time * 1.3 + side * 0.7) * 1.5 * pose.idle;
+      hy += Math.sin(time * 1.7 + side * 0.9) * 1.8 * pose.idle;
+      handRot += Math.sin(time * 2.1 + side * 0.5) * 0.06 * pose.idle;
+      const fingerWiggle = Math.sin(time * 2.6 + side * 1.1) * 0.5 * pose.idle;
+
+      // 伸懒腰：双手向两侧/斜上伸展（幅度避开旁边星星与舞台边缘）
+      if (pose.stretch > 0) {
+        const st = pose.stretch;
+        hx += side * 2 * st;
+        hy -= 24 * st;
+        cx += side * 12 * st;
+        cy -= 10 * st;
+        handRot += side * 0.45 * st;
+        handScale += 0.1 * st;
+      }
+      // 挥手打招呼：一只手抬到脸侧左右摆
+      if (pose.waveEnv > 0 && side === pose.waveSide) {
+        const wv = pose.waveEnv;
+        const osc = Math.sin(time * 11.5) * 6;
+        hx += (-side * 10 + osc) * wv;
+        hy -= 36 * wv;
+        cx += side * 10 * wv;
+        cy -= 10 * wv;
+        handRot += (0.35 + Math.sin(time * 11.5 + 0.6) * 0.4) * wv;
+        handScale += 0.06 * wv;
+      }
+      // 拍肚子：手移到肚皮前轻拍
+      if (pose.patEnv > 0 && side === pose.patSide) {
+        const pe = pose.patEnv;
+        const pat = Math.sin(time * 10.5) * 2.4;
+        hx += -side * 36 * pe;
+        hy += (20 + pat) * pe;
+        cx += side * 6 * pe;
+        cy += 8 * pe;
+        handRot += -side * 0.85 * pe;
+        handScale += 0.05 * pe;
+      }
+      // 挠头：手抬到头侧小幅打圈
+      if (pose.scratchEnv > 0 && side === pose.scratchSide) {
+        const se = pose.scratchEnv;
+        const wig = time * 9;
+        hx += (-side * 30 + Math.cos(wig) * 2.5) * se;
+        hy += (-66 + Math.sin(wig) * 2.5) * se;
+        cx += side * 6 * se;
+        cy -= 10 * se;
+        handRot += side * 0.7 * se;
+        handScale += 0.03 * se;
+      }
+      // 小跳时手臂轻抬保持平衡 / 打哈欠时手臂略垂
+      if (pose.hopAir > 0) {
+        hx += side * 2 * pose.hopAir;
+        hy -= 6 * pose.hopAir;
+        cx += side * 4 * pose.hopAir;
+      }
+      if (pose.yawn > 0) {
+        hy += 2.5 * pose.yawn;
+        hx -= side * 1.5 * pose.yawn;
+      }
+      // 舞台右缘保护：团仔在场景 1 贴近右缘，idle 时把右手轻收进舞台内避免手掌被裁切（near/happy/sad 保持原布局）
+      if (side === 1 && pose.idle > 0.001) {
+        const maxHx = STAGE_WIDTH - 14.2 * handScale;
+        if (hx > maxHx) hx += (maxHx - hx) * pose.idle;
+      }
+
       ctx.save();
       ctx.lineCap = 'round';
       ctx.strokeStyle = BUDDY_OUTLINE;
       ctx.lineWidth = 19.5;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
-      ctx.quadraticCurveTo(mx + side * 64, sy + 5, hx, hy);
+      ctx.quadraticCurveTo(cx, cy, hx, hy);
       ctx.stroke();
       ctx.strokeStyle = '#5cbd31';
       ctx.lineWidth = 12;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
-      ctx.quadraticCurveTo(mx + side * 64, sy + 5, hx, hy);
+      ctx.quadraticCurveTo(cx, cy, hx, hy);
       ctx.stroke();
       ctx.strokeStyle = 'rgba(182,240,100,0.82)';
       ctx.lineWidth = 4.2;
       ctx.beginPath();
       ctx.moveTo(sx + side * 2, sy - 3);
-      ctx.quadraticCurveTo(mx + side * 62, sy + 1, hx - side * 2, hy - 5);
+      ctx.quadraticCurveTo(cx - side * 2, cy - 4, hx - side * 2, hy - 5);
       ctx.stroke();
       ctx.strokeStyle = 'rgba(38,102,22,0.3)';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.moveTo(sx + side * 3, sy + 4);
-      ctx.quadraticCurveTo(mx + side * 62, sy + 8, hx - side * 2, hy + 5);
+      ctx.quadraticCurveTo(cx - side * 2, cy + 3, hx - side * 2, hy + 5);
       ctx.stroke();
       ctx.restore();
-      // 手掌：深棕描边 + 径向渐变 + 掌部高光 + 指缝线
+      // 手掌：深棕描边 + 径向渐变 + 掌部高光 + 指缝线（随手势旋转/缩放/手指微动）
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(handRot);
+      const hs = handScale;
       ctx.fillStyle = BUDDY_OUTLINE;
       ctx.beginPath();
-      ctx.ellipse(hx, hy, 13.6, 12, side * 0.35, 0, TAU);
+      ctx.ellipse(0, 0, 13.6 * hs, 12 * hs, side * 0.35, 0, TAU);
       ctx.fill();
-      const hand = ctx.createRadialGradient(hx - 3.5, hy - 4.5, 1, hx, hy, 12.5);
+      const hand = ctx.createRadialGradient(-3.5 * hs, -4.5 * hs, 1, 0, 0, 12.5 * hs);
       hand.addColorStop(0, '#bdf36c');
       hand.addColorStop(0.55, '#6fce38');
       hand.addColorStop(1, '#4aa72a');
       ctx.fillStyle = hand;
       ctx.beginPath();
-      ctx.ellipse(hx, hy, 10.2, 8.8, side * 0.35, 0, TAU);
+      ctx.ellipse(0, 0, 10.2 * hs, 8.8 * hs, side * 0.35, 0, TAU);
       ctx.fill();
       ctx.fillStyle = 'rgba(240,255,205,0.5)';
       ctx.beginPath();
-      ctx.ellipse(hx - 3, hy - 3.6, 3.6, 2.1, -0.5, 0, TAU);
+      ctx.ellipse(-3 * hs, -3.6 * hs, 3.6 * hs, 2.1 * hs, -0.5, 0, TAU);
       ctx.fill();
       ctx.strokeStyle = 'rgba(44,100,26,0.72)';
       ctx.lineWidth = 1.7;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(hx + side * 1, hy - 3.4);
-      ctx.quadraticCurveTo(hx + side * 1.6, hy, hx + side * 1.2, hy + 3);
-      ctx.moveTo(hx + side * 5.6, hy - 1.8);
-      ctx.quadraticCurveTo(hx + side * 6.2, hy + 0.8, hx + side * 5.8, hy + 3.4);
+      ctx.moveTo(side * 1 + fingerWiggle * 0.3, -3.4);
+      ctx.quadraticCurveTo(side * 1.6 + fingerWiggle * 0.6, 0, side * 1.2 + fingerWiggle * 0.3, 3);
+      ctx.moveTo(side * 5.6 + fingerWiggle * 0.8, -1.8);
+      ctx.quadraticCurveTo(side * 6.2 + fingerWiggle, 0.8, side * 5.8 + fingerWiggle * 0.7, 3.4);
       ctx.stroke();
       ctx.strokeStyle = 'rgba(44,100,26,0.36)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.arc(
-        hx - side * 1.5,
-        hy + 1.5,
+        -side * 1.5,
+        1.5,
         4.2,
-        side > 0 ? -0.9 : Math.PI - 0.9,
-        side > 0 ? 0.8 : Math.PI + 0.8,
+        (side > 0 ? -0.9 : Math.PI - 0.9) + fingerWiggle * 0.18,
+        (side > 0 ? 0.8 : Math.PI + 0.8) + fingerWiggle * 0.18,
       );
       ctx.stroke();
+      ctx.restore();
     }
 
-    // 底部两只小绿脚（圆润脚掌 + 脚趾线/高光/底部暗面）
+    // 底部两只小绿脚（圆润脚掌 + 脚趾线/高光/底部暗面；idle 轻点/压扁，happy 轻踮）
+    const happyFootLift = happy ? Math.abs(Math.sin(state.mouthEat * Math.PI * 3)) * 2.2 : 0;
     for (const side of SIDES) {
       const fx = mx + side * 26;
-      const fy = my + 101;
+      const tapLift = side === -1 ? pose.footTapL : pose.footTapR;
+      const tapSquash = (side === -1 ? pose.footSquashL : pose.footSquashR) + pose.squash * 0.55;
+      const fy = my + 101 - tapLift - happyFootLift;
+      const fsq = clamp(tapSquash, 0, 1.4);
       ctx.fillStyle = BUDDY_OUTLINE;
       ctx.beginPath();
-      ctx.ellipse(fx, fy, 20.6, 13, side * 0.08, 0, TAU);
+      ctx.ellipse(fx, fy, 20.6 * (1 + 0.05 * fsq), 13 * (1 - 0.12 * fsq), side * 0.08, 0, TAU);
       ctx.fill();
       const foot = ctx.createLinearGradient(0, fy - 11, 0, fy + 12);
       foot.addColorStop(0, '#a8e85a');
@@ -4989,17 +5480,25 @@ export class CanvasRenderer {
       foot.addColorStop(1, '#3a8f22');
       ctx.fillStyle = foot;
       ctx.beginPath();
-      ctx.ellipse(fx, fy, 16.8, 9.6, side * 0.08, 0, TAU);
+      ctx.ellipse(fx, fy, 16.8 * (1 + 0.05 * fsq), 9.6 * (1 - 0.12 * fsq), side * 0.08, 0, TAU);
       ctx.fill();
       ctx.strokeStyle = 'rgba(240,255,205,0.5)';
       ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.ellipse(fx, fy, 12.2, 6.2, side * 0.08, Math.PI * 1.12, Math.PI * 1.62);
+      ctx.ellipse(
+        fx,
+        fy,
+        12.2 * (1 + 0.04 * fsq),
+        6.2 * (1 - 0.1 * fsq),
+        side * 0.08,
+        Math.PI * 1.12,
+        Math.PI * 1.62,
+      );
       ctx.stroke();
       ctx.fillStyle = 'rgba(32,84,20,0.32)';
       ctx.beginPath();
-      ctx.ellipse(fx, fy + 4.4, 11.4, 3.4, side * 0.08, 0, TAU);
+      ctx.ellipse(fx, fy + 4.4, 11.4 * (1 + 0.04 * fsq), 3.4 * (1 - 0.08 * fsq), side * 0.08, 0, TAU);
       ctx.fill();
       ctx.strokeStyle = 'rgba(44,100,26,0.62)';
       ctx.lineWidth = 1.6;
@@ -5027,6 +5526,9 @@ export class CanvasRenderer {
         (19.5 + Math.sin(time * 2.1) * 0.7) * (1 + nearOpen * 0.42) +
         nearOpen * 1.2 +
         Math.sin(time * 8.5) * 0.5 * near * near;
+    } else if (pose.idle > 0.001) {
+      mouthRx += pose.mouthRxDelta;
+      mouthRy += pose.mouthRyDelta;
     }
     mouthRy = Math.max(8, mouthRy);
 
@@ -5055,18 +5557,19 @@ export class CanvasRenderer {
     ctx.fill();
     if (mouthRy > 11) {
       const tongueY = my + mouthRy * 0.48;
+      const tongueX = mx + pose.tongue * mouthRx * 0.24;
       const tongueGrad = ctx.createLinearGradient(0, tongueY - mouthRy * 0.42, 0, tongueY + mouthRy * 0.42);
       tongueGrad.addColorStop(0, '#ff8a72');
       tongueGrad.addColorStop(0.55, '#f25c50');
       tongueGrad.addColorStop(1, '#d63c3a');
       ctx.fillStyle = tongueGrad;
       ctx.beginPath();
-      ctx.ellipse(mx, tongueY, mouthRx * 0.56, mouthRy * 0.42, 0, 0, TAU);
+      ctx.ellipse(tongueX, tongueY, mouthRx * 0.56, mouthRy * 0.42, 0, 0, TAU);
       ctx.fill();
       ctx.fillStyle = 'rgba(255,186,170,0.58)';
       ctx.beginPath();
       ctx.ellipse(
-        mx - mouthRx * 0.16,
+        tongueX - mouthRx * 0.16,
         tongueY - mouthRy * 0.12,
         mouthRx * 0.18,
         Math.max(2, mouthRy * 0.08),
@@ -5078,8 +5581,8 @@ export class CanvasRenderer {
       ctx.strokeStyle = 'rgba(120,26,26,0.5)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(mx, tongueY - mouthRy * 0.18);
-      ctx.lineTo(mx, tongueY + mouthRy * 0.12);
+      ctx.moveTo(tongueX, tongueY - mouthRy * 0.18);
+      ctx.lineTo(tongueX, tongueY + mouthRy * 0.12);
       ctx.stroke();
     }
     ctx.restore();
@@ -5119,9 +5622,9 @@ export class CanvasRenderer {
 
     // 淡粉腮红（嘴两侧轻粉红）
     for (const side of SIDES) {
-      const bx = mx + side * 57;
-      const by = my + 8 + upperBob * 0.2;
-      const blushAlpha = happy ? 0.52 : sad ? 0.18 : 0.34;
+      const bx = mx + side * 57 + lean * 0.45;
+      const by = my + 8 + upperBob * 0.2 + bodyLift * 0.15;
+      const blushAlpha = happy ? 0.52 : sad ? 0.18 : 0.34 + pose.bellyPulse * 0.08;
       const blush = ctx.createRadialGradient(bx, by, 1, bx, by, 16);
       blush.addColorStop(0, `rgba(255,150,150,${(blushAlpha * 0.72).toFixed(3)})`);
       blush.addColorStop(1, 'rgba(255,150,150,0)');
@@ -5131,10 +5634,27 @@ export class CanvasRenderer {
       ctx.fill();
     }
 
-    // 头顶双叶卷曲嫩芽（带叶脉/高光，随呼吸轻摆）
-    const sway = Math.sin(time * 1.9 + 0.4) * 0.12 + (near > 0.05 ? Math.sin(time * 5.2) * 0.05 : 0);
+    // 头顶双叶卷曲嫩芽（带叶脉/高光，随呼吸/身体延迟轻摆 + 偶发抖叶）
+    const sway =
+      Math.sin(time * 1.9 + 0.4) * 0.12 +
+      (near > 0.05 ? Math.sin(time * 5.2) * 0.05 : 0) +
+      pose.idle * (Math.sin(time * 1.32) * 0.05 + Math.sin(time * 0.71 + 1.1) * 0.03) +
+      pose.leafShake * 0.35 +
+      pose.leafSpread * 0.04;
+    const leafLRot =
+      -0.35 +
+      pose.idle * (Math.sin(time * 1.32 - 0.55) * 0.1 + Math.sin(time * 2.1 + 0.3) * 0.03) -
+      pose.leafSpread * 0.2 -
+      pose.leafShake +
+      pose.leafTwitch;
+    const leafRRot =
+      0.38 +
+      pose.idle * (Math.sin(time * 1.32 - 0.95) * 0.12 + Math.sin(time * 2.3 + 1.0) * 0.03) +
+      pose.leafSpread * 0.22 +
+      pose.leafShake -
+      pose.leafTwitch;
     ctx.save();
-    ctx.translate(mx + 2, topY + 3);
+    ctx.translate(mx + 2 + lean, topY + 3);
     ctx.rotate(sway);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -5162,7 +5682,7 @@ export class CanvasRenderer {
     // 左小叶
     ctx.save();
     ctx.translate(-1, -21);
-    ctx.rotate(-0.35);
+    ctx.rotate(leafLRot);
     ctx.beginPath();
     ctx.moveTo(0, 2);
     ctx.bezierCurveTo(-9, 1, -14, -6, -12, -12);
@@ -5193,7 +5713,7 @@ export class CanvasRenderer {
     // 右大叶
     ctx.save();
     ctx.translate(1, -22);
-    ctx.rotate(0.38);
+    ctx.rotate(leafRRot);
     ctx.beginPath();
     ctx.moveTo(0, 2);
     ctx.bezierCurveTo(8, 2, 16, -4, 15, -13);
@@ -5226,13 +5746,19 @@ export class CanvasRenderer {
     ctx.restore();
 
     // 两只大白眼：在嘴巴上方并排
-    const blinkCycle = time % 3.6;
-    const blink = blinkCycle < 0.13 && near <= 0.45;
-    const lookDx = near > 0.04 ? clamp(candyDx / 150, -1, 1) : Math.sin(time * 0.8) * 0.18;
-    const lookDy = near > 0.04 ? clamp(candyDy / 150, -1, 1) : Math.sin(time * 0.6) * 0.08;
-    const eyeScale = sad ? 0.97 : near > 0.02 ? 1 + near * 0.05 : 1;
+    const blink = buddyBlinkClosed(time) || pose.eyeClose > 0.5;
+    let lookDx: number;
+    let lookDy: number;
+    if (near > 0.04) {
+      lookDx = clamp(candyDx / 150, -1, 1);
+      lookDy = clamp(candyDy / 150, -1, 1);
+    } else {
+      lookDx = Math.sin(time * 0.8) * 0.18 * (1 - pose.idle) + pose.gazeX;
+      lookDy = Math.sin(time * 0.6) * 0.08 * (1 - pose.idle) + pose.gazeY;
+    }
+    const eyeScale = (sad ? 0.97 : near > 0.02 ? 1 + near * 0.05 : 1) + pose.eyeWiden * 0.055;
     const erx = 19 * eyeScale;
-    const ery = 19.8 * eyeScale;
+    const ery = 19.8 * eyeScale * (1 - pose.eyeSquint * 0.16);
     const eyeX = 21.5;
     ctx.lineCap = 'round';
 
@@ -5256,7 +5782,7 @@ export class CanvasRenderer {
       }
     } else {
       for (const side of SIDES) {
-        const ex = mx + side * eyeX;
+        const ex = mx + side * eyeX + lean * 0.65;
         if (sad) {
           ctx.fillStyle = '#fffdf5';
           ctx.beginPath();
@@ -5313,11 +5839,46 @@ export class CanvasRenderer {
           ctx.quadraticCurveTo(ex, eyeY - 27, ex + side * 11, eyeY - 20);
           ctx.stroke();
         } else if (blink) {
-          ctx.strokeStyle = BUDDY_OUTLINE;
-          ctx.lineWidth = 4;
+          // 闭合眼睑鼓包 + 睫毛弧线：盖住鼓出头顶的眼位（与睁眼位置一致），不再是头顶上方的漂浮弧线。
+          const lidRx = erx * 0.94;
+          const lidRy = Math.max(9.5, ery * 0.62);
+          const lidCy = eyeY - 1.5 + 0.8 + pose.eyeSquint * 0.6;
+          // 鼓包下方柔和投影，与身体区分
+          ctx.fillStyle = 'rgba(44,100,26,0.22)';
           ctx.beginPath();
-          ctx.moveTo(ex - 12, eyeY + 1);
-          ctx.quadraticCurveTo(ex, eyeY + 6, ex + 12, eyeY + 1);
+          ctx.ellipse(ex, lidCy + lidRy * 0.56, lidRx * 0.9, lidRy * 0.55, 0, 0, TAU);
+          ctx.fill();
+          // 闭合眼睑鼓包：上亮下深绿色渐变 + 深棕描边
+          const lidGrad = ctx.createLinearGradient(0, lidCy - lidRy, 0, lidCy + lidRy);
+          lidGrad.addColorStop(0, '#c2f476');
+          lidGrad.addColorStop(0.55, '#7ed843');
+          lidGrad.addColorStop(1, '#57b82d');
+          ctx.fillStyle = lidGrad;
+          ctx.beginPath();
+          ctx.ellipse(ex, lidCy, lidRx, lidRy, 0, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = BUDDY_OUTLINE;
+          ctx.lineWidth = 3.8;
+          ctx.stroke();
+          // 上部柔和奶油高光小弧
+          ctx.strokeStyle = 'rgba(255,252,230,0.72)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.ellipse(ex, lidCy, lidRx * 0.62, lidRy * 0.62, 0, Math.PI * 1.08, Math.PI * 1.62);
+          ctx.stroke();
+          // 下眼睑细褶
+          ctx.strokeStyle = 'rgba(44,100,26,0.55)';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(ex - lidRx * 0.48, lidCy + lidRy * 0.64);
+          ctx.quadraticCurveTo(ex, lidCy + lidRy * 0.8, ex + lidRx * 0.48, lidCy + lidRy * 0.64);
+          ctx.stroke();
+          // 闭合睫毛弧线（鼓包中下部）
+          ctx.strokeStyle = BUDDY_OUTLINE;
+          ctx.lineWidth = 4.2;
+          ctx.beginPath();
+          ctx.moveTo(ex - lidRx * 0.62, eyeY + lidRy * 0.05);
+          ctx.quadraticCurveTo(ex, eyeY + lidRy * 0.55, ex + lidRx * 0.62, eyeY + lidRy * 0.05);
           ctx.stroke();
         } else {
           const white = ctx.createRadialGradient(ex - 5, eyeY - 6, 1, ex, eyeY, ery * 1.15);
@@ -5364,6 +5925,39 @@ export class CanvasRenderer {
           ctx.beginPath();
           ctx.ellipse(ex, eyeY, erx + 1.2, ery + 1.2, 0, Math.PI * 1.12, Math.PI * 1.88);
           ctx.stroke();
+
+          // idle 眯眼：上眼睑压下来一点（打哈欠/拍肚子/挠头时）
+          if (pose.eyeSquint > 0.02) {
+            const lidY = eyeY - ery + ery * 1.15 * pose.eyeSquint;
+            ctx.save();
+            ctx.beginPath();
+            ctx.ellipse(ex, eyeY, erx, ery, 0, 0, TAU);
+            ctx.clip();
+            const lid = ctx.createLinearGradient(0, eyeY - 24, 0, lidY + 4);
+            lid.addColorStop(0, '#6fce38');
+            lid.addColorStop(1, '#8edc4a');
+            ctx.fillStyle = lid;
+            ctx.fillRect(ex - erx - 2, eyeY - ery - 2, erx * 2 + 4, lidY - (eyeY - ery) + 3);
+            ctx.restore();
+            ctx.strokeStyle = BUDDY_OUTLINE;
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(ex - erx * 0.78, lidY + 1);
+            ctx.quadraticCurveTo(ex, lidY + 3, ex + erx * 0.78, lidY + 1);
+            ctx.stroke();
+          }
+
+          // idle 挑眉：眼睛上方的小眉弧
+          if (pose.brow > 0.02) {
+            const browAlpha = clamp(pose.brow * 0.6, 0, 0.6);
+            const browY = eyeY - ery - 4.5 - pose.brow * 3.2;
+            ctx.strokeStyle = `rgba(63,39,20,${browAlpha.toFixed(3)})`;
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(ex - 8, browY + 1.5);
+            ctx.quadraticCurveTo(ex, browY - 2.5, ex + 8, browY + 1.5);
+            ctx.stroke();
+          }
         }
       }
       if (sad) {
@@ -5393,6 +5987,7 @@ export class CanvasRenderer {
       drawSparkle(ctx, mx + 82, my - 28 + upperBob, 4.5 + a * 2, 'rgba(255,224,120,0.95)');
     }
 
+    ctx.restore();
     ctx.restore();
   }
 

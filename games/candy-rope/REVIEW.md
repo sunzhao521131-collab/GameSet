@@ -519,3 +519,60 @@
 
 - 真机触控/多指、iOS Safari 音频/滚动、低端机帧率/GPU 性能、玩家主观反馈未测；无头 Chrome 视口/触摸模拟不覆盖真机手感与性能。
 - 本轮仅桌面 r10 全量 + 抽样提示回归（g6/g7/g8 与手机 r10 未复跑）；`resizePaintMs` 观察上界高于 ~120 ms 经验目标；线上复验待发布轮；R12 轨迹 <0.2 s 短暂擦过未消除（遗留）。
+
+## 2026-12-26 R14 复核与验证记录（团仔空闲动画丰富）
+
+> 用户反馈「角色的动画细节再丰富一些，尤其是空闲时动作」。R14 为纯视觉程序化动画增强；R13 及以前各节原文保留为历史。**G5 / 线上复验未在本轮执行，由 ZCode 发布轮做。**
+
+### 改动范围审计与净室声明
+
+| 项 | 结果 |
+| --- | --- |
+| 源码改动 | **仅 `games/candy-rope/render.ts`，+667/−72（约 739 行变更）**：idle helper/常量（约 2815–3185，`smoothstep` / `BUDDY_IDLE_CYCLE` / 眨眼时间表 / `BuddyIdlePose` / `updateBuddyIdlePose`）、`drawBuddy` 重写扩展（5111–5952，闭眼眼睑 5841–5885）、`traceBuddyBody` 新增可选 `widen`/`lean` 参数（514–539，默认 0 与原路径一致） |
+| 未改 | `DrawState`、玩法、物理、判定、关卡、UI、道具、背景、风、绳、糖、星、`CandyRope.ts`、`levels.ts`、`style.css`、`game.json`、`shared/`、`tools/`、`package.json`、测试脚本、`analysis/visual14/` 截图、`ART-R12/R13`、`OCCLUSION-R12`、`docs/ROADMAP.md`、`thumbnail.png` |
+| 性能约束 | 只依赖 `state.time` 与既有状态，确定性可循环、无 `Math.random`、无每帧大对象分配（`BUDDY_IDLE_POSE` 复用）；无新图片/字体/外部资源/依赖，无 `shadowBlur`/`filter`/`lighter` |
+| 净室 | 仅强化原创角色「团仔」的抽象动态细节（呼吸、目光、眨眼、手势、小剧场），不复制原版角色/美术/UI/音频/文案/Logo/关卡数据；全部原创 Canvas2D 路径/渐变，原版截图只留在 `analysis/` |
+| Git / 构建 | 未 `git add` / `commit` / `push`；本轮文档收尾未 build / smoke / preview / dev |
+
+### 功能与动画验证
+
+| 项 | 结果 |
+| --- | --- |
+| idle 权重 | `idle = (!happy && !sad ? (playing ? 1 : 0.55) : 0) * (1 - smoothstep(0.04, 0.32, near))`；`near` 期待、`happy` 吞糖、`sad` 低头流泪/皱眉优先级保留并平滑抑制 idle；嘴心 `(mx, my)` 与平台/投影不变 |
+| 持续微动作 | 3.4s 呼吸（顶部 ±1.4px/体宽 ±1%/肚皮微胀）、±1.9px 重心轻摆、双叶 ±0.10–0.12 rad 延迟摆动 + 每 4.9s 抖叶、6 次/22.9s 不规则眨眼（第 3 次连眨两下）、每 1.85s 6 目标目光切换（0.34s 过渡）+ 偶发睁大/眯眼/挑眉、每 5.9s 舔嘴唇/抿嘴、手掌/手指轻摆、每 2.9s 单脚交替轻点 3.4px + 落地压扁；`happy` 轻踮 ≤2.2px、`sad` 脚不动 |
+| 周期小剧场 | 6.8s 一轮，起始 1.0–2.0s、时长 1.15–1.5s，按轮次确定性轮换 5 种：0 伸懒腰/深呼吸（顶部 +5.2px、双臂斜上伸展、闭眼、叶展开、收回轻弹）、1 好奇张望（倾 ±3.2px、扫视挑眉睁大）、2 打哈欠/舔嘴（嘴张圆 rx−10/ry+8.5、眯眼 85%、咂嘴+舌扫）、3 小跳（5.5–7.5px+压扁）/挥手（上抬 36px、±6px 摆）/拍肚子（±2.4px+肚皮脉冲）、4 挠头（上抬 66px 打圈）/晃叶鼓腮（±0.16 rad） |
+| 闭眼修复（两轮） | 初版闭眼弧线与同色头顶描边重叠被吞没（伸懒腰 t≈1.59s 眼睛消失）；修复 1 上移可见但像漂浮眉毛；最终为**闭合眼睑鼓包 + 睫毛弧线**（`render.ts` 5841–5885）：睁眼同位置绿色渐变鼓包（`lidRx=erx*0.94`、`lidRy=max(9.5,ery*0.62)`、深棕描边 3.8px、`#c2f476→#7ed843→#57b82d`、柔影/高光小弧/下眼睑细褶）+ 中下部 `BUDDY_OUTLINE` 4.2px 圆头闭合睫毛弧线；自然眨眼与伸懒腰共用，睁眼/难过/开心分支不变 |
+| 眼睛检测 | `shot-r14-buddy.mjs`：`SHOTS=59 ERRORS=0`、`EYE_SUMMARY frames=59 ok=59 fail=0 closedLidFrames=10`（0 console/page error）。闭眼 10 帧：t=1.603/1.806/2.008 伸懒腰、2.476/9.262 自然眨眼、117.366/117.512/117.664/117.807 周期 2 伸懒腰、`c0-stretch@1.924`；`eyeGreen 1931.9–2245.9`、`lashDark 381.6–469.1`、`eyeWhite 0–4`。睁眼 idle `eyeWhite 973.9–1029.6`、`lashDark 0–4`；打哈欠眯眼 `eyeWhite 151.1–930.2`；WIN happy `upperDark=500.9`、FAIL sad `eyeWhite=520.7` |
+| 帧间差异 | 最终 41 帧 idle（40 对）：`fullDiffFrac 0.0280–0.2540`、`fullMeanDiff 3.03–48.94`；分区平均差异占比：眼 0.315、叶 0.2951、嘴 0.2012、左手 0.1452、右手 0.1273、身体 0.0944、脚 0.0499（脚最大 0.1921）。首版 20 帧采样（修复前，`analysis/BUDDY-R14.md` §7.1）：`fullDiffFrac 0.0869–0.2705`、`meanDiff 12.61–54.73`；分区平均：眼 0.364、叶 0.330、嘴 0.245、左手 0.202、右手 0.177、身体 0.124、脚 0.062（脚最大 0.210） |
+
+### ZCode 目检结论
+
+- 目检 `analysis/visual14/buddy-idle-sheet.png`（两周期 48 格，4 列 × 12 行 1204×4604，含 t0.80–14.50 idle 41 帧、cycle17 重复伸懒腰 t117.15–118.20 7 帧）、`buddy-idle-t1.60.png`（闭眼：绿色眼睑鼓包 + 深棕闭合睫毛弧线，自然不再像漂浮眉毛）、`buddy-action-c0-stretch.png`（伸懒腰闭眼/双臂展开）、`r14-portrait-scene01.png`、`r14-landscape-scene01.png`、`r14-win-scene01.png`、`r14-near-scene01.png`。
+- 结论：动作丰富自然、眼睛每帧都在、闭眼自然，near 期待/happy/sad 保留，三视口正常、不遮关键玩法。
+
+### 测试结果
+
+| 脚本 / 命令 | 结果 |
+| --- | --- |
+| `npm run typecheck`（全仓） | 0 错（ZCode 独立检查同） |
+| `npm run check:game -- candy-rope` | G0–G4 全过（ZCode 独立检查 G4） |
+| `test-r11-hint.mjs` | 48/48，`ERRORS=0`（修复任务 3 连跑 48/48；ZCode 眼睑后独立 48/48；此前一次偶发 47/48 未记录失败断言、后续 4 次未复现） |
+| `test-g3.mjs` | 13/13，`ERRORS=0` |
+| `test-g7.mjs` | 22/22，`ERRORS=0` |
+| `test-r10.mjs`（桌面 1–30） | 31/31，`ERRORS=0` |
+| `shot-r14-buddy.mjs` | `SHOTS=59 ERRORS=0`，`EYE_SUMMARY frames=59 ok=59 fail=0 closedLidFrames=10` |
+| `test-g6.mjs` / `test-g8.mjs` / `test-r10.mjs` 手机 | **本轮未复跑**（纯视觉改动） |
+
+> **G5 `build` / `smoke` / `check:dist` / Pages 发布与线上复验尚未执行，由 ZCode 发布轮做，本轮不声称已跑 G5。**
+
+### 截图索引、缩略图与 WorkBuddy 记录
+
+- 本地截图（`games/candy-rope/analysis/visual14/`，不提交，114 张 PNG）：idle 41 帧 `r14-scene01-t0.80.png`…`r14-scene01-t14.50.png` + 3× 裁切 `buddy-idle-t*.png`；cycle 17 重复伸懒腰 7 帧 `r14-scene01-t117.15.png`…`r14-scene01-t118.20.png` + 对应裁切；6 个动作帧 `r14-action-c0-stretch/c1-yawn/c2-scratch/c3-look/c4-leafshake/c6-pat.png` + `buddy-action-*.png`；4 列 × 12 行 48 格拼图 `buddy-idle-sheet.png`（1204×4604）；`r14-portrait-scene01.png`、`r14-landscape-scene01.png`、`r14-near-scene01.png`、`r14-win-scene01.png`、`r14-fail-scene01.png`。
+- 缩略图：静态缩略图不体现动画，`games/candy-rope/thumbnail.png` 保持 R13 纸箱背景画面不变，本轮未提交缩略图改动。
+- WorkBuddy 任务/模型：`candy-rope-r14-buddy-idle`（主实现，`deepseek-v4.1-flash`，sunzhao 免费）、`candy-rope-r14-buddy-fix`（缺眼修复，deepseek）、`candy-rope-r14-eyelid`（眼睑造型，deepseek）、`candy-rope-r14-docs` / `candy-rope-r14-roadmap`（`hy4.1-flash`）；全部免费额度。
+
+### 未验证项（R14）
+
+- 真机触控/多指手感、iOS Safari 音频/滚动惯性、低端机实际帧率/GPU 性能、玩家主观反馈未测；idle 动画的长期性能/高刷新率流畅度只做功能/绘制验证，未测真机。
+- type 3 小跳/挥手/拍肚三变体中，小跳/挥手两变体未在当前周期抽样中命中单独截图（拍肚变体已由 `c6-pat` 覆盖）；一次 `test-r11-hint` 47/48 偶发未复现；本轮未复跑 g6/g8/手机 r10。
+- 轨迹 <0.2 s 短暂擦过未消除（R12 遗留）；`resizePaintMs` 观察上界 178–190 ms（R13 遗留，未改外壳）；线上复验待发布轮。
