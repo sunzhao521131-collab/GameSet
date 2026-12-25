@@ -54,17 +54,24 @@ const PLAYER_LABEL_Y = 2.86;
 const PLAYER_SHADOW_SCALE = 0.64;
 /** 终点组（黑白格踏板 / 彩虹阶梯 / 飞龙）参数；localZ 以 segment.length 为 0，向玩家方向（身后）为正 */
 const FINISH_STEPS = 7;
+/** 上行彩虹台阶：localZ 24 → 14（7 级升到 0.84m） */
 const FINISH_RAMP_START = 24;
-const FINISH_RAMP_END = -2;
-const FINISH_RAMP_LENGTH = FINISH_RAMP_START - FINISH_RAMP_END;
-const FINISH_STEP_DEPTH = FINISH_RAMP_LENGTH / FINISH_STEPS;
+const FINISH_PLATFORM_START = 14;
+/** 下行彩虹台阶：localZ 9 → 0（7 级降到 0，末级高度为 0，终点线处玩家回到 y=0） */
+const FINISH_PLATFORM_END = 9;
+const FINISH_RAMP_END = 0;
+const FINISH_UP_LENGTH = FINISH_RAMP_START - FINISH_PLATFORM_START;
+const FINISH_DOWN_LENGTH = FINISH_PLATFORM_END - FINISH_RAMP_END;
+const FINISH_UP_STEP_DEPTH = FINISH_UP_LENGTH / FINISH_STEPS;
+const FINISH_DOWN_STEP_DEPTH = FINISH_DOWN_LENGTH / FINISH_STEPS;
 const FINISH_STEP_RISE = 0.12;
 const FINISH_PLATFORM_H = 0.9;
-const FINISH_PLATFORM_Z = -3.3;
+const FINISH_PLATFORM_DEPTH = FINISH_PLATFORM_START - FINISH_PLATFORM_END;
+const FINISH_PLATFORM_Z = (FINISH_PLATFORM_START + FINISH_PLATFORM_END) / 2;
 const FINISH_CHECKER_Z = 30;
-const FINISH_DRAGON_Z = -3.3;
-const FINISH_DRAGON_Y = 1.12;
-const FINISH_GEM_LOCAL_Z: readonly number[] = [20.5, 15.5, 10.5, 5.5, 0.5];
+const FINISH_DRAGON_Z = FINISH_PLATFORM_Z;
+const FINISH_DRAGON_Y = FINISH_PLATFORM_H + 0.22;
+const FINISH_GEM_LOCAL_Z: readonly number[] = [21.5, 17.5, 14.5, 6.5, 2.5];
 const FINISH_LABELS: readonly string[] = ['x1.1', 'x1.2', 'x1.3', 'Lv10', 'Lv20', 'x1.4', 'x1.5'];
 /** 被连斩击飞时的重力加速度（较低重力 + 高初速 → 高高抛起） */
 const ENEMY_KNOCK_GRAVITY = 16;
@@ -86,10 +93,20 @@ const DEATH_CENTER_Y = 1.05;
 const DEATH_LIE_Y = 0.4;
 const DEATH_LIE_ROT = Math.PI * 1.5;
 
-/** 彩虹阶梯某 localZ 处台阶顶面高度（米） */
+/**
+ * 彩虹阶梯某 localZ 处台阶顶面高度（米）：
+ * 上行 7 级 0.12→0.84（localZ 24→14）→ 平台 0.9（14→9）→ 下行 7 级 0.84→0（9→0，末级为 0）。
+ * localZ<=0（终点线及之后）或 >FINISH_RAMP_START（阶梯之前）返回 0。
+ */
 function finishStepTop(localZ: number): number {
-  const idx = clamp(Math.floor((FINISH_RAMP_START - localZ) / FINISH_STEP_DEPTH), 0, FINISH_STEPS - 1);
-  return (idx + 1) * FINISH_STEP_RISE;
+  if (localZ <= FINISH_RAMP_END || localZ > FINISH_RAMP_START) return 0;
+  if (localZ > FINISH_PLATFORM_END && localZ <= FINISH_PLATFORM_START) return FINISH_PLATFORM_H;
+  if (localZ > FINISH_PLATFORM_START) {
+    const idx = clamp(Math.floor((FINISH_RAMP_START - localZ) / FINISH_UP_STEP_DEPTH), 0, FINISH_STEPS - 1);
+    return (idx + 1) * FINISH_STEP_RISE;
+  }
+  const idx = clamp(Math.floor((FINISH_PLATFORM_END - localZ) / FINISH_DOWN_STEP_DEPTH), 0, FINISH_STEPS - 1);
+  return idx === FINISH_STEPS - 1 ? 0 : (FINISH_STEPS - idx) * FINISH_STEP_RISE;
 }
 
 interface PlateStyle {
@@ -812,27 +829,38 @@ function createFinishLabelTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** 终点彩虹阶梯 + 白色平台 + 彩虹包边（7 级彩色台阶，顶点色合并成单 mesh） */
+/** 终点彩虹阶梯（上行 7 级 + 白色平台 + 下行 7 级）与彩虹包边（顶点色合并成单 mesh） */
 function createFinishRampGeometry(): THREE.BufferGeometry {
   const parts: ColoredPart[] = [];
   const colors = [0xff4b3e, 0xff9a2e, 0xffe04a, 0x4fe06a, 0x35d6e8, 0x4f8cff, 0xb06bff];
   const width = ROAD_HALF_WIDTH * 2 - 0.5;
+  // 上行 7 级彩虹台阶（localZ 24 → 14，升到 0.84m）
   for (let i = 0; i < FINISH_STEPS; i += 1) {
     const top = (i + 1) * FINISH_STEP_RISE;
-    const zCenter = FINISH_RAMP_START - (i + 0.5) * FINISH_STEP_DEPTH;
-    addBox(parts, colors[i], width, top, FINISH_STEP_DEPTH, 0, top / 2, zCenter);
+    const zCenter = FINISH_RAMP_START - (i + 0.5) * FINISH_UP_STEP_DEPTH;
+    addBox(parts, colors[i], width, top, FINISH_UP_STEP_DEPTH, 0, top / 2, zCenter);
     for (const side of [-1, 1]) {
-      addBox(parts, 0xf6f9ff, 0.22, 0.06, FINISH_STEP_DEPTH, side * (width / 2 - 0.16), top + 0.02, zCenter);
+      addBox(parts, 0xf6f9ff, 0.22, 0.06, FINISH_UP_STEP_DEPTH, side * (width / 2 - 0.16), top + 0.02, zCenter);
     }
   }
-  // 白色平台 + 彩虹边条
-  const platD = 2.6;
+  // 白色平台 + 彩虹边条（localZ 14 → 9，高 0.9m；飞龙位于平台上方）
+  const platD = FINISH_PLATFORM_DEPTH;
   addBox(parts, 0xe6edf5, 6.9, FINISH_PLATFORM_H, platD, 0, FINISH_PLATFORM_H / 2, FINISH_PLATFORM_Z);
   addBox(parts, 0xffffff, 6.94, 0.1, platD, 0, FINISH_PLATFORM_H - 0.02, FINISH_PLATFORM_Z);
   addBox(parts, 0xff4b3e, 0.28, 0.12, platD, -3.35, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z);
   addBox(parts, 0xb06bff, 0.28, 0.12, platD, 3.35, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z);
   addBox(parts, 0xffe04a, 6.9, 0.12, 0.26, 0, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z - platD / 2 + 0.13);
   addBox(parts, 0x35d6e8, 6.9, 0.12, 0.26, 0, FINISH_PLATFORM_H + 0.03, FINISH_PLATFORM_Z + platD / 2 - 0.13);
+  // 下行 7 级彩虹台阶（localZ 9 → 0，降到 0；末级高度 0 不建几何，避免终点线前突降）
+  for (let i = 0; i < FINISH_STEPS; i += 1) {
+    const top = i === FINISH_STEPS - 1 ? 0 : (FINISH_STEPS - i) * FINISH_STEP_RISE;
+    if (top <= 0) continue;
+    const zCenter = FINISH_PLATFORM_END - (i + 0.5) * FINISH_DOWN_STEP_DEPTH;
+    addBox(parts, colors[FINISH_STEPS - 1 - i], width, top, FINISH_DOWN_STEP_DEPTH, 0, top / 2, zCenter);
+    for (const side of [-1, 1]) {
+      addBox(parts, 0xf6f9ff, 0.22, 0.06, FINISH_DOWN_STEP_DEPTH, side * (width / 2 - 0.16), top + 0.02, zCenter);
+    }
+  }
   return mergeColoredGeos(parts);
 }
 
@@ -4970,7 +4998,7 @@ export class World {
 
       for (let s = 0; s < FINISH_STEPS; s += 1) {
         const label = new THREE.Mesh(labelGeos[s], labelMat);
-        label.position.set(0, (s + 1) * FINISH_STEP_RISE + 0.02, FINISH_RAMP_START - (s + 0.5) * FINISH_STEP_DEPTH);
+        label.position.set(0, (s + 1) * FINISH_STEP_RISE + 0.02, FINISH_RAMP_START - (s + 0.5) * FINISH_UP_STEP_DEPTH);
         label.renderOrder = 1;
         group.add(label);
       }
@@ -5771,7 +5799,7 @@ export class World {
   private finishRampLift(progress: number): number {
     if (this.currentIsBoss || !this.currentBindings?.finish) return 0;
     const localZ = this.currentLength - progress;
-    if (localZ > FINISH_RAMP_START || localZ < FINISH_RAMP_END) return 0;
+    if (localZ > FINISH_RAMP_START || localZ <= FINISH_RAMP_END) return 0;
     return finishStepTop(localZ);
   }
 

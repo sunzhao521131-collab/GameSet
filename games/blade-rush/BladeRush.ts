@@ -10,6 +10,7 @@ import {
   MAX_LEVEL,
   ROUNDS_PER_STAGE,
   SHOP_ENTRIES,
+  advanceSegment,
   applyGateEffect,
   bossScore,
   clampLane,
@@ -17,7 +18,6 @@ import {
   damageRun,
   enemyChainDuration,
   enemyScore,
-  enterNextSegment,
   enterNextStage,
   formatScore,
   gateScore,
@@ -186,6 +186,8 @@ export class BladeRush implements GameModule {
   private skinAdUsed = false;
   private skinUnlock: StageUnlockResult | null = null;
   private skinUnlockedId: string | null = null;
+  /** 普通段检查点已解锁但尚未在皮肤面板展示的皮肤 id（Boss 结算后统一展示） */
+  private pendingSkinUnlockId: string | null = null;
   /** 每小关一次的免费 +999 级浮标是否已使用 */
   private freeBoostUsed = false;
   /** 离线奖励只在页面初始化后的首次启动结算一次 */
@@ -626,6 +628,7 @@ export class BladeRush implements GameModule {
     this.hideAdTip();
     this.settleOfflineReward();
     this.run = createRun(this.startLevelBonus());
+    this.pendingSkinUnlockId = null;
     this.ended = false;
     this.clearHpHit();
     this.flashAlpha = 0;
@@ -835,11 +838,9 @@ export class BladeRush implements GameModule {
       return;
     }
 
-    // 普通小关跑完：进入结算奖励面板（不直接切下一段）
+    // 普通小关跑完：检查点自动结算并无缝进入下一段（不弹面板、不冻结、不中断）
     if (this.run.round !== BOSS_SEGMENT_ROUND && this.run.progress >= this.run.segment.length) {
-      this.enterReward();
-      this.renderFrozenFrame(dt, time);
-      return;
+      this.completeCheckpointSegment();
     }
 
     this.world.setLevel(this.run.level);
@@ -946,6 +947,7 @@ export class BladeRush implements GameModule {
     this.skinAdUsed = false;
     this.skinUnlock = null;
     this.skinUnlockedId = null;
+    this.pendingSkinUnlockId = null;
     this.wasPointerDown = false;
     this.swipeAccum = 0;
     this.clearCombo();
@@ -1024,7 +1026,7 @@ export class BladeRush implements GameModule {
     this.syncFreeBoost();
   }
 
-  /** 普通小关结束 / Boss 演出结束：计算奖励并进入结算面板 */
+  /** Boss 演出结束：计算奖励并进入结算面板 */
   private enterReward(): void {
     if (this.mode !== 'run' && this.mode !== 'boss') return;
     const round = this.run.round;
@@ -1054,6 +1056,37 @@ export class BladeRush implements GameModule {
     this.mode = 'reward';
     this.showReward();
     this.syncFreeBoost();
+  }
+
+  /**
+   * 普通段终点检查点：自动结算当前段并无缝推进下一段。
+   * 不弹奖励/皮肤/准备面板、不冻结、不中断，等级/得分/宝石/生命值跨段继承。
+   */
+  private completeCheckpointSegment(): void {
+    const stage = this.run.stage;
+    const round = this.run.round;
+    const completedDisplay = (stage - 1) * BOSS_SEGMENT_ROUND + round;
+    const baseReward = 500 + (stage - 1) * 100 + (round - 1) * 25;
+    const overshoot = Math.max(0, this.run.progress - this.run.segment.length);
+
+    this.run.score += baseReward;
+    this.addGems(baseReward);
+    const unlock = recordStageClear(this.save);
+    if (unlock.unlockedNow) this.pendingSkinUnlockId = unlock.unlockedNow;
+    this.saveNow();
+    this.showBanner(`第 ${completedDisplay} 关 完成! +${formatScore(baseReward)}`, 'clear');
+    this.sfx.gate();
+
+    const next = advanceSegment(this.run);
+    this.run.round = next.round;
+    this.run.segment = next;
+    this.run.progress = overshoot;
+    this.visualProgress = overshoot;
+    this.world.loadSegment(next);
+    this.world.preloadSegment(this.nextSegmentFor(next));
+    this.world.setLevel(this.run.level);
+    this.ctx.setScore(Math.floor(this.run.score));
+    this.refreshHud(true);
   }
 
   private showReward(): void {
@@ -1100,7 +1133,14 @@ export class BladeRush implements GameModule {
     this.skinReadyTimer = SKIN_READY_DELAY;
     const result = recordStageClear(this.save);
     this.skinUnlock = result;
-    if (result.unlockedNow) this.skinUnlockedId = result.unlockedNow;
+    if (result.unlockedNow) {
+      this.skinUnlockedId = result.unlockedNow;
+      this.pendingSkinUnlockId = null;
+    } else if (this.pendingSkinUnlockId) {
+      // 普通段检查点已解锁的皮肤：在 Boss 结算面板补展示，避免与下一目标进度错配
+      this.skinUnlockedId = this.pendingSkinUnlockId;
+      this.pendingSkinUnlockId = null;
+    }
     this.saveNow();
     this.updateSkinOverlayContent();
     this.skinEl.hidden = false;
@@ -1123,7 +1163,9 @@ export class BladeRush implements GameModule {
     const result = this.skinUnlock;
     if (!result) return;
     const need = result.need > 0 ? result.need : 1;
-    const percent = result.allDone || result.current >= need ? 100 : Math.round((result.current / need) * 100);
+    const unlocked = this.skinUnlockedId !== null;
+    const percent =
+      unlocked || result.allDone || result.current >= need ? 100 : Math.round((result.current / need) * 100);
     this.skinPercentEl.textContent = `${Math.max(0, Math.min(100, percent))}%`;
 
     const targetId = this.skinUnlockedId ?? result.unlockedNow ?? result.targetSkinId ?? 'sakura';
@@ -1172,7 +1214,7 @@ export class BladeRush implements GameModule {
     this.refreshHud(true);
   }
 
-  /** 皮肤面板「下一阶段」：推进到下一小关 / 下一关并回到准备态 */
+  /** 皮肤面板「下一阶段」：Boss 结算后推进到下一大关并回到准备态 */
   private nextStageFromSkin(): void {
     if (this.mode !== 'skin' || this.ended) return;
     const wasBoss = this.pendingRoundBoss;
@@ -1180,8 +1222,10 @@ export class BladeRush implements GameModule {
     this.hideSkin();
     this.pendingReward = 0;
     this.rewardClaimed = false;
+    this.pendingSkinUnlockId = null;
+    // 正常流程只在 Boss 结算后进入这里 → 新大关重置等级；保留连续推进 fallback，避免重置等级
     if (wasBoss) enterNextStage(this.run, bonus);
-    else enterNextSegment(this.run, bonus);
+    else advanceSegment(this.run);
     this.sfx.gate();
     this.enterReady();
   }
@@ -1501,6 +1545,7 @@ export class BladeRush implements GameModule {
     this.pendingReward = 0;
     this.pendingRoundBoss = false;
     this.rewardClaimed = false;
+    this.pendingSkinUnlockId = null;
     this.clearCombo();
     this.deadSpeed = keepBossPose ? 0 : this.run.speed;
     this.visualProgress = this.run.progress;

@@ -356,7 +356,7 @@ export function startLevelOffsetFrom(startLevel: number): number {
   return Math.max(0, Math.floor(startLevel) - 1);
 }
 
-/** 开局等级 = stageStartLevel(1) + 升级带来的起始等级偏移（每小关开始时重置到同一基准） */
+/** 开局等级 = stageStartLevel(1) + 升级带来的起始等级偏移（仅新大关开始时重置到基准） */
 export function createRun(startLevelOffset = 0): RunState {
   const offset = Math.max(0, Math.floor(startLevelOffset));
   return {
@@ -379,7 +379,24 @@ export function damageRun(run: RunState, amount = 1): boolean {
 }
 
 /**
- * 进入当前关的下一段（普通小关 1→2→…→5→Boss）。
+ * 连续推进当前关的下一段（普通小关 1→2→…→5→Boss）。
+ * 连续关卡：等级、得分、宝石、生命值跨段继承，仅在新大关开始（enterNextStage）重置等级。
+ */
+export function advanceSegment(run: RunState): Segment {
+  run.progress = 0;
+  if (run.round < ROUNDS_PER_STAGE) {
+    run.round += 1;
+  } else {
+    run.round = BOSS_SEGMENT_ROUND;
+  }
+  run.speed = speedForStage(run.stage);
+  run.segment = generateSegment(run.stage, run.round);
+  return run.segment;
+}
+
+/**
+ * 旧版逐段重置行为（保留导出兼容，不再用于连续关卡流程）：
+ * 进入当前关的下一段（普通小关 1→2→…→5→Boss），
  * 每小关开始时等级重置为 stageStartLevel(run.stage) + 起始等级升级偏移。
  */
 export function enterNextSegment(run: RunState, startLevelOffset = 0): Segment {
@@ -421,7 +438,7 @@ export interface StageValidation {
 
 /**
  * 校验一关是否公平、可通关：
- * - 每个小关（含 Boss 段）开始时把等级重置为 stageStartLevel(stage)；
+ * - 新大关开始时等级重置为 stageStartLevel(stage)，段间连续累计（普通小关 1..5 与 Boss 段共享等级）；
  * - 事件间距 ≥ 10m，且不越过段尾；
  * - 每排门都有成长选项（加值或倍率）；
  * - 每排敌人/陷阱至少留一条安全道，或存在一条等级足够的可通过道；
@@ -434,9 +451,10 @@ export function validateStage(stage: number): StageValidation {
 
   let bossLevel = 0;
   let maxLevelAtBoss = 0;
+  // 连续关卡：等级在新大关开始重置一次，之后各段继承累计
+  let level = stageStartLevel(stage);
 
   for (const segment of segments) {
-    let level = stageStartLevel(stage);
     const sorted = [...segment.events].sort((a, b) => a.d - b.d);
     let previousD = 0;
     let gateRows = 0;

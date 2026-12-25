@@ -435,6 +435,22 @@
 - [x] chrome-devtools 实机（本地 preview）：390×844（补丁前 CGps0lXb）跑 5 小关到第 6 关失败，Boss 两连斩/蓄力/砸击反击/玩家被击飞翻滚落地趴伏、Boss 保持可见、「等级不足!」横幅 5.01s、结束面板 7.64s（死亡姿态约 2.6s 可见），0 error/warn；1280×720 `startLevel=999` 跑至 Boss 胜利，横幅「第 1 关 通过!」4.88s、结算 5.97s、奖励 825（x2 1,650），0 error/warn；844×390（最终 Dnb5il1E）失败横幅 4.996s / 面板 7.613s、名牌反击后隐藏不与横幅重叠、玩家倒地可见、点「再来一局」回第 1 关准备态无残留，胜利路径横幅 4.87s + 结算出现（附加验证），0 error/warn。
 - [ ] 未验证/【待验证】：真机触控 / iOS Safari 音频 / 低端机帧率未测；原版 Boss 关未录屏，Boss 战精确动画/数值/模型比例仍【待验证】；新增 `bossCharge` / `bossSlam` 未听测音量平衡；390×844 最终构建 Dnb5il1E 未重跑整段（仅补丁前 CGps0lXb + 844×390 最终构建验证，补丁仅改名称牌显示标志）；Pages HTML `max-age=600` 缓存建议用户强刷或带 `?v=14`。
 
+**第 15 轮用户反馈迭代验收清单（2026-12-25：出发到 Boss 全程连贯，取消每段中断）**
+
+- [x] 用户反馈与根因：「遇到这个的时候就把关卡给中断了，但我希望从出发到遇到boss整个关卡流程是连贯的」（截图为彩虹阶梯/飞龙终点前被中断进入结算/准备）。第 12 轮实现中每个普通段 240m 终点（`segment.length = 240`）在 `update()` 触发 `enterReward()` → 冻结/「关卡完成！」/「新皮肤！！！」/下一阶段准备态（3 升级卡），5 次中断才到 Boss；`enterNextSegment` 每段重置等级，准备态每段出现。
+- [x] `core.ts` 新增导出 `advanceSegment(run)`：连续推进下一段 round 1→…→5→6，progress=0，**level/score/gems/hp 跨段继承**，speed/segment 重算；`enterNextSegment` 保留旧逐段重置行为仅作兼容导出；`enterNextStage` 仍在新大关重置 `level = stageStartLevel(newStage) + offset`。
+- [x] `core.ts` `validateStage` 把 level 初始化移到 segments 循环外，跨 6 段累计校验，1..10 全部 ok（Stage1 Boss Lv900 maxLevel 535314192、…、Stage10 Boss 2377627 maxLevel 1378637132400）；`advanceSegment` 单测 run.level=123 保持。
+- [x] 普通段终点改为检查点自动结算（`BladeRush.ts` `completeCheckpointSegment()`）：round<6 且 progress>=length 时不再 `enterReward`；`completedDisplay=(stage-1)*6+round`，`baseReward=500+(stage-1)*100+(round-1)*25`，`run.score += baseReward`、`addGems(baseReward)`、`recordStageClear(save)` 推进皮肤进度，`unlockedNow` 记入新增 `pendingSkinUnlockId`（`onStart` / `enterReady` / `nextStageFromSkin` / `fail` 复位）；`showBanner('第 X 关 完成! +N', 'clear')` + `sfx.gate` + `saveNow`。
+- [x] 无缝推进：`advanceSegment` 更新 round/segment 后 progress/visualProgress=overshoot，`world.loadSegment(next)` 提升预载、`world.preloadSegment(nextSegmentFor(next))`、`world.setLevel`、`ctx.setScore`、`refreshHud(true)`；保持 `mode='run'` 且本帧继续 `world.update`，不冻结、不切 reward/skin/ready；标题与节点按当前 round 更新。
+- [x] 重置与浮层衔接：`showSkinOverlay` 若本次无 `unlockedNow` 则消费 `pendingSkinUnlockId`；`updateSkinOverlayContent` 当 `skinUnlockedId` 存在时显示 100% +「已解锁：X」避免与下一目标进度错配；`nextStageFromSkin` 走 `enterNextStage`，fallback 用 `advanceSegment`（不重置等级）。
+- [x] Boss 结算与下一大关：Boss 胜后仍 `enterReward` 825/x2、`pendingRoundBoss=true` → 皮肤面板 →「下一阶段」走 `enterNextStage` 进入下一大关 `enterReady`（每大关仅一次准备态/升级卡；`freeBoostUsed` 每大关一次）；Boss 失败 `fail(true)` / 死亡 / 游戏结束不变。
+- [x] 终点坡道收尾（`world.ts`）：终点彩虹阶梯重排到 finish line 前收尾，`FINISH_RAMP_START=24` / `FINISH_PLATFORM_START=14` / `FINISH_PLATFORM_END=9` / `FINISH_RAMP_END=0`；上行 7 级 localZ 24→14 升到 0.84m，白色平台 14→9 高 0.9m（原创飞龙 localZ 11.5、y=1.12），下行 7 级 9→0 降到 0（末级高度 0 不建几何）。
+- [x] `finishStepTop(localZ)` 分段公式与 `createFinishRampGeometry()` 几何/上行 7 级标签/宝石 `[21.5,17.5,14.5,6.5,2.5]`/飞龙位置一致；`finishRampLift` 对 localZ<=0 或 >24 返回 0；跨段旧 finish 释放、预载下一段 base 不变，无高度跳变；保留原版风彩虹阶梯/平台/原创飞龙/池/dispose/重置。
+- [x] 自动化验证：`typecheck` 0；`validateStage(1..10)` 10/10；构建 `blade-rush-Bi8kQFeP.js` 190,717B sha256 `19b0000a1523c73ca1e7e2c0b5352511316979b6719fdc89a480d254ab87f226`；`smoke -- blade-rush --build` 三视口、`G5 --local`、`check:dist`、`check`、`check:docs` 全过。
+- [x] chrome-devtools 390×844 默认存档连续跑（本地 preview）：ArrowRight 起跑（lane2 宝石门、等级保持低）→ 检查点 t≈16.4/32.4/48.4/64.6/80.6s，横幅依次「第 1 关 完成! +500」「第 2 关 完成! +525」「第 3 关 完成! +550」「第 4 关 完成! +575」「第 5 关 完成! +600」，宝石 0→534→1088→1672→2291→2920，unlockProgress 0→1→2→3→4→5（第 5 检查点 owned 加入 sakura），标题 第1关→…→第6关；start 到 Boss 之间 reward/skin/ready/modal 可见次数 0（badCount 0）；Boss 段 54m 触发失败演出，「等级不足!」横幅 85.57s、结束面板 88.2s；0 console error/warn；screencast 帧确认跑上彩虹阶梯→白色平台飞龙→下行彩虹阶梯→无缝接第 2 关普通路面，无 pop/无浮层。
+- [x] chrome-devtools 1280×720 种子 `startLevel=999`：连续检查点后 Boss 胜利，85.1s 横幅「第 1 关 通过!」、86.2s 结算浮层奖励 825（x2 1,650）；点「不，谢谢」→ 宝石 2948→3773、皮肤面板 100%「已解锁：绯樱剑客」、unlockProgress 6；点「下一阶段」→ ready 第 7 关（stage2 round1）且升级卡/节点正常；0 console error/warn。
+- [ ] 未验证/【待验证】：连续关卡/检查点自动发奖是用户新要求（非原版录屏核对，原版精确流程仍待验证）；普通段检查点自动单倍发奖（无看视频双倍），仅 Boss 结算保留 x2 模拟；Boss 胜利测试使用种子 `startLevel=999`（自然选门累计等级在 `validateStage` 可达但未完整手跑验证）；844×390 未重跑整段连续流程（仅 smoke 三视口；完整连续在 390×844 与 1280×720 实测）；真机触控/iOS Safari 音频/低端机帧率未测；仍净室原创程序化/WebAudio/CSS/SVG，无原版素材。
+
 **功能与内容验收**
 
 - [x] 桌面完整玩一局；开始 / 暂停 / 结束 / 重开正常，`onStart()` 重置等级与得分。
