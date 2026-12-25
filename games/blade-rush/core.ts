@@ -8,6 +8,7 @@ export const LANE_X: readonly [number, number, number] = [-LANE_WIDTH, 0, LANE_W
 export const ROAD_HALF_WIDTH = 4.2;
 
 export const ROUNDS_PER_STAGE = 5;
+/** 旧版固定段长，仅保留兼容文档/旧引用；实际普通段长度由 roundLengthFor 决定 */
 export const ROUND_LENGTH = 240;
 export const BOSS_LENGTH = 60;
 export const BOSS_TRIGGER_D = 54;
@@ -43,9 +44,18 @@ export const UNLOCK_STAGES_PER_CHARACTER = 5;
 export const BOSS_SCORE_PER_STAGE = 500;
 export const SAVE_KEY = 'gameset:blade-rush:save';
 /** 敌群沿赛道排成一长列：最少 / 最多数量、前后间距（米） */
-export const ENEMY_COUNT_MIN = 8;
-export const ENEMY_COUNT_MAX = 9;
+export const ENEMY_COUNT_MIN = 6;
+export const ENEMY_COUNT_MAX = 10;
 export const ENEMY_COLUMN_SPACING = 1.15;
+
+/** 普通段基准长度表（round 1..5）+ 小型 stage 抖动，确定性可复现，保证 ≥220m */
+const ROUND_LENGTH_BASES: readonly number[] = [236, 252, 264, 244, 272];
+
+export function roundLengthFor(stage: number, round: number): number {
+  const roundIndex = clamp(Math.floor(round), 1, ROUNDS_PER_STAGE) - 1;
+  const stageShift = (Math.floor(Math.max(1, stage)) - 1) % 3 - 1;
+  return clamp(ROUND_LENGTH_BASES[roundIndex] + stageShift * 4, 232, 276);
+}
 
 export type LaneIndex = 0 | 1 | 2;
 export type GateTone = 'add' | 'mult' | 'gems';
@@ -234,53 +244,143 @@ function gateGems(amount: number): GateOption {
   };
 }
 
-function roundGateRows(stage: number, roundIndex: number): GateTuple[] {
-  const scale = stageScaleFor(stage);
-  const base = BASE_GATE_ADD[roundIndex] * scale;
-  const small = Math.max(1, Math.round(base));
-  const mid = Math.max(1, Math.round(base * 2.5));
-  const large = Math.max(1, Math.round(base * 4));
-  const medium = Math.max(1, Math.round(base * 1.5));
-  const triple = (stage + roundIndex) % 3 === 1;
+/* -------------------- 原创母题库与轮次配方 -------------------- */
 
-  return [
-    // 第一排：小额加成 / ×2 / 少量宝石
-    [gateAdd(small), gateMult(2), gateGems(5)],
-    // 第二排：中额加成 / ×2 / 中量宝石
-    [gateAdd(mid), gateMult(2), gateGems(8)],
-    // 第三排：中额加成 / 偶尔 ×3 / 中量宝石
-    [gateAdd(medium), gateMult(triple ? 3 : 2), gateGems(6)],
-    // 第四排：大额加成 / ×2 / 大量宝石
-    [gateAdd(large), gateMult(2), gateGems(10)],
-  ];
+type MotifKind =
+  | 'gate-run'
+  | 'gem-weave'
+  | 'enemy-single'
+  | 'enemy-gauntlet'
+  | 'slalom-spikes'
+  | 'jump-carpet'
+  | 'elite-check';
+
+interface MotifSpec {
+  readonly kind: MotifKind;
+  readonly rows?: number;
+  readonly trail?: number;
 }
 
-function bossGateRows(stage: number): GateTuple[] {
-  const scale = stageScaleFor(stage);
-  const base = BASE_GATE_ADD[BASE_GATE_ADD.length - 1] * scale;
-  return [
-    [gateAdd(base), gateMult(2), gateGems(6)],
-    [gateAdd(base * 2.5), gateMult(3), gateGems(10)],
-    [gateAdd(base * 4), gateMult(2), gateGems(12)],
-  ];
+/**
+ * 5 个普通段的母题配方（前松后紧，每轮 2–4 排门、2–4 排 hazard、0–1 个跳台、至少 1 条 ≥3 颗宝石线）：
+ * R1 暖身门廊 → R2 刺影回廊 → R3 星毯飞跃 → R4 长列敌阵 → R5 终极试炼
+ * 全部为原创排布，不复用原版任何坐标、障碍组合或关卡序列。
+ */
+const ROUND_RECIPES: readonly (readonly MotifSpec[])[] = [
+  [
+    { kind: 'gate-run' },
+    { kind: 'gem-weave', trail: 4 },
+    { kind: 'enemy-single' },
+    { kind: 'slalom-spikes', rows: 2 },
+    { kind: 'gate-run' },
+  ],
+  [
+    { kind: 'gate-run' },
+    { kind: 'slalom-spikes', rows: 2 },
+    { kind: 'jump-carpet' },
+    { kind: 'enemy-single' },
+    { kind: 'gem-weave', trail: 4 },
+    { kind: 'gate-run' },
+  ],
+  [
+    { kind: 'gate-run', rows: 2 },
+    { kind: 'jump-carpet' },
+    { kind: 'enemy-gauntlet', rows: 1 },
+    { kind: 'gem-weave', trail: 4 },
+    { kind: 'slalom-spikes', rows: 1 },
+    { kind: 'gate-run' },
+  ],
+  [
+    { kind: 'gate-run' },
+    { kind: 'enemy-gauntlet', rows: 2 },
+    { kind: 'gem-weave', trail: 4 },
+    { kind: 'elite-check' },
+    { kind: 'gate-run', rows: 2 },
+  ],
+  [
+    { kind: 'gate-run', rows: 2 },
+    { kind: 'slalom-spikes', rows: 2 },
+    { kind: 'jump-carpet' },
+    { kind: 'elite-check' },
+    { kind: 'gem-weave', trail: 4 },
+    { kind: 'gate-run' },
+  ],
+];
+
+function motifsFor(stage: number, roundIndex: number): readonly MotifSpec[] {
+  const base = ROUND_RECIPES[roundIndex];
+  const shift = Math.floor(stage) - 1;
+  if (shift <= 0) return base;
+  // stage≥2 时确定性轮换中间母题顺序，首尾成长门廊保留
+  const head = base[0];
+  const tail = base[base.length - 1];
+  const mid = base.slice(1, -1);
+  const rot = shift % mid.length;
+  return [head, ...mid.slice(rot), ...mid.slice(0, rot), tail];
 }
 
-function hazardRow(
-  enemyLane: number,
-  enemyLevel: number,
-  enemyCount: number,
-  trapLane: number | null,
-): HazardTuple {
-  const slots: HazardTuple = [null, null, null];
-  slots[clampLane(enemyLane)] = {
-    kind: 'enemy',
-    level: Math.max(1, Math.round(enemyLevel)),
-    count: clamp(Math.round(enemyCount), 1, ENEMY_COUNT_MAX),
-  };
-  if (trapLane !== null && trapLane !== enemyLane) {
-    slots[clampLane(trapLane)] = { kind: 'trap', level: 0, count: 0 };
+function shuffledOptions(options: GateOption[], rng: () => number): GateTuple {
+  for (let i = options.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = options[i];
+    options[i] = options[j];
+    options[j] = tmp;
   }
-  return slots;
+  return [options[0], options[1], options[2]];
+}
+
+/** 等级门三选一：一种 add、一种 mult(2|3)、一种 gems；车道顺序每排确定性打乱 */
+function makeGateRow(
+  stage: number,
+  roundIndex: number,
+  rowIndex: number,
+  rng: () => number,
+): GateTuple {
+  const base = BASE_GATE_ADD[roundIndex] * stageScaleFor(stage);
+  const coefs: readonly number[] = [0.8, 1.5, 2.4];
+  const coef = coefs[(rowIndex + Math.floor(rng() * coefs.length)) % coefs.length];
+  const add = gateAdd(Math.max(1, Math.round(base * coef)));
+  const triple = rng() < (roundIndex >= 2 ? 0.4 : 0.2);
+  const mult = gateMult(triple ? 3 : 2);
+  const gemAmount = clamp(5 + Math.floor(rng() * 6) + Math.min(4, Math.floor(stage / 2)), 5, 14);
+  return shuffledOptions([add, mult, gateGems(gemAmount)], rng);
+}
+
+function bossGateRows(stage: number, rng: () => number): GateTuple[] {
+  const base = BASE_GATE_ADD[BASE_GATE_ADD.length - 1] * stageScaleFor(stage);
+  return [
+    shuffledOptions([gateAdd(base * 0.8), gateMult(2), gateGems(6)], rng),
+    shuffledOptions([gateAdd(base * 1.5), gateMult(3), gateGems(10)], rng),
+    shuffledOptions([gateAdd(base * 2.4), gateMult(2), gateGems(12)], rng),
+  ];
+}
+
+function enemySlot(level: number, count: number): HazardSlot {
+  return {
+    kind: 'enemy',
+    level: Math.max(1, Math.round(level)),
+    count: clamp(Math.round(count), 1, ENEMY_COUNT_MAX),
+  };
+}
+
+function trapSlot(): HazardSlot {
+  return { kind: 'trap', level: 0, count: 0 };
+}
+
+function emptyHazard(): HazardTuple {
+  return [null, null, null];
+}
+
+function enemyLevelFor(baseEnemy: number, rng: () => number, boost = 1): number {
+  return Math.max(1, Math.round(baseEnemy * boost * (0.8 + rng() * 0.4)));
+}
+
+function enemyCountFor(rng: () => number): number {
+  return ENEMY_COUNT_MIN + Math.floor(rng() * (ENEMY_COUNT_MAX - ENEMY_COUNT_MIN + 1));
+}
+
+function gemAmountFor(stage: number, roundIndex: number, rng: () => number): number {
+  return clamp(3 + Math.floor(rng() * 3) + Math.floor((stage + roundIndex) / 3), 3, 7);
 }
 
 function normalSegment(stage: number, round: number): Segment {
@@ -288,53 +388,179 @@ function normalSegment(stage: number, round: number): Segment {
   const rng = mulberry32(hashSeed(stage * 97 + 13, round * 131 + 7));
   const scale = stageScaleFor(stage);
   const baseEnemy = BASE_ENEMY_LEVELS[roundIndex] * scale;
-  const gates = roundGateRows(stage, roundIndex);
-
-  const h1Lane = Math.floor(rng() * 3);
-  const h1Level = Math.max(1, Math.round(baseEnemy * (0.9 + rng() * 0.2)));
-  const h1Count = ENEMY_COUNT_MIN + Math.floor(rng() * 2);
-
-  const h2EnemyLane = Math.floor(rng() * 3);
-  const trapLane = (h2EnemyLane + 1 + Math.floor(rng() * 2)) % 3;
-  const h2Level = Math.max(1, Math.round(baseEnemy * (0.9 + rng() * 0.2)));
-  const h2Count = ENEMY_COUNT_MAX;
-
-  const gem1Lane = clampLane(Math.floor(rng() * 3));
-  const gem2Lane = clampLane(Math.floor(rng() * 3));
-
-  // paired：跳台位于 d=93 陷阱道前方 7m，踩台飞越 d=100 陷阱（93 + 14 = 107 覆盖）；
-  // solo：d=100 只留敌群、不生成陷阱，跳台从两条非敌群车道中选出，成为独立奖励型跳台。
-  const layout = jumpLayoutFor(stage, round);
-  // 额外 rng 调用放在宝石之后，不改变既有敌人等级/数量与宝石车道的随机序列
-  const jumpLane =
-    layout === 'solo' ? clampLane((h2EnemyLane + 1 + Math.floor(rng() * 2)) % 3) : clampLane(trapLane);
-  const h2TrapLane = layout === 'solo' ? null : trapLane;
-
+  const length = roundLengthFor(stage, round);
+  const events: TrackEvent[] = [];
   let id = 0;
-  const events: TrackEvent[] = [
-    { id: ++id, kind: 'gate', d: 16, gates: gates[0], resolved: false },
-    { id: ++id, kind: 'hazard', d: 44, slots: hazardRow(h1Lane, h1Level, h1Count, null), resolved: false },
-    { id: ++id, kind: 'gate', d: 72, gates: gates[1], resolved: false },
-    { id: ++id, kind: 'jump', d: JUMP_PAD_D, lane: jumpLane, gems: JUMP_GEM_REWARD, resolved: false },
-    { id: ++id, kind: 'hazard', d: 100, slots: hazardRow(h2EnemyLane, h2Level, h2Count, h2TrapLane), resolved: false },
-    { id: ++id, kind: 'gem', d: 128, lane: gem1Lane, amount: GEM_PICKUP, resolved: false },
-    { id: ++id, kind: 'gate', d: 156, gates: gates[2], resolved: false },
-    { id: ++id, kind: 'gem', d: 184, lane: gem2Lane, amount: GEM_PICKUP, resolved: false },
-    { id: ++id, kind: 'gate', d: 212, gates: gates[3], resolved: false },
-  ];
+  const addGate = (d: number, gates: GateTuple): void => {
+    events.push({ id: ++id, kind: 'gate', d: Math.round(d * 10) / 10, gates, resolved: false });
+  };
+  const addHazard = (d: number, slots: HazardTuple): void => {
+    events.push({ id: ++id, kind: 'hazard', d: Math.round(d * 10) / 10, slots, resolved: false });
+  };
+  const addGem = (d: number, lane: number, amount: number): void => {
+    events.push({ id: ++id, kind: 'gem', d: Math.round(d * 10) / 10, lane: clampLane(lane), amount, resolved: false });
+  };
+  const addJump = (d: number, lane: number, gems: number): void => {
+    events.push({ id: ++id, kind: 'jump', d: Math.round(d * 10) / 10, lane: clampLane(lane), gems, resolved: false });
+  };
 
-  return { stage, round, isBoss: false, length: ROUND_LENGTH, events };
+  const motifs = motifsFor(stage, roundIndex);
+  const startD = 12;
+  const endD = length - 30;
+  const slotSpan = (endD - startD) / motifs.length;
+  // 每段最多 4 排 hazard：先按母题预算行数，只有预算有余量时才允许双排刺毯
+  const hazardBudget = motifs.reduce((sum, spec) => {
+    if (spec.kind === 'enemy-single' || spec.kind === 'jump-carpet' || spec.kind === 'elite-check') return sum + 1;
+    if (spec.kind === 'slalom-spikes') return sum + (spec.rows ?? 2);
+    if (spec.kind === 'enemy-gauntlet') return sum + (spec.rows ?? 1);
+    return sum;
+  }, 0);
+
+  for (let m = 0; m < motifs.length; m += 1) {
+    const spec = motifs[m];
+    const slotStart = startD + m * slotSpan;
+    const slotEnd = slotStart + slotSpan;
+    const rowIndex = m;
+    const laneSeed = Math.floor(rng() * 3);
+    const dir = rng() < 0.5 ? 1 : -1;
+
+    switch (spec.kind) {
+      case 'gate-run': {
+        const rows = spec.rows ?? 1;
+        for (let r = 0; r < rows; r += 1) {
+          const d = rows === 1 ? slotStart + 12 : slotStart + 6 + r * 15;
+          addGate(d, makeGateRow(stage, roundIndex, rowIndex + r, rng));
+        }
+        break;
+      }
+      case 'gem-weave': {
+        const n = spec.trail ?? 4;
+        const step = 2.6 + rng() * 0.6;
+        let lane = laneSeed;
+        for (let k = 0; k < n; k += 1) {
+          if (k > 0 && (k % 2 === 0 || rng() < 0.35)) lane = clampLane(lane + dir);
+          addGem(slotStart + 6 + k * step, lane, gemAmountFor(stage, roundIndex, rng));
+        }
+        break;
+      }
+      case 'enemy-single': {
+        const enemyLane = laneSeed;
+        const slots = emptyHazard();
+        slots[enemyLane] = enemySlot(enemyLevelFor(baseEnemy, rng), enemyCountFor(rng));
+        if (roundIndex >= 2 && rng() < 0.55) {
+          const trapLane = (enemyLane + 1 + Math.floor(rng() * 2)) % 3;
+          slots[trapLane] = trapSlot();
+        }
+        const safeLane = slots.findIndex((slot) => slot === null);
+        for (let k = 0; k < 3; k += 1) {
+          addGem(slotStart + 3 + k * 2.8, safeLane, gemAmountFor(stage, roundIndex, rng));
+        }
+        addHazard(slotStart + 12, slots);
+        break;
+      }
+      case 'enemy-gauntlet': {
+        const rows = spec.rows ?? 1;
+        for (let r = 0; r < rows; r += 1) {
+          const first = (laneSeed + r) % 3;
+          const second = (first + 1) % 3;
+          const safeLane = (first + 2) % 3;
+          const slots = emptyHazard();
+          slots[first] = enemySlot(enemyLevelFor(baseEnemy, rng, 0.9), enemyCountFor(rng));
+          slots[second] = enemySlot(enemyLevelFor(baseEnemy, rng, 1.1), enemyCountFor(rng));
+          addHazard(slotStart + 8 + r * 16, slots);
+          if (r === rows - 1) {
+            for (let k = 0; k < 3; k += 1) {
+              addGem(slotStart + 8 + r * 16 + 3 + k * 2.8, safeLane, gemAmountFor(stage, roundIndex, rng));
+            }
+          }
+        }
+        break;
+      }
+      case 'slalom-spikes': {
+        const rows = spec.rows ?? 2;
+        let safeLane = laneSeed;
+        const trail = 3 + Math.floor(rng() * 2);
+        for (let k = 0; k < trail; k += 1) {
+          if (k >= rows && rng() < 0.5) safeLane = clampLane(safeLane + dir);
+          addGem(slotStart + 1 + k * 2.8, safeLane, gemAmountFor(stage, roundIndex, rng));
+        }
+        for (let r = 0; r < rows; r += 1) {
+          const slots = emptyHazard();
+          const trapCount = rng() < 0.55 ? 2 : 1;
+          slots[safeLane] = null;
+          let placed = 0;
+          for (let offset = 1; offset <= 2 && placed < trapCount; offset += 1) {
+            slots[(safeLane + offset) % 3] = trapSlot();
+            placed += 1;
+          }
+          addHazard(slotStart + 10 + r * 15, slots);
+          if (r + 1 < rows && rng() < 0.5) safeLane = clampLane(safeLane + dir);
+        }
+        break;
+      }
+      case 'jump-carpet': {
+        const jumpLane = laneSeed;
+        const jumpD = slotStart + 16;
+        for (let k = 0; k < 3; k += 1) {
+          addGem(jumpD - 12 + k * 2.7, jumpLane, gemAmountFor(stage, roundIndex, rng));
+        }
+        addJump(jumpD, jumpLane, JUMP_GEM_REWARD);
+        const doubleCarpet = hazardBudget < 4 && slotEnd - slotStart >= 36 && rng() < 0.5;
+        const offsets = doubleCarpet ? [5.0, 8.4] : [7.0];
+        for (const offset of offsets) {
+          addHazard(jumpD + offset, [trapSlot(), trapSlot(), trapSlot()]);
+        }
+        break;
+      }
+      case 'elite-check': {
+        const eliteLane = laneSeed;
+        const eliteLevel = Math.max(
+          Math.round(ELITE_ENEMY_LEVEL * scale * 1.2),
+          Math.round(baseEnemy * (1.15 + rng() * 0.15)),
+        );
+        addGate(slotStart + 6, makeGateRow(stage, roundIndex, rowIndex, rng));
+        const slots = emptyHazard();
+        slots[eliteLane] = enemySlot(eliteLevel, 7 + Math.floor(rng() * 4));
+        addHazard(slotStart + 20, slots);
+        const safeLane = (eliteLane + 1 + Math.floor(rng() * 2)) % 3;
+        for (let k = 0; k < 3; k += 1) {
+          addGem(slotStart + 24 + k * 2.7, safeLane, gemAmountFor(stage, roundIndex, rng));
+        }
+        break;
+      }
+    }
+  }
+
+  events.sort((a, b) => a.d - b.d);
+  return { stage, round, isBoss: false, length, events };
 }
 
 function bossSegment(stage: number): Segment {
-  const gates = bossGateRows(stage);
+  const rng = mulberry32(hashSeed(stage * 97 + 13, BOSS_SEGMENT_ROUND * 131 + 7));
+  const gates = bossGateRows(stage, rng);
   const bossLevel = Math.max(1, Math.round(BOSS_BASE_LEVEL * stageScaleFor(stage)));
-  let id = 0;
+  const evenStage = Math.floor(stage) % 2 === 0;
+  const gateDs = [6, 18, 30];
+  const safeLane = (Math.floor(rng() * 3) % 3) as LaneIndex;
+  const slots = emptyHazard();
+  if (evenStage) {
+    slots[(safeLane + 1) % 3] = trapSlot();
+    slots[(safeLane + 2) % 3] = trapSlot();
+  } else {
+    slots[(safeLane + 1) % 3] = enemySlot(
+      Math.max(1, Math.round(BASE_ENEMY_LEVELS[BASE_ENEMY_LEVELS.length - 1] * stageScaleFor(stage) * 0.9)),
+      enemyCountFor(rng),
+    );
+  }
   const events: TrackEvent[] = [
-    { id: ++id, kind: 'gate', d: 10, gates: gates[0], resolved: false },
-    { id: ++id, kind: 'gate', d: 24, gates: gates[1], resolved: false },
-    { id: ++id, kind: 'gate', d: 38, gates: gates[2], resolved: false },
-    { id: ++id, kind: 'boss', d: BOSS_TRIGGER_D, level: bossLevel, resolved: false },
+    { id: 1, kind: 'gate', d: gateDs[0], gates: gates[0], resolved: false },
+    { id: 2, kind: 'gate', d: gateDs[1], gates: gates[1], resolved: false },
+    { id: 3, kind: 'gate', d: gateDs[2], gates: gates[2], resolved: false },
+    { id: 4, kind: 'gem', d: 33, lane: safeLane, amount: 4, resolved: false },
+    { id: 5, kind: 'gem', d: 35.8, lane: safeLane, amount: 4, resolved: false },
+    { id: 6, kind: 'gem', d: 38.6, lane: safeLane, amount: 4, resolved: false },
+    { id: 7, kind: 'hazard', d: 42, slots, resolved: false },
+    { id: 8, kind: 'boss', d: BOSS_TRIGGER_D, level: bossLevel, resolved: false },
   ];
   return { stage, round: BOSS_SEGMENT_ROUND, isBoss: true, length: BOSS_LENGTH, events };
 }
@@ -436,12 +662,23 @@ export interface StageValidation {
   readonly maxLevelAtBoss: number;
 }
 
+function isTrapOnlyHazard(slots: HazardTuple): boolean {
+  return slots.every((slot) => slot === null || slot.kind === 'trap');
+}
+
+function validLane(lane: number): boolean {
+  return lane === 0 || lane === 1 || lane === 2;
+}
+
 /**
- * 校验一关是否公平、可通关：
- * - 新大关开始时等级重置为 stageStartLevel(stage)，段间连续累计（普通小关 1..5 与 Boss 段共享等级）；
- * - 事件间距 ≥ 10m，且不越过段尾；
- * - 每排门都有成长选项（加值或倍率）；
- * - 每排敌人/陷阱至少留一条安全道，或存在一条等级足够的可通过道；
+ * 校验一关是否公平、可通关（跨 6 段连续累计等级）：
+ * - 普通段事件全部位于 [12, length - 30]，boss 事件位于 ≤ BOSS_TRIGGER_D；
+ * - 事件严格按 d 排序无重复；门/障碍/跳台之间 ≥12m，连续 trap-only 刺毯允许 2.6–4m，
+ *   被跳台覆盖的刺毯距跳台 4–12m；gem 之间 ≥2.4m，可贴近其他事件；
+ * - 每排门三选一且至少 1 个成长选项；hazard 至少一条可通过道（空道 / 可斩敌群 / 跳台覆盖），
+ *   三路全 trap 必须被跳台覆盖；跳台车道合法且 gems>0，跳台间隔 ≥24m；
+ * - 普通段 2–4 排门、2–4 排 hazard、0–2 个跳台、至少 1 条含 ≥3 个 gem 事件的宝石线，
+ *   同大关 5 段至少 3 种不同事件类型签名且相邻不同；
  * - 沿“每次选收益最高的门、能斩就斩”的贪心最优路线，最终等级能击败 Boss。
  */
 export function validateStage(stage: number): StageValidation {
@@ -453,68 +690,120 @@ export function validateStage(stage: number): StageValidation {
   let maxLevelAtBoss = 0;
   // 连续关卡：等级在新大关开始重置一次，之后各段继承累计
   let level = stageStartLevel(stage);
+  const normalSignatures: string[] = [];
 
   for (const segment of segments) {
+    const tag = `第 ${stage} 关第 ${segment.round} 段`;
+    const limitD = segment.isBoss ? BOSS_TRIGGER_D : segment.length - 30;
+    if (segment.isBoss ? segment.length !== BOSS_LENGTH : segment.length < 220 || segment.length > 290) {
+      issues.push(`${tag}：段长越界（${segment.length}）`);
+    }
     const sorted = [...segment.events].sort((a, b) => a.d - b.d);
-    let previousD = 0;
+    if (sorted.length !== segment.events.length) issues.push(`${tag}：事件存在重复距离`);
+    for (let i = 1; i < sorted.length; i += 1) {
+      if (sorted[i].d <= sorted[i - 1].d) issues.push(`${tag}：事件未按距离严格递增`);
+    }
+    if (!segment.isBoss) normalSignatures.push(segment.events.map((ev) => ev.kind).join('|'));
+
+    const jumps = sorted.filter((ev): ev is Extract<TrackEvent, { kind: 'jump' }> => ev.kind === 'jump');
     let gateRows = 0;
     let hazardRows = 0;
+    let previousD = 0;
+    let previousStructural: TrackEvent | null = null;
+    let previousGemD = -Infinity;
+    let trail = 0;
+    let longestTrail = 0;
 
     for (let index = 0; index < sorted.length; index += 1) {
       const event = sorted[index];
-      if (event.kind === 'jump') {
-        // 跳台可插在门与障碍排之间（d=93），不参与 10m 间距与门/障碍排数统计
-        if (event.d > segment.length - 4) {
-          issues.push(`第 ${stage} 关第 ${segment.round} 段：事件 ${event.id} 超过段尾`);
-        }
-        if (event.lane !== 0 && event.lane !== 1 && event.lane !== 2) {
-          issues.push(`第 ${stage} 关第 ${segment.round} 段：跳台车道非法`);
-        }
-        if (!(event.gems > 0)) {
-          issues.push(`第 ${stage} 关第 ${segment.round} 段：跳台宝石数量非法`);
-        }
+      if (event.d < 0 || event.d > limitD) {
+        issues.push(`${tag}：事件 ${event.id} 超出合法范围 [0, ${limitD}]（d=${event.d}）`);
+      }
+      if (event.d <= previousD) issues.push(`${tag}：事件 ${event.id} 与前一事件距离重复`);
+      previousD = event.d;
+
+      if (event.kind === 'gem') {
+        if (!validLane(event.lane)) issues.push(`${tag}：宝石 ${event.id} 车道非法`);
+        if (!(event.amount > 0)) issues.push(`${tag}：宝石数量非法`);
+        if (event.d - previousGemD < 2.4) issues.push(`${tag}：宝石 ${event.id} 与上一颗间距不足 2.4m`);
+        trail = event.d - previousGemD <= 4.0 ? trail + 1 : 1;
+        longestTrail = Math.max(longestTrail, trail);
+        previousGemD = event.d;
         continue;
       }
-      if (index > 0 && event.d - previousD < 10) {
-        issues.push(`第 ${stage} 关第 ${segment.round} 段：事件 ${event.id} 间距不足 10m`);
+
+      if (previousStructural) {
+        const gap = event.d - previousStructural.d;
+        const carpetPair =
+          previousStructural.kind === 'hazard' &&
+          event.kind === 'hazard' &&
+          isTrapOnlyHazard(previousStructural.slots) &&
+          isTrapOnlyHazard(event.slots) &&
+          gap >= 2.6 &&
+          gap <= 4.0;
+        const jumpCovered =
+          previousStructural.kind === 'jump' &&
+          event.kind === 'hazard' &&
+          gap >= 4 &&
+          gap <= 12 &&
+          isTrapOnlyHazard(event.slots);
+        const minGap =
+          previousStructural.kind === 'jump' && event.kind === 'jump' ? 24 : 12;
+        if (!carpetPair && !jumpCovered && gap < minGap) {
+          issues.push(`${tag}：事件 ${event.id} 与 ${previousStructural.id} 间距不足 ${minGap}m（${gap}m）`);
+        }
       }
-      if (event.d > segment.length - 4) {
-        issues.push(`第 ${stage} 关第 ${segment.round} 段：事件 ${event.id} 超过段尾`);
-      }
-      previousD = event.d;
+      previousStructural = event;
 
       if (event.kind === 'gate') {
         gateRows += 1;
-        if (event.gates.length !== 3) issues.push(`第 ${stage} 关第 ${segment.round} 段：门没有覆盖三条道`);
+        if (event.gates.length !== 3) issues.push(`${tag}：门没有覆盖三条道`);
         let best = level;
         let hasGrowth = false;
         for (const gate of event.gates) {
-          if (gate.effect.kind === 'add' || gate.effect.kind === 'mult') hasGrowth = true;
+          if (gate.effect.kind === 'add') {
+            hasGrowth = true;
+            if (!(gate.effect.amount >= 1)) issues.push(`${tag}：门加值非法`);
+          } else if (gate.effect.kind === 'mult') {
+            hasGrowth = true;
+          } else if (!(gate.effect.amount > 0)) {
+            issues.push(`${tag}：门宝石数非法`);
+          }
           best = Math.max(best, applyGateEffect(level, gate.effect));
         }
-        if (!hasGrowth) issues.push(`第 ${stage} 关第 ${segment.round} 段：门排缺少成长选择`);
+        if (!hasGrowth) issues.push(`${tag}：门排缺少成长选择`);
         level = best;
       } else if (event.kind === 'hazard') {
         hazardRows += 1;
+        if (event.slots.length !== 3) issues.push(`${tag}：hazard 没有覆盖三条道`);
         const occupied = event.slots.filter((slot) => slot !== null).length;
-        const passable = event.slots.some(
-          (slot) => slot === null || (slot.kind === 'enemy' && level >= slot.level),
+        const trapOnly = isTrapOnlyHazard(event.slots);
+        const jumpCover = jumps.some(
+          (jump) =>
+            event.d - jump.d >= 4 &&
+            event.d - jump.d <= 12 &&
+            trapOnly &&
+            validLane(jump.lane),
         );
-        if (occupied >= 3) issues.push(`第 ${stage} 关第 ${segment.round} 段：三条道全被堵死`);
-        if (!passable) issues.push(`第 ${stage} 关第 ${segment.round} 段：没有可通过的路线（等级 ${level}）`);
+        const passable =
+          jumpCover ||
+          event.slots.some((slot) => slot === null || (slot.kind === 'enemy' && level >= slot.level));
+        if (occupied >= 3 && !jumpCover) issues.push(`${tag}：三条道全被堵死且无跳台覆盖`);
+        if (!passable) issues.push(`${tag}：没有可通过的路线（等级 ${level}）`);
         let best = level;
         for (const slot of event.slots) {
           if (!slot) continue;
           if (slot.kind === 'enemy') {
             if (slot.level < 1 || slot.count < 1 || slot.count > ENEMY_COUNT_MAX) {
-              issues.push(`第 ${stage} 关第 ${segment.round} 段：敌群数值越界`);
+              issues.push(`${tag}：敌群数值越界`);
             }
             if (level >= slot.level) best = Math.max(best, killEnemyLevel(level, slot.level));
           }
         }
         level = best;
-      } else if (event.kind === 'gem') {
-        if (event.amount <= 0) issues.push(`第 ${stage} 关第 ${segment.round} 段：宝石数量非法`);
+      } else if (event.kind === 'jump') {
+        if (!validLane(event.lane)) issues.push(`${tag}：跳台车道非法`);
+        if (!(event.gems > 0)) issues.push(`${tag}：跳台宝石数量非法`);
       } else {
         bossLevel = event.level;
         maxLevelAtBoss = level;
@@ -524,8 +813,18 @@ export function validateStage(stage: number): StageValidation {
       }
     }
 
-    if (!segment.isBoss && (gateRows !== 4 || hazardRows !== 2)) {
-      issues.push(`第 ${stage} 关第 ${segment.round} 段：门/障碍排数不是 4 + 2`);
+    if (jumps.length > 2) issues.push(`${tag}：跳台数量 ${jumps.length} 超过 2`);
+    if (longestTrail < 3) issues.push(`${tag}：缺少 ≥3 个 gem 事件的宝石线`);
+    if (!segment.isBoss) {
+      if (gateRows < 2 || gateRows > 4) issues.push(`${tag}：门排数 ${gateRows} 不在 2–4`);
+      if (hazardRows < 2 || hazardRows > 4) issues.push(`${tag}：障碍排数 ${hazardRows} 不在 2–4`);
+    }
+  }
+
+  if (new Set(normalSignatures).size < 3) issues.push(`第 ${stage} 关：5 个普通段布局差异不足 3 种`);
+  for (let i = 1; i < normalSignatures.length; i += 1) {
+    if (normalSignatures[i] === normalSignatures[i - 1]) {
+      issues.push(`第 ${stage} 关：第 ${i} 与第 ${i + 1} 段布局完全相同`);
     }
   }
 
@@ -601,203 +900,203 @@ export interface ThemeDef {
 export const SKINS: readonly SkinDef[] = [
   {
     id: 'azure',
-    name: '晴空行者',
-    desc: '亮面晴空蓝身躯配云白披风，干净又轻快。',
+    name: '棱晶游侠',
+    desc: '珍珠白与淡紫陶瓷甲配极光青护目镜，月光下最轻盈的星旅者。',
     price: 0,
-    body: 0x3d8bff,
-    emissive: 0x1746c8,
-    cape: 0x74dcff,
-    scarf: 0xffd166,
-    mask: 0x12275e,
-    trim: 0xa8f0ff,
+    body: 0xf7f4ff,
+    emissive: 0xc9b8ff,
+    cape: 0xc9b8ff,
+    scarf: 0x5cf2e0,
+    mask: 0x1b2a6b,
+    trim: 0x5cf2e0,
   },
   {
     id: 'coral',
-    name: '赤霞游侠',
-    desc: '亮面珊瑚橙身躯配落日金围巾，跑起来像一团晚霞。',
+    name: '蜜桃星使',
+    desc: '蜜桃珊瑚陶瓷甲配瓷奶油披肩与暖金护目镜，像一颗落进星海的糖。',
     price: 80,
-    body: 0xff7657,
-    emissive: 0xa82a1e,
-    cape: 0xffc46b,
-    scarf: 0xfff0c8,
-    mask: 0x5a1b2c,
-    trim: 0xffe08a,
+    body: 0xff9f8a,
+    emissive: 0xff7ac8,
+    cape: 0xfff2dd,
+    scarf: 0xffd36e,
+    mask: 0x34246e,
+    trim: 0xffd36e,
   },
   {
     id: 'mint',
-    name: '碧晶剑客',
-    desc: '亮面薄荷青身躯配紫晶围巾，清冽得像山涧里的风。',
+    name: '薄荷晶客',
+    desc: '薄荷釉青陶瓷甲配极光青飘带，清冽得像掠过玻璃星港的风。',
     price: 150,
-    body: 0x34d6ad,
-    emissive: 0x0c7a68,
-    cape: 0xb8ffea,
-    scarf: 0x9b8cff,
-    mask: 0x0e3d4a,
-    trim: 0xe8fff8,
+    body: 0xa8ffe8,
+    emissive: 0x5cf2e0,
+    cape: 0x5cf2e0,
+    scarf: 0xc9b8ff,
+    mask: 0x1b2a6b,
+    trim: 0x5cf2e0,
   },
   {
     id: 'royal',
-    name: '星夜刃主',
-    desc: '亮面暮紫身躯配霓虹粉披风，夜跑时最亮的那道刃光。',
+    name: '暮星领主',
+    desc: '淡紫陶瓷甲配棱镜粉披肩与暖金星徽，暮色里最耀眼的一抹星辉。',
     price: 220,
-    body: 0x8a6bff,
-    emissive: 0x3d1ca8,
-    cape: 0xff7ad9,
-    scarf: 0x66f0ff,
-    mask: 0x1b1142,
-    trim: 0xffe08a,
+    body: 0xc9b8ff,
+    emissive: 0x8a6bff,
+    cape: 0xff7ac8,
+    scarf: 0x5cf2e0,
+    mask: 0x231a3f,
+    trim: 0xffd36e,
   },
   {
     id: 'sakura',
-    name: '绯樱剑客',
-    desc: '通关解锁：亮面绯樱粉身躯与花瓣披风，刃光如落樱。',
+    name: '樱晶剑客',
+    desc: '通关解锁：樱粉珍珠陶瓷甲与奶油披肩，刃光如星屑落樱。',
     price: 0,
     unlockOnly: true,
-    body: 0xff7fb2,
-    emissive: 0xa82a64,
-    cape: 0xffd0e4,
-    scarf: 0xffe08a,
-    mask: 0x5a1238,
-    trim: 0xfff0f6,
+    body: 0xffd2e6,
+    emissive: 0xff7ac8,
+    cape: 0xfff2dd,
+    scarf: 0xff9f8a,
+    mask: 0x34246e,
+    trim: 0xff7ac8,
   },
   {
     id: 'aurora',
-    name: '极光刃使',
-    desc: '通关解锁：亮面极光青身躯与星辉披风。',
+    name: '极光星刃',
+    desc: '通关解锁：极光青陶瓷甲与淡紫星辉披风，随身流转双色星轨。',
     price: 0,
     unlockOnly: true,
-    body: 0x4fe0e8,
-    emissive: 0x1a6f9a,
-    cape: 0xa98cff,
-    scarf: 0xff9ce0,
-    mask: 0x101a54,
-    trim: 0x8ff7ff,
+    body: 0x5cf2e0,
+    emissive: 0xa8ffe8,
+    cape: 0xc9b8ff,
+    scarf: 0xff7ac8,
+    mask: 0x1b2a6b,
+    trim: 0xff7ac8,
   },
 ];
 
 export const WEAPONS: readonly WeaponDef[] = [
   {
     id: 'twin',
-    name: '双月弯刃',
-    desc: '一对青白弯月短刃，轻巧顺手，斩击弧光清亮。',
+    name: '棱镜双刃',
+    desc: '一对半透明月牙双刃，青绿渐变到棱镜粉，暖金护手轻巧顺手。',
     price: 0,
     shape: 'twin',
-    blade: 0xe8fbff,
-    edge: 0x6fe4ff,
-    glow: 0x35c8ff,
+    blade: 0xf7f4ff,
+    edge: 0xa8ffe8,
+    glow: 0x5cf2e0,
   },
   {
     id: 'long',
-    name: '长虹双刃',
-    desc: '加长金色双刃，刃光拖得更远，像两道金色长虹。',
+    name: '流光长刃',
+    desc: '加长奶油金月牙刃，暖金到蜜桃珊瑚渐变，斩击拉出长长星痕。',
     price: 100,
     shape: 'long',
-    blade: 0xfff3c4,
-    edge: 0xffc04a,
-    glow: 0xff9a2e,
+    blade: 0xfff2dd,
+    edge: 0xffd36e,
+    glow: 0xff9f8a,
   },
   {
     id: 'nova',
-    name: '星辉晶刃',
-    desc: '紫粉锯齿晶刃，斩击时迸出星屑般的霓虹光。',
+    name: '星云晶刃',
+    desc: '淡紫到极光青的星芒晶刃，挥动时迸出棱镜粉星屑。',
     price: 180,
     shape: 'nova',
-    blade: 0xffe0fb,
-    edge: 0xff7ad9,
-    glow: 0xc06bff,
+    blade: 0xf7f4ff,
+    edge: 0xff7ac8,
+    glow: 0xff7ac8,
   },
 ];
 
 export const THEMES: readonly ThemeDef[] = [
   {
     id: 'skyport',
-    name: '晴空港',
-    desc: '亮青蓝天空、奶白赛道与青蓝纸雕城市，海风从耳边掠过。',
+    name: '极光云港',
+    desc: '深靛极光夜空、珍珠瓷赛道与浮空玻璃港，星灯和水晶灌木一路闪耀。',
     price: 0,
-    skyTop: 0x1f8fff,
-    skyMid: 0x67ccff,
-    skyHorizon: 0xe8fbff,
-    skyBottom: 0x9fe6ff,
-    fog: 0xd9f5ff,
+    skyTop: 0x1b2a6b,
+    skyMid: 0x34246e,
+    skyHorizon: 0xff9f8a,
+    skyBottom: 0xa8ffe8,
+    fog: 0xd8d4ff,
     fogNear: 56,
     fogFar: 150,
-    road: 0xf2fbff,
-    shoulder: 0xbfefff,
-    laneLine: 0x7fd4f5,
-    arrow: 0x3cc9ff,
-    edge: 0x1fb8ff,
-    accent: 0x24c8ff,
-    accent2: 0xffe066,
-    ground: 0x7fd9f5,
-    silhouette: [0x3f8fe0, 0x59b6f0, 0x2f73c8],
-    prop: [0xe6f8ff, 0x9fe8ff, 0x5fc8f5],
-    cloud: 0xffffff,
-    sun: 0xfff6c8,
-    sunGlow: 0xffe27a,
-    hemiSky: 0xd8f4ff,
-    hemiGround: 0x4f8fb8,
-    sunColor: 0xfff3d6,
+    road: 0xfff2dd,
+    shoulder: 0xc9b8ff,
+    laneLine: 0x5cf2e0,
+    arrow: 0xff7ac8,
+    edge: 0x5cf2e0,
+    accent: 0x5cf2e0,
+    accent2: 0xffd36e,
+    ground: 0x5f6fd8,
+    silhouette: [0x4a4bb8, 0x7a5fd8, 0x2f358f],
+    prop: [0xfff2dd, 0x5cf2e0, 0xff7ac8],
+    cloud: 0xf7f4ff,
+    sun: 0xfff2dd,
+    sunGlow: 0xffd36e,
+    hemiSky: 0xd8e4ff,
+    hemiGround: 0x4a4b9a,
+    sunColor: 0xfff4e0,
     sunIntensity: 2.2,
   },
   {
     id: 'sunset',
-    name: '赤霞谷',
-    desc: '桃橙天空、奶油赛道与赤褐台地，暖阳把影子拉得很长。',
+    name: '琥珀暮谷',
+    desc: '暮紫到暖金的夕阳天空、奶油蜜桃赛道与琥珀水晶峡谷，天灯在暮色里升起。',
     price: 120,
-    skyTop: 0xff5f5a,
-    skyMid: 0xff9a5f,
-    skyHorizon: 0xffe0a6,
-    skyBottom: 0xffb877,
-    fog: 0xffd7a3,
+    skyTop: 0x34246e,
+    skyMid: 0x8a3f8a,
+    skyHorizon: 0xffd36e,
+    skyBottom: 0xff9f8a,
+    fog: 0xffd9b8,
     fogNear: 54,
     fogFar: 146,
-    road: 0xfff1d4,
-    shoulder: 0xffc58a,
-    laneLine: 0xffb36b,
-    arrow: 0xff7a3d,
-    edge: 0xff5f3a,
-    accent: 0xff8a3d,
-    accent2: 0xffe36e,
-    ground: 0xe98f58,
-    silhouette: [0xc24f3a, 0xe26a45, 0x9c3c34],
-    prop: [0xffd7a0, 0xf28b52, 0xc95a3c],
-    cloud: 0xfff1dc,
-    sun: 0xfff4c2,
-    sunGlow: 0xffb347,
-    hemiSky: 0xffe6cf,
-    hemiGround: 0x8a4030,
+    road: 0xfff0d8,
+    shoulder: 0xffb98a,
+    laneLine: 0xffd36e,
+    arrow: 0xff7ac8,
+    edge: 0xff9f8a,
+    accent: 0xff9f8a,
+    accent2: 0xffd36e,
+    ground: 0xd98a78,
+    silhouette: [0x6e2f6e, 0xa8456a, 0x4a2460],
+    prop: [0xfff2dd, 0xffd36e, 0xff9f8a],
+    cloud: 0xffe4d4,
+    sun: 0xfff2c8,
+    sunGlow: 0xffb45a,
+    hemiSky: 0xffe2cc,
+    hemiGround: 0x7a3a5a,
     sunColor: 0xffd9a0,
     sunIntensity: 2.3,
   },
   {
     id: 'jade',
-    name: '碧晶涧',
-    desc: '薄荷青与靛蓝暮色、淡紫赛道，水晶柱和拱桥在雾里发光。',
+    name: '萤光翠涧',
+    desc: '深青到薄荷的夜涧、象牙白赛道与水晶莲池，发光蘑菇和瀑布光带在雾里摇曳。',
     price: 200,
-    skyTop: 0x272c7e,
-    skyMid: 0x4f58bd,
-    skyHorizon: 0xa6f2e2,
-    skyBottom: 0x6bc9c4,
-    fog: 0xa2e6de,
+    skyTop: 0x0e2a5a,
+    skyMid: 0x124a7a,
+    skyHorizon: 0xa8ffe8,
+    skyBottom: 0x5cf2e0,
+    fog: 0xc8fff0,
     fogNear: 54,
     fogFar: 148,
-    road: 0xe4ddff,
-    shoulder: 0xbcb0f0,
-    laneLine: 0xb7a6ff,
-    arrow: 0x7cf5df,
-    edge: 0x5ef2d6,
-    accent: 0x5ef2d6,
-    accent2: 0xc9a8ff,
-    ground: 0x4652ac,
-    silhouette: [0x303a8f, 0x4a55b8, 0x6d6fd6],
-    prop: [0x9ff7e4, 0xc9b8ff, 0x7f8fe8],
-    cloud: 0xe8fff8,
+    road: 0xf4fffb,
+    shoulder: 0xa8ffe8,
+    laneLine: 0x5cf2e0,
+    arrow: 0x5cf2e0,
+    edge: 0x5cf2e0,
+    accent: 0x5cf2e0,
+    accent2: 0xffd36e,
+    ground: 0x1f9a8a,
+    silhouette: [0x145a72, 0x1f8a8a, 0x0f4458],
+    prop: [0xf7f4ff, 0xa8ffe8, 0xff7ac8],
+    cloud: 0xf0fff8,
     sun: 0xf2ffe0,
     sunGlow: 0x9ff7e4,
-    hemiSky: 0xbff5ec,
-    hemiGround: 0x2a2f6a,
+    hemiSky: 0xc8fff2,
+    hemiGround: 0x1a4a5a,
     sunColor: 0xd8fff2,
-    sunIntensity: 1.9,
+    sunIntensity: 2.0,
   },
 ];
 

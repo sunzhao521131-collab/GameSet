@@ -48,6 +48,55 @@
 - 第 13 轮用户反馈（2026-12-25）与修正记录：“怎么到boss哪里没有触发战斗动画？另外boss模型做的要打些（大些）”。这是对**我方旧版 Boss 等级不足直接 `fail()`** 的修改要求，并非对原版 Boss 战精确流程/模型比例的实机确认（原版录屏未覆盖 Boss 关，仍【待验证】）。根因：第 6 关 Boss 段 `d = 54` 触发 `handleBoss`，旧逻辑仅当有效等级 >= Boss 等级才进入 `mode = 'boss'`，否则当场失败。实现：`BladeRush.ts` 无论等级是否足够都进入 `mode = 'boss'` 播放战斗演出，新增 `bossWin` / `bossCountered` 标志并重置——足够等级保持 5 连击（0.15–1.07 s）+ 1.25 s 击败（`bossScore` / `onBossDefeated` / 横幅）+ 2.05 s 结算；等级不足播放 `BOSS_LOSE`：0.15 s / 0.4 s 两次玩家斩击（`onBossHit(0)` / `slash` / 震屏 / 闪屏）→ 0.62 s Boss 反击（强震屏 / `kickFov(-6)` / 受击闪屏 / `hurt` /「等级不足!」横幅）→ 1.25 s `fail()` 进入失败结算，不记通关不加 `bossScore`。`world.ts` 放大 Boss：`BOSS_SCALE = 1.35`（原 1.0；初版 1.42 顶到 HUD 后微调）、`BOSS_OFFSET 4.6→6.0`、`BOSS_LABEL_Y = 9.2`，名称牌位置/scale 除以 `BOSS_SCALE` 保持世界尺寸 4.1×1.54，特效高度乘 `BOSS_SCALE`（约 4.1–4.8 m 胸口/头部），`bossGroup` 统一缩放且 `restoreBoss` 不重置，材质/部件/碎裂/池/dispose 不变。验证：`typecheck` 0、`validateStage(1..10)` 10/10、构建 `blade-rush-C0aPmTMH.js` 178,204 B（sha256 `f41b3de13f3b392f…`）、`smoke` 三视口 / `G5 --local` / `check:dist` / `check` / `check:docs` 全过；chrome-devtools 1280×720 跑完 5 小关至第 6 关 Boss，足够等级（左加成门 1802 级 vs Lv900）与等级不足（右宝石门 2 级）均触发登场/斩击演出，前者击败进入结算（奖励 825），后者反击「等级不足!」后进入游戏结束，截图确认 Boss 翼/角/水晶拳/光环/阴影明显放大，0 console error/warn。未验证：真机触控 / iOS Safari 音频 / 低端机帧率；原版 Boss 战流程/数值/模型比例【待验证】；Boss 名称牌在 1280×720 与顶部「第 6 关」标题/节点区域较近，后续可继续微调构图；当前仍为净室原创程序化/CSS/SVG 风格复刻。
 - 第 14 轮用户反馈（2026-12-25）与修正记录：“怎么碰到boss还是没有动画，既没有战斗动画，也没有死亡动画”。根因：线上旧发布 `blade-rush-C0aPmTMH.js` 已含第 13 轮逻辑，但失败演出仅 1.25s 闪屏/横幅、Boss 无可见反击动作、死亡姿态仅 0.65s 且 `fail()` 的 `clearTrack` 让 Boss 瞬间消失（观感等同无动画）；另 Pages HTML `Cache-Control: max-age=600`，缓存旧页的玩家仍会看到旧包（等级不足直接 fail）。实现（主任务 `blade-rush-54-boss-cinematic`，deepseek-v4.1-flash，BladeRush.ts / world.ts / Sfx.ts；补丁 `blade-rush-55-boss-label-polish`，hy4.1-flash，world.ts）：`BladeRush.ts` `BOSS_END_TIME 2.05→2.35`、`BOSS_LOSE_HIT_TIMES=[0.22,0.62]`、`BOSS_LOSE_CHARGE_TIME=0.98`、`BOSS_LOSE_SLAM_TIME=1.38`、`BOSS_LOSE_END_TIME=2.9`、`outro 0.65→1.1`、新增 `bossCharged` 并在 enterReady/beginRun/enterReward/handleBoss/fail/胜利结束复位；`fail(keepBossPose=false)` 在 Boss 失败传 true，不调 `onPlayerFail`/`clearTrack`、`deadSpeed=0`、`visualProgress=run.progress`，保留 Boss 与死亡姿态仅轻微余震，仍 `ended/mode='dead'/setScore/ctx.end()` 且只 end 一次；`updateBossLoseCinematic` 四阶段为两连斩 → 蓄力（`world.onBossCharge` + `sfx.bossCharge` + 轻震屏/FOV）→ 反击命中（`world.onBossCounter` + `addShake(1.25)` + `kickFov(-7)` + `flash('hit',0.95)` +「等级不足!」横幅 + `sfx.bossSlam`/`hurt`）→ 2.9s `fail(true)`。`world.ts` `BOSS_SCALE 1.35→1.2`、`BOSS_LABEL_Y 9.2→8.15`、名牌 3.3×1.18 + 深色粗底板/描边 `BOSS_BADGE_PLATE`；新增 `onBossCharge()`（后仰展翼/核心胸口 glow 脉动/蓄力环与汇聚粒子，0.11s 间隔）与 `onBossCounter()`（前冲砸击约 1.62m + 红/橙/青冲击波环、星爆、4 道斩击弧、地裂粒子，并启动 `playerDead=true; deathFromBoss=true`）；`onBossHit` 增强（`bossStrikeTimer=0.42`、`bossLunge` 平滑前冲约 1.8m 再回位且仅 Boss 动作期间生效、玩家刀光/速度线、Boss 受击闪白/冲击环）；`updatePlayer` 新增 `updateBossKnockDeath`（约 0.72s 抛飞翻滚 270° 补偿 rig 不穿地 → 约 0.98s 落地趴伏静止、落地冲击环/尘屑）；`resetBossCombat()`/`restoreBoss()`/`clearTrack()`/`releaseBindings()`/`resetRun()` 复位新状态与 `playerRoot/Shadow.z`，`onBossDefeated()` 只清蓄力/反击状态、保留玩家前冲自然收回；新增 `bossLabelForcedHidden` 在 `onBossCounter()` 时强制隐藏名牌并在 `updateBoss()` 尊重该标志、`resetBossCombat()` 复位，解决 390×844 反击横幅与 `Lv 900` 名牌重叠；`Sfx.ts` 新增 `bossCharge()` / `bossSlam()`。验证：`typecheck` 0、`smoke -- blade-rush --build` 三视口、`G5 --local`、`check:dist`、`check` / `check:docs` 全过，构建 `blade-rush-Dnb5il1E.js` 189,556B sha256 `c37ddaa993af1ffb8d8b1c1a56f52e45bea9377aea16a82dae26ecda72860772`；chrome-devtools 实机 390×844（补丁前 CGps0lXb）失败横幅 5.01s / 面板 7.64s / Boss 与死亡姿态约 2.6s 可见、1280×720 胜利横幅 4.88s / 结算 5.97s / 奖励 825（x2 1,650）、844×390（最终 Dnb5il1E）失败横幅 4.996s / 面板 7.613s / 名牌反击后隐藏不与横幅重叠 / 点击「再来一局」回第 1 关准备态无残留，胜利附加验证横幅 4.87s + 结算，均 0 console error/warn。未验证：真机触控 / iOS Safari 音频 / 低端机帧率；原版 Boss 关未录屏、精确动画/数值/模型比例【待验证】；`bossCharge`/`bossSlam` 音量平衡未听测；390×844 最终构建 Dnb5il1E 未重跑整段（补丁仅改名牌显示标志）；Pages 缓存建议强刷或带 `?v=14`。仍全部为净室原创程序化 three.js/WebAudio/CSS/SVG，无原版素材/代码/音频/文案/关卡数据；录屏只在 analysis/。
 
+## 同风格原创美术复核
+
+**结论：PASS**（第 16 轮「棱镜星旅 / Prism Star Odyssey」同风格原创美术并排复核通过；真机触控 / iOS Safari 音频 / 低端机帧率等未验证边界见本节末）。
+
+- **保留的抽象风格特征**：第三人称追尾 3 道构图、明亮多主题氛围、圆润亮面玩具质感、清晰信息层级（等级牌 / 门 / 宝石 / 顶部 HUD 两级分区）、短促明亮的打击反馈与连斩爽点；不复用任何原版具体表达。
+- **我们的原创差异（5 组，非仅换色）**：① 原创题材「棱镜星旅」陶瓷 / 树脂 / 果冻星灵世界观，替代原版火柴人 + 救村庄叙事；② 主角「棱晶游侠」（珍珠白 / 淡紫陶瓷甲 + 玻璃鳍冠 + 极光青护目镜带 + 胸口四角星徽 + 短披肩飘带 + 青→薄荷→粉渐变月牙棱镜双刃）；③ 怪物 / 精英 / Boss 结构（水滴形「软糖星兽」+ 星形天线 / 螺旋腮红、陶瓷甲片「暮星甲兽」+ 月牙冠角 / 青星裂纹、「星核巨像」+ 弯月王冠 / 星晕环 / 棱镜水晶巨拳 / 发光星核）；④ 三主题「极光云港 / 琥珀暮谷 / 萤光翠涧」与**去龙终点**（黑白格 + 上行 7 级 / 星徽白平台 / 下行 7 级彩虹阶梯，平台仅金色星徽 / 星环纹）；⑤ 自有配色 tokens（珍珠白 `#f7f4ff`、淡紫 `#c9b8ff`、极光青 `#5cf2e0`、棱镜粉 `#ff7ac8`、蜜桃珊瑚 `#ff9f8a`、暖金 `#ffd36e`、黑曜靛 `#231a3f` 等）、釉青 / 淡紫 / 暖金 / 洋红等级牌、原创 SVG 图标与系统字体 / 中文原创文案。
+- **资产来源**：全部游戏内几何 / 材质 / CanvasTexture / UI / 图标 / 音效为原创 `three.js` 程序化 / Canvas / CSS / WebAudio（无外部图片 / 字体 / 音频 URL，无原版素材）；6 皮肤与 3 武器 id / price / unlockOnly / shape 与动画 rig 契约不变；`BOSS_SCALE = 1.2` / `BOSS_LABEL_Y = 8.15` 及蓄力 / 反击 / 击飞死亡 / 碎裂 / 恢复演出保留。
+- **AI 概念参考（仅只读参考，不提交、不作游戏资产）**：WorkbuddyUse 图像生成 `hy-image-3.5-official` 2K，2026-12-25，4 张共 16.24 Credits，账号 `wangyi-git-go`（641.88 → 629.70）；纯原创文字 prompt 文生图，`referenceCount = 0`，**无原版截图 / 录屏帧 / 第三方 IP 输入**，无水印 / 乱码 / 可识别 IP，候选与 prompt 摘要见本地 [`analysis/art-wb/CANDIDATES.md`](analysis/art-wb/CANDIDATES.md)（不提交）：
+
+  | 候选文件 | 用途 / 比例 | taskId | Credits | prompt 摘要 | 并排复核结论 |
+  | --- | --- | --- | --- | --- | --- |
+  | `hero-concept-01.png` | 主角「棱晶游侠」/ 1:1 | `mmt_01MAPBTNJ0JHF71X7SAD0AZCYT` | 4.06 | 白紫陶瓷甲 + 深靛关节 + 极光青护目镜带 + 玻璃鳍冠 + 星徽 + 双持青粉渐变月牙棱镜双刃，光亮玩具幻想 | 仅参考；无原版角色轮廓，最终程序化重绘 |
+  | `scene-concept-01.png` | 场景「极光云港」/ 16:9 | `mmt_01MAPBWYV05JPZVF59THY5PCPC` | 4.06 | 极光夜空 + 星环行星 + 弯月 + 浮空糖塔与玻璃穹顶城 + 镜面玻璃海 + 奶白瓷赛道 + 星灯柱 / 水晶灌木 | 仅参考；无原版场景贴图 / 布局，最终 Canvas + 几何重绘 |
+  | `monster-concept-01.png` | 「软糖星兽」+「暮星甲兽」/ 16:9 | `mmt_01MAPBXW6FCFEDEM8FK640K4F9` | 4.06 | 水滴形果冻星兽（奶油肚高光 / 豆豆眼 / 螺旋腮红 / 星形天线，蜜桃珊瑚 / 棱镜粉 / 淡紫）+ 深靛暮紫软胶与珍珠白陶瓷甲片精英（月牙冠角 / 青星裂纹） | 仅参考；无原版怪物造型 / 配色块，最终顶点色单 mesh 重绘 |
+  | `boss-concept-01.png` | Boss「星核巨像」/ 1:1 | `mmt_01MAPBZABJ9KS5P21ANSREX196` | 4.06 | 珍珠白 / 淡紫陶瓷装甲 + 深靛关节 + 暖金镶边 + 弯月王冠星尖 + 星晕环 + 青绿→洋红棱镜水晶巨拳 + 胸口发光星核 | 仅参考；无原版角魔 Boss 轮廓 / 贴图，最终程序化重绘 |
+
+  > **任何 AI 图像 / 概念均未作为游戏资产提交或构建**，候选仅在本地 `analysis/art-wb/`，不裁改、不抠图、不入库。
+- **并排复核 / 实机截图核对（本地 `analysis/`，不提交）**：对照 `analysis/reference/`、`analysis/recordings/keyframes/` 与 `analysis/round16-17/` 并排复核——
+  - 去龙与终点：`finish-ramp-up.jpg`、`finish-platform-no-dragon.jpg`、`jade-finish-ramp-no-dragon.jpg`（跨越终点无高度跳变、无龙，仅星徽 / 星环纹平台）；
+  - 三主题 / 关卡：`skyport-gauntlet.jpg`、`jump-pad-and-gates.jpg`（极光云港、新门板 / 跳台 / 敌群与宝石线）；
+  - Boss / 胜利：`boss-star-core-colossus.jpg`、`boss-victory.jpg`（星核巨像、星晕 / 水晶巨拳、VFX 配色）；
+  - AI 概念并排复核表见 `analysis/art-wb/CANDIDATES.md`。
+- **检查项**：
+  - [x] 气质与可读性相近，但不会被误认成原版、同 IP 或同款标题
+  - [x] 角色 / 怪物 / Boss / 道具轮廓、UI、图标、配色结构、文案与原版明显不同（≥3 组具体差异）
+  - [x] 没有描摹、抠图、自动矢量化、用原版截图做图生图，也没有原版截图 / 录屏帧 / 素材进项目或构建产物
+  - [x] 模型 / 材质 / 贴图 / UI / 图标 / 音效来源可查（`core.ts` / `world.ts` / `Sfx.ts` / `style.css` / `assets/*.svg`），AI 概念来源与 taskId / credits 可查
+  - [x] 遮掉名字并排看仍判断为另一款同类型游戏，无「越看越像」资产
+- **未验证边界**：真机触控 / iOS Safari 首次手势音频 / 低端机帧率未测；手机 390×844 / 844×390 以 smoke 自动门禁与三视口构建检查为准；原版 Boss 关未录屏，精确造型 / 比例细节【待验证】。
+
+## 关卡数据与节奏复核
+
+**结论：PASS**（第 17 轮 7 母题原创关卡重做通过；原版精确流程 / Boss 关细节仍【待验证】）。
+
+- **保留的机制与节奏（抽象）**：自动前进 + 3 道换道、等级门驱动成长、按等级压制长列敌群、陷阱扣血 / 停顿、跳台弹跳飞越、斜向宝石引导、多门成长走廊、关底 Boss 检验、检查点连续推进与失败结算；仅借鉴原版可见抽象节奏，不复制表达。
+- **我们的原创关卡设计**：`roundLengthFor(stage, round)` 基准 `[236,252,264,244,272]` ±4 m（232–276 m，Stage1 `232/248/260/240/268`）；7 母题 `gate-run` / `gem-weave` / `enemy-single` / `enemy-gauntlet` / `slalom-spikes` / `jump-carpet` / `elite-check`；R1–R5 配方 + `stage≥2` 确定性轮换 / 翻转车道；种子 `hashSeed(stage*97+13, round*131+7)` + `mulberry32`；`ENEMY_COUNT_MIN=6` / `MAX=10`；每段 2–4 门、2–4 排 hazard（每排 2–3 trap）、0–1 跳台、≥1 条 ≥3 宝石线、12–23 事件；Boss 段 60 m（门 d=6/18/30、宝石线 d=33/35.8/38.6、hazard d=42、Boss d=54）；`world.ts` 仅扩容池（门 32 / 敌牌 16 / 敌单体 120 / 陷阱 24 / 宝石 40 / 跳台 4）与 `HazardBinding.trap → traps` 兼容，`BladeRush.ts` 未改。逐项登记与每轮 ≥2 抽象差异点见 `DESIGN.md` 第 5.0 节「原创关卡与授权登记」。
+- **与原版的差异（每轮 ≥2 点）**：R1 232 m / 15 事件 + 暖身门廊母题组合；R2 248 m / 21 事件 + 双排 `slalom` 与 `jump-carpet`；R3 260 m / 21 事件 + `enemy-gauntlet` 与跳台交错；R4 240 m / 17 事件 + 双排双道敌阵与 `elite-check`；R5 268 m / 23 事件 + 高密度混合与 stage≥2 轮换；Boss 段 3 门 + 4 颗安全道宝石线 + 单排 hazard + Boss d=54。以上布局 / 组合 / 顺序 / 数值结构均为我方自定，与原版关卡序列不一一对应。
+- **授权使用的关卡数据**：无。全部为自有原创，无授权使用项；`DESIGN.md` 第 5.0 节已逐项登记来源 / 范围 / 使用位置 / 修改说明 / 凭证 / 日期，无敏感文件进公开仓库。
+- **验证依据**：
+  - `npm run typecheck` blade-rush 0 错误（修 `safeLane` LaneIndex 3 处与前轮 `weaponGlow` / `gem` 类型）；`validateStage(1..10)` 全 true；确定性 true；Stage1 事件数 R1 15 / R2 21 / R3 21 / R4 17 / R5 23 / Boss 8；开发中 stage≥2 `hazard = 5` 校验失败已修（R3 `slalom rows 2→1` + `doubleCarpet` 预算守卫）并复验 10/10 全过。
+  - 1280×720 自动跑关连续实测（种子 `startLevel=999`）：检查点 `15.52 / 32.05 / 49.36 / 65.42 / 83.36` s 横幅「第 N 关 完成!」+500/+525/+550/+575/+600、宝石 5000→7988、Boss 胜利 88.18 s 横幅「第 1 关 通过!」、89.31 s 结算 825（x2 1,650），0 console error / warn；低等级不选成长门（`startLevel=1`）：同一检查点 `15.53 / 32.06 / 49.41 / 65.44 / 83.3` s，Boss 失败「等级不足!」88.27 s、gameover 90.88 s。
+  - 并排复核结论：原版录屏 / 截图只作抽象节奏参考，未复制原版地图 / 布局 / 障碍组合 / 关卡序列 / 数值表，未用脚本批量迁移；并排对照图与实机截图留在本地 `analysis/round16-17/`、`analysis/recordings/`。
+- **检查项**：
+  - [x] `ANALYSIS.md` 只有抽象机制 / 节奏拆解、不可复用清单与我方原创对应，无原版地图 / 布局 / 关卡序列 / 整表数据
+  - [x] 布局、障碍组合、关卡顺序、数值表为原创；没有 1:1 复刻或脚本批量迁移
+  - [x] `validateStage` 全过、确定性通过、自动跑关 0 console error / warn
+  - [x] 授权项合规：无授权数据，全部自有原创并已登记
+- **未验证边界**：真机触控 / iOS Safari 音频 / 低端机帧率未测；390×844 / 844×390 以 smoke 自动门禁与三视口构建检查为准，未重跑整段连续流程；原版 Boss 关未录屏或精确细节待核对。
+
 ## 和原版的差异（原创性）
 
 - 保留的机制：自动前进 + 换道 + 等级门（`+N` / `×2` / `×3` / `+N 宝石`）+ 按等级压制敌群 + 陷阱 + 宝石 + 关底 Boss + 外观收集。
@@ -67,7 +116,8 @@
   - 第 13–14 轮 Boss 战演出与「熔核巨像」构图调整仍守净室：Boss 蓄力后仰展翼/核心脉动/汇聚粒子、前冲砸击冲击波与地裂粒子、玩家被击飞翻滚 270° 落地趴伏、名牌深色底板与反击后隐藏、`bossCharge` / `bossSlam` 合成音效全部为我方原创程序化 three.js / WebAudio 实现，仅按用户反馈的「战斗动画 / 死亡动画可见」方向自洽设计；原版 Boss 关未录屏，精确动作、时序与模型比例【待验证】。
   - 第 12 轮按用户「不要担心版权风险」的要求仍守净室：只按 `analysis/recordings/` 复刻玩法机制、流程、数值结构、界面布局与风格，不复制原版素材文件。黑白格踏板、彩虹阶梯（红橙黄绿青蓝紫条带 + 我方原创 `x1.1/x1.2/Lv10` 小字）、沿坡粉色宝石串、白色平台红橙飞龙（约 2.8–3.4m 翼展、展翼/浮动待机）、深色英雄剪影、蓝色斜切横幅/发光宝箱/倍率条/升级卡/「+999 LEVEL UP FREE!」浮标、红/珊瑚粉 `LvN` 牌与 3 排深灰黑尖刺均为我方原创程序化几何/CanvasTexture/CSS/SVG；音效仍 WebAudio 合成、无 BGM，原版广告/内购未接，「看视频 x2 / +20% / +999」按钮为直接发奖模拟。HUD 得分卡与爱心已隐藏（内部 3 血扣血停顿与最高分上报保留），右侧第三按钮改「皮肤颜色」，旧 `.br-unlock` 面板已删除。原版录屏只存 `analysis/recordings/`（ignored，不提交）。
   - 第 15 轮连续关卡流程与终点坡道收尾仍守净室：`advanceSegment` 跨段继承等级/得分/宝石/生命、普通段检查点自动单倍发奖与皮肤进度推进、终点彩虹阶梯上行 7 级→白色平台飞龙→下行 7 级收尾（`FINISH_RAMP_*` / `finishStepTop` / `finishRampLift` / `createFinishRampGeometry`）均为我方按用户反馈自洽设计的原创程序化实现，不复制原版关卡数据、模型、贴图、文案或 UI；原版从出发到 Boss 是否全程无中断与检查点精确奖励规则仍【待验证】。
-- 我们的原创内容：代码、程序化 three.js 几何与 CanvasTexture、3 个原创 SVG 图标、WebAudio 音效、UI 与中文文案、关卡生成算法与数值表、`stageStartLevel` 等级重置规则、商店外观条目（含两位通关解锁角色）、弹簧跳台与弹跳飞行弧线及解锁面板视觉。
+  - 第 16–17 轮「棱镜星旅」美术与 7 母题关卡重做仍守净室：① 美术按 `docs/tools/original-art.md` 重做为珍珠白 / 淡紫陶瓷 + 深靛软胶 + 极光青 / 蜜桃珊瑚 / 暖金点缀的「棱镜星旅」，三主题「极光云港 / 琥珀暮谷 / 萤光翠涧」、主角「棱晶游侠」、普通怪「软糖星兽」、精英「暮星甲兽」、Boss「星核巨像」全部 three.js / Canvas 程序化原创重绘；**删除终点飞龙**，仅保留黑白格 + 彩虹阶梯 + 星徽白平台；AI 概念参考 4 张（`hy-image-3.5-official` 2K，纯原创文字 prompt、`referenceCount = 0`）仅留本地 `analysis/art-wb/` 作只读参考，未提交、未构建、未用原版截图 / 录屏 / 第三方 IP 输入。② 关卡按 `docs/tools/original-levels.md` 只借鉴抽象节奏，自主设计变长段（232–276 m）、7 母题、R1–R5 配方、Boss 段与重写 `validateStage`、池扩容（敌单体 120 / 陷阱 24 / 宝石 40 等），不复制原版布局 / 坐标 / 障碍组合 / 关卡序列 / 数值表，无授权使用数据。详见上方「同风格原创美术复核」「关卡数据与节奏复核」。
+- 我们的原创内容：代码、程序化 three.js 几何与 CanvasTexture、3 个原创 SVG 图标、WebAudio 音效、UI 与中文文案、关卡生成算法与数值表（第 16 / 17 轮「棱镜星旅」美术与 7 母题关卡为现行版本）、`stageStartLevel` 等级重置规则、商店外观条目（含两位通关解锁角色）、弹簧跳台与弹跳飞行弧线及检查点 / 结算视觉。
 
 ## 待复核 / 待确认
 
@@ -107,8 +157,13 @@
 - [ ] 第 15 轮补充验证范围：普通段检查点自动单倍发奖（无看视频双倍），仅 Boss 结算保留 x2 模拟；Boss 胜利测试使用种子 `startLevel=999`（自然选门累计等级在 `validateStage` 可达但未完整手跑验证）；844×390 仅 smoke 三视口、未重跑整段连续流程（完整连续在 390×844 与 1280×720 实测）；Pages HTML `Cache-Control: max-age=600`，缓存旧页建议强刷或带 `?v=15` 复验；真机触控、iOS Safari 首次手势音频解锁与低端机帧率未验证。
 - 第 15 轮用户反馈（2026-12-25）与修正记录：“遇到这个的时候就把关卡给中断了，但我希望从出发到遇到boss整个关卡流程是连贯的”（截图为彩虹阶梯/飞龙终点前被中断进入结算/准备）。根因：第 12 轮每个普通段 240m 终点（`segment.length=240`）在 `update()` 触发 `enterReward()` → 冻结/「关卡完成！」/「新皮肤！！！」/下一阶段准备态（3 升级卡），5 次中断才到 Boss；`enterNextSegment` 每段重置等级、准备态每段出现。实现：`core.ts` 新增导出 `advanceSegment(run)`（round 1→…→5→6 连续推进、progress=0、level/score/gems/hp 跨段继承、speed/segment 重算），`enterNextSegment` 保留旧逐段重置仅作兼容导出，`enterNextStage` 仍在新大关重置 `level=stageStartLevel(newStage)+offset`，`validateStage` 将 level 初始化移出 segments 循环作跨 6 段累计校验（1..10 全 ok：Stage1 Boss Lv900 maxLevel 535314192、…、Stage10 Boss 2377627 maxLevel 1378637132400）；`BladeRush.ts` 普通段终点改 `completeCheckpointSegment()`（round<6 且 progress>=length 时不再 `enterReward`：`completedDisplay=(stage-1)*6+round`、`baseReward=500+(stage-1)*100+(round-1)*25`、score/gems 增加、`recordStageClear(save)` 推进皮肤进度并记 `pendingSkinUnlockId`，`showBanner('第 X 关 完成! +N', 'clear')` + `sfx.gate` + `saveNow`），`advanceSegment` 后 progress/visualProgress=overshoot、`world.loadSegment(next)`、`world.preloadSegment(nextSegmentFor(next))`、`world.setLevel`、`ctx.setScore`、`refreshHud(true)`，保持 `mode='run'` 继续 `world.update` 不冻结；`pendingSkinUnlockId` 在 `onStart`/`enterReady`/`nextStageFromSkin`/`fail` 复位，`showSkinOverlay` 无 `unlockedNow` 时消费，`updateSkinOverlayContent` 在 `skinUnlockedId` 存在时显示 100% +「已解锁：X」；Boss 胜后仍 `enterReward` 825/x2、`pendingRoundBoss=true` → 皮肤面板 →「下一阶段」`enterNextStage` 进下一大关 `enterReady`（每大关仅一次准备态/升级卡，`freeBoostUsed` 每大关一次），Boss 失败 `fail(true)`/死亡/游戏结束不变，`nextStageFromSkin` 走 `enterNextStage`、fallback 用 `advanceSegment`；`world.ts` 终点彩虹阶梯重排到 finish line 前收尾（`FINISH_RAMP_START=24`、`FINISH_PLATFORM_START=14`、`FINISH_PLATFORM_END=9`、`FINISH_RAMP_END=0`，上行 7 级 24→14 升到 0.84m、白平台 14→9 高 0.9m 飞龙 localZ 11.5/y=1.12、下行 7 级 9→0 降到 0 末级不建几何），`finishStepTop(localZ)` / `createFinishRampGeometry()` / 上行 7 级标签 / 宝石 `[21.5,17.5,14.5,6.5,2.5]` / 飞龙一致，`finishRampLift` 对 localZ<=0 或 >24 返回 0，跨段旧 finish 释放、预载下一段 base 不变无高度跳变。验证：`typecheck` 0、`validateStage(1..10)` 10/10、`advanceSegment` 单测 run.level=123 保持、构建 `blade-rush-Bi8kQFeP.js` 190,717B sha256 `19b0000a1523c73ca1e7e2c0b5352511316979b6719fdc89a480d254ab87f226`、`smoke -- blade-rush --build` 三视口 / `G5 --local` / `check:dist` / `check` / `check:docs` 全过；chrome-devtools 本地 preview 390×844 默认存档连续跑：ArrowRight 起跑（lane2 宝石门、等级保持低）→ 检查点 t≈16.4/32.4/48.4/64.6/80.6s，横幅「第 1 关 完成! +500」→「第 5 关 完成! +600」，宝石 0→534→1088→1672→2291→2920，unlockProgress 0→1→2→3→4→5（第 5 检查点 owned 加入 sakura），标题 第1关→…→第6关，start 到 Boss 之间 reward/skin/ready/modal 可见次数 0（badCount 0），Boss 段 54m 失败演出「等级不足!」横幅 85.57s、结束面板 88.2s，0 console error/warn，screencast 帧确认彩虹阶梯→白平台飞龙→下行阶梯→无缝接第 2 关普通路面无 pop/浮层；1280×720 种子 `startLevel=999` 连续检查点后 Boss 胜利，85.1s 横幅「第 1 关 通过!」、86.2s 结算 825（x2 1,650）→ 点「不，谢谢」宝石 2948→3773、皮肤面板 100%「已解锁：绯樱剑客」、unlockProgress 6 → 点「下一阶段」ready 第 7 关（stage2 round1）升级卡/节点正常，0 console error/warn。未验证：连续关卡/检查点自动发奖是用户新要求，原版精确流程【待验证】；普通段检查点自动单倍发奖（无看视频双倍），仅 Boss 保留 x2 模拟；Boss 胜利测试用种子 `startLevel=999`；844×390 未重跑整段连续；真机触控/iOS Safari 音频/低端机帧率未测；仍为净室原创程序化/WebAudio/CSS/SVG，无原版素材。
 
+- [x] **第 16 轮已实现并验证**：终点飞龙已完全删除（保留彩虹阶梯 / 星徽白平台 / 黑白格 / 标签 / 宝石，无高度跳变）；「棱镜星旅」原创美术（三主题 / 棱晶游侠 / 软糖星兽 / 暮星甲兽 / 星核巨像 / 道具 / VFX）已完成并实机截图核对（`analysis/round16-17/`），AI 概念参考 4 张仅本地只读参考、未提交未构建；同风格原创美术复核 PASS。
+- [x] **第 17 轮已实现并验证**：7 母题 + R1–R5 配方 + 变长段 + Boss 段 + 重写 `validateStage` + 池扩容，`typecheck` 0 错误、`validateStage(1..10)` 全 true、确定性 true、1280×720 自动跑关（胜利 / 失败两路）0 console error / warn；关卡数据与节奏复核 PASS；无授权使用数据。
+- [ ] **第 16 / 17 轮仍待验证**：真机触控滑动阈值手感、iOS Safari 首次手势音频解锁、低端机帧率与内存稳定性；手机 390×844 / 844×390 仅以 smoke 自动门禁与三视口构建检查为准，未重跑整段连续关卡；原版 Boss 关未录屏，精确动画 / 数值 / 模型比例与美术逐像素细节【待验证】；原版精确关卡长度 / 序列 / 数值表仍【待验证】。
+
 ## 备注
 
 - 原版截图只作分析复核，不作为游戏素材；仅留在 `games/blade-rush/analysis/reference/`，不提交、不进构建。
 - 页面可能改版；以「访问日期」2026-12-23 为准。
-- 更细的逐图观察、数值锚点与视觉锚点见本地 `analysis/ANALYSIS.md`。
+- 更细的逐图观察、数值锚点、视觉锚点与第 16 / 17 轮抽象风格 / 机制节奏拆解见本地 `analysis/ANALYSIS.md`；第 16 轮 AI 概念候选与 prompt 摘要见本地 `analysis/art-wb/CANDIDATES.md`，第 16 / 17 轮实机截图见本地 `analysis/round16-17/`（以上均为 ignored，不提交、不进构建）。
+- 任何 AI 图像 / 概念均未作为游戏资产提交或构建；全部游戏内资产为原创 three.js / Canvas / CSS / WebAudio 程序化实现。
