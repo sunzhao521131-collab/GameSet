@@ -1043,6 +1043,21 @@ interface Twinkle {
   phase: number;
 }
 
+/** 瞬时反馈特效类型：0 点破糖泡 / 1 糖泡接住 / 2 场景糖泡被使用 / 3 收星 */
+type FxKind = 0 | 1 | 2 | 3;
+
+interface FxRing {
+  active: boolean;
+  kind: FxKind;
+  x: number;
+  y: number;
+  age: number;
+  life: number;
+  seed: number;
+}
+
+const MAX_FX_RINGS = 24;
+
 export class CanvasRenderer {
   readonly canvas: HTMLCanvasElement;
   layout: StageLayout;
@@ -1051,6 +1066,16 @@ export class CanvasRenderer {
   private readonly bg: HTMLCanvasElement;
   private readonly bgCtx: CanvasRenderingContext2D;
   private readonly twinkles: Twinkle[] = [];
+  private readonly fxRings: FxRing[] = [];
+  private fxSeed = 0;
+  private prevLevelId = -1;
+  private prevPhase: Phase = 'ready';
+  private prevTime = -1;
+  private prevCandyInBubble = false;
+  private prevCandyX = 0;
+  private prevCandyY = 0;
+  private readonly prevBubbleUsed: boolean[] = [];
+  private readonly prevStarCollected: boolean[] = [];
   private readonly rx = new Float64Array(9);
   private readonly ry = new Float64Array(9);
   private readonly hx = new Float64Array(9);
@@ -1080,6 +1105,9 @@ export class CanvasRenderer {
         r: 1.1 + rand() * 1.8,
         phase: rand() * TAU,
       });
+    }
+    for (let i = 0; i < MAX_FX_RINGS; i++) {
+      this.fxRings.push({ active: false, kind: 0, x: 0, y: 0, age: 0, life: 1, seed: 0 });
     }
   }
 
@@ -1142,6 +1170,8 @@ export class CanvasRenderer {
     roundRectPath(ctx, 0, 0, STAGE_WIDTH, STAGE_HEIGHT, 28);
     ctx.clip();
 
+    this.updateFx(state);
+
     if (state.shake > 0.001) {
       const amount = state.shake * state.shake * 9;
       ctx.translate((Math.random() - 0.5) * 2 * amount, (Math.random() - 0.5) * 2 * amount);
@@ -1167,6 +1197,7 @@ export class CanvasRenderer {
     if (state.candyVisible) this.drawCandy(ctx, state);
     this.drawHandHint(ctx, state);
     if (state.candyInBubble && state.candyVisible) this.drawCandyBubble(ctx, state);
+    this.drawFx(ctx);
     this.drawParticles(ctx, state.particles);
     this.drawFloats(ctx, state.floats);
     this.drawTrail(ctx, state);
@@ -2361,6 +2392,237 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
+  // ---------- 瞬时反馈特效（差分触发，仅内部自管，不改 DrawState 契约） ----------
+
+  private clearFx(): void {
+    for (const fx of this.fxRings) fx.active = false;
+  }
+
+  private syncFxPrev(state: DrawState): void {
+    this.prevCandyInBubble = state.candyInBubble;
+    this.prevCandyX = state.candyX;
+    this.prevCandyY = state.candyY;
+    this.prevBubbleUsed.length = state.bubbles.length;
+    for (let i = 0; i < state.bubbles.length; i++) this.prevBubbleUsed[i] = state.bubbles[i].used;
+    this.prevStarCollected.length = state.stars.length;
+    for (let i = 0; i < state.stars.length; i++) this.prevStarCollected[i] = state.stars[i].collected;
+    this.prevTime = state.time;
+  }
+
+  private updateFx(state: DrawState): void {
+    const time = state.time;
+    const reloaded =
+      (this.prevPhase === 'failOverlay' || this.prevPhase === 'ended') &&
+      state.phase !== this.prevPhase &&
+      state.phase !== 'failOverlay' &&
+      state.phase !== 'ended';
+    if (this.prevLevelId !== state.level.id || this.prevTime < 0 || time < this.prevTime || reloaded) {
+      this.clearFx();
+      this.prevLevelId = state.level.id;
+      this.prevPhase = state.phase;
+      this.syncFxPrev(state);
+      return;
+    }
+    this.prevPhase = state.phase;
+
+    const dt = time - this.prevTime;
+    if (dt > 0) {
+      for (const fx of this.fxRings) {
+        if (!fx.active) continue;
+        fx.age += dt;
+        if (fx.age >= fx.life) fx.active = false;
+      }
+    }
+
+    // 数组长度变化（重开同场景等）只同步记录，不误触发
+    if (state.bubbles.length !== this.prevBubbleUsed.length) {
+      this.prevBubbleUsed.length = state.bubbles.length;
+      for (let i = 0; i < state.bubbles.length; i++) this.prevBubbleUsed[i] = state.bubbles[i].used;
+    }
+    if (state.stars.length !== this.prevStarCollected.length) {
+      this.prevStarCollected.length = state.stars.length;
+      for (let i = 0; i < state.stars.length; i++) this.prevStarCollected[i] = state.stars[i].collected;
+    }
+
+    let ringSpawned = false;
+    if (this.prevCandyInBubble && !state.candyInBubble) {
+      // 点破糖泡：在上一帧糖果位置生成扩张环 + 水珠
+      this.spawnFx(0, this.prevCandyX, this.prevCandyY);
+      ringSpawned = true;
+    } else if (!this.prevCandyInBubble && state.candyInBubble) {
+      // 糖泡接住糖果：小环 + 闪点
+      this.spawnFx(1, state.candyX, state.candyY);
+      ringSpawned = true;
+    }
+
+    for (let i = 0; i < state.bubbles.length; i++) {
+      const bubble = state.bubbles[i];
+      const was = this.prevBubbleUsed[i] ?? false;
+      if (!was && bubble.used && !ringSpawned) {
+        this.spawnFx(2, bubble.x, bubble.y);
+        ringSpawned = true;
+      }
+      this.prevBubbleUsed[i] = bubble.used;
+    }
+
+    for (let i = 0; i < state.stars.length; i++) {
+      const star = state.stars[i];
+      const was = this.prevStarCollected[i] ?? false;
+      if (!was && star.collected) this.spawnFx(3, star.x, star.y);
+      this.prevStarCollected[i] = star.collected;
+    }
+
+    this.prevCandyInBubble = state.candyInBubble;
+    this.prevCandyX = state.candyX;
+    this.prevCandyY = state.candyY;
+    this.prevTime = time;
+  }
+
+  private spawnFx(kind: FxKind, x: number, y: number): void {
+    let target: FxRing | null = null;
+    let oldest: FxRing | null = null;
+    let oldestT = -1;
+    for (const fx of this.fxRings) {
+      if (!fx.active) {
+        target = fx;
+        break;
+      }
+      const t = fx.age / fx.life;
+      if (t > oldestT) {
+        oldestT = t;
+        oldest = fx;
+      }
+    }
+    const slot = target ?? oldest;
+    if (!slot) return;
+    slot.active = true;
+    slot.kind = kind;
+    slot.x = x;
+    slot.y = y;
+    slot.age = 0;
+    slot.life = kind === 0 ? 0.36 : kind === 1 ? 0.28 : kind === 2 ? 0.34 : 0.32;
+    slot.seed = this.fxSeed;
+    this.fxSeed = (this.fxSeed + 1) % 997;
+  }
+
+  private drawFx(ctx: CanvasRenderingContext2D): void {
+    for (const fx of this.fxRings) {
+      if (!fx.active) continue;
+      const t = clamp(fx.age / fx.life, 0, 1);
+      if (t >= 1) continue;
+      const ease = easeOutCubic(t);
+      const fade = 1 - t;
+
+      if (fx.kind === 0) {
+        // 点破糖泡：46 → 78 扩张环 + 5~7 个向外水珠/亮点（轻重力）
+        const radius = 46 + 32 * ease;
+        ctx.save();
+        ctx.globalAlpha = clamp(fade * 0.9, 0, 1);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#8ad8ff';
+        ctx.lineWidth = 6 * fade + 1.2;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, radius, 0, TAU);
+        ctx.stroke();
+        ctx.strokeStyle = '#fff8e6';
+        ctx.lineWidth = 2.6 * fade + 0.8;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, radius * 0.94, 0, TAU);
+        ctx.stroke();
+        const drops = 5 + (fx.seed % 3);
+        for (let i = 0; i < drops; i++) {
+          const r1 = hash01(i + 1, fx.seed * 0.37 + 1.1);
+          const r2 = hash01(i + 11, fx.seed * 0.51 + 2.7);
+          const ang = (i / drops) * TAU + fx.seed * 0.7;
+          const dist = 30 + ease * (26 + r1 * 24);
+          const px = fx.x + Math.cos(ang) * dist;
+          const py = fx.y + Math.sin(ang) * dist + 42 * t * t;
+          const size = (2.2 + r2 * 2.2) * (1 - t * 0.45);
+          ctx.globalAlpha = clamp(fade * (0.72 + r2 * 0.28), 0, 1);
+          ctx.fillStyle = i % 2 === 0 ? '#fff8e6' : '#9fe2ff';
+          ctx.beginPath();
+          ctx.arc(px, py, size, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (fx.kind === 1) {
+        // 糖泡接住：30 → 62 小环 + 4 个闪点
+        const radius = 30 + 32 * ease;
+        ctx.save();
+        ctx.globalAlpha = clamp(fade * 0.92, 0, 1);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#8ad8ff';
+        ctx.lineWidth = 5 * fade + 1.2;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, radius, 0, TAU);
+        ctx.stroke();
+        ctx.strokeStyle = '#fff3cf';
+        ctx.lineWidth = 2.2 * fade + 0.7;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, radius * 0.9, 0, TAU);
+        ctx.stroke();
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * TAU + 0.45 + fx.seed * 0.3;
+          const dist = 26 + 22 * ease;
+          const px = fx.x + Math.cos(ang) * dist;
+          const py = fx.y + Math.sin(ang) * dist * 0.9;
+          drawSparkle(ctx, px, py, (4.2 + (i % 2) * 1.2) * (0.55 + 0.45 * fade), 'rgba(255,248,230,0.95)');
+        }
+        ctx.restore();
+      } else if (fx.kind === 2) {
+        // 场景糖泡被使用：柔环 + 小闪点（0.34s）
+        const radius = 22 + 34 * ease;
+        ctx.save();
+        ctx.globalAlpha = clamp(fade * 0.9, 0, 1);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#ffe4a3';
+        ctx.lineWidth = 4.5 * fade + 1;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, radius, 0, TAU);
+        ctx.stroke();
+        ctx.strokeStyle = '#fff8e6';
+        ctx.lineWidth = 2 * fade + 0.6;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, radius * 0.82, 0, TAU);
+        ctx.stroke();
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * TAU + 0.8 + fx.seed * 0.25;
+          const dist = 24 + 20 * ease;
+          const px = fx.x + Math.cos(ang) * dist;
+          const py = fx.y + Math.sin(ang) * dist;
+          drawSparkle(ctx, px, py, (3.4 + (i % 2) * 1.1) * (0.55 + 0.45 * fade), 'rgba(255,248,230,0.9)');
+        }
+        ctx.restore();
+      } else {
+        // 收星：五角星轮廓脉冲 0.85 → 1.6 + 2 个小闪点
+        const scale = 0.85 + 0.75 * ease;
+        const outer = 24 * scale;
+        const rot = fx.seed * 0.35;
+        ctx.save();
+        ctx.globalAlpha = clamp(fade, 0, 1);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        starPath(ctx, fx.x, fx.y, outer, outer * 0.58, rot);
+        ctx.fillStyle = 'rgba(255,240,170,0.16)';
+        ctx.fill();
+        ctx.strokeStyle = '#ffe27a';
+        ctx.lineWidth = 4.2 * fade + 1.2;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,248,230,0.9)';
+        ctx.lineWidth = 1.6 * fade + 0.5;
+        ctx.stroke();
+        for (let i = 0; i < 2; i++) {
+          const ang = i * Math.PI + 0.6 + fx.seed * 0.4;
+          const dist = 26 + 20 * ease;
+          const px = fx.x + Math.cos(ang) * dist;
+          const py = fx.y + Math.sin(ang) * dist;
+          drawSparkle(ctx, px, py, (4.6 - i) * (0.6 + 0.4 * fade), 'rgba(255,248,214,0.95)');
+        }
+        ctx.restore();
+      }
+    }
+  }
+
   private drawRemnants(ctx: CanvasRenderingContext2D, state: DrawState): void {
     for (const r of state.remnants) {
       const t = clamp(r.age / r.maxAge, 0, 1);
@@ -2667,8 +2929,11 @@ export class CanvasRenderer {
     const near = !happy && !sad && state.candyVisible ? clamp(1 - candyDist / 260, 0, 1) : 0;
 
     let upperBob = Math.sin(time * 1.9) * 1.7;
-    if (happy) upperBob -= Math.abs(Math.sin(state.mouthEat * Math.PI * 3)) * 7;
-    else if (near > 0.05) upperBob -= near * (2 + Math.abs(Math.sin(time * 5.2)) * 3.2);
+    if (happy) {
+      upperBob -= Math.abs(Math.sin(state.mouthEat * Math.PI * 3)) * 7;
+      // 吞下后轻微回弹（±1.6px 级别）
+      upperBob += Math.sin(state.mouthEat * Math.PI * 2) * 1.6;
+    } else if (near > 0.05) upperBob -= near * (2 + Math.abs(Math.sin(time * 5.2)) * 3.2);
     else if (sad) upperBob += 2.4;
 
     const topY = my - 30 + upperBob;
@@ -2836,13 +3101,17 @@ export class CanvasRenderer {
     let mouthRy = 19.5 + Math.sin(time * 2.1) * 0.7;
     if (happy) {
       mouthRx = 40;
-      mouthRy = 21 + 5 * Math.cos(state.mouthEat * Math.PI * 6);
+      mouthRy = 21 + 5 * Math.cos(state.mouthEat * Math.PI * 6) + Math.sin(state.mouthEat * Math.PI * 2) * 0.8;
     } else if (sad) {
       mouthRx = 32;
       mouthRy = 9;
     } else if (near > 0.01) {
-      mouthRx = 39 + near * 2.5;
-      mouthRy = (19.5 + Math.sin(time * 2.1) * 0.7) * (1 + near * 0.42) + near * 1.2;
+      const nearOpen = near * near * (3 - 2 * near);
+      mouthRx = 39 + nearOpen * 2.5;
+      mouthRy =
+        (19.5 + Math.sin(time * 2.1) * 0.7) * (1 + nearOpen * 0.42) +
+        nearOpen * 1.2 +
+        Math.sin(time * 8.5) * 0.5 * near * near;
     }
     mouthRy = Math.max(8, mouthRy);
 
@@ -2975,7 +3244,7 @@ export class CanvasRenderer {
 
     // 两只大白眼：在嘴巴上方并排
     const blinkCycle = time % 3.6;
-    const blink = blinkCycle < 0.13;
+    const blink = blinkCycle < 0.13 && near <= 0.45;
     const lookDx = near > 0.04 ? clamp(candyDx / 150, -1, 1) : Math.sin(time * 0.8) * 0.18;
     const lookDy = near > 0.04 ? clamp(candyDy / 150, -1, 1) : Math.sin(time * 0.6) * 0.08;
     const eyeScale = sad ? 0.97 : near > 0.02 ? 1 + near * 0.05 : 1;
@@ -3064,8 +3333,8 @@ export class CanvasRenderer {
           ctx.lineWidth = 2.8;
           ctx.stroke();
 
-          const px = ex + lookDx * 4.4;
-          const py = eyeY + lookDy * 3.8;
+          const px = ex + lookDx * 5.0;
+          const py = eyeY + lookDy * 4.3;
           const pr = 5.2 + near * 0.5;
           ctx.fillStyle = '#24140e';
           ctx.beginPath();
@@ -3121,7 +3390,7 @@ export class CanvasRenderer {
   private drawCandy(ctx: CanvasRenderingContext2D, state: DrawState): void {
     ctx.save();
     ctx.translate(state.candyX, state.candyY);
-    ctx.rotate(state.candyRot);
+    ctx.rotate(state.candyRot + (state.candyInBubble ? Math.sin(state.time * 2.2) * 0.05 : 0));
 
     // 暖橙柔光
     const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, 48);
@@ -3506,6 +3775,10 @@ export class CanvasRenderer {
   }
 
   private drawBanner(ctx: CanvasRenderingContext2D, banner: Banner): void {
+    if (banner.kind === 'win') {
+      this.drawWinBanner(ctx, banner);
+      return;
+    }
     const fadeIn = Math.min(1, banner.age / 0.12);
     const fadeOut = Math.min(1, (banner.duration - banner.age) / 0.18);
     const alpha = clamp(Math.min(fadeIn, fadeOut), 0, 1);
@@ -3555,90 +3828,6 @@ export class CanvasRenderer {
       ctx.fillStyle = '#7a5230';
       ctx.font = `700 18px ${FONT_STACK}`;
       ctx.fillText(banner.sub, 0, 26, w - 60);
-      ctx.restore();
-    } else if (banner.kind === 'win') {
-      const cx = STAGE_WIDTH / 2;
-      const cy = 540;
-      const w = 470;
-      const h = 248;
-      ctx.save();
-      ctx.translate(cx, cy);
-      const pop = 0.86 + 0.14 * easeOutBack(Math.min(1, banner.age / 0.3));
-      ctx.scale(pop, pop);
-      const glow = ctx.createRadialGradient(0, 0, 30, 0, 0, 290);
-      glow.addColorStop(0, 'rgba(255,214,90,0.42)');
-      glow.addColorStop(1, 'rgba(255,214,90,0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(-290, -270, 580, 540);
-      // 奶油纸卡 + 撕边 + 投影 + 胶带
-      ctx.save();
-      ctx.translate(0, 4);
-      ctx.rotate(-0.02);
-      ctx.save();
-      ctx.translate(3, 7);
-      traceTornRect(ctx, 0, 0, w, h, 0x5a11, 5);
-      ctx.fillStyle = 'rgba(48,26,12,0.3)';
-      ctx.fill();
-      ctx.restore();
-      traceTornRect(ctx, 0, 0, w, h, 0x5a11, 5);
-      const bg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
-      bg.addColorStop(0, '#fbf0d2');
-      bg.addColorStop(1, '#efd6a2');
-      ctx.fillStyle = bg;
-      ctx.fill();
-      ctx.strokeStyle = COCOA;
-      ctx.lineWidth = 4;
-      ctx.lineJoin = 'round';
-      ctx.stroke();
-      drawTape(ctx, -w * 0.34, -h * 0.47, 82, 23, -0.45);
-      drawTape(ctx, w * 0.35, -h * 0.46, 78, 22, 0.42);
-      ctx.restore();
-      // 原版式手绘大字：亮黄 → 橙黄渐变 + 深棕粗描边 + 轻旋转
-      ctx.save();
-      ctx.translate(0, -60);
-      ctx.rotate(-0.035);
-      ctx.font = `800 56px ${FONT_STACK}`;
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(255,248,226,0.95)';
-      ctx.lineWidth = 15;
-      ctx.strokeText(banner.title, 0, 0, w - 64);
-      ctx.strokeStyle = '#7a3a12';
-      ctx.lineWidth = 11;
-      ctx.strokeText(banner.title, 0, 0, w - 64);
-      const titleFill = ctx.createLinearGradient(0, -30, 0, 26);
-      titleFill.addColorStop(0, '#fff06a');
-      titleFill.addColorStop(0.55, '#ffd83a');
-      titleFill.addColorStop(1, '#ffb420');
-      ctx.fillStyle = titleFill;
-      ctx.fillText(banner.title, 0, 0, w - 64);
-      ctx.restore();
-      // 3 颗大号蓬松亮黄糖星（未获得为灰棕空槽）
-      for (let i = 0; i < 3; i++) {
-        const sx = (i - 1) * 74;
-        const sy = 16;
-        const filled = i < banner.stars;
-        if (filled) {
-          drawGlossyStar(ctx, sx, sy, 29, -0.06 + i * 0.05, 0.62);
-        } else {
-          starPath(ctx, sx, sy, 29, 29 * 0.58, 0);
-          ctx.fillStyle = 'rgba(110,74,38,0.14)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(90,58,28,0.5)';
-          ctx.lineWidth = 3.4;
-          ctx.lineJoin = 'round';
-          ctx.stroke();
-        }
-      }
-      // 副标题：深棕小字 + 奶油柔光底
-      const subGlow = ctx.createRadialGradient(0, 86, 10, 0, 86, 150);
-      subGlow.addColorStop(0, 'rgba(255,248,226,0.78)');
-      subGlow.addColorStop(1, 'rgba(255,248,226,0)');
-      ctx.fillStyle = subGlow;
-      ctx.fillRect(-160, 60, 320, 54);
-      ctx.fillStyle = '#4a2c17';
-      ctx.font = `800 19px ${FONT_STACK}`;
-      ctx.fillText(banner.sub, 0, 86, w - 56);
       ctx.restore();
     } else {
       const cx = STAGE_WIDTH / 2;
@@ -3698,6 +3887,239 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+
+  /** 胜利横幅分阶段演出：纸卡弹入 → 标题弹入 → 空星槽 → 金星逐个弹入 → 副标题 → 暖光脉冲/呼吸 → 淡出 */
+  private drawWinBanner(ctx: CanvasRenderingContext2D, banner: Banner): void {
+    const t = banner.age;
+    const fadeIn = clamp((t - 0.17) / 0.09, 0, 1);
+    const fadeOut = clamp((banner.duration - t) / 0.25, 0, 1);
+    const alpha = Math.min(fadeIn, fadeOut);
+    if (alpha <= 0.002) return;
+
+    const cx = STAGE_WIDTH / 2;
+    const cy = 540;
+    const w = 470;
+    const h = 248;
+
+    const cardT = clamp((t - 0.18) / 0.37, 0, 1);
+    const cardPop = 0.84 + 0.16 * easeOutBack(cardT);
+    const cardSettle = easeOutCubic(cardT);
+
+    const titleT = clamp((t - 0.42) / 0.43, 0, 1);
+    const titleScale = 0.72 + 0.28 * easeOutBack(titleT);
+    const titleRot = (1 - easeOutCubic(titleT)) * 0.12;
+    const titleAlpha = clamp((t - 0.42) / 0.1, 0, 1);
+
+    const slotT = clamp((t - 0.5) / 0.22, 0, 1);
+    const slotScale = 0.62 + 0.38 * easeOutBack(slotT);
+    const slotAlpha = easeOutCubic(slotT);
+
+    const subT = clamp((t - 0.85) / 0.28, 0, 1);
+    const subEase = easeOutCubic(subT);
+
+    const starCount = Math.max(0, Math.min(3, Math.floor(banner.stars)));
+    const lastStarStart = 0.72 + Math.max(0, starCount - 1) * 0.28;
+    const lastLandT = lastStarStart + 0.34;
+    const pulseAge = t - lastLandT;
+    const pulseEnv = pulseAge >= 0 ? clamp(1 - pulseAge / 0.75, 0, 1) : 0;
+    const breathe = 0.5 + 0.5 * Math.sin(t * 3.6);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(cardPop, cardPop);
+
+    // 暖光晕（随纸卡落定增强，最后一颗星落定后脉冲）
+    const glowStrength = cardSettle * (0.62 + 0.14 * breathe + 0.4 * pulseEnv);
+    if (glowStrength > 0.002) {
+      const glow = ctx.createRadialGradient(0, 0, 30, 0, 0, 290);
+      glow.addColorStop(0, `rgba(255,214,90,${(0.42 * glowStrength).toFixed(3)})`);
+      glow.addColorStop(1, 'rgba(255,214,90,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(-290, -270, 580, 540);
+    }
+
+    // 奶油纸卡 + 撕边 + 投影 + 胶带（旋转回正）
+    ctx.save();
+    ctx.translate(0, 4);
+    ctx.rotate(-0.02 + (1 - cardSettle) * 0.09);
+    ctx.save();
+    ctx.translate(3, 7);
+    traceTornRect(ctx, 0, 0, w, h, 0x5a11, 5);
+    ctx.fillStyle = 'rgba(48,26,12,0.3)';
+    ctx.fill();
+    ctx.restore();
+    traceTornRect(ctx, 0, 0, w, h, 0x5a11, 5);
+    const bg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+    bg.addColorStop(0, '#fbf0d2');
+    bg.addColorStop(1, '#efd6a2');
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.strokeStyle = COCOA;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    drawTape(ctx, -w * 0.34, -h * 0.47, 82, 23, -0.45);
+    drawTape(ctx, w * 0.35, -h * 0.46, 78, 22, 0.42);
+    ctx.restore();
+
+    // 最后一颗星落定后的中央暖光脉冲 + 星屑
+    if (pulseEnv > 0.002) {
+      const pr = 90 + 46 * (1 - pulseEnv);
+      const pglow = ctx.createRadialGradient(0, 16, 6, 0, 16, pr);
+      pglow.addColorStop(0, `rgba(255,246,196,${(0.5 * pulseEnv).toFixed(3)})`);
+      pglow.addColorStop(0.5, `rgba(255,214,90,${(0.24 * pulseEnv).toFixed(3)})`);
+      pglow.addColorStop(1, 'rgba(255,214,90,0)');
+      ctx.fillStyle = pglow;
+      ctx.beginPath();
+      ctx.arc(0, 16, pr, 0, TAU);
+      ctx.fill();
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * TAU + 0.3;
+        const rr = 56 + 26 * (1 - pulseEnv) + hash01(k + 3, 7.3) * 16;
+        drawSparkle(
+          ctx,
+          Math.cos(a) * rr,
+          16 + Math.sin(a) * rr * 0.62,
+          3.4 + 2.2 * pulseEnv,
+          `rgba(255,246,200,${(0.85 * pulseEnv).toFixed(3)})`,
+        );
+      }
+    }
+
+    // 标题独立弹入（放大过冲 + 旋转回正；深棕粗描边 / 渐变填充 / 白外轮廓保留）
+    if (titleAlpha > 0.002) {
+      ctx.save();
+      ctx.translate(0, -60);
+      ctx.rotate(-0.035 + titleRot);
+      ctx.scale(titleScale, titleScale);
+      ctx.globalAlpha = alpha * titleAlpha;
+      ctx.font = `800 56px ${FONT_STACK}`;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(255,248,226,0.95)';
+      ctx.lineWidth = 15;
+      ctx.strokeText(banner.title, 0, 0, w - 64);
+      ctx.strokeStyle = '#7a3a12';
+      ctx.lineWidth = 11;
+      ctx.strokeText(banner.title, 0, 0, w - 64);
+      const titleFill = ctx.createLinearGradient(0, -30, 0, 26);
+      titleFill.addColorStop(0, '#fff06a');
+      titleFill.addColorStop(0.55, '#ffd83a');
+      titleFill.addColorStop(1, '#ffb420');
+      ctx.fillStyle = titleFill;
+      ctx.fillText(banner.title, 0, 0, w - 64);
+      ctx.restore();
+    }
+
+    // 3 个星槽先出现；已得金星逐个弹入，未得保持灰棕空槽
+    if (slotAlpha > 0.002) {
+      for (let i = 0; i < 3; i++) {
+        const sx = (i - 1) * 74;
+        const sy = 16;
+        const filled = i < starCount;
+
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.scale(slotScale, slotScale);
+        ctx.globalAlpha = alpha * slotAlpha;
+        starPath(ctx, 0, 0, 29, 29 * 0.58, 0);
+        ctx.fillStyle = 'rgba(110,74,38,0.14)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(90,58,28,0.5)';
+        ctx.lineWidth = 3.4;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.restore();
+
+        if (!filled) continue;
+        const starT = clamp((t - (0.72 + i * 0.28)) / 0.34, 0, 1);
+        if (starT <= 0) continue;
+
+        const back = easeOutBack(starT);
+        const settle = easeOutCubic(starT);
+        const flash = 1 - starT;
+        const starScale =
+          starT >= 1
+            ? 1 + 0.022 * Math.sin(t * 4.2 + i * 1.4)
+            : back + 0.06 * Math.sin(Math.PI * starT) * (1 - starT * 0.35);
+        const spin = (i % 2 === 0 ? -1 : 1) * 0.3 * (1 - settle);
+        const rot = -0.06 + i * 0.05 + spin;
+
+        // 暖金径向闪光 + 光环
+        if (flash > 0.01) {
+          const fr = 46 + 26 * settle;
+          const fg = ctx.createRadialGradient(sx, sy, 4, sx, sy, fr);
+          fg.addColorStop(0, `rgba(255,246,196,${(0.55 * flash).toFixed(3)})`);
+          fg.addColorStop(0.55, `rgba(255,214,90,${(0.26 * flash).toFixed(3)})`);
+          fg.addColorStop(1, 'rgba(255,214,90,0)');
+          ctx.fillStyle = fg;
+          ctx.beginPath();
+          ctx.arc(sx, sy, fr, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(255,232,150,${(0.7 * flash).toFixed(3)})`;
+          ctx.lineWidth = 3.2 * flash + 0.8;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 28 + 22 * settle, 0, TAU);
+          ctx.stroke();
+        }
+
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.scale(starScale, starScale);
+        ctx.globalAlpha = alpha;
+        drawGlossyStar(ctx, 0, 0, 29, rot, 0.62 + 0.45 * flash + (starT >= 1 ? 0.1 * breathe : 0));
+        ctx.restore();
+
+        // 2~3 个闪点
+        const sparkFade = clamp(flash, 0, 1);
+        if (starT > 0.05 && sparkFade > 0.02) {
+          for (let k = 0; k < 3; k++) {
+            const ang = (k / 3) * TAU + i * 0.9 + 0.4;
+            const rad = 30 + 18 * settle + k * 3;
+            drawSparkle(
+              ctx,
+              sx + Math.cos(ang) * rad,
+              sy + Math.sin(ang) * rad * 0.86,
+              (3.6 + (k % 2) * 1.4) * (0.6 + 0.4 * sparkFade),
+              `rgba(255,248,214,${(0.95 * sparkFade * slotAlpha).toFixed(3)})`,
+            );
+          }
+        }
+      }
+    }
+
+    // 全部亮起后保持轻微闪光到结尾
+    if (t > lastLandT) {
+      const tw = 0.5 + 0.5 * Math.sin(t * 4.6);
+      const tw2 = 0.5 + 0.5 * Math.sin(t * 3.7 + 1.8);
+      drawSparkle(ctx, -126, -2, 4.5 + tw * 2.2, `rgba(255,248,214,${(0.55 + 0.35 * tw).toFixed(3)})`);
+      drawSparkle(ctx, 128, 30, 3.8 + tw2 * 1.8, `rgba(255,228,163,${(0.5 + 0.3 * tw2).toFixed(3)})`);
+    }
+
+    // 副标题：深棕小字 + 奶油柔光底，约 0.85s 后淡入上移
+    if (subT > 0.002) {
+      const subY = 86 + (1 - subEase) * 8;
+      ctx.save();
+      ctx.globalAlpha = alpha * subEase;
+      const subGlow = ctx.createRadialGradient(0, subY, 10, 0, subY, 150);
+      subGlow.addColorStop(0, 'rgba(255,248,226,0.78)');
+      subGlow.addColorStop(1, 'rgba(255,248,226,0)');
+      ctx.fillStyle = subGlow;
+      ctx.fillRect(-160, subY - 26, 320, 54);
+      ctx.fillStyle = '#4a2c17';
+      ctx.font = `800 19px ${FONT_STACK}`;
+      ctx.fillText(banner.sub, 0, subY, w - 56);
+      ctx.restore();
+    }
+
+    ctx.restore();
     ctx.restore();
   }
 }

@@ -174,3 +174,38 @@
   - 真人逐关 10 关 × 3 场景手感与难度曲线、全场景 3 星窗口。
   - 新美术与原版相似度主观评价（净室原创程序化，不含原版素材）。
   - 线上 Pages 复验（待发布后由 ROADMAP / SESSION 记录）；提交号、bundle 与 Pages 记录以 `docs/ROADMAP.md` / `analysis/SESSION.md` 为准。
+
+## 2026-12-25 R8 复核与验证记录（净室动画手感对齐）
+
+> 本轮依据本地录屏 `analysis/video/cut-the-rope-level6-stage1-3star.mp4`（762×1294、30 fps、18.3 s，仅本地分析）只提取不可版权的动态规律（时长、缓动、触发时机、反馈节奏、转场顺序），用现有原创牛皮纸/手绘卡通风 Canvas2D 程序化绘制对齐动画手感；录屏与帧不作为游戏素材，文档不附原版截图。完整动态观察与对照表见 `analysis/ANIMATION-R8.md`（本地分析，不提交），设计口径见 `DESIGN.md` §11 / §14 R8 小节；R6/R7 及更早复核记录保留为历史。本轮新截图在 `analysis/visual8/`（不提交）。提交号、bundle 与 Pages 记录以 `docs/ROADMAP.md` / `analysis/SESSION.md` 为准。
+
+### 改动文件与实现要点
+
+- `games/candy-rope/CandyRope.ts`：仅 `WIN_TIME` `1.2 → 2.8`；`win()` 创建 `kind:'win'` banner（`duration = WIN_TIME`、标题 `关卡通过！` / `场景通过！`、`stars = 3 / levelStars`、`age = 0`）；`onPointerDown` 在 `winOverlay` 下点按仍可提前跳过（`afterWin()`）。场景推进/结算/进度逻辑不变。
+- `games/candy-rope/render.ts`（约 `+515/−93`）：
+  - `drawBanner` 对 `kind === 'win'` 分派到 `drawWinBanner`，演出时间轴基于 `banner.age`：`0~约 0.17 s` 不绘制结算卡（保留进食咀嚼与彩纸爆点），约 `0.17 s` 起 `0.09 s` 淡入；约 `0.18~0.55 s` 奶油牛皮纸卡 + 胶带 `easeOutBack` 从 `0.84` 弹入并轻微旋转回正；约 `0.42~0.85 s` 标题独立弹入（缩放约 `0.72 → 过冲约 1.03 → 1`、轻旋转回正），副标题约 `0.85 s` 起 `0.28 s` 淡入上移约 `8 px`；约 `0.50~0.72 s` 3 个星槽（未得为灰棕空槽）弹入；已得第 `i` 颗金星从约 `0.72 + i×0.28 s` 起 `0.34 s` 内 `0 → 过冲约 1.15 → 1`、旋转约 `±0.3 → 基准旋转` 收敛，附暖金径向闪光与 3 个 `drawSparkle` 闪点；最后一颗星落定后约 `0.75 s` 暖光脉冲 + 5 个星屑，之后轻微呼吸与 2 个闪光保持到结尾，整体最后约 `0.25 s` 淡出。`intro` / `fail` 横幅观感保持。
+  - `FxRing` / `updateFx` / `spawnFx` / `drawFx`（固定容量 `24`、失效复用）：点破糖泡（`candyInBubble` `true→false`）在上一帧糖果位置生成扩张环半径约 `46→78`、寿命 `0.36 s` + 5~7 个水珠/亮点（轻重力）；糖泡接住（`false→true`）小环约 `30→62`、寿命 `0.28 s` + 4 闪点；场景空糖泡被使用（`bubble.used` `false→true` 且同帧无接泡环）柔环约 `22→56`、寿命 `0.34 s` + 4 小闪点；星星收集（`star.collected` `false→true`）`starPath` 五角星轮廓脉冲、scale 约 `0.85→1.6`、寿命 `0.32 s` + 2 小闪点。`level.id` 变化、`state.time` 回退、`failOverlay/ended` 回到其他 phase 时清空重置；暂停 `dt=0` 不推进；不使用 `Date.now` / `shadowBlur`。
+  - `drawBuddy`：`near` 开嘴反馈更平滑清晰，`mouthRy` 加约 `Math.sin(time*8.5)*0.5*near*near`（≤约 1 px）期待颤动；瞳孔跟随约 `4.4→5.0 px`；`near > 0.45` 抑制眨眼；`happy` 咀嚼/回弹小幅增强；嘴心仍严格为 `(mx, my)`，失败 `sad` 状态保留。`drawCandy`：仅 `candyInBubble` 时叠加约 `Math.sin(time*2.2)*0.05` 旋涡摆动，不改 `state.candyRot` 物理值与半径。
+- 契约边界：无导出接口、`DrawState` 字段、`CandyRope.syncView`、物理、判定、场景数据或进度逻辑改动；无新素材、无新依赖。
+
+### 验证结果（ZCode 实跑，2026-12-25）
+
+| 项目 | 跑了什么 | 结果 |
+| --- | --- | --- |
+| 类型检查 | `npm run typecheck` | 全仓 0 错（exit 0） |
+| G3 回归 | 本地 dev CDP 真实输入 `test-g3` | 13/13 PASS |
+| G4 回归 | `test-g4` | 18/18 PASS |
+| 第 4 章与解锁 | `test-g5` | 8/8 PASS |
+| 选关回归 | `test-g6` | 22/22 PASS（首轮 21/22 因选关关闭按钮 44px 打开动画偶发测得 43.25px，重跑 22/22，与 R8 无关） |
+| R6 道具与第 5 章 | `test-g7` | 22/22 PASS |
+| R7 连续场景与迁移 | `test-g8` | 24/24 PASS |
+| 合计 | `test-g3` + `test-g4` + `test-g5` + `test-g6` + `test-g7` + `test-g8` | **107/107 PASS** |
+| R8 视觉截图 | `analysis/visual8/` 31 张（1280×720 桌面、390×844 竖屏、844×390 横屏）：`contact-win3.png` / `win3-00-0ms.png`~`win3-11-5659ms.png`（标题 → 空星槽 → 金星 → 停留/淡出）、`contact-pop.png` / `pop-00-0ms.png`~`pop-06-2602ms.png` / `desktop-bubble-hover.png` / `desktop-pop-after.png`（破泡扩张环）、`desktop-scene3-idle.png` / `desktop-scene3-after.png`（已进入下一场景）、`mobile-portrait-win-mid.png` / `mobile-portrait-win-late.png` / `mobile-portrait-after.png` / `mobile-landscape-idle.png` / `mobile-landscape-win.png`（手机排版不溢出） | 0 console/page error；ZCode 目检通过 |
+
+### 净室声明与未验证项（R8）
+
+- 净室：R8 只从本地录屏提取不可版权的动态规律（时长、缓动、触发时机、反馈节奏、转场顺序）；不复制原版角色、美术、UI、音频、文案、Logo 或关卡数据，不把录屏或帧作为游戏素材；实现全部为现有原创牛皮纸/手绘卡通风 Canvas2D 程序化绘制，无外部素材/字体/依赖；录屏与截图索引仅留在 `analysis/`，不进仓库、不参与构建。
+- 未验证（如实保留）：
+  - 真机触控与低端机帧率未测；CDP 与无头触控模拟不覆盖真机手感与性能。
+  - G5 `build` / `smoke` / `check:dist` / Pages 发布未在本轮执行，由 ZCode 发布轮次完成并另行在 `REVIEW.md` / `docs/ROADMAP.md` 记录（本轮不声称已跑 G5）。
+  - 胜利演出逐帧节奏与原版主观对齐评价、真人手感验收未做（动态参数均为净室原创工程值，见 `analysis/ANIMATION-R8.md`）。
