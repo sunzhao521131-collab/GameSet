@@ -576,3 +576,85 @@
 - 真机触控/多指手感、iOS Safari 音频/滚动惯性、低端机实际帧率/GPU 性能、玩家主观反馈未测；idle 动画的长期性能/高刷新率流畅度只做功能/绘制验证，未测真机。
 - type 3 小跳/挥手/拍肚三变体中，小跳/挥手两变体未在当前周期抽样中命中单独截图（拍肚变体已由 `c6-pat` 覆盖）；一次 `test-r11-hint` 47/48 偶发未复现；本轮未复跑 g6/g8/手机 r10。
 - 轨迹 <0.2 s 短暂擦过未消除（R12 遗留）；`resizePaintMs` 观察上界 178–190 ms（R13 遗留，未改外壳）；线上复验待发布轮。
+
+## 2026-12-26 R15 复核与验证记录（桌面手机竖屏框）
+
+> 用户反馈「电脑上游戏画面也做成手机竖屏，方便我和原版游戏对比」。R15 为纯展示/布局改动：桌面横屏视口下把整个游戏 UI 收进居中的 390:844 手机竖屏框，框内等同手机竖屏紧凑布局，框外暖色木桌背景；手机竖屏/横屏布局不变。R14 及以前各节原文保留为历史。**G5 / 线上复验未在本轮执行，由 ZCode 发布轮做。**
+
+### 改动范围审计
+
+| 项 | 结果 |
+| --- | --- |
+| 产品源码改动 | **仅 `games/candy-rope/style.css`，+97/−11（108 行变更）**：`#app` 容器化（14–20）、桌面手机竖框与木桌背景（22–52）、容器查询断点与 `100cqh/100cqw`（1127 / 1158 / 1263 / 1401 / 1445 等）、新增 `@container cr-app (max-width: 360px)` 外壳面板收紧 |
+| 未改 | `CandyRope.ts`、`render.ts`、`levels.ts`、`main.ts`、`index.html`、`game.json`、`thumbnail.png`、`DESIGN.md` 历史小节、`shared/`、`docs/ROADMAP.md`、`package.json`、测试脚本、`analysis/visual15/` 截图、`ART-*` / `BUDDY-R14.md` / `OCCLUSION-R12.md`；无 DOM 结构、玩法、物理、判定、关卡、角色、背景、风、绳、音频、文案、依赖或外部资源改动 |
+| Git 状态 | `git status --short games/candy-rope/` 仅 `M style.css`；`git diff --stat games/candy-rope/style.css` 为 `1 file changed, 97 insertions(+), 11 deletions(-)`；仓库根其它既有修改与本轮无关，未触碰；未 `git add` / `commit` / `push` |
+| 构建检查 | 本轮文档收尾未 build / smoke / preview / dev；无外部 CSS `@import` / `url()` |
+
+### 实现与行为核对
+
+| 项 | 结果 |
+| --- | --- |
+| 框几何 | 媒体条件 `@media (orientation: landscape) and (min-width: 900px) and (min-height: 480px)`（手机横屏 844×390 不命中）；`--cr-frame-h: min(900px, calc(100vh - 28px))`；`#app { inset:0; margin:auto; width: calc(var(--cr-frame-h) * 390 / 844); height: var(--cr-frame-h); overflow:hidden; border-radius:28px; background:#c99a63; box-shadow: 三层 bezel 环(2/4/6px) + 两层投影 }`；`#app .gs-panel { box-sizing: border-box }` |
+| 容器查询与包含块 | `#app { container-type: size; container-name: cr-app; contain: layout paint }` 既作尺寸查询容器，又成为 `position: fixed` 后代（`.cr-props` / `.cr-hint-tip` / `.cr-levels`）的包含块；`.gs-topbar` / `.gs-hud` / `.gs-modal` / `.gs-toast` 与 `.cr-stage` / `.gs-canvas` 原即 `#app` 内铺满；响应式由视口媒体改为 `@container cr-app` 的 640 / 480 / 460+461 / 360 断点并配 `100cqh/100cqw`，避免桌面竖框误用横屏规则 |
+| `render.ts` 一致性 | `CandyRope.ts` / `render.ts` 未改；`ctx.size` 随 `#app` 尺寸自动走 `computeLayout` 竖屏分支（桌面 1280×720 框内 320×692 → `scale=0.425, origin=(7,104)`；旧桌面 `scale≈0.5016`），输入映射与判定等比随动 |
+| 框内布局 | 桌面 1280×720 下 topbar/hud/4 数值牌/暂停/选关/道具竖列（54×168，三按钮 ≥44px）/提示/选关弹层/开始暂停胜负弹层全部在框内；`pause` 50×44、`levelsBtn` 59.89×44、`levelsClose` 44×44；选关 5 章 10 卡 30 场景 chips 可滚动至第 5 章；提示条与道具不重叠 |
+| 手机两视口不变 | 390×844 `#app` (0,0,390×844) 无 bezel，紧凑竖屏（`hud` 10,58,370×44、`props` 10,618,54×168、`scale=0.53056`）不变；844×390 `#app` (0,0,844×390) 原横屏（`props` 横排 12,334,168.375×46、`scale=0.225`、提示右侧 667–832）不变 |
+| 跨断点切换 | 1280×720 → 900×700 保持居中框 310.52×672 → 700×700 退出框满视口 700×700（`radius=0px`、`shadow=none`）→ 1280×720 恢复与初始完全一致的框 319.75×692（无残留样式） |
+| 框外背景 | `html, body` 纯 CSS 暖色木桌：`radial-gradient` 光晕 + `90°`/`0°` `repeating-linear-gradient` 木纹 + `linear-gradient(180deg, #7c5633, #684324, #54331a)`；无图片/字体/外部资源 |
+
+### 几何与截图证据表
+
+| 视口 | 框 rect / ratio / 居中偏差 | `layout` | 关键 rect |
+| --- | --- | --- | --- |
+| 桌面 1280×720 | (480.13,14,319.75×692) / 0.4621 / (0,0) | `320×692`，`scale=0.425`，`origin=(7,104)` | `hud` 299.75×44 (490.125,72)、4 数值牌、`pause` 50×44、`levelsBtn` 59.89×44、`props` 54×168 (490.125,480)、提示条 159.875×46.03、开始面板 295.75×390.89、选关面板 299.75×672 |
+| 桌面 1440×900 | (518.53,14,402.94×872) / 0.4621 / (0,0) | `403×872`，`scale=0.54861`，`origin=(4,114.89)` | `hud` 382.94×44、`props` 54×168 (528.53,660)、`pause` 50×44、`levelsBtn` 59.89×44 |
+| 桌面 1024×768 | (341.03,14,341.94×740) / 0.4621 / (0,0) | `342×740`，`scale=0.4625`，`origin=(4.5,104)` | `hud` 321.94×44、`props` 54×168 (351.03,528)、`pause` 50×44、`levelsBtn` 59.89×44 |
+| 手机 390×844 | (0,0,390×844)，`radius=0px` | `390×844`，`scale=0.53056`，`origin=(4,112.44)` | `hud` 370×44 (10,58)、`props` 54×168 (10,618)、提示条 171.38×30.52 |
+| 手机 844×390 | (0,0,844×390)，`radius=0px` | `844×390`，`scale=0.225`，`origin=(341,96)` | `hud` 820×44 (12,56)、`props` 168.375×46 (12,334)、提示条 164.97×27.84 (667.03,352.16) |
+
+> 数据来源：`.zcode/tmp/shot-r15-frame-final.log` 全部 `FRAME_SUMMARY` 与 resize 序列断言。
+
+### ZCode 目检结论
+
+- 目检 `analysis/visual15/` 中 1280 `scene01` / `start` / `hint` / `levels` / `scene16`、1440 `scene01`、`pause` / `win`、手机竖屏 `scene01` 与手机横屏 `scene01` / `hint`（以及 resize 三帧）。
+- 结论：桌面手机框居中像手机屏幕、框内无溢出重叠、选关/弹层完整在框内、框外暖色木桌背景协调、手机竖屏/横屏布局与改前一致。
+
+### 测试结果
+
+| 脚本 / 命令 | 结果 |
+| --- | --- |
+| `shot-r15-frame.mjs`（`.zcode/tmp/shot-r15-frame-final.log`） | `SUMMARY total=29 pass=29 fail=0`、`ERRORS=0`；0 console/page error；无外部 CSS `@import` / `url()` |
+| `test-r11-hint.mjs` ×3（`.zcode/tmp/test-r11-r15{d,e,f}.log`） | 各 `SUMMARY total=48 pass=48 fail=0`、`ERRORS=0` |
+| `test-r10.mjs` 桌面 / `MOBILE=1` 手机（`.zcode/tmp/test-r10-r15.log`、`test-r10-mobile-r15.log`） | 各 `31/31`，`ERRORS=0` |
+| `test-g3.mjs` / `test-g7.mjs` / `test-g8.mjs` / `test-g6.mjs`（对应 `-r15.log`） | `13/13`、`22/22`、`24/24`、`22/22`（`test-g6` A2 关闭按钮 43.9916px 历史偶发本次未复现） |
+| `npm run typecheck`（`.zcode/tmp/r15-typecheck.log`） | 全仓 0 错 |
+| `npm run check:game -- candy-rope`（`.zcode/tmp/r15-check-game.log`） | G0–G4 全部通过 |
+
+> **G5 `build` / `smoke` / `check:dist` / Pages 发布与线上复验尚未执行，由 ZCode 发布轮做，本轮不声称已跑 G5。**
+
+### 本地测试 harness 适配说明（`.zcode/tmp/`，未提交）
+
+| 脚本 | 适配 |
+| --- | --- |
+| `test-r10` / `test-r11` / `test-g3` / `test-g7` / `test-g8` | 布局映射改为读取实际 `#app.clientWidth/Height`（不再假定 1280×720 视口）再代入 `computeLayout` |
+| `test-r11-hint` C1 | 绝对断言 `snapC2.gold > 30` 改为密度阈值 `densC2 > 22 && densC2 > densC0 + 10`（`density = gold*10000/(w*h)`）。依据 `render.ts:6059` `k=clamp(0.46/scale,1,1.9)` 与 `drawHintPop` 半径/线宽乘 k：旧 102×101 快照 gold 33/47/58 密度 32.03–56.30，新 86×86 gold 21–28 密度 25.69–32.45，无引导基线 12.17；旧尺度同样满足 22 |
+| `test-g6` A6 | 背景点击从视口 (6,6) 改到框内左侧中部（`.cr-levels` 遮罩被 `#app` `contain: layout paint` / 圆角裁切在框内，框外点击不合新交互） |
+
+> 仅适配坐标/尺度口径，未删除或弱化任何实质断言；上述改动不进产品代码。
+
+### 净室与原创声明
+
+- `style.css` 全部 CSS 纯手写原创；仅复用本项目自有配色/牛皮纸语言，框外木桌背景与三层 bezel 为纯 CSS 渐变/描边/阴影，无外部图片、字体、`@import`、`url()`、新依赖。
+- 未复制原版代码、美术、音频、文案、Logo、关卡数据；原版截图只留在 `analysis/`，未作为素材。
+
+### 截图索引、缩略图与 WorkBuddy 记录
+
+- 本地截图（`games/candy-rope/analysis/visual15/`，不提交，20 张 PNG）：`r15-desktop-1280-{start,scene01,hint,pause,levels,levels-ch5,win,fail,scene16,scene29}.png`、`r15-desktop-1440-{start,scene01}.png`、`r15-desktop-1024-{start,scene01}.png`、`r15-mobile-portrait-scene01.png`、`r15-mobile-landscape-{scene01,hint}.png`、`r15-resize-{900x700,700x700,back-1280x720}.png`。
+- 缩略图：静态缩略图不体现本轮桌面展示模式变化，`games/candy-rope/thumbnail.png` 保持 R13 纸箱背景画面不变，本轮未提交缩略图改动。
+- WorkBuddy 任务/模型/免费额度：`candy-rope-r15-phone-frame`（主实现，`deepseek-v4.1-flash`，sunzhao 免费；完成实现/截图/大部分测试后遇 429 中断）、`candy-rope-r15-phone-frame-fix`（收尾验证与密度阈值，`hy4.1-flash` 免费）、`candy-rope-r15-docs`（本轮文档收尾，`hy4.1-flash` 免费）；未用付费通道。
+
+### 未验证项（R15）
+
+- 真机触控/多指/性能/音频策略未测；Safari / Firefox 的 container query 与 `100cqh` 兼容性未测（仅在 Chromium 159 headless CDP 验证）。
+- 超宽屏/超矮屏桌面观感仅验证 1280×720、1440×900、1024×768、900×700、700×700；`thumbnail.png` 未体现 R15 手机竖框。
+- G5 构建/smoke/线上复验由发布轮执行；R12 轨迹 <0.2 s 短暂擦过、R13 `resizePaintMs` 观察上界为既有遗留（非本轮）。

@@ -11,6 +11,49 @@ body,
   background: #c99a63;
 }
 
+/* R15：#app 作为尺寸查询容器（同时成为 fixed 后代包含块），
+ * 响应式断点按「框内尺寸」生效：桌面手机框 / 手机竖屏 / 手机横屏共用同一套容器规则。 */
+#app {
+  container-type: size;
+  container-name: cr-app;
+  contain: layout paint;
+}
+
+/* ---------- R15 桌面横屏：整个游戏收进居中的 390:844 手机竖屏框 ---------- */
+@media (orientation: landscape) and (min-width: 900px) and (min-height: 480px) {
+  html,
+  body {
+    background-color: #5c3c20;
+    background-image:
+      radial-gradient(ellipse at 50% 38%, rgba(255, 228, 180, 0.2) 0%, rgba(255, 228, 180, 0) 62%),
+      repeating-linear-gradient(90deg, rgba(40, 22, 10, 0.12) 0 2px, rgba(40, 22, 10, 0) 2px 118px),
+      repeating-linear-gradient(0deg, rgba(255, 230, 186, 0.035) 0 1px, rgba(255, 230, 186, 0) 1px 4px),
+      linear-gradient(180deg, #7c5633 0%, #684324 50%, #54331a 100%);
+  }
+
+  #app {
+    --cr-frame-h: min(900px, calc(100vh - 28px));
+    inset: 0;
+    margin: auto;
+    width: calc(var(--cr-frame-h) * 390 / 844);
+    height: var(--cr-frame-h);
+    overflow: hidden;
+    border-radius: 28px;
+    background: #c99a63;
+    box-shadow:
+      0 0 0 2px #2c1a0c,
+      0 0 0 4px #7a4d2a,
+      0 0 0 6px #3f2714,
+      0 18px 48px rgba(24, 11, 4, 0.55),
+      0 6px 16px rgba(24, 11, 4, 0.42);
+  }
+
+  /* 外壳面板默认 content-box，宽框（>360px）下会因 padding 溢出手机框；框模式统一 border-box */
+  #app .gs-panel {
+    box-sizing: border-box;
+  }
+}
+
 #app .gs-topbar {
   padding-top: calc(10px + env(safe-area-inset-top, 0px));
   padding-left: calc(12px + env(safe-area-inset-left, 0px));
@@ -333,7 +376,7 @@ body,
   bottom: calc(42px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   box-sizing: border-box;
-  max-width: min(360px, calc(100vw - 24px));
+  max-width: min(360px, calc(100cqw - 24px));
   padding: 6px 14px 7px;
   border-radius: 12px;
   border: 2px solid #4a2c17;
@@ -453,7 +496,7 @@ body,
 
 .cr-levels-panel {
   width: min(760px, 100%);
-  max-height: min(92vh, 720px);
+  max-height: min(92cqh, 720px);
   display: flex;
   flex-direction: column;
   border-radius: 22px;
@@ -1081,7 +1124,7 @@ body,
   }
 }
 
-@media (max-width: 640px) {
+@container cr-app (max-width: 640px) {
   .cr-level-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1106,13 +1149,13 @@ body,
   /* 手机竖屏：提示条贴底部居中，位于道具栏下方，不压道具按钮 */
   .cr-hint-tip {
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    max-width: calc(100vw - 20px);
+    max-width: calc(100cqw - 20px);
     padding: 5px 10px 6px;
     font-size: 11.5px;
   }
 }
 
-@media (max-width: 480px) {
+@container cr-app (max-width: 480px) {
   #app .gs-hud {
     top: calc(58px + env(safe-area-inset-top, 0px));
     left: calc(10px + env(safe-area-inset-left, 0px));
@@ -1153,7 +1196,7 @@ body,
   }
 
   .cr-levels-panel {
-    max-height: calc(100vh - 20px);
+    max-height: calc(100cqh - 20px);
     border-radius: 18px;
   }
 
@@ -1215,7 +1258,9 @@ body,
   }
 }
 
-@media (max-height: 460px) {
+/* 短屏横屏（如 844×390）：仅当容器本身是横向短屏（宽 > 460）时生效，
+ * 避免桌面竖屏框在较矮视口下误用横屏规则。 */
+@container cr-app (max-height: 460px) and (min-width: 461px) {
   #app .gs-topbar {
     padding-top: calc(6px + env(safe-area-inset-top, 0px));
   }
@@ -1267,7 +1312,7 @@ body,
     right: calc(12px + env(safe-area-inset-right, 0px));
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     transform: none;
-    max-width: min(320px, calc(100vw - 220px));
+    max-width: min(320px, calc(100cqw - 220px));
     padding: 4px 10px 5px;
     font-size: 11px;
     text-align: right;
@@ -1282,7 +1327,7 @@ body,
   }
 
   .cr-levels-panel {
-    max-height: calc(100vh - 12px);
+    max-height: calc(100cqh - 12px);
     border-radius: 16px;
   }
 
@@ -1353,7 +1398,7 @@ body,
 }
 
 /* 短屏横屏（如 844×390）：外壳开始/暂停/结算面板保持单屏可见，按钮不被裁切 */
-@media (max-height: 460px) {
+@container cr-app (max-height: 460px) and (min-width: 461px) {
   #app .gs-modal {
     padding: 8px 12px;
   }
@@ -1361,7 +1406,7 @@ body,
   #app .gs-panel {
     box-sizing: border-box;
     width: min(760px, 100%);
-    max-height: calc(100vh - 16px);
+    max-height: calc(100cqh - 16px);
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     padding: 12px 18px;
@@ -1392,6 +1437,47 @@ body,
   #app .gs-secondary {
     min-height: 44px;
     padding: 8px 20px;
+    font-size: 15px;
+  }
+}
+
+/* 桌面手机框缩到约 320px 宽时：外壳面板收紧排版并允许面板内部滚动，文字与主/次按钮完整可见 */
+@container cr-app (max-width: 360px) {
+  #app .gs-modal {
+    padding: 12px;
+  }
+
+  #app .gs-panel {
+    box-sizing: border-box;
+    width: 100%;
+    max-height: calc(100cqh - 24px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 18px 14px 16px;
+    border-radius: 16px;
+  }
+
+  #app .gs-panel h2 {
+    margin-bottom: 6px;
+    font-size: 22px;
+  }
+
+  #app .gs-panel p,
+  #app .gs-panel .gs-stats {
+    margin-bottom: 6px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  #app .gs-actions {
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  #app .gs-primary,
+  #app .gs-secondary {
+    min-width: 140px;
+    padding: 10px 16px;
     font-size: 15px;
   }
 }

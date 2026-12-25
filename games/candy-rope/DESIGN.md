@@ -1,6 +1,6 @@
 # 牵绳取糖（candy-rope）策划实施方案
 
-> 这个文件提交进仓库，是开发合同。**当前契约以 R14（2026-12-26「团仔空闲动画丰富」）为准**，已按 `levels.ts` / `CandyRope.ts` / `render.ts` / `style.css` 的最终实现同步：在 R10 原创高难 30 场景（详见 §5 附录 A 与 §6）、R11 三枚 HUD 道具（含「提示」，详见 §3 与 §17）与 R12 遮挡修复/「纸艺气流」/细绳（详见 §18）基础上，R13 依用户「背景不要有云朵，就参考原版的纸箱背景」连续两次反馈，彻底移除全部云朵与旧剪贴簿元素（纸云/纸山/花边/格纹/图案贴片/星星罐/绳轴/剪刀涂鸦等），把舞台背景重做为原创「打开的瓦楞纸箱内部」（四壁/折盖/瓦楞纹/折痕接缝/撕切边/胶带/订书钉/撕边标签/邮票/印章/铅笔涂鸦/水渍压痕 + 中央浅奶油底），风区四角小标由「小卷云 + 箭头」改为卷曲风线/纸箭头（详见 §19）；源码仅 `render.ts` 背景/页边拼贴/风角小标相关改动，未改风区主体、玩法绘制、`DrawState`、关卡、物理、判定与进度。在 R13 纸箱背景基础上，R14 依用户「角色的动画细节再丰富一些，尤其是空闲时动作」仅扩展 `render.ts` 中团仔（buddy）绘制与 idle 动画 helper（持续微动作 + 6.8s 周期 5 种小剧场 + 闭眼闭合眼睑鼓包与睫毛弧线），`near` 期待、`happy` 吞糖、`sad` 难过优先级保留且平滑抑制 idle；`DrawState`、玩法、物理、判定、关卡、UI、道具、背景/风/绳与进度契约均未改，详见 §20。保留 5 章 10 关 × 每关 3 个连续场景（每场景 1 颗关卡星、3 场景通关解锁下一关）、进度 v2 与旧档自动迁移、选关 10 卡 + 3 场景 chips 与全部玩法/物理/判定/道具/进度契约。历史轮次（视觉改版、视觉 R2/R3、机制 R4 扩 4 章 24 关、选关 UI R5、道具与「阳光糖果木盒」美术 R6、10 关 × 3 场景与牛皮纸美术 R7）的原文保留在 §11 / §14 历史小节并标「历史」，其中的「30 关 / 90 星 / 明亮糖果铺」「场景谜题数据原样保留」「两个道具」等表述仅代表当时状态，不再作为当前契约；R8「净室动画手感对齐」、R9 按即梦纯文字候选做 Canvas 原创重绘、R10 重写 30 场景高难关卡、R11 补「提示」道具、R12 遮挡修复与「牛皮纸糖果工坊剪贴簿」背景均不改玩法、物理、判定与进度，详见 §11 R8 / §15 R9 / §16 R10 / §17 R11 / §18 R12（R12 §18 背景已由 R13 替换并去云朵，见 §19）；R14 团仔空闲动画丰富见 §20（R9–R13 历史小节原文保留）。原版链接、截图索引等复核材料放在同目录的 `REVIEW.md`；原始截图只留在 `analysis/`。
+> 这个文件提交进仓库，是开发合同。**当前契约以 R15（2026-12-26「桌面手机竖屏框」）为准**，已按 `levels.ts` / `CandyRope.ts` / `render.ts` / `style.css` 的最终实现同步：R15 依用户「电脑上游戏画面也做成手机竖屏，方便我和原版游戏对比」仅改 `games/candy-rope/style.css`（+97/−11，108 行变更），在桌面横屏视口（≥900×480）把整个游戏 UI 收进居中的 390:844 手机竖屏框，框内等同手机竖屏紧凑布局、框外为暖色木桌背景；响应式断点改用 `#app` 容器查询 `cr-app`，手机 390×844 / 844×390 布局不变；玩法、物理、判定、关卡、角色、背景/风/绳、音频与文案均未改，详见 §21。此前 R14（2026-12-26「团仔空闲动画丰富」）仅扩展 `render.ts` 团仔绘制与 idle 动画 helper（详见 §20）；在 R10 原创高难 30 场景（详见 §5 附录 A 与 §6）、R11 三枚 HUD 道具（含「提示」，详见 §3 与 §17）与 R12 遮挡修复/「纸艺气流」/细绳（详见 §18）基础上，R13 依用户「背景不要有云朵，就参考原版的纸箱背景」连续两次反馈，彻底移除全部云朵与旧剪贴簿元素（纸云/纸山/花边/格纹/图案贴片/星星罐/绳轴/剪刀涂鸦等），把舞台背景重做为原创「打开的瓦楞纸箱内部」（四壁/折盖/瓦楞纹/折痕接缝/撕切边/胶带/订书钉/撕边标签/邮票/印章/铅笔涂鸦/水渍压痕 + 中央浅奶油底），风区四角小标由「小卷云 + 箭头」改为卷曲风线/纸箭头（详见 §19）；源码仅 `render.ts` 背景/页边拼贴/风角小标相关改动，未改风区主体、玩法绘制、`DrawState`、关卡、物理、判定与进度。在 R13 纸箱背景基础上，R14 依用户「角色的动画细节再丰富一些，尤其是空闲时动作」仅扩展 `render.ts` 中团仔（buddy）绘制与 idle 动画 helper（持续微动作 + 6.8s 周期 5 种小剧场 + 闭眼闭合眼睑鼓包与睫毛弧线），`near` 期待、`happy` 吞糖、`sad` 难过优先级保留且平滑抑制 idle；`DrawState`、玩法、物理、判定、关卡、UI、道具、背景/风/绳与进度契约均未改，详见 §20。保留 5 章 10 关 × 每关 3 个连续场景（每场景 1 颗关卡星、3 场景通关解锁下一关）、进度 v2 与旧档自动迁移、选关 10 卡 + 3 场景 chips 与全部玩法/物理/判定/道具/进度契约。历史轮次（视觉改版、视觉 R2/R3、机制 R4 扩 4 章 24 关、选关 UI R5、道具与「阳光糖果木盒」美术 R6、10 关 × 3 场景与牛皮纸美术 R7）的原文保留在 §11 / §14 历史小节并标「历史」，其中的「30 关 / 90 星 / 明亮糖果铺」「场景谜题数据原样保留」「两个道具」等表述仅代表当时状态，不再作为当前契约；R8「净室动画手感对齐」、R9 按即梦纯文字候选做 Canvas 原创重绘、R10 重写 30 场景高难关卡、R11 补「提示」道具、R12 遮挡修复与「牛皮纸糖果工坊剪贴簿」背景均不改玩法、物理、判定与进度，详见 §11 R8 / §15 R9 / §16 R10 / §17 R11 / §18 R12（R12 §18 背景已由 R13 替换并去云朵，见 §19）；R14 团仔空闲动画丰富见 §20，R15 桌面手机竖屏框见 §21（R9–R13 历史小节原文保留）。原版链接、截图索引等复核材料放在同目录的 `REVIEW.md`；原始截图只留在 `analysis/`。
 
 ## 1. 背景与目标
 
@@ -41,7 +41,7 @@
   - 每关 5 颗「尝试糖」轻量循环（跨场景保留）、跨场景/跨关累计计分、最高分、localStorage v2 保存 `unlocked` 1..10 与每关已过场景数 `stars[关卡]` 0..3，旧档自动迁移。
   - HUD「选关」按钮与 5 章 10 关选关面板（每卡附 3 个场景 chip）：查看解锁进度、关卡星与场景完成态，选择已解锁关卡从该关场景 1 开始新一局；桌面/手机触控自适应。
   - 原创 Canvas2D 程序化美术（R9 牛皮纸手工纸盒原版风重绘 + R12 风向重做与细绳 + R13 纸箱背景去云朵）与 WebAudio 程序化音效。
-  - 桌面 1280×720、手机 390×844 竖屏与 844×390 横屏完整可玩。
+  - 桌面 1280×720（R15 起为居中 390:844 手机竖屏框，框外暖色木桌背景）、手机 390×844 竖屏与 844×390 横屏完整可玩（手机两视口布局不变，见 §21）。
 - **非目标**（明确不做）：
   - 不复刻原版广告（横幅/插屏）、内购、礼包、金币、体力付费弹窗、登录、排行榜、分享。
   - 不实现多人/联机、后端、账号系统、云存档。
@@ -106,15 +106,15 @@
   - CSS `touch-action: none`（外壳舞台）并对 `touchmove` 调 `preventDefault()`，阻止页面滚动与双指缩放。
   - `pointermove` 优先使用 `getCoalescedEvents()` 补齐高速滑动采样点；相邻两采样点距离 ≥ `minSwipe = max(8, 6 / scale)` 逻辑 px 才形成判定线段，与每根未切断绳的 8 段采样线段做**线段-线段最近距离**检测；距离平方 ≤ `cutTolerance²` 即切断。
   - **点破糖泡**：`pointerdown` 时若 `phase === 'playing'` 且 `candyInBubble`，指针逻辑坐标距糖心 ≤ `BUBBLE_POP_RADIUS = 90` 逻辑 px 即调用 `popBubble()`（清除包裹、爆出泡泡星屑、播放 `bubble` variant 1，速度不变自然下落）；点破只写在 `pointerdown`，不打断同一次划绳手势。星门由糖心触发半径 `34` 自动传送，不需要玩家点击。
-  - **切绳容差按 CSS px 设下限**：`cutTolerance = max(14, 12 / layout.scale)` 逻辑 px（等于 ≥ 12 CSS px + 14 逻辑 px 的宽松值），保证手机横屏 `844×390`（`scale ≈ 0.225`）也能可靠划断；桌面 `scale ≈ 0.50` 时约 24 逻辑 px。切绳触发切绳音效、两段深棕麻绳回弹残段与纸纤维粒子、断口闪光及滑动轨迹，并启动物理。
+  - **切绳容差按 CSS px 设下限**：`cutTolerance = max(14, 12 / layout.scale)` 逻辑 px（等于 ≥ 12 CSS px + 14 逻辑 px 的宽松值），保证手机横屏 `844×390`（`scale ≈ 0.225`）也能可靠划断；R15 桌面 1280×720 手机竖屏框内 `scale = 0.425` 时约 28.2 逻辑 px（旧全宽桌面 `scale ≈ 0.5016` 时约 24 逻辑 px）。切绳触发切绳音效、两段深棕麻绳回弹残段与纸纤维粒子、断口闪光及滑动轨迹，并启动物理。
   - **魔法手抓取**：武装时 `pointerdown` 距糖心 ≤ `HAND_GRAB_RADIUS=120` 则由 `beginHandGrab` 接管该 `pointerId`（`setPointerCapture`），`onPointerMove` 将糖心钳位到 `[36,684] × [36,1150]` 并清零速度；`onPointerUp` / `pointercancel` / `update` 中 `handHold ≥ 3.0 s` 调 `releaseHandGrab()` 立即结算。武装时点远处则取消武装并继续原切绳流程。
   - 坐标换算：`scale = min(availW / 720, availH / 1280)`，`originX = (width - 720*scale)/2`，`originY = topInset + (availH - 1280*scale)/2`；`logical = (clientX - rect.left - originX) / scale`。
 - 触控目标尺寸：外壳 `.gs-back` / `.gs-pause` 在 `style.css` 中保证 `min-width: 44px; min-height: 44px`；HUD 容器与 `.cr-hud` 为 `pointer-events: none`，不拦截划绳；绳子判定按 CSS px 容差 ≥ 12 px，等效触控宽度足够横屏滑动。
-- 手机 HUD / 布局：`ctx.hud` + `createStat()` 一行四项显示「关卡 · 场景 `X / 10 · Y / 3`」「尝试糖 `×k`」「糖星 `L / 3`」（关卡星 = 已过场景数 0..3）「得分」，四项右侧为 44px+「选关」按钮（`button.cr-levels-btn`，内联 4 格网格 SVG 图标 + 文本「选关」，`aria-label="选择关卡"`；`.cr-stat` 四个数值项结构与文案保持不变）；左下 `.cr-props` 道具栏（「魔法手」「时间冻结」「提示」三枚 ≥44 CSS px 按钮，每场景各 1 次，见 §3「HUD 道具」与 §17）；提示条 `.cr-hint-tip` 牛皮纸标签桌面/竖屏底部居中、横屏右下空白区，`pointer-events: none` 不挡划绳；木牌 HUD 深棕边框 + 奶油粗体数字；窄屏 `@media (max-width: 480px)`、`@media (max-height: 460px)` 压缩字号与间距，避免遮挡舞台；暂停按钮用外壳顶栏自带按钮。
-- 竖屏 / 横屏（`render.ts` 的 `computeLayout`）：
-  - **390×844 竖屏**：`topInset=104, bottomInset=44, sideInset=4`，舞台等比铺满可用宽度（约 382×679 CSS px），居中偏上，下方留拇指操作空间；HUD 在顶栏下。
-  - **844×390 横屏**：`topInset=96, bottomInset=6, sideInset=12`，舞台等比 contain 居中（约 162×288 CSS px，`scale≈0.225`），左右留牛皮纸拼贴/瓦楞纸条装饰，并在两侧绘制「竖屏游玩更甜」提示（深棕描边 + 奶油底，提升浅底对比）；**不裁切**锚点、糖星与团仔；切绳靠 CSS px 容差保证可划。
-  - **1280×720 桌面**：`topInset=44, bottomInset=34, sideInset=16`，舞台等比居中（约 361×642 CSS px），两侧暖棕牛皮纸纸盒背景；底部为外壳「按 P / Esc 暂停」提示留白。
+- 手机 HUD / 布局：`ctx.hud` + `createStat()` 一行四项显示「关卡 · 场景 `X / 10 · Y / 3`」「尝试糖 `×k`」「糖星 `L / 3`」（关卡星 = 已过场景数 0..3）「得分」，四项右侧为 44px+「选关」按钮（`button.cr-levels-btn`，内联 4 格网格 SVG 图标 + 文本「选关」，`aria-label="选择关卡"`；`.cr-stat` 四个数值项结构与文案保持不变）；左下 `.cr-props` 道具栏（「魔法手」「时间冻结」「提示」三枚 ≥44 CSS px 按钮，每场景各 1 次，见 §3「HUD 道具」与 §17）；提示条 `.cr-hint-tip` 牛皮纸标签桌面/竖屏底部居中、横屏右下空白区，`pointer-events: none` 不挡划绳；木牌 HUD 深棕边框 + 奶油粗体数字；R15 起窄屏规则改为按 `#app` 容器查询生效：`@container cr-app (max-width: 640px)` / `(max-width: 480px)`、`@container cr-app (max-height: 460px) and (min-width: 461px)` 压缩字号与间距，另有 `@container cr-app (max-width: 360px)` 收紧外壳面板并允许面板内部滚动，相关 `100vh/100vw` 改为 `100cqh/100cqw`，避免桌面手机竖框误用横屏规则；暂停按钮用外壳顶栏自带按钮。
+- 竖屏 / 横屏（`render.ts` 的 `computeLayout`，R15 桌面框下 `ctx.size` 随 `#app` 尺寸自动走 `width < height` 竖屏分支）：
+  - **390×844 竖屏（手机）**：`topInset=104, bottomInset=44, sideInset=4`，舞台等比铺满可用宽度（`scale=0.53056`，`origin=(4, 112.44)`），居中偏上，下方留拇指操作空间；HUD 在顶栏下；`props` 竖排 `54×168`（10,618）。R15 未改手机竖屏布局。
+  - **844×390 横屏（手机）**：`topInset=96, bottomInset=6, sideInset=12`，舞台等比 contain 居中（`scale=0.225`，`origin=(341, 96)`），左右留牛皮纸拼贴/瓦楞纸条装饰，并在两侧绘制「竖屏游玩更甜」提示（深棕描边 + 奶油底，提升浅底对比）；**不裁切**锚点、糖星与团仔；切绳靠 CSS px 容差保证可划；`props` 横排 `168.375×46`（12,334）。R15 命中 `(orientation: landscape) and (min-width: 900px)` 为假，未改手机横屏布局。
+  - **1280×720 桌面（R15 手机竖屏框）**：桌面横屏且 ≥900×480 时 `#app` 收进居中 390:844 竖屏框（实测 319.75×692，中心偏差 0，`ratio=0.4621`），走 `computeLayout` 竖屏分支 `topInset=104, bottomInset=44, sideInset=4` → `stage scale=0.425`、`origin=(7,104)`（旧全宽桌面 `scale≈0.5016`）；框内等同手机竖屏紧凑布局，框外为暖色木桌渐变背景。1440×900 框 402.94×872（`scale=0.54861`）、1024×768 框 341.94×740（`scale=0.4625`）；仅当不满足桌面框媒体条件时（如 700×700 视口）退回全视口宽桌面分支 `topInset=44, bottomInset=34, sideInset=16`（旧 1280×720 全宽约 361×642 舞台为历史状态）。详见 §21。
 - 安全区（`style.css`）：`#app .gs-topbar` 与 `#app .gs-hud` 均使用 `env(safe-area-inset-*)` 叠加 `padding-top/left/right`，覆盖刘海屏与 home 指示条；`index.html` 已含 `viewport-fit=cover`。
 - 音频在用户手势后启动：`onStart()` 与画布 `pointerdown` 均调用 `sfx.unlock()` 创建/恢复 `AudioContext`；暂停/结束 `suspend()`，无循环音；触屏上不显示键盘提示（沿用外壳 `gs-toast` 约定）。
 
@@ -123,7 +123,7 @@
 （2026-12-24 R5 新增，R6 曾扩为 5 章 30 卡 / 90 星，R7 随 10 关 × 3 场景重组为 **5 章 10 卡 / 30 星 + 每卡 3 场景 chips**，美术改牛皮纸面板 + 木牌 HUD；DOM 类名与无正 z-index 交互契约不变；纯 DOM + CSS + 内联 SVG，无外部素材/依赖。）
 
 - **HUD「选关」按钮**：`button.cr-levels-btn` 位于 `.cr-hud` 内 4 个 `createStat()` 数值项右侧；内联 4 格网格 SVG 图标（`.cr-levels-btn-icon`，`aria-hidden="true"`）+ 文本「选关」，`aria-label="选择关卡"`；R7 橙红/木牌糖果按钮 + 深棕粗描边，`min-width/min-height: 44px`（≥44 触控）；hover 提亮、active 微缩、focus-visible 深棕/亮金描边；`pointer-events: auto`、`touch-action: manipulation`。`phase` 为 `ready` / `ended` 时点击忽略，其余每次打开面板播放 `sfx.play('ui')`。
-- **面板结构与层级**：`div.cr-levels[role=dialog][aria-modal=true][aria-label=选择关卡]` 追加在 `ctx.hud` 内，靠 DOM 顺序压在画布/顶栏之上且位于外壳 `.gs-modal` 之下（未用正 z-index）；全屏遮罩 `position: fixed; inset: 0` + safe-area padding。`.cr-levels-panel` R7 牛皮纸面板（深棕粗描边、撕纸层、厚投影），弹性列布局；打开时 `.cr-levels.is-open` 移除 `hidden` 并淡入 + 微抬升（`prefers-reduced-motion: reduce` 关闭动画）。
+- **面板结构与层级**：`div.cr-levels[role=dialog][aria-modal=true][aria-label=选择关卡]` 追加在 `ctx.hud` 内，靠 DOM 顺序压在画布/顶栏之上且位于外壳 `.gs-modal` 之下（未用正 z-index）；全屏遮罩 `position: fixed; inset: 0` + safe-area padding；R15 起 `#app` 设 `container-type: size; contain: layout paint` 成为 `position: fixed` 后代的包含块，`.cr-levels` 与 `.cr-props` / `.cr-hint-tip` 自动约束在手机框内。`.cr-levels-panel` R7 牛皮纸面板（深棕粗描边、撕纸层、厚投影），弹性列布局；打开时 `.cr-levels.is-open` 移除 `hidden` 并淡入 + 微抬升（`prefers-reduced-motion: reduce` 关闭动画）。
   - 头部 `.cr-levels-head`：`h2.cr-levels-title`「选择关卡」、`.cr-levels-summary`「已收集糖星 N / 30」（`N = 1..10` 关 `stars[关卡]` `0..3` 之和，即已过场景总数 0..30）、`44×44` 关闭按钮 `button.cr-levels-close`（「✕」，`aria-label="关闭选关"`）。
   - 主体 `.cr-levels-body` 可滚动（`overflow-y: auto`、`overscroll-behavior: contain`、细滚动条）：5 个 `section.cr-chapter[data-chapter="1".."5"]`，章节强调色 `--ch-accent` 依次为橙红 / 橙黄 / 紫 / 天蓝 / 草绿；第 1 章 · 初尝甜味（关卡 1–2）、第 2 章 · 弹弹糖星（关卡 3–4）、第 3 章 · 星夜奇遇（关卡 5–6）、第 4 章 · 糖泡星门（关卡 7–8）、第 5 章 · 魔法游乐场（关卡 9–10）。每章 `.cr-chapter-head` 含 `.cr-chapter-title`（前置强调色光点）+ `.cr-chapter-progress`「章内已得星 / 6」，下方 `.cr-level-grid` 为 2 张 `button.cr-level-card[data-level="1".."10"]`。
   - 卡片：两位编号 `.cr-level-num`「01」…「10」、`.cr-level-name` `LEVEL_NAMES`（初尝甜味/钟摆入门/糖钉迷阵/长摆收锋/尖刺夜风/逆风取星/糖泡初升/双门连星/果冻弹垫/魔法终章）；`.cr-level-stars` 3 颗 `.cr-star`（`.is-earned` 数 = 存档已过场景数 0..3），历史有星另加 `.is-cleared`；当前关加 `.is-current`（红橙边框 +「当前」角标）；未解锁卡 `disabled` + `.is-locked` + `.cr-level-lock`（内联小锁 SVG `.cr-level-lock-icon` +「未解锁」，暗态无 hover 抬升）。**每卡新增 `.cr-level-scenes` 内 3 个 `.cr-scene-chip[data-scene="1".."3"]`**：显示 `s + 场景名`（名称取旧场景 `levelById(levelIdOf(id,s)).name`），`s <= stars` 时加 `.is-done`（已过标记），**锁定卡同样含 3 chips**。已解锁卡 `aria-label` 为「第 N 关 名称，已获得 S 颗糖星」，锁定卡为「第 N 关 名称，未解锁」。
@@ -132,7 +132,7 @@
 - **关闭方式**：点关闭按钮、点遮罩（仅 `event.target === levelsRoot`）、按 `Escape` 或 `KeyP`（仅在打开期间以 `window` 捕获阶段监听，`preventDefault()` + `stopImmediatePropagation()`，**不会触发外壳暂停、不出现 `.gs-modal`**）；面板打开期间 `Tab` / `Shift+Tab` 在可聚焦按钮内循环。`onStart()` / `onPause()` / `onEnd()` 自动关闭面板（`closeLevels(false)`，不抢焦点）；`dispose()` 移除按钮/面板/键盘监听、清空 DOM 与焦点记录。
 - **选择关卡语义**：点已解锁卡片（含当前关卡片）→ `closeLevels(false)` + `startLevelFromMenu(id)` → 以该关**场景 1** 开始**新的一局**：`score = 0`、`attempts = 5`、`levelStars = 0`、`scoredStars` / `scoredClears` 清空、`time = 0`、`particleCursor = 0`、`ctx.setScore(0)`、`cancelPointer()`、`cancelHandAndFreeze()`、`loadLevel(id, 1, { showIntro: true, keepRun: false })` 显示该关场景 1 intro 横幅与提示、`updateHud(true)`、播放 `sfx.play('ui')`；**不修改 `localStorage` 进度（`unlocked` 与 `stars` 原样保留）**。锁定卡在 `disabled` 与 `id > getUnlockedMax()` 双重拦截下无效；点遮罩/关闭只关闭面板，不改变当前关卡、场景与进度。
 - **焦点与无障碍**：`role="dialog"` / `aria-modal="true"` / `aria-label="选择关卡"`；打开前记录 `document.activeElement`，关闭后焦点还给「选关」按钮（若仍在 DOM 中，否则还原打开前焦点）；自动聚焦当前关卡避免键盘玩家从顶部重新找关；`focus-visible` 高亮；按钮均 `type="button"` 且 ≥44 CSS px。
-- **手机竖屏 / 横屏适配**：桌面 / `390×844` 竖屏 / `844×390` 横屏 `.cr-level-grid` **均为 2 列**（`repeat(2, minmax(0, 1fr))`），小屏压缩面板高度、标题与卡片间距，`.cr-levels-body` 内部滚动可达全部 5 章 10 卡与 30 个场景 chips；无横向溢出、触控目标 ≥44 px；手机 HUD 4 stat + 道具栏 + 选关按钮不溢出（R7 实测见第 11、14 节 `test-g6` / `test-g8` 与 `analysis/visual7/` 13 张截图）。
+- **手机竖屏 / 横屏适配**：桌面手机竖屏框 / `390×844` 竖屏 / `844×390` 横屏 `.cr-level-grid` **均为 2 列**（`repeat(2, minmax(0, 1fr))`），小屏压缩面板高度、标题与卡片间距，`.cr-levels-body` 内部滚动可达全部 5 章 10 卡与 30 个场景 chips；无横向溢出、触控目标 ≥44 px；R15 桌面 1280×720 框内选关面板 299.75×672、`scrollHeight=1009 / clientHeight=569`，滚到第 5 章与卡片 10 均在框内，关闭按钮 44×44；手机 HUD 4 stat + 道具栏 + 选关按钮不溢出（R7 实测见第 11、14 节 `test-g6` / `test-g8` 与 `analysis/visual7/` 13 张截图；R15 框内实测见 §21）。
 
 ## 5. 内容与关卡
 
@@ -247,7 +247,7 @@
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 逻辑舞台 | `720 × 1280`（左上原点，y 向下） | 等比 contain 居中，DPR `min(devicePixelRatio, 2)`；竖屏 top/bottom/side inset `104/44/4`，横屏（h<520）`96/6/12`，桌面 `44/34/16` |
+| 逻辑舞台 | `720 × 1280`（左上原点，y 向下） | 等比 contain 居中，DPR `min(devicePixelRatio, 2)`；竖屏 top/bottom/side inset `104/44/4`（含 R15 桌面 390:844 手机竖框），横屏（w≥h 且 h<520）`96/6/12`，宽桌面（w≥h 且 h≥520，非框）`44/34/16` |
 | 固定步长 | `1/120 s`（8.33 ms）；每帧最多 **4 子步** | `accumulator += min(dt, 0.05)`，余量封顶；30 fps 时 4 步恰好覆盖 33 ms |
 | 重力 | `1900 px/s²`（+y 向下） | 原创初值 |
 | 绳劲度 `k` | `180 (px/s²)/px` | 仅拉伸生效（弹簧引力，松弛不推）；质量归一为 1 |
@@ -317,7 +317,7 @@
 - 视觉反馈：R11 提示引导金色流动虚线滑动箭头 + 端点脉冲圆环（cut）/ 同心脉冲环 + 流动虚线环 + 3 旋转闪点（pop，末尾 0.35 s 淡出、横屏按 scale 加粗）；切绳断口闪光 + 两段深棕麻绳回弹残段 + 纸纤维粒子 + 滑动轨迹；收星亮黄爆闪 + 飘 `+100`（仅新计分星）；弹钉挤压回弹 + 暖光涟漪；风区 R12「纸艺气流」淡蓝圆角纸面 + 流动虚线边框 + 3 条青蓝纸艺飘带/卷曲风头 + 6 条流动虚线风丝 + 5 个奶油纸箭头 + 5 个小旋涡 + 13 个糖尘/纸屑 + 四角卷曲风线/纸箭头小标顺风流动（R13 去云朵，方向由 `wind.ax/ay` 与 `atan2(ay,ax)` 决定，中心通透不挡玩法）；弹跳垫压扁回弹 `squash` + `spawnBouncerBurst` 果冻粒子；魔法手虚线环（武装时 48px 呼吸、抓取时 40px 收紧）；时间冻结冰蓝边角霜雾 + 22 片雪花 + 糖霜环（解冻立即消失）；入嘴团仔咀嚼弹性动画 + 糖屑粒子；失败屏幕轻抖 + 红色火花/弹字（团仔半垂眼睑、八字眉与小泪滴、嘴收小、牙齿收起）；糖泡接住/点破 `spawnBubbleBurst` 泡泡星屑；星门传送 `spawnPortalBurst` 入口/出口星门色粒子 + 两端 pulse 爆闪。粒子对象池上限 120。
 - 动画节奏（R8 净室动画手感对齐）：基于本地录屏仅提取不可版权的动态规律（时长、缓动、触发时机、反馈节奏、转场顺序），用我方现有原创牛皮纸/手绘卡通风 Canvas2D 程序化绘制实现分阶段胜利演出、瞬时反馈环与团仔/糖果微动画；详细对照与 QA 截图索引见 `analysis/ANIMATION-R8.md`（本地分析文档，不提交、不作素材），设计口径见 §11 R8 小节。
 - 团仔空闲动画（R14，见 §20）：仅 `render.ts` 中 `drawBuddy` 与 idle helper 的纯视觉扩展；`idle = (!happy && !sad ? (playing ? 1 : 0.55) : 0) * (1 - smoothstep(0.04, 0.32, near))`，`near` 期待、`happy`、`sad` 优先并平滑抑制 idle；持续微动作（3.4s 呼吸/重心轻摆/双叶延迟摆动与抖叶/不规则眨眼/1.85s 目光切换/舔嘴/手指轻摆/交替轻点脚）+ 6.8s 周期 5 种小剧场（伸懒腰、好奇张望、打哈欠舔嘴、小跳/挥手/拍肚子、挠头/晃叶鼓腮）；闭眼为绿色闭合眼睑鼓包 + 深棕闭合睫毛弧线；只依赖 `state.time` 与既有状态，确定性可循环、无每帧分配/随机/新素材/字体/`shadowBlur`/`filter`，`DrawState` 未改。
-- 缩略图（G4 已完成，机制 R4 / 选关 UI R5 / 美术 R6 / 10 关 × 3 场景 R7 / 美术 R9 / 关卡难度重做 R10 / HUD 提示道具 R11 / 遮挡与美术重做 R12 / 纸箱背景去云朵 R13 均重生成；R14 纯动画改动，静态缩略图保持 R13 画面不变）：`thumbnail.png` 由本作实机截图裁切为 960×540（16:9），R13 由 `analysis/visual13/r13-wind-scene16.png`（1280×720，场景 16 反向风区：原创纸箱内壁/瓦楞/胶带标签、纸艺风区、细绳与三枚道具按钮）经 PIL LANCZOS 缩放重生成（960×540 RGB，612182 B），`game.json` 保持 `"thumbnail": "thumbnail.png"`。
+- 缩略图（G4 已完成，机制 R4 / 选关 UI R5 / 美术 R6 / 10 关 × 3 场景 R7 / 美术 R9 / 关卡难度重做 R10 / HUD 提示道具 R11 / 遮挡与美术重做 R12 / 纸箱背景去云朵 R13 均重生成；R14 纯动画改动、R15 纯桌面展示/布局改动，静态缩略图均保持 R13 画面不变）：`thumbnail.png` 由本作实机截图裁切为 960×540（16:9），R13 由 `analysis/visual13/r13-wind-scene16.png`（1280×720，场景 16 反向风区：原创纸箱内壁/瓦楞/胶带标签、纸艺风区、细绳与三枚道具按钮）经 PIL LANCZOS 缩放重生成（960×540 RGB，612182 B），`game.json` 保持 `"thumbnail": "thumbnail.png"`。
 
 ## 8. 技术方案
 
@@ -330,7 +330,7 @@
     CandyRope.ts     GameModule 实现：状态机、10 关 × 3 场景推进、物理、计分、输入、HUD、道具栏、选关弹层、进度 v2 与迁移、WebAudio 音效
     levels.ts        30 个原创场景表与类型定义（含 BouncerDef；10 关 × 3 场景映射 `LEVEL_COUNT`/`SCENES_PER_LEVEL`/`LEVEL_NAMES`/`levelIdOf`）
     render.ts        Canvas2D 打开的瓦楞纸箱内部舞台绘制、纸艺气流、细绳、布局计算、弹跳垫/道具特效/霜冻与粒子
-    style.css        木牌 HUD/道具栏安全区、44×44 触控尺寸、舞台叠层（touch-action:none）与牛皮纸选关弹层样式/响应式
+    style.css        木牌 HUD/道具栏安全区、44×44 触控尺寸、舞台叠层（touch-action:none）、牛皮纸选关弹层样式、#app 容器查询 cr-app 与 R15 桌面居中手机竖屏框/木桌背景
     DESIGN.md / REVIEW.md
     thumbnail.png    实机截图裁切 960×540
   ```
@@ -1057,3 +1057,74 @@ idle = (!happy && !sad ? (playing ? 1 : 0.55) : 0) * (1 - smoothstep(0.04, 0.32,
 - WorkBuddy 任务/模型：`candy-rope-r14-buddy-idle`（主实现，`deepseek-v4.1-flash`，sunzhao 免费）、`-r14-buddy-fix`（缺眼修复，deepseek）、`-r14-eyelid`（眼睑造型，deepseek）、`-r14-docs` / `-r14-roadmap`（`hy4.1-flash`）；全部免费额度。
 - 缩略图：静态缩略图不体现动画，`thumbnail.png` 保持 R13 纸箱背景画面不变（不提交缩略图改动）。
 - **未验证 / 局限**：真机触控/多指手感、iOS Safari 音频/滚动惯性、低端机实际帧率/GPU 性能、玩家主观反馈；idle 动画的长期性能/高刷新率流畅度只做了功能/绘制验证未测真机；type 3 小跳/挥手/拍肚三变体中，小跳/挥手两变体未在当前周期抽样中命中单独截图（拍肚变体已由 `c6-pat` 覆盖）；一次 r11 47/48 偶发未复现；本轮未复跑 g6/g8/手机 r10；轨迹 <0.2s 短暂擦过未消除（R12 遗留）；`resizePaintMs` 观察上界 178–190ms（R13 遗留，未改外壳）。
+
+## 21. R15 桌面手机竖屏框（2026-12-26）
+
+> 当前展示/布局契约（R14 及以前历史小节原文保留，R9–R14 的玩法/美术/动画结论继续有效）。**本轮源码仅 `games/candy-rope/style.css`（+97/−11，108 行变更）**，无 TS / 渲染 / 关卡 / DOM 结构 / 依赖 / 图片 / 字体 / 外部资源改动；CSS 内无 `url()`、`@import`。详细本地记录见 `analysis/PHONE-R15.md`（不提交），复核见 `REVIEW.md` 末尾 R15 小节。
+
+### 需求来源与设计目标
+
+- 用户原话：「电脑上游戏画面也做成手机竖屏，方便我和原版游戏对比」。
+- 目标：桌面横屏视口下把**整个游戏 UI**（顶栏、HUD、道具栏、提示条、选关弹层、外壳开始/暂停/胜负弹层、舞台）收进居中的 390:844 手机竖屏框，框内等同手机竖屏紧凑布局，框外为暖色木桌背景；手机竖屏 390×844 与横屏 844×390 布局保持不变。
+- 非目标：纯展示/布局改动，不改玩法、物理、判定、关卡、角色、背景、风、绳、音频与文案；不改 `thumbnail.png`（静态缩略图不体现桌面展示模式）。
+
+### 实现方案（为什么用容器查询 + `#app` 包含块）
+
+1. **`#app` 容器化**（`style.css:14–20`）：`container-type: size; container-name: cr-app; contain: layout paint;`。既作为尺寸查询容器，让所有响应式断点按「框内尺寸」而非视口尺寸生效，又使 `#app` 成为 `position: fixed` 后代（`.cr-props` / `.cr-hint-tip` / `.cr-levels`）的包含块，配合 `contain: layout paint` 与 `overflow: hidden` 把这些固定定位元素自动约束在手机框内；`.gs-topbar` / `.gs-hud` / `.gs-modal` / `.gs-toast` 与 `.cr-stage` / `.gs-canvas` 原本就在 `#app` 内铺满。
+2. **桌面手机竖屏框**（`style.css:22–52`）：媒体条件 `@media (orientation: landscape) and (min-width: 900px) and (min-height: 480px)`；`html, body` 暖色木桌背景（`radial-gradient` 光晕 + `90°`/`0°` `repeating-linear-gradient` 木纹 + `linear-gradient(180deg, #7c5633 0%, #684324 50%, #54331a 100%)`）；`--cr-frame-h: min(900px, calc(100vh - 28px))`；`#app` 设 `inset: 0; margin: auto; width: calc(var(--cr-frame-h) * 390 / 844); height: var(--cr-frame-h); overflow: hidden; border-radius: 28px; background: #c99a63; box-shadow: 0 0 0 2px #2c1a0c, 0 0 0 4px #7a4d2a, 0 0 0 6px #3f2714, 0 18px 48px rgba(24,11,4,.55), 0 6px 16px rgba(24,11,4,.42)`。三层 bezel 环 + 投影只画在框外，不内缩内容比例；`#app .gs-panel { box-sizing: border-box }` 防止外壳面板 padding 溢出窄框。
+3. **响应式改容器查询**：原 `@media (max-width: 640px)` → `@container cr-app (max-width: 640px)`（`style.css:1127`），`(max-width: 480px)` → `@container cr-app (max-width: 480px)`（`1158`），两个 `(max-height: 460px)` → `@container cr-app (max-height: 460px) and (min-width: 461px)`（`1263`、`1401`，加 `min-width: 461px` 防桌面竖框误用横屏规则）；相关 `100vh/100vw` → `100cqh/100cqw`（`379`、`1152`、`1199`、`1315`、`1330`、`1409`、`1453`）；新增 `@container cr-app (max-width: 360px)`（`1445`）收紧外壳 `.gs-modal` / `.gs-panel` 排版并允许面板内部 `overflow-y: auto`。桌面框因此自动获得与手机竖屏一致的紧凑布局。
+4. **不改 `render.ts` 的原因**：`ctx.size` 随 `#app` 的 `clientWidth/clientHeight` 更新，`computeLayout(width,height)`（`render.ts:357`）在 `width < height` 时自动选竖屏分支（`topInset=104, bottomInset=44, sideInset=4`）；所有舞台元素、物理与判定坐标均按 `scale/origin` 等比映射，无需改渲染或输入换算代码。
+
+### 参数表
+
+| 参数 / 规则 | 值 | 说明 |
+| --- | --- | --- |
+| 桌面框媒体条件 | `(orientation: landscape) and (min-width: 900px) and (min-height: 480px)` | 手机横屏 844×390 不命中；700×700 视口退出框 |
+| 框高 `--cr-frame-h` | `min(900px, calc(100vh - 28px))` | 上下各留 14px 木桌边距 |
+| 框宽高比 | `390 / 844 = 0.4621` | `width: calc(var(--cr-frame-h) * 390 / 844)` |
+| 圆角 / bezel / 投影 | `28px`；`2px #2c1a0c` + `2px #7a4d2a` + `2px #3f2714`；两层暖暗投影 | 三层描边环在框外，不内缩内容 |
+| 容器名 /包含属性 | `cr-app`；`container-type: size; contain: layout paint` | 尺寸查询容器 + fixed 后代包含块 |
+| `@container` 断点 | `max-width: 640px` / `480px` / `360px`；`max-height: 460px and min-width: 461px`（两处） | 桌面竖框与手机竖屏共用紧凑规则，不误命中横屏规则 |
+| 容器单位 | `100cqh` / `100cqw` | 替代原 `100vh` / `100vw` 高度/宽度上限 |
+| 框外背景 | `html, body` 多层 CSS 渐变木桌 | 纯 CSS，无图片资源 |
+
+### 几何与行为验证指标（最终 CSS，`.zcode/tmp/shot-r15-frame-final.log`）
+
+| 视口 | 框 rect / 比例 / 居中偏差 | `computeLayout` | 关键 rect |
+| --- | --- | --- | --- |
+| 桌面 1280×720 | (480.13, 14, 319.75×692)，`ratio=0.4621`，`dx=dy=0` | `320×692`，`scale=0.425`，`origin=(7,104)` | `hud` 299.75×44 (490.125,72)、4 数值牌、`pause` 50×44、`levelsBtn` 59.89×44、`props` 54×168 竖排 (490.125,480)、提示条 159.875×46.03 (560.06,649.97)、开始面板 295.75×390.89、选关面板 299.75×672（`scrollHeight=1009 / clientHeight=569`，关闭 44×44） |
+| 桌面 1440×900 | (518.53, 14, 402.94×872)，`ratio=0.4621`，`dx=dy=0` | `403×872`，`scale=0.54861`，`origin=(4,114.89)` | `hud` 382.94×44、`props` 54×168 竖排 (528.53,660)、`pause` 50×44、`levelsBtn` 59.89×44 |
+| 桌面 1024×768 | (341.03, 14, 341.94×740)，`ratio=0.4621`，`dx=dy=0` | `342×740`，`scale=0.4625`，`origin=(4.5,104)` | `hud` 321.94×44、`props` 54×168 竖排 (351.03,528)、`pause` 50×44、`levelsBtn` 59.89×44 |
+| 手机竖屏 390×844 | (0,0,390×844)，`radius=0px`，`shadow=none` | `390×844`，`scale=0.53056`，`origin=(4,112.44)` | `hud` 370×44 (10,58)、`props` 54×168 竖排 (10,618)、提示条 171.38×30.52 (109.31,803.48) |
+| 手机横屏 844×390 | (0,0,844×390)，`radius=0px`，`shadow=none` | `844×390`，`scale=0.225`，`origin=(341,96)` | `hud` 820×44 (12,56)、`props` 168.375×46 横排 (12,334)、提示条右侧 164.97×27.84 (667.03,352.16) |
+
+- **跨断点 resize 序列**：1280×720 → 900×700 保持框 310.52×672（client 311×672，`bad900=[]`）→ 700×700 退出框满视口 700×700（`radius=0px`、`shadow=none`，`bad700=[]`）→ 1280×720 恢复与初始完全一致的框 319.75×692（`radius=28px`，`badBack=[]`），无残留样式。
+- **框内交互与弹层**：1280×720 下开始面板/按钮 ≥44px、暂停面板「继续 / 再来一局」≥44px、Esc/P 暂停切换、选关 5 章 10 卡 30 场景 chips 可滚动到第 5 章、点选已解锁关卡开新一局、真实鼠标在框内映射切绳通关 500 分/1 星与失败 ×4 均通过；提示条与道具竖列不重叠。
+
+### 截图索引与 ZCode 目检
+
+- 本地截图 `games/candy-rope/analysis/visual15/` 共 20 张（不提交）：`r15-desktop-1280-{start,scene01,hint,pause,levels,levels-ch5,win,fail,scene16,scene29}.png`、`r15-desktop-1440-{start,scene01}.png`、`r15-desktop-1024-{start,scene01}.png`、`r15-mobile-portrait-scene01.png`、`r15-mobile-landscape-{scene01,hint}.png`、`r15-resize-{900x700,700x700,back-1280x720}.png`。
+- **ZCode 目检**：1280 `scene01` / `start` / `hint` / `levels` / `scene16`、1440 `scene01`、`pause` / `win`、手机竖屏与横屏通过——手机框居中如手机屏幕、框内无溢出重叠、选关/弹层完整落在框内、框外暖色木桌协调、手机两视口布局与改前一致。
+
+### 测试结果（最终 CSS，均 `ERRORS=0`）
+
+| 命令 / 脚本 | 结果 |
+| --- | --- |
+| `shot-r15-frame.mjs`（`.zcode/tmp/shot-r15-frame-final.log`） | `SUMMARY total=29 pass=29 fail=0`、`ERRORS=0`；0 console/page error；无外部 CSS `@import` / `url()` |
+| `test-r11-hint.mjs` ×3（`r15d/e/f`） | 各 `48/48`，`ERRORS=0` |
+| `test-r10.mjs` 桌面 / `MOBILE=1` 手机 | 各 `31/31`，`ERRORS=0` |
+| `test-g3` / `test-g7` / `test-g8` / `test-g6` | `13/13`、`22/22`、`24/24`、`22/22`（`test-g6` A2 关闭按钮 43.9916px 历史偶发本次未复现） |
+| `npm run typecheck` / `npm run check:game -- candy-rope` | 全仓 0 错；G0–G4 全部通过 |
+
+### 本地测试 harness 适配（`.zcode/tmp/`，未提交）
+
+- `test-r10` / `test-r11` / `test-g3` / `test-g7` / `test-g8` 布局映射改为读取实际 `#app.clientWidth/Height`（不再假定 1280×720 视口）再代入 `computeLayout`。
+- `test-r11-hint` C1 断言由绝对 `snapC2.gold > 30` 改为密度阈值 `densC2 > 22 && densC2 > densC0 + 10`（`density = gold*10000/(w*h)`；依据 `render.ts:6059` `k=clamp(0.46/scale,1,1.9)` 与 `drawHintPop` 半径/线宽乘 k，旧 102×101 快照 gold 33/47/58 密度 32.03–56.30，新 86×86 gold 21–28 密度 25.69–32.45，无引导基线 12.17；旧尺度也满足 22）。
+- `test-g6` A6 背景点击从视口 (6,6) 改到框内左侧中部（`.cr-levels` 遮罩被 `#app` `contain: layout paint` / 圆角裁切在框内，框外点击不合新交互）。
+- 未删除或弱化任何实质断言；上述改动只在本地测试脚本，不进产品代码。
+
+### WorkBuddy 任务、缩略图与未验证项
+
+- WorkBuddy：`candy-rope-r15-phone-frame`（主实现，`deepseek-v4.1-flash`，sunzhao 免费；实现/截图/大部分测试后遇 429 中断）、`candy-rope-r15-phone-frame-fix`（收尾验证/阈值，`hy4.1-flash` 免费）、`candy-rope-r15-docs`（文档收尾，`hy4.1-flash` 免费）；未用付费通道。
+- 缩略图：`thumbnail.png` 保持不变（仍为 R13 纸箱背景画面），静态图不体现本轮桌面展示模式变化。
+- **未验证 / 局限**：真机触控/多指/性能/音频策略；Safari/Firefox 的 container query 与 `100cqh` 兼容（仅 Chromium 159 headless CDP）；超宽屏/超矮屏桌面观感仅验证 1280×720 / 1440×900 / 1024×768 / 900×700 / 700×700；`thumbnail.png` 未体现 R15 框；G5 构建/smoke/线上复验由发布轮执行，本轮不声称已跑；R12 轨迹 <0.2s 短暂擦过、R13 `resizePaintMs` 观察上界为既有遗留（非本轮）。
