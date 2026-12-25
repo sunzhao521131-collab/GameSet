@@ -415,6 +415,26 @@
 - [x] chrome-devtools 1280×720 完整自动跑 5 小关到第 6 关 Boss：足够等级（走左侧加成门，1802 级 vs Lv900）触发 Boss 登场/斩击/击败并进入结算（奖励 825）；等级不足（走右侧宝石门，2 级）同样触发 Boss 登场 + 2 次斩击 + Boss 反击「等级不足!」动画后进入游戏结束（失败结算）；截图确认 Boss 模型明显放大（翼/角/水晶拳/光环/阴影），0 console error/warn。
 - [ ] 未验证/【待验证】：真机触控 / iOS Safari 音频 / 低端机帧率未测；原版精确 Boss 战流程/数值/模型比例（实际录屏未覆盖 Boss 关）仍【待验证】；Boss 名称牌在 1280×720 下与顶部「第 6 关」标题/节点区域较近，后续可继续微调构图；当前仍为净室原创程序化/CSS/SVG 风格复刻。
 
+**第 14 轮用户反馈迭代验收清单（2026-12-25：Boss 失败四阶段演出 + 玩家被击飞死亡动画 + 名牌构图）**
+
+- [x] 用户反馈与根因：「怎么碰到boss还是没有动画，既没有战斗动画，也没有死亡动画」。线上旧发布 `blade-rush-C0aPmTMH.js` 已含第 13 轮逻辑，但失败演出仅 1.25s 闪屏/横幅、Boss 无可见反击动作、死亡姿态仅 0.65s 且 `fail()` 的 `clearTrack` 让 Boss 瞬间消失，观感等同无动画。
+- [x] 缓存因素：Pages HTML `Cache-Control: max-age=600`，玩家若缓存旧页会继续请求旧包（等级不足直接 fail），故建议强刷或带 `?v=14` 访问复验。
+- [x] `BladeRush.ts` 时间轴常量：`BOSS_END_TIME 2.05→2.35`；新增 `BOSS_LOSE_HIT_TIMES=[0.22,0.62]`、`BOSS_LOSE_CHARGE_TIME=0.98`、`BOSS_LOSE_SLAM_TIME=1.38`、`BOSS_LOSE_END_TIME=2.9`；`outro 0.65→1.1`；新增 `bossCharged` 状态并在 `enterReady` / `beginRun` / `enterReward` / `handleBoss` / `fail` / 胜利结束复位。
+- [x] 失败四阶段演出（`updateBossLoseCinematic`）：两连斩（0.22s / 0.62s）→ 蓄力（0.98s，`world.onBossCharge` + `sfx.bossCharge` + 轻震屏/FOV）→ 反击命中（1.38s，`world.onBossCounter` + `addShake(1.25)` + `kickFov(-7)` + `flash('hit',0.95)` +「等级不足!」横幅 + `sfx.bossSlam` / `sfx.hurt`）→ 2.9s `fail(true)`。
+- [x] `fail(keepBossPose=false)`：Boss 失败时传 true，不调用 `onPlayerFail` / `clearTrack`，`deadSpeed=0`、`visualProgress=run.progress`，保留 Boss 与死亡姿态、只留轻微余震；仍执行 `ended` / `mode='dead'` / `setScore` / `ctx.end()` 且 `ctx.end()` 只调用一次。
+- [x] 胜利分支保持 5 连斩（0.15–1.07s）+ 1.25s 击败（`+500×stage`、解锁进度推进、通过横幅）+ `BOSS_END_TIME = 2.35`s 展示结算，不自动进入下一关，玩家确认后继续。
+- [x] `world.ts` Boss 构图：`BOSS_SCALE 1.35→1.2`、`BOSS_LABEL_Y 9.2→8.15`，名称牌世界尺寸 3.3×1.18 并新增深色粗底板/描边 `BOSS_BADGE_PLATE`，避免顶到 HUD 且竖屏可读。
+- [x] `world.ts` 新增 `onBossCharge()`：Boss 后仰展翼、胸口核心 glow 脉动、蓄力环与汇聚粒子（0.11s 间隔），让蓄力阶段可见可读。
+- [x] `world.ts` 新增 `onBossCounter()`：前冲砸击约 1.62m + 红/橙/青冲击波环、星爆、4 道斩击弧与地裂粒子，并启动玩家死亡 `playerDead=true; deathFromBoss=true`。
+- [x] `onBossHit()` 增强：`bossStrikeTimer=0.42`、`bossLunge` 平滑前冲约 1.8m 再回位（仅 Boss 动作期间生效，普通跑关为 0）、玩家刀光/速度线、Boss 受击闪白/冲击环。
+- [x] 死亡动画（`updatePlayer` 新增 `updateBossKnockDeath`）：约 0.72s 抛飞翻滚 270°（补偿 rig 不穿地）→ 约 0.98s 落地趴伏静止，落地冲击环/尘屑；`outro 1.1` 使死亡姿态在结束面板前可见约 2.6s，Boss 与玩家同框保留。
+- [x] 复位与名牌补丁：`resetBossCombat()` / `restoreBoss()` / `clearTrack()` / `releaseBindings()` / `resetRun()` 复位新状态与 `playerRoot/Shadow.z`；`onBossDefeated()` 只清蓄力/反击状态、保留玩家前冲自然收回；新增 `bossLabelForcedHidden`，`onBossCounter()` 时强制隐藏 Boss 名称牌并在 `updateBoss()` 尊重该标志、`resetBossCombat()` 复位，解决 390×844 反击横幅「等级不足!」与 `Lv 900` 名牌重叠。
+- [x] `Sfx.ts` 新增 `bossCharge()` 上升蓄力音与 `bossSlam()` 重击/爆裂音，复用现有合成/静音/释放逻辑。
+- [x] 净室与资源：全部仍为原创程序化 three.js / WebAudio / CSS / SVG，无原版素材/代码/音频/文案/关卡数据；新增几何/材质/纹理沿用 `this.track(...)` 释放，录屏只在 `analysis/`。
+- [x] 自动化验证：`npm run typecheck` 0；`npm run smoke -- blade-rush --build` 三视口通过；`npm run check:game -- blade-rush --gate G5 --local` 全过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check` / `check:docs` 0 失败 0 警告；构建 `blade-rush-Dnb5il1E.js` 189,556B sha256 `c37ddaa993af1ffb8d8b1c1a56f52e45bea9377aea16a82dae26ecda72860772`。
+- [x] chrome-devtools 实机（本地 preview）：390×844（补丁前 CGps0lXb）跑 5 小关到第 6 关失败，Boss 两连斩/蓄力/砸击反击/玩家被击飞翻滚落地趴伏、Boss 保持可见、「等级不足!」横幅 5.01s、结束面板 7.64s（死亡姿态约 2.6s 可见），0 error/warn；1280×720 `startLevel=999` 跑至 Boss 胜利，横幅「第 1 关 通过!」4.88s、结算 5.97s、奖励 825（x2 1,650），0 error/warn；844×390（最终 Dnb5il1E）失败横幅 4.996s / 面板 7.613s、名牌反击后隐藏不与横幅重叠、玩家倒地可见、点「再来一局」回第 1 关准备态无残留，胜利路径横幅 4.87s + 结算出现（附加验证），0 error/warn。
+- [ ] 未验证/【待验证】：真机触控 / iOS Safari 音频 / 低端机帧率未测；原版 Boss 关未录屏，Boss 战精确动画/数值/模型比例仍【待验证】；新增 `bossCharge` / `bossSlam` 未听测音量平衡；390×844 最终构建 Dnb5il1E 未重跑整段（仅补丁前 CGps0lXb + 844×390 最终构建验证，补丁仅改名称牌显示标志）；Pages HTML `max-age=600` 缓存建议用户强刷或带 `?v=14`。
+
 **功能与内容验收**
 
 - [x] 桌面完整玩一局；开始 / 暂停 / 结束 / 重开正常，`onStart()` 重置等级与得分。

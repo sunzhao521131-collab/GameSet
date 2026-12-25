@@ -255,6 +255,46 @@ export class Sfx {
     });
   }
 
+  /** Boss 蓄力：低频起势 + 上升蓄力音 */
+  bossCharge(): void {
+    const c = this.acquire();
+    if (!c) return;
+    this.tone(c, { type: 'sawtooth', freq: 70, endFreq: 320, duration: 0.42, gain: 0.22, attack: 0.08 });
+    this.tone(c, { type: 'square', freq: 110, endFreq: 520, start: 0.04, duration: 0.36, gain: 0.1, attack: 0.1 });
+    this.tone(c, { type: 'sine', freq: 45, endFreq: 120, duration: 0.44, gain: 0.18, attack: 0.06 });
+    this.noise(c, {
+      duration: 0.42,
+      gain: 0.16,
+      filterType: 'bandpass',
+      filterFreq: 240,
+      filterEndFreq: 1900,
+      q: 1.6,
+    });
+  }
+
+  /** Boss 反击重击：低频冲击 + 爆裂噪声 + 金属余震 */
+  bossSlam(): void {
+    const c = this.acquire();
+    if (!c) return;
+    this.tone(c, { type: 'sawtooth', freq: 150, endFreq: 34, duration: 0.6, gain: 0.34, attack: 0.003 });
+    this.tone(c, { type: 'square', freq: 80, endFreq: 28, duration: 0.5, gain: 0.2, attack: 0.003 });
+    this.tone(c, { type: 'sine', freq: 58, endFreq: 26, duration: 0.7, gain: 0.28, attack: 0.004 });
+    this.noise(c, {
+      duration: 0.55,
+      gain: 0.38,
+      filterType: 'lowpass',
+      filterFreq: 1500,
+      filterEndFreq: 110,
+    });
+    this.noise(c, {
+      duration: 0.22,
+      gain: 0.22,
+      filterType: 'highpass',
+      filterFreq: 900,
+      filterEndFreq: 2800,
+    });
+  }
+
   /** 过关 / 结算小旋律 */
   stageClear(): void {
     const c = this.acquire();

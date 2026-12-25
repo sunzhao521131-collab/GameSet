@@ -71,9 +71,20 @@ const ENEMY_KNOCK_GRAVITY = 16;
 /** Boss 双拳（青色水晶拳套）动画基准高度（局部坐标，随 bossGroup 一同缩放） */
 const BOSS_ARM_Y = 1.72;
 /** Boss 整体放大倍率（身体/光环/阴影/标签统一挂 bossGroup；restoreBoss 只重置 bossBody，不影响此值） */
-const BOSS_SCALE = 1.35;
-/** Boss 名称牌世界高度（放大后弯角顶端约 8.97×1.35/1.42≈8.53m；置于角尖上方留出间距） */
-const BOSS_LABEL_Y = 9.2;
+const BOSS_SCALE = 1.2;
+/** Boss 名称牌世界高度（放大后弯角顶端约 6.32×1.2≈7.58m；置于角尖上方并避开顶部 HUD） */
+const BOSS_LABEL_Y = 8.15;
+/** Boss 名称牌世界尺寸（略缩小 + 深色底板，三视口下不遮挡顶部标题/节点） */
+const BOSS_LABEL_W = 3.3;
+const BOSS_LABEL_H = 1.18;
+/** Boss 反击击飞玩家的死亡动画参数：滞空/飞行时长、重力、上抛与后飞初速、倒地姿态 */
+const DEATH_FLIGHT_TIME = 0.72;
+const DEATH_GRAVITY = 13.5;
+const DEATH_KNOCK_VY = 4.9;
+const DEATH_KNOCK_VZ = 2.4;
+const DEATH_CENTER_Y = 1.05;
+const DEATH_LIE_Y = 0.4;
+const DEATH_LIE_ROT = Math.PI * 1.5;
 
 /** 彩虹阶梯某 localZ 处台阶顶面高度（米） */
 function finishStepTop(localZ: number): number {
@@ -102,6 +113,18 @@ const NORMAL_BADGE_PLATE: PlateStyle = {
   textStroke: '#3d0714',
   glow: 'rgba(255,90,110,0.55)',
   glowBlur: 10,
+};
+
+/** Boss 等级牌：深色粗底板 + 白色粗体黑描边，压在 Boss 头顶也不挡 HUD */
+const BOSS_BADGE_PLATE: PlateStyle = {
+  fillTop: '#ff5a55',
+  fillBottom: '#b81c36',
+  border: '#220810',
+  borderWidth: 12,
+  textFill: '#ffffff',
+  textStroke: '#2a0710',
+  glow: 'rgba(255,90,90,0.6)',
+  glowBlur: 12,
 };
 
 const GATE_TONE_COLORS: Record<GateTone, number> = {
@@ -2575,6 +2598,23 @@ export class World {
   private bossShatterTime = 0;
   private bossRecoil = 0;
   private bossDefeatedHidden = false;
+  /** Boss 反击命中后强制隐藏名称牌，避免与「等级不足!」横幅重叠；resetBossCombat 复位 */
+  private bossLabelForcedHidden = false;
+  /** Boss 蓄力状态（onBossCharge 启动，onBossCounter / restoreBoss / clearTrack 复位） */
+  private bossCharging = false;
+  private bossChargeTime = 0;
+  private bossChargeFxTimer = 0;
+  /** Boss 反击动画计时（<0 表示未在反击）；slam 曲线驱动前冲/砸臂/回弹 */
+  private bossCounterTime = -1;
+  /** 玩家 Boss 斩击前冲计时与速度线（只在 onBossHit 期间生效，正常跑关恒为 0） */
+  private bossStrikeTimer = 0;
+  private readonly bossStrikePeak = 1.8;
+  /** 平滑后的前冲位移（damp 到峰值/回 0，连续命中时不会瞬移） */
+  private bossLunge = 0;
+  private bossStrikeTrailTimer = 0;
+  /** 玩家被 Boss 击飞的死亡动画状态（区别于普通倒地） */
+  private deathFromBoss = false;
+  private deathLanded = false;
   private baseFov = 58;
   private shake = 0;
   private fovKick = 0;
@@ -3227,9 +3267,12 @@ export class World {
     this.armSpread = 0;
     this.playerDead = false;
     this.deathTimer = 0;
+    this.deathFromBoss = false;
+    this.deathLanded = false;
     this.hurtTimer = 0;
     this.hurtSide = 0;
     this.trailTimer = 0;
+    this.bossStrikeTrailTimer = 0;
     this.jumpTimer = 0;
     this.jumpDuration = 0;
     this.jumpLane = 1;
@@ -3382,6 +3425,10 @@ export class World {
     this.bossShatterTime = 0;
     this.bossRecoil = 0;
     this.bossDefeatedHidden = false;
+    this.resetBossCombat();
+    // 清场时把玩家 Boss 前冲位移归零（不重置死亡姿态，普通失败仍由 onPlayerFail 驱动倒地）
+    this.playerRoot.position.z = 0;
+    this.playerShadow.position.z = 0;
     this.hurtTimer = 0;
     this.hurtSide = 0;
   }
@@ -3528,7 +3575,7 @@ export class World {
         this.restoreBoss();
         bossBinding = { id: event.id, absD, level: event.level };
         this.bossBinding = bossBinding;
-        this.bossLabel.setPlate(null);
+        this.bossLabel.setPlate(BOSS_BADGE_PLATE);
         this.bossLabel.setText(`Lv ${formatCompact(event.level)}`);
         this.bossLabel.sprite.visible = false;
         this.bossLabel.setOpacity(1);
@@ -3624,6 +3671,7 @@ export class World {
       this.bossShatterTime = 0;
       this.bossRecoil = 0;
       this.bossDefeatedHidden = false;
+      this.resetBossCombat();
     }
   }
 
@@ -3853,15 +3901,163 @@ export class World {
     this.bossRecoil = 1;
     const z = this.bossGroup.position.z;
     const color = hitIndex % 2 === 0 ? this.weaponGlow : 0x9ff7ff;
-    this.triggerSlash(0.3);
+    const coreY = 3.55 * BOSS_SCALE;
+    const bossFrontZ = z + 1.7 * BOSS_SCALE;
+    // 玩家前冲旋斩：0.42s 内沿 -z 冲向 Boss 1.8m 再弹回（连续命中刷新计时保持前冲）
+    this.triggerSlash(0.38);
+    this.bossStrikeTimer = 0.42;
+    this.bossStrikeTrailTimer = 0;
+    // 玩家突进路径上的刀光 + 速度线
+    const px = this.playerX;
+    this.spawnSlash(px, 1.2, -0.9, 0xffffff, 0.7, 2.6, 0.24, (hitIndex % 2 === 0 ? -1 : 1) * 13, hitIndex * 0.7);
+    this.spawnSlash(px, 1.1, -1.1, this.weaponGlow, 0.55, 2.2, 0.26, (hitIndex % 2 === 0 ? 1 : -1) * 12, hitIndex * 0.5 + 0.6);
+    for (let n = 0; n < 8; n += 1) {
+      const side = n % 2 === 0 ? -1 : 1;
+      this.emitParticle(
+        px + side * (0.25 + Math.random() * 0.45),
+        0.45 + Math.random() * 1.15,
+        -0.3 - Math.random() * 1.2,
+        side * (0.2 + Math.random() * 0.5),
+        (Math.random() - 0.35) * 0.8,
+        -(5.5 + Math.random() * 4),
+        0.2 + Math.random() * 0.1,
+        0.1 + Math.random() * 0.06,
+        n % 3 === 0 ? 0xffffff : color,
+        0.1,
+        1.0,
+      );
+    }
+    // Boss 核心/身体受击：大弧刀光 + 星爆闪白 + 冲击环 + 粒子
     this.spawnSlash(0, 3.0 * BOSS_SCALE, z + 2.6, color, 1.1, 4.1, 0.32, (hitIndex % 2 === 0 ? 1 : -1) * 10, hitIndex * 0.8);
     this.spawnSlash(0, 2.8 * BOSS_SCALE, z + 2.4, 0xffffff, 0.8, 2.9, 0.24, (hitIndex % 2 === 0 ? -1 : 1) * 12, 0.3);
+    this.spawnSlash(0, 3.2 * BOSS_SCALE, z + 2.3, color, 0.9, 3.4, 0.28, (hitIndex % 2 === 0 ? -1 : 1) * 14, hitIndex * 0.6 + 1.1);
     this.spawnRing(0, 0.12, z + 1.4, 0x5fe8ff, 1.0, 4.8, 0.38);
+    this.spawnRing(0, 0.12, z + 1.4, 0xffffff, 0.7, 3.6, 0.3);
     this.spawnFlash(0, 3.2 * BOSS_SCALE, z + 2.1, 0xffffff, 1.5, 4.9, 0.26, true);
     this.spawnFlash(0, 3.1 * BOSS_SCALE, z + 2.0, 0xcffaff, 1.4, 4.4, 0.26);
+    this.spawnFlash(0, coreY, bossFrontZ, 0xffffff, 1.8, 5.4, 0.22, true);
+    this.spawnFlash(0, coreY, bossFrontZ, color, 1.5, 4.6, 0.24);
     this.burst(0, 3.2 * BOSS_SCALE, z + 1.2, 0x5fe8ff, 18, 6.2, 0.55, 0.26, 4);
-    this.burst(0, 3.2 * BOSS_SCALE, z + 1.2, color, 10, 5.2, 0.45, 0.22, 3);
-    this.burst(0, 3.2 * BOSS_SCALE, z + 1.2, 0xffffff, 8, 4.8, 0.4, 0.2, 3);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.2, color, 12, 5.4, 0.45, 0.22, 3);
+    this.burst(0, 3.2 * BOSS_SCALE, z + 1.2, 0xffffff, 10, 5.0, 0.4, 0.2, 3);
+  }
+
+  /** Boss 蓄力：直起后仰、双臂张开、核心/胸口发光增强并脉动、脚下蓄力环与粒子 */
+  onBossCharge(): void {
+    if (!this.bossBinding || this.bossBinding !== this.currentBindings?.bossBinding || this.bossShattering) return;
+    this.bossCharging = true;
+    this.bossChargeTime = 0;
+    this.bossChargeFxTimer = 0;
+    this.bossCounterTime = -1;
+    this.bossStrikeTimer = 0;
+    this.bossStrikeTrailTimer = 0;
+    const z = this.bossGroup.position.z;
+    const coreY = 3.55 * BOSS_SCALE;
+    const coreZ = z + 1.6 * BOSS_SCALE;
+    this.spawnRing(0, 0.12, z + 1.2, 0xff5a4d, 1.0, 5.6, 0.5);
+    this.spawnRing(0, 0.12, z + 1.2, 0x5fe8ff, 0.8, 4.2, 0.42);
+    this.spawnFlash(0, coreY, coreZ, 0xff8a5a, 1.6, 4.4, 0.32);
+    this.spawnFlash(0, coreY, coreZ, 0x5fe8ff, 1.5, 4.9, 0.36, true);
+    this.burst(0, coreY, coreZ, 0xff5a4d, 16, 4.8, 0.5, 0.24, 2);
+    this.burst(0, coreY, coreZ, 0x5fe8ff, 14, 5.4, 0.55, 0.26, 2);
+    this.burst(0, 0.6, z + 1.2, 0xffb347, 14, 4.0, 0.5, 0.22, 4);
+    // 脚下向核心汇聚的蓄力粒子
+    for (let n = 0; n < 18; n += 1) {
+      const angle = (n / 18) * Math.PI * 2;
+      const radius = 2.0 + Math.random() * 1.2;
+      const px = Math.cos(angle) * radius;
+      const pz = z + 1.2 + Math.sin(angle) * radius * 0.8;
+      this.emitParticle(
+        px,
+        0.25 + Math.random() * 0.5,
+        pz,
+        -px * (0.9 + Math.random() * 0.5),
+        2.2 + Math.random() * 1.8,
+        (coreZ - pz) * (0.55 + Math.random() * 0.35),
+        0.42 + Math.random() * 0.14,
+        0.13 + Math.random() * 0.07,
+        n % 2 === 0 ? 0xff6a4a : 0x5fe8ff,
+        0.6,
+        0.8,
+      );
+    }
+  }
+
+  /** Boss 反击命中：前冲砸击 + 红/橙+青色冲击波/星爆/地裂，并启动玩家被击飞倒地死亡动画 */
+  onBossCounter(): void {
+    if (!this.bossBinding || this.bossBinding !== this.currentBindings?.bossBinding || this.bossShattering) return;
+    this.bossCharging = false;
+    this.bossChargeTime = 0;
+    this.bossCounterTime = 0;
+    this.bossRecoil = 0;
+    this.bossLabelForcedHidden = true;
+    this.bossLabel.sprite.visible = false;
+    this.bossStrikeTimer = 0;
+    this.bossStrikeTrailTimer = 0;
+    const z = this.bossGroup.position.z;
+    const coreY = 3.55 * BOSS_SCALE;
+    const coreZ = z + 1.9 * BOSS_SCALE;
+    const px = this.playerX;
+    const impactZ = -0.35;
+    // 冲击波环（红/橙 + 青 + 白）与 Boss 脚下地面震波
+    this.spawnRing(px, 0.12, impactZ, 0xff4a2e, 1.4, 9.6, 0.58);
+    this.spawnRing(px, 0.12, impactZ, 0xffa53a, 1.1, 7.6, 0.5);
+    this.spawnRing(px, 0.12, impactZ, 0x5fe8ff, 1.2, 8.2, 0.52);
+    this.spawnRing(px, 0.12, impactZ, 0xffffff, 0.9, 6.0, 0.4);
+    this.spawnRing(0, 0.12, z + 1.2, 0xff6a3a, 1.2, 7.4, 0.52);
+    // 星爆/闪光：命中点 + Boss 核心爆发
+    this.spawnFlash(px, 1.35, impactZ, 0xffffff, 1.9, 6.8, 0.34, true);
+    this.spawnFlash(px, 1.25, impactZ, 0xff7a3a, 1.7, 6.0, 0.32);
+    this.spawnFlash(px, 1.2, impactZ, 0x5fe8ff, 1.5, 5.4, 0.3);
+    this.spawnFlash(0, coreY, coreZ, 0xffffff, 2.0, 6.6, 0.36, true);
+    this.spawnFlash(0, coreY, coreZ, 0xff6a4a, 1.8, 6.0, 0.34);
+    // 大范围斩击弧/地裂光弧
+    this.spawnSlash(px, 1.2, impactZ, 0xffffff, 1.2, 5.4, 0.36, 10, 0.2);
+    this.spawnSlash(px, 1.1, impactZ, 0xff6a4a, 1.0, 4.8, 0.4, -12, 1.1);
+    this.spawnSlash(px, 0.9, impactZ + 0.2, 0x5fe8ff, 0.9, 4.2, 0.38, 14, 2.0);
+    this.spawnSlash(0, coreY, coreZ, 0xffb347, 1.1, 4.6, 0.36, -9, 0.6);
+    // 爆裂粒子与地面碎屑
+    this.burst(px, 1.2, impactZ, 0xff5a2e, 26, 8.6, 0.65, 0.3, 5);
+    this.burst(px, 1.2, impactZ, 0xffb347, 18, 7.2, 0.58, 0.26, 4);
+    this.burst(px, 1.2, impactZ, 0x5fe8ff, 20, 8.0, 0.6, 0.28, 4);
+    this.burst(px, 1.0, impactZ, 0xffffff, 14, 7.0, 0.5, 0.24, 3);
+    this.burst(px, 0.35, 0.2, 0xb8c4d4, 18, 5.6, 0.55, 0.22, 9);
+    this.burst(px, 0.35, 0.2, 0x7a8798, 12, 4.6, 0.5, 0.2, 9);
+    for (let n = 0; n < 16; n += 1) {
+      const angle = (n / 16) * Math.PI * 2 + Math.random() * 0.3;
+      const speed = 3.4 + Math.random() * 4.2;
+      this.emitParticle(
+        px + Math.cos(angle) * 0.4,
+        0.25 + Math.random() * 0.6,
+        impactZ + Math.sin(angle) * 0.4,
+        Math.cos(angle) * speed,
+        1.4 + Math.random() * 3.4,
+        Math.sin(angle) * speed * 0.7 + 1.2,
+        0.4 + Math.random() * 0.25,
+        0.12 + Math.random() * 0.08,
+        n % 3 === 0 ? 0xffffff : n % 3 === 1 ? 0xff7a3a : 0x5fe8ff,
+        4.2,
+        0.9,
+      );
+    }
+    // 玩家被击飞：死亡动画由 updatePlayer 的 playerDead 分支驱动
+    this.playerDead = true;
+    this.deathTimer = 0;
+    this.deathFromBoss = true;
+    this.deathLanded = false;
+    this.hurtTimer = 0;
+    this.hurtSide = 0;
+    this.jumpTimer = 0;
+    this.jumpDuration = 0;
+    this.jumpTrailTimer = 0;
+    this.slashTimer = 0;
+    this.chainTimer = 0;
+    this.chainTrailTimer = 0;
+    this.armSpread = 0;
+    this.playerRoot.position.set(px, 0, 0);
+    this.playerShadow.position.set(px, 0.03, 0);
+    this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
+    this.playerShadowMat.opacity = 0.26;
   }
 
   onBossDefeated(): void {
@@ -3869,6 +4065,14 @@ export class World {
     this.bossShattering = true;
     this.bossShatterTime = 0;
     this.bossRecoil = 0;
+    // 只复位 Boss 蓄力/反击状态；玩家前冲让它在碎裂演出里自然收回
+    this.bossCharging = false;
+    this.bossChargeTime = 0;
+    this.bossChargeFxTimer = 0;
+    this.bossCounterTime = -1;
+    this.bossBody.position.set(0, 0, 0);
+    this.bossBody.rotation.set(0, 0, 0);
+    this.bossBody.scale.set(1, 1, 1);
     this.bossLabel.sprite.visible = false;
     this.bossShadow.visible = false;
     this.bossRingA.visible = false;
@@ -3895,6 +4099,8 @@ export class World {
   onPlayerFail(): void {
     this.playerDead = true;
     this.deathTimer = 0;
+    this.deathFromBoss = false;
+    this.deathLanded = false;
     this.hurtTimer = 0;
     this.hurtSide = 0;
     this.jumpTimer = 0;
@@ -3903,7 +4109,12 @@ export class World {
     this.slashTimer = 0;
     this.chainTimer = 0;
     this.chainTrailTimer = 0;
+    this.bossStrikeTimer = 0;
+    this.bossStrikeTrailTimer = 0;
     this.playerRoot.position.y = 0;
+    this.playerRoot.position.z = 0;
+    this.playerShadow.position.z = 0;
+    this.playerRig.position.z = 0;
     this.playerShadowMat.opacity = 0.26;
     this.playerShadow.scale.set(PLAYER_SHADOW_SCALE, 1, PLAYER_SHADOW_SCALE);
     const x = this.playerX;
@@ -4688,9 +4899,9 @@ export class World {
     this.bossShadow.scale.set(3.2, 1, 3.2);
     this.bossGroup.add(this.bossShadow);
 
-    // 名称牌补偿 group 缩放：世界尺寸保持 4.1×1.54，世界高度固定在 BOSS_LABEL_Y
+    // 名称牌补偿 group 缩放：世界尺寸略缩小为 BOSS_LABEL_W×BOSS_LABEL_H，世界高度固定在 BOSS_LABEL_Y
     this.bossLabel.sprite.position.set(0, BOSS_LABEL_Y / BOSS_SCALE, 0.25);
-    this.bossLabel.sprite.scale.set(4.1 / BOSS_SCALE, 1.54 / BOSS_SCALE, 1);
+    this.bossLabel.sprite.scale.set(BOSS_LABEL_W / BOSS_SCALE, BOSS_LABEL_H / BOSS_SCALE, 1);
     this.bossGroup.add(this.bossLabel.sprite);
   }
 
@@ -5222,6 +5433,19 @@ export class World {
     this.bossShatterTime = 0;
     this.bossRecoil = 0;
     this.bossDefeatedHidden = false;
+    this.resetBossCombat();
+  }
+
+  /** 复位 Boss 蓄力/反击与玩家前冲计时（restoreBoss / clearTrack / releaseBindings 共用） */
+  private resetBossCombat(): void {
+    this.bossLabelForcedHidden = false;
+    this.bossCharging = false;
+    this.bossChargeTime = 0;
+    this.bossChargeFxTimer = 0;
+    this.bossCounterTime = -1;
+    this.bossStrikeTimer = 0;
+    this.bossLunge = 0;
+    this.bossStrikeTrailTimer = 0;
   }
 
   private updateScenery(time: number, scrollDelta: number): void {
@@ -5585,17 +5809,84 @@ export class World {
     this.bossGroup.visible = true;
     this.bossRecoil = Math.max(0, this.bossRecoil - dt * 3.8);
     const recoil = Math.sin(this.bossRecoil * Math.PI);
-    this.bossBody.position.set(0, Math.sin(time * 2) * 0.12, -recoil * 0.5);
-    this.bossBody.rotation.set(0, Math.sin(time * 1.2) * 0.055, Math.sin(time * 1.6) * 0.035 + recoil * 0.06);
-    this.bossArmL.position.y = BOSS_ARM_Y + Math.sin(time * 2.1) * 0.14;
-    this.bossArmR.position.y = BOSS_ARM_Y - Math.sin(time * 2.1) * 0.14;
-    this.bossCore.scale.setScalar(1 + Math.sin(time * 9) * 0.06 + recoil * 0.28);
-    this.bossCoreGlow.scale.setScalar(1 + Math.sin(time * 7) * 0.1 + recoil * 0.75);
-    this.bossRingA.rotation.z = time * 0.8;
-    this.bossRingB.scale.setScalar(1 + Math.sin(time * 3) * 0.03);
+
+    // 蓄力进度 0→1，期间持续生成脚下蓄力环与汇聚粒子
+    let charge = 0;
+    if (this.bossCharging) {
+      this.bossChargeTime += dt;
+      const ct = clamp(this.bossChargeTime / 0.34, 0, 1);
+      charge = 1 - (1 - ct) * (1 - ct);
+      this.bossChargeFxTimer -= dt;
+      while (this.bossChargeFxTimer <= 0) {
+        this.bossChargeFxTimer += 0.11;
+        const coreZ = z + 1.6 * BOSS_SCALE;
+        this.spawnRing(0, 0.12, z + 1.2, 0xff6a4a, 0.8, 3.4 + charge * 1.8, 0.3);
+        this.spawnRing(0, 0.12, z + 1.2, 0x5fe8ff, 0.6, 2.6 + charge * 1.2, 0.26);
+        for (let n = 0; n < 4; n += 1) {
+          const angle = Math.random() * Math.PI * 2;
+          const radius = 1.6 + Math.random() * 1.4;
+          const px = Math.cos(angle) * radius;
+          const pz = z + 1.2 + Math.sin(angle) * radius * 0.8;
+          this.emitParticle(
+            px,
+            0.2 + Math.random() * 0.5,
+            pz,
+            -px * 1.2,
+            2.4 + Math.random() * 2.2,
+            (coreZ - pz) * 0.7,
+            0.32 + Math.random() * 0.12,
+            0.1 + Math.random() * 0.07,
+            n % 2 === 0 ? 0xff7a4a : 0x5fe8ff,
+            0.4,
+            0.7,
+          );
+        }
+      }
+    }
+
+    // 反击 slam 曲线：0.16s 前冲，保持到 0.46s，再用 0.42s 回弹
+    let slam = 0;
+    if (this.bossCounterTime >= 0) {
+      this.bossCounterTime += dt;
+      const t = this.bossCounterTime;
+      const inT = clamp(t / 0.16, 0, 1);
+      const outT = clamp((t - 0.46) / 0.42, 0, 1);
+      const easeOut = 1 - (1 - inT) * (1 - inT);
+      const easeBack = outT * outT * (3 - 2 * outT);
+      slam = easeOut * (1 - easeBack);
+      if (t >= 0.95) {
+        this.bossCounterTime = -1;
+        slam = 0;
+      }
+    }
+
+    const chargePulse = charge * (1 + Math.sin(time * 18) * 0.22);
+    this.bossBody.position.set(
+      0,
+      Math.sin(time * 2) * 0.12 + charge * 0.22 - slam * 0.16,
+      -recoil * 0.5 - charge * 0.55 + slam * 1.35,
+    );
+    this.bossBody.rotation.set(
+      -0.3 * charge + 0.4 * slam - recoil * 0.18,
+      Math.sin(time * 1.2) * 0.055,
+      Math.sin(time * 1.6) * 0.035 + recoil * 0.06,
+    );
+    this.bossBody.scale.setScalar(1 + charge * 0.04);
+    // 蓄力：双臂外展上抬；反击：双拳向前下方砸出
+    const armBaseY = BOSS_ARM_Y + Math.sin(time * 2.1) * 0.14;
+    const armLift = charge * 0.95 - slam * 0.85;
+    const armX = 2.2 + charge * 0.55 - slam * 0.4;
+    const armZ = 0.62 + charge * 0.12 + slam * 1.75;
+    this.bossArmL.position.set(-armX, armBaseY + armLift, armZ);
+    this.bossArmR.position.set(armX, BOSS_ARM_Y - Math.sin(time * 2.1) * 0.14 + armLift, armZ);
+    const coreBoost = chargePulse + slam * 1.35;
+    this.bossCore.scale.setScalar(1 + Math.sin(time * 9) * 0.06 + recoil * 0.35 + coreBoost * 0.55);
+    this.bossCoreGlow.scale.setScalar(1 + Math.sin(time * 7) * 0.1 + recoil * 0.85 + coreBoost * 1.25);
+    this.bossRingA.rotation.z = time * (0.8 + charge * 5 + slam * 2);
+    this.bossRingB.scale.setScalar(1 + Math.sin(time * 3) * 0.03 + charge * 0.28 + slam * 0.65);
     this.bossShadow.visible = true;
-    this.bossLabel.sprite.visible = true;
-    this.bossLabel.setOpacity(this.labelFade(z + 0.2));
+    this.bossLabel.sprite.visible = !this.bossLabelForcedHidden;
+    if (!this.bossLabelForcedHidden) this.bossLabel.setOpacity(this.labelFade(z + 0.2));
   }
 
   private triggerSlash(duration = 0.36): void {
@@ -5611,18 +5902,43 @@ export class World {
     const prevX = this.playerX;
     this.playerX = damp(this.playerX, targetX, 15, dt);
     const lateralVel = dt > 0 ? (this.playerX - prevX) / dt : 0;
+    // Boss 斩击前冲位移：只在 onBossHit 后 0.42s 内生效（连续命中会刷新保持前冲），正常跑关恒为 0
+    let lunge = 0;
+    if (this.playerDead) {
+      this.bossStrikeTimer = 0;
+      this.bossLunge = 0;
+    } else if (this.bossStrikeTimer > 0) {
+      this.bossStrikeTimer = Math.max(0, this.bossStrikeTimer - dt);
+      const tail = this.bossStrikeTimer < 0.18 ? this.bossStrikeTimer / 0.18 : 1;
+      this.bossLunge = damp(this.bossLunge, this.bossStrikePeak * tail, 16, dt);
+      lunge = this.bossLunge;
+    } else {
+      this.bossLunge = damp(this.bossLunge, 0, 12, dt);
+      if (this.bossLunge < 0.01) this.bossLunge = 0;
+      lunge = this.bossLunge;
+    }
     this.playerRoot.position.x = this.playerX;
+    this.playerRoot.position.z = -lunge;
     this.playerShadow.position.x = this.playerX;
+    this.playerShadow.position.z = -lunge;
 
     if (this.playerDead) {
       this.deathTimer += dt;
       this.chainTimer = 0;
+      this.slashTimer = 0;
+      this.bossStrikeTimer = 0;
+      this.bossStrikeTrailTimer = 0;
+      if (this.deathFromBoss) {
+        this.updateBossKnockDeath(dt, time, lift);
+        return;
+      }
       this.armSpread = damp(this.armSpread, 0, 10, dt);
       // 侧倒姿态：压低重心、双腿微屈、双臂略张开，保证靴子/披风/刀尖不穿地
       this.playerRig.rotation.z = damp(this.playerRig.rotation.z, 0.82, 9, dt);
       this.playerRig.rotation.x = damp(this.playerRig.rotation.x, -0.35, 9, dt);
       this.playerRig.rotation.y = damp(this.playerRig.rotation.y, 0, 9, dt);
       this.playerRig.position.y = damp(this.playerRig.position.y, 0.03, 9, dt);
+      this.playerRig.position.z = damp(this.playerRig.position.z, 0, 9, dt);
       this.legL.rotation.x = damp(this.legL.rotation.x, 0.8, 10, dt);
       this.legR.rotation.x = damp(this.legR.rotation.x, 0.5, 10, dt);
       this.armL.rotation.x = damp(this.armL.rotation.x, -0.22, 9, dt);
@@ -5759,6 +6075,7 @@ export class World {
     let slashYaw = 0;
     let slashArm = 0;
     let chainT = 0;
+    const bossStrike = this.bossStrikeTimer > 0;
     if (this.chainTimer > 0) {
       // 连续旋斩：玩家在整列敌人中高速自转两圈（720°），刀光/火花随旋斩连续甩出
       this.chainTimer = Math.max(0, this.chainTimer - dt);
@@ -5807,8 +6124,9 @@ export class World {
       this.slashTimer = Math.max(0, this.slashTimer - dt);
       const t = 1 - this.slashTimer / this.slashDuration;
       const eased = 1 - Math.pow(1 - Math.min(1, t * 1.2), 3);
-      slashYaw = this.slashDir * eased * Math.PI * 2;
-      slashArm = Math.sin(Math.min(1, t) * Math.PI) * 0.9;
+      // Boss 斩击期间转两圈、手臂张幅更大，突进旋斩更明显
+      slashYaw = this.slashDir * eased * Math.PI * (bossStrike ? 4 : 2);
+      slashArm = Math.sin(Math.min(1, t) * Math.PI) * (bossStrike ? 1.15 : 0.9);
     }
 
     const spreadTarget = slashArm > 0.5 ? 1 : this.slashTimer > 0 ? 0.5 : 0;
@@ -5824,7 +6142,7 @@ export class World {
 
     this.playerRig.position.y = bob + hop;
     this.playerRig.rotation.z = this.lean + (chainT > 0 ? Math.sin(chainT * Math.PI * 3) * 0.09 : 0);
-    this.playerRig.rotation.x = damp(this.playerRig.rotation.x, chainT > 0 ? -0.1 : 0.04, 10, dt);
+    this.playerRig.rotation.x = damp(this.playerRig.rotation.x, bossStrike ? -0.32 : chainT > 0 ? -0.1 : 0.04, 12, dt);
     this.playerRig.rotation.y = this.lean * -0.3 + slashYaw;
     this.legL.rotation.x = swing * 0.78 - slashArm * 0.55;
     this.legR.rotation.x = -swing * 0.78 + slashArm * 0.5;
@@ -5869,6 +6187,135 @@ export class World {
         );
       }
     }
+
+    // Boss 斩击突进：身侧速度线 + 贴身刀光
+    if (bossStrike) {
+      this.bossStrikeTrailTimer -= dt;
+      while (this.bossStrikeTrailTimer <= 0) {
+        this.bossStrikeTrailTimer += 0.035;
+        const glow = Math.random() < 0.45 ? 0xffffff : this.weaponGlow;
+        this.emitParticle(
+          this.playerX + (Math.random() - 0.5) * 0.75,
+          0.55 + Math.random() * 1.25,
+          this.playerRoot.position.z + 0.35 + Math.random() * 0.3,
+          (Math.random() - 0.5) * 0.5,
+          0.15 + Math.random() * 0.7,
+          4.5 + Math.random() * 2.5,
+          0.16 + Math.random() * 0.08,
+          0.1 + Math.random() * 0.06,
+          glow,
+          0.1,
+          1.2,
+        );
+        if (Math.random() < 0.55) {
+          this.spawnSlash(
+            this.playerX + (Math.random() - 0.5) * 0.35,
+            0.9 + Math.random() * 0.75,
+            this.playerRoot.position.z - 0.55,
+            glow,
+            0.45 + Math.random() * 0.2,
+            1.9 + Math.random() * 0.6,
+            0.2,
+            (Math.random() < 0.5 ? 1 : -1) * (12 + Math.random() * 4),
+            Math.random() * Math.PI * 2,
+          );
+        }
+      }
+    } else {
+      this.bossStrikeTrailTimer = 0;
+    }
+  }
+
+  /** Boss 反击击飞死亡：0.72s 抛飞翻滚 → 落地趴伏（绕身体中心旋转并补偿高度不穿地）→ 静止保持 */
+  private updateBossKnockDeath(dt: number, time: number, lift: number): void {
+    const t = this.deathTimer;
+    const px = this.playerX;
+    this.playerRoot.position.x = px;
+    this.playerShadow.position.x = px;
+    this.playerLabel.sprite.position.y = PLAYER_LABEL_Y;
+    if (t < DEATH_FLIGHT_TIME) {
+      const flight = clamp(t / DEATH_FLIGHT_TIME, 0, 1);
+      const y = DEATH_KNOCK_VY * t - 0.5 * DEATH_GRAVITY * t * t;
+      const z = DEATH_KNOCK_VZ * t;
+      const rotX = DEATH_LIE_ROT * flight;
+      const centerY =
+        DEATH_CENTER_Y + (DEATH_LIE_Y - DEATH_CENTER_Y) * (flight * flight * (3 - 2 * flight));
+      this.playerRoot.position.y = Math.max(0, y) + lift;
+      this.playerRoot.position.z = z;
+      // 绕躯干中心旋转：rig 位置补偿使身体中心保持在地面之上
+      this.playerRig.position.set(
+        0,
+        centerY - DEATH_CENTER_Y * Math.cos(rotX),
+        -DEATH_CENTER_Y * Math.sin(rotX),
+      );
+      this.playerRig.rotation.set(rotX, 0, Math.sin(flight * Math.PI * 2) * 0.28);
+      const flail = Math.sin(t * 26);
+      this.legL.rotation.x = 0.35 + flail * 0.18;
+      this.legR.rotation.x = -0.28 - flail * 0.16;
+      this.armL.rotation.x = -0.7 + flail * 0.2;
+      this.armR.rotation.x = -0.55 - flail * 0.2;
+      this.armL.rotation.z = -1.15 - flail * 0.15;
+      this.armR.rotation.z = 1.15 + flail * 0.15;
+      for (let i = 0; i < this.blades.length; i += 1) {
+        const hand = this.blades[i];
+        const side = i === 0 ? -1 : 1;
+        hand.pivot.rotation.y = side * 0.35;
+        hand.pivot.rotation.z = -side * 0.42;
+      }
+      this.capeGroup.rotation.x = -(1.25 + Math.sin(t * 22) * 0.3);
+      this.capeGroup.rotation.z = Math.sin(t * 17) * 0.22;
+      this.scarfL.rotation.x = -(1.2 + Math.sin(t * 24) * 0.3);
+      this.scarfR.rotation.x = -(1.2 + Math.sin(t * 24 + 1.1) * 0.3);
+      this.scarfL.rotation.z = -0.55;
+      this.scarfR.rotation.z = 0.55;
+      const heightNorm = clamp(y / 0.95, 0, 1);
+      const shadowScale = PLAYER_SHADOW_SCALE * (1 - 0.35 * heightNorm);
+      this.playerShadow.position.y = 0.03 + lift;
+      this.playerShadow.position.z = z;
+      this.playerShadow.scale.set(shadowScale, 1, shadowScale);
+      this.playerShadowMat.opacity = 0.26 * (1 - 0.45 * heightNorm);
+      return;
+    }
+    const landZ = DEATH_KNOCK_VZ * DEATH_FLIGHT_TIME;
+    if (!this.deathLanded) {
+      this.deathLanded = true;
+      this.spawnRing(px, 0.12, landZ, 0xff7a5a, 0.8, 4.2, 0.46);
+      this.spawnRing(px, 0.12, landZ, 0xffffff, 0.55, 2.8, 0.34);
+      this.spawnFlash(px, 0.4, landZ, 0xffd6c2, 0.9, 2.4, 0.24);
+      this.burst(px, 0.25, landZ, 0xb8c4d4, 16, 4.2, 0.5, 0.2, 8);
+      this.burst(px, 0.25, landZ, 0x8a96a8, 10, 3.4, 0.44, 0.18, 8);
+      this.addShake(0.32);
+      this.kickFov(-1.4);
+    }
+    const settle = clamp((t - DEATH_FLIGHT_TIME) / 0.26, 0, 1);
+    const settleEase = 1 - Math.pow(1 - settle, 2);
+    this.playerRoot.position.y = lift;
+    this.playerRoot.position.z = landZ;
+    this.playerRig.position.set(0, DEATH_LIE_Y + (1 - settleEase) * 0.06, DEATH_CENTER_Y);
+    this.playerRig.rotation.set(DEATH_LIE_ROT + (1 - settleEase) * 0.05, 0, 0.04);
+    this.legL.rotation.x = damp(this.legL.rotation.x, 0.16, 10, dt);
+    this.legR.rotation.x = damp(this.legR.rotation.x, -0.24, 10, dt);
+    this.armL.rotation.x = damp(this.armL.rotation.x, -0.32, 10, dt);
+    this.armR.rotation.x = damp(this.armR.rotation.x, 0.22, 10, dt);
+    this.armL.rotation.z = damp(this.armL.rotation.z, -1.28, 10, dt);
+    this.armR.rotation.z = damp(this.armR.rotation.z, 1.18, 10, dt);
+    for (let i = 0; i < this.blades.length; i += 1) {
+      const hand = this.blades[i];
+      const side = i === 0 ? -1 : 1;
+      hand.pivot.rotation.y = damp(hand.pivot.rotation.y, side * 0.5, 10, dt);
+      hand.pivot.rotation.z = damp(hand.pivot.rotation.z, -side * 0.28, 10, dt);
+    }
+    const breeze = Math.sin(time * 3.2) * 0.03;
+    this.capeGroup.rotation.x = damp(this.capeGroup.rotation.x, 0.18 + breeze, 8, dt);
+    this.capeGroup.rotation.z = damp(this.capeGroup.rotation.z, 0.12, 8, dt);
+    this.scarfL.rotation.x = damp(this.scarfL.rotation.x, 0.12 + breeze, 8, dt);
+    this.scarfR.rotation.x = damp(this.scarfR.rotation.x, 0.16 - breeze, 8, dt);
+    this.scarfL.rotation.z = damp(this.scarfL.rotation.z, -0.62, 8, dt);
+    this.scarfR.rotation.z = damp(this.scarfR.rotation.z, 0.62, 8, dt);
+    this.playerShadow.position.y = 0.03 + lift;
+    this.playerShadow.position.z = landZ;
+    this.playerShadow.scale.set(PLAYER_SHADOW_SCALE * 1.05, 1, PLAYER_SHADOW_SCALE * 1.05);
+    this.playerShadowMat.opacity = 0.26;
   }
 
   /** 跳跃落地：回到地面、姿态回正并生成落地小环 / 闪光 / 微震 */
