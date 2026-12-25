@@ -9,6 +9,8 @@
  * 为核心并结合风 / 糖泡 / 星门 / 移动尖刺。每关至少 2 个操作，3 颗星不在一条直落线上；
  * 确定性解法与容差见本地分析文档 analysis/LEVELS-R10.md 与 .zcode/tmp/r10-solutions.mjs。
  * 魔法手与时间冻结是可选辅助道具，不是通关必需。
+ * R11 提示道具：hintGuide 为每个场景的下一步操作指引（由确定性解法派生，世界坐标 720×1280），
+ * 仅用于 HUD 提示高亮，不参与物理与判定。
  * 关卡 k 场景 s 对应原场景 id (k-1)*3+s（关卡 1 = 场景 1–3，关卡 10 = 场景 28–30）。
  */
 
@@ -74,11 +76,25 @@ export interface BouncerDef {
   readonly w?: number;
 }
 
+/** R11 提示道具：场景下一步操作指引（世界坐标 720×1280） */
+export type HintGuideStep =
+  | {
+      readonly kind: 'cut';
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+      readonly ropes: readonly number[];
+    }
+  | { readonly kind: 'pop'; readonly x?: number; readonly y?: number };
+
 export interface LevelDef {
   readonly id: number;
   readonly name: string;
   /** 关卡开始时的机制提示短句（原创） */
   readonly hint: string;
+  /** R11 提示道具：按顺序排列的下一步操作指引（可选） */
+  readonly hintGuide?: readonly HintGuideStep[];
   readonly candy: Vec2;
   readonly ropes: readonly RopeDef[];
   readonly stars: readonly Vec2[];
@@ -110,6 +126,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 1,
     name: '第一颗星',
     hint: '别把绳子一次剪光，想清楚哪根要留。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 180, x2: 388, y2: 180, ropes: [0] },
+      { kind: 'cut', x1: 172, y1: 180, x2: 228, y2: 180, ropes: [2] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 180, slack: 1 },
@@ -128,6 +148,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 2,
     name: '荡一荡',
     hint: '留哪根绳当轴，决定你荡向哪边。',
+    hintGuide: [
+      { kind: 'cut', x1: 112, y1: 240, x2: 168, y2: 240, ropes: [0] },
+      { kind: 'cut', x1: 332, y1: 120, x2: 388, y2: 120, ropes: [1] },
+    ],
     candy: { x: 320, y: 400 },
     ropes: [
       { ax: 140, ay: 240, slack: 1 },
@@ -146,6 +170,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 3,
     name: '三绳选边',
     hint: '先松一边，等荡起来再松另一边。',
+    hintGuide: [
+      { kind: 'cut', x1: 512, y1: 200, x2: 568, y2: 200, ropes: [1] },
+      { kind: 'cut', x1: 192, y1: 180, x2: 248, y2: 180, ropes: [0] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 220, ay: 180, slack: 1 },
@@ -164,6 +192,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 4,
     name: '高吊低接',
     hint: '两根绳一起松才会摆，摆到位置再松最后一根。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [0] },
+      { kind: 'cut', x1: 172, y1: 220, x2: 228, y2: 220, ropes: [1] },
+      { kind: 'cut', x1: 492, y1: 220, x2: 548, y2: 220, ropes: [2] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 160, slack: 1 },
@@ -182,6 +215,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 5,
     name: '双锚夹心',
     hint: '等摆到右边再放开，下面的松绳会接住你。',
+    hintGuide: [
+      { kind: 'cut', x1: 172, y1: 220, x2: 228, y2: 220, ropes: [0] },
+      { kind: 'cut', x1: 492, y1: 180, x2: 548, y2: 180, ropes: [1] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 200, ay: 220, slack: 1 },
@@ -200,6 +237,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 6,
     name: '钟摆终章',
     hint: '留下右边的绳当钟摆，摆到合适的位置再松手。',
+    hintGuide: [
+      { kind: 'cut', x1: 112, y1: 240, x2: 168, y2: 240, ropes: [2] },
+      { kind: 'cut', x1: 192, y1: 200, x2: 248, y2: 200, ropes: [0] },
+      { kind: 'cut', x1: 472, y1: 200, x2: 528, y2: 200, ropes: [1] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 220, ay: 200, slack: 1 },
@@ -220,6 +262,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 7,
     name: '糖钉夹道',
     hint: '糖钉会把你弹向左边，右边的松网要留住。',
+    hintGuide: [
+      { kind: 'cut', x1: 152, y1: 200, x2: 208, y2: 200, ropes: [1] },
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [0] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 160, slack: 1 },
@@ -241,6 +287,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 8,
     name: '双钉回旋',
     hint: '等移动的糖钉升到位再松手。',
+    hintGuide: [
+      { kind: 'cut', x1: 192, y1: 160, x2: 248, y2: 160, ropes: [0] },
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [1] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 220, ay: 160, slack: 1 },
@@ -261,6 +311,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 9,
     name: '钉影秋千',
     hint: '两颗糖钉会接力弹你，右边的松绳要剪掉，兜网要留住。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [0] },
+      { kind: 'cut', x1: 512, y1: 220, x2: 568, y2: 220, ropes: [1] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 160, slack: 1 },
@@ -283,6 +337,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 10,
     name: '双钉护航',
     hint: '等横移的糖钉让开缺口再放。',
+    hintGuide: [
+      { kind: 'cut', x1: 192, y1: 160, x2: 248, y2: 160, ropes: [0] },
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [1] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 220, ay: 160, slack: 1 },
@@ -304,6 +362,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 11,
     name: '糖钉走廊',
     hint: '尖刺门会左右移动，先剪掉右边的松绳，等门让开再放。',
+    hintGuide: [
+      { kind: 'cut', x1: 192, y1: 160, x2: 248, y2: 160, ropes: [0] },
+      { kind: 'cut', x1: 512, y1: 220, x2: 568, y2: 220, ropes: [2] },
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [1] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 220, ay: 160, slack: 1 },
@@ -328,6 +391,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 12,
     name: '长摆收官',
     hint: '门和糖钉都在动，看准两个机关的节奏再放。',
+    hintGuide: [
+      { kind: 'cut', x1: 192, y1: 160, x2: 248, y2: 160, ropes: [0] },
+      { kind: 'cut', x1: 512, y1: 220, x2: 568, y2: 220, ropes: [2] },
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [1] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 220, ay: 160, slack: 1 },
@@ -354,6 +422,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 13,
     name: '尖刺初现',
     hint: '等门让开再下落，下面的风会把你送到嘴边。',
+    hintGuide: [
+      { kind: 'cut', x1: 192, y1: 160, x2: 248, y2: 160, ropes: [0] },
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [1] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 220, ay: 160, slack: 1 },
@@ -377,6 +449,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 14,
     name: '绕开刺台',
     hint: '两根侧绳一起剪断才会下落，风会把你吹过尖刺门。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 120, x2: 388, y2: 120, ropes: [0] },
+      { kind: 'cut', x1: 250, y1: 160, x2: 470, y2: 160, ropes: [1, 2] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 120, slack: 1 },
@@ -403,6 +479,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 15,
     name: '夜风起',
     hint: '两道门都要等时机，借糖钉反弹和夜风回到嘴边。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 120, x2: 388, y2: 120, ropes: [0] },
+      { kind: 'cut', x1: 250, y1: 160, x2: 470, y2: 160, ropes: [1, 2] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 120, slack: 1 },
@@ -430,6 +510,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 16,
     name: '逆风取星',
     hint: '先看清哪根绳在拖后腿，再趁尖刺门让开时松手。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 120, x2: 388, y2: 120, ropes: [0] },
+      { kind: 'cut', x1: 532, y1: 660, x2: 588, y2: 660, ropes: [3] },
+      { kind: 'cut', x1: 230, y1: 160, x2: 490, y2: 160, ropes: [1, 2] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 120, slack: 1 },
@@ -456,6 +541,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 17,
     name: '风钉双关',
     hint: '松绳会碍事，右风会把你送向糖钉与尖刺之间。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 120, x2: 388, y2: 120, ropes: [0] },
+      { kind: 'cut', x1: 532, y1: 640, x2: 588, y2: 640, ropes: [3] },
+      { kind: 'cut', x1: 250, y1: 160, x2: 470, y2: 160, ropes: [1, 2] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 120, slack: 1 },
@@ -483,6 +573,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 18,
     name: '星夜终甜',
     hint: '三根绳、一颗糖钉、三道门：晚一点松手，夜风会带你绕过去。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 120, x2: 388, y2: 120, ropes: [0] },
+      { kind: 'cut', x1: 132, y1: 620, x2: 188, y2: 620, ropes: [3] },
+      { kind: 'cut', x1: 250, y1: 160, x2: 470, y2: 160, ropes: [1, 2] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 120, slack: 1 },
@@ -511,6 +606,10 @@ export const LEVELS: readonly LevelDef[] = [
     id: 19,
     name: '糖泡初升',
     hint: '糖泡会托着你往上飘，点破的时机决定能不能落进嘴里。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [0] },
+      { kind: 'pop', x: 360, y: 96 },
+    ],
     candy: { x: 360, y: 380 },
     ropes: [{ ax: 360, ay: 160, slack: 1 }],
     bubbles: [{ x: 360, y: 620 }],
@@ -533,6 +632,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 20,
     name: '糖泡秋千',
     hint: '多出来的松绳会把你带偏；升到最高再点破，等尖刺门让开。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [0] },
+      { kind: 'cut', x1: 132, y1: 260, x2: 188, y2: 260, ropes: [1] },
+      { kind: 'pop', x: 360, y: 96 },
+    ],
     candy: { x: 360, y: 380 },
     ropes: [
       { ax: 360, ay: 160, slack: 1 },
@@ -558,6 +662,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 21,
     name: '星门初开',
     hint: '星门会把你送到另一侧，出口下方的尖刺门需要耐心。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 120, x2: 388, y2: 120, ropes: [0] },
+      { kind: 'cut', x1: 292, y1: 620, x2: 348, y2: 620, ropes: [3] },
+      { kind: 'cut', x1: 250, y1: 160, x2: 470, y2: 160, ropes: [1, 2] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 120, slack: 1 },
@@ -584,6 +693,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 22,
     name: '双门连星',
     hint: '两对星门接力传送，先想好释放时机，再让糖自己找路。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 120, x2: 388, y2: 120, ropes: [0] },
+      { kind: 'cut', x1: 532, y1: 650, x2: 588, y2: 650, ropes: [3] },
+      { kind: 'cut', x1: 250, y1: 160, x2: 470, y2: 160, ropes: [1, 2] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 120, slack: 1 },
@@ -614,6 +728,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 23,
     name: '泡泡穿门',
     hint: '糖泡带着糖穿门，落下时还会从原门回来；点破要挑尖刺让开的时刻。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 160, x2: 388, y2: 160, ropes: [0] },
+      { kind: 'cut', x1: 532, y1: 400, x2: 588, y2: 400, ropes: [1] },
+      { kind: 'pop', x: 520, y: 96 },
+    ],
     candy: { x: 360, y: 380 },
     ropes: [
       { ax: 360, ay: 160, slack: 1 },
@@ -641,6 +760,12 @@ export const LEVELS: readonly LevelDef[] = [
     id: 24,
     name: '甜夜终章',
     hint: '先让糖泡把你送进星门，再从高处点破，让糖连续穿过两对门。',
+    hintGuide: [
+      { kind: 'cut', x1: 392, y1: 140, x2: 448, y2: 140, ropes: [0] },
+      { kind: 'cut', x1: 532, y1: 300, x2: 588, y2: 300, ropes: [3] },
+      { kind: 'cut', x1: 310, y1: 180, x2: 530, y2: 180, ropes: [1, 2] },
+      { kind: 'pop', x: 570, y: 96 },
+    ],
     candy: { x: 420, y: 380 },
     ropes: [
       { ax: 420, ay: 140, slack: 1 },
@@ -673,6 +798,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 25,
     name: '果冻弹垫',
     hint: '松手太早会撞上移动尖刺，弹垫只认准时机。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 140, x2: 388, y2: 140, ropes: [0] },
+      { kind: 'cut', x1: 532, y1: 520, x2: 588, y2: 520, ropes: [3] },
+      { kind: 'cut', x1: 250, y1: 180, x2: 470, y2: 180, ropes: [1, 2] },
+    ],
     candy: { x: 360, y: 380 },
     ropes: [
       { ax: 360, ay: 140, slack: 1 },
@@ -702,6 +832,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 26,
     name: '逆风弹垫',
     hint: '弹垫把你弹向糖钉，再借风拐进嘴里；释放时机要跟着尖刺走。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 140, x2: 388, y2: 140, ropes: [0] },
+      { kind: 'cut', x1: 512, y1: 460, x2: 568, y2: 460, ropes: [3] },
+      { kind: 'cut', x1: 250, y1: 180, x2: 470, y2: 180, ropes: [1, 2] },
+    ],
     candy: { x: 360, y: 380 },
     ropes: [
       { ax: 360, ay: 140, slack: 1 },
@@ -732,6 +867,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 27,
     name: '弹垫糖泡',
     hint: '弹垫把你送进糖泡，悬停后挑尖刺让开的瞬间点破。',
+    hintGuide: [
+      { kind: 'cut', x1: 332, y1: 140, x2: 388, y2: 140, ropes: [0] },
+      { kind: 'cut', x1: 512, y1: 460, x2: 568, y2: 460, ropes: [1] },
+      { kind: 'pop', x: 531, y: 96 },
+    ],
     candy: { x: 360, y: 380 },
     ropes: [
       { ax: 360, ay: 140, slack: 1 },
@@ -761,6 +901,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 28,
     name: '弹垫星门',
     hint: '先断两根侧绳留住弹垫，再卡准移动尖刺让开的时机松手。',
+    hintGuide: [
+      { kind: 'cut', x1: 532, y1: 480, x2: 588, y2: 480, ropes: [1] },
+      { kind: 'cut', x1: 132, y1: 480, x2: 188, y2: 480, ropes: [2] },
+      { kind: 'cut', x1: 332, y1: 140, x2: 388, y2: 140, ropes: [0] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 140, slack: 1 },
@@ -790,6 +935,11 @@ export const LEVELS: readonly LevelDef[] = [
     id: 29,
     name: '弹垫接力',
     hint: '两颗弹垫接力把你送进星门，落点要避开巡逻尖刺。',
+    hintGuide: [
+      { kind: 'cut', x1: 532, y1: 480, x2: 588, y2: 480, ropes: [1] },
+      { kind: 'cut', x1: 132, y1: 480, x2: 188, y2: 480, ropes: [2] },
+      { kind: 'cut', x1: 332, y1: 140, x2: 388, y2: 140, ropes: [0] },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 140, slack: 1 },
@@ -822,6 +972,12 @@ export const LEVELS: readonly LevelDef[] = [
     id: 30,
     name: '魔法终章',
     hint: '弹垫、糖泡、星门与三道移动尖刺一起上：先断侧绳，卡准两次时机。',
+    hintGuide: [
+      { kind: 'cut', x1: 532, y1: 480, x2: 588, y2: 480, ropes: [1] },
+      { kind: 'cut', x1: 132, y1: 480, x2: 188, y2: 480, ropes: [2] },
+      { kind: 'cut', x1: 332, y1: 140, x2: 388, y2: 140, ropes: [0] },
+      { kind: 'pop', x: 615, y: 96 },
+    ],
     candy: { x: 360, y: 400 },
     ropes: [
       { ax: 360, ay: 140, slack: 1 },

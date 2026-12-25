@@ -317,3 +317,74 @@
 - 真机触控/多指手感、iOS Safari 音频与滚动惯性、低端机实际帧率/GPU 性能未测；CDP 与无头视口/触摸模拟不覆盖真机手感、音频策略与真实性能。
 - 玩家主观难度/手感反馈未收集；R10 高难 30 场景的真人容错仍需体验评估。
 - 线上运行时复验未做；G5 `build` / `smoke` / `check:dist` / Pages 发布由 ZCode 发布轮次执行并另行记录，本轮不声称已跑 G5。
+
+## 2026-12-25 R11 复核与验证记录（HUD 提示道具）
+
+> 用户截图反馈 HUD 只有「魔法手」「时间冻结」两枚道具，问「提示道具呢，怎么只有这两个」。R10 重做 30 场景高难关卡后玩家确实需要提示辅助；本轮补上第三枚「提示」道具，每场景一次、点击后 6 秒按解法逐步高亮下一步，纯可选辅助、不使用也可通关。未改关卡难度/物理/判定/原有两件道具/进度/选关/HUD 既有契约；完整设计口径见 `DESIGN.md` §3 / §6 / §17，本地细则见 `analysis/HINT-R11.md`（gitignored），新截图在 `analysis/visual11/`（不提交）。R6–R10 复核记录保留为历史。
+
+### 改动范围审计
+
+| 项目 | 结果 |
+| --- | --- |
+| `levels.ts` | **仅新增** `HintGuideStep` 联合类型（`cut{x1,y1,x2,y2,ropes}` / `pop{x?,y?}`）、`LevelDef.hintGuide?` 字段与 30 条 `hintGuide` 数据（由自有 R10 确定性解法派生）；不改原有关卡坐标/机制/星级/名字/hint/导出/类型与映射函数 |
+| `CandyRope.ts` | `HINT_DURATION = 6.0`、`HINT_ICON_SVG` 原创内联 SVG 灯泡、第三按钮 `button.cr-prop-btn[data-prop="hint"]`（aria-label/aria-pressed）、`.cr-hint-tip`（`role=status` / `aria-live=polite`）、`hintUsed`/`hintLeft`、`onHintBtnClick`、`updatePropsUi` 三态缓存键、`computeHintStep`、`syncHintTip`、`syncView`、`loadLevel` 重置、`win`/`fail`/`onEnd` 清零隐藏、`onPause`/`onResume`/`openLevels`/`closeLevels` 同步、`dispose` 清理；原有两件道具逻辑与音效不变 |
+| `render.ts` | `DrawState` 增加 `hintLeft`/`hintStep`/`hintStepIndex`/`hintStepTotal`；新增 `drawHintGuide`/`drawHintCut`/`drawHintPop`，绘制在玩法与特效之上、flash/banner 之下，末尾 0.35 s 淡出，横屏按 scale 加粗；纯 Canvas2D 原创绘制 |
+| `style.css` | 第三按钮暖奶油/金黄风格（区别于冰蓝冻结），激活态暖金高亮；`.cr-hint-tip` 牛皮纸标签；桌面/竖屏底部居中、横屏右下空白区；三视口三按钮 ≥44×44 且不重叠 |
+| 未改 | 物理、判定、关卡难度、原有两件道具（魔法手 3 s / 时间冻结 4 s）、选关、进度 v2、既有 HUD 契约、WebAudio 11 个音效、`game.json`、`docs/ROADMAP.md`、`shared/`、`tools/`、`package.json`；无新依赖、无外部素材 |
+| 文档与缩略图 | `DESIGN.md`（§3/§4/§6/§7/§9 现状同步 + 新增 §17）、`REVIEW.md`（本节）、`thumbnail.png`（960×540）；本地 `analysis/HINT-R11.md` 与 `analysis/visual11/` 不提交 |
+| Git | 未执行 `git add` / `commit` / `push`；未运行 build / smoke / preview / dev / typecheck（由 ZCode 负责） |
+
+### 净室与原创声明
+
+- 提示图标为原创内联 SVG 灯泡；提示条与 Canvas 引导为 R9/R10 牛皮纸手绘风格的延伸原创；30 条 `hintGuide` 全部由自有 R10 确定性解法派生，Node 导入 `levels.ts` + `r10-solutions.mjs` 对比校验：30/30 非空、cut 的 rope 索引合法且线段到锚点 ≤28 逻辑 px、B+C 同切映射 `[1,2]`（场景 14/15/16/17/18/21/22/24/25/26）、pop 仅末步（场景 19/20/23/24/27/30）。
+- 无外部图片/字体/音频/依赖，无 `shadowBlur` / `filter` / 新图片；无原版文案、数据或截图；原版截图只留在 `analysis/`，未作为游戏素材或图生图底图。
+
+### 功能验证（真实浏览器 CDP 127.0.0.1:5173 + 9692）
+
+| 覆盖项 | 结果 |
+| --- | --- |
+| 按钮 DOM / 状态 / 计时 | intro 禁用、点击激活 `disabled` + `.is-active` + `.is-used` + `aria-pressed=true`、再次点击无效、6 s 到期隐藏引导与提示条并保持 used/disabled；`sfx.unlock()` + `sfx.play('ui')` |
+| 步骤推进与引导渲染 | 场景 1 `提示 1 / 2 · 划断高亮的绳子` → 切第一绳 `2 / 2` → 剩余动作 3 星/500/进度/结束隐藏；像素证据步骤 1 `diffPixels=1124 / gold 0→209`、步骤 2 `2998`、过关 `gold 306→0`、到期 `gold 210→0`；`shot-hint11.mjs` PIL 差异 before→step1 15136 px、step1→step2 16204 px、scene19 cut→pop 19966 px |
+| 糖泡 pop 引导 | 场景 19 cut→pop 提示条 `2 / 2 · 等糖泡到位后，点破高亮的糖泡` + 糖泡脉冲环 → 点破 → 3 星 |
+| 暂停 / 选关 / 失败重试 / 切场景 | 暂停与选关隐藏引导与提示条、恢复后继续剩余时间且不消耗额外次数；失败重试、切场景后每场景一次重置可用 |
+| 手机三视口与布局 | 桌面 1280×720 竖排三枚 + 提示条底部居中；竖屏 390×844 按钮 54×52（y=618/676/733）、提示条 171×31（y=803）；横屏 844×390 按钮 52×46（x=12/70/128）、提示条 165×28（x=667）；三视口 ≥44 px、不重叠、真实触摸 tap hint 通过 |
+
+### 回归结果（均 0 console/page error）
+
+| 脚本 / 命令 | 结果 |
+| --- | --- |
+| `.zcode/tmp/test-r11-hint.mjs`（30 数据校验 + A–H 功能/布局/手机/控制台） | `SUMMARY total=48 pass=48 fail=0`，`ERRORS=0` |
+| `test-g7.mjs`（道具栏扩为 hand/freeze/hint 三枚 + 原有魔法手/冻结/25–30 解法/选关） | 22/22 PASS |
+| `test-g3.mjs` | 13/13 PASS |
+| `test-g6.mjs` | 22/22 PASS（已知 43.9916px 动画偶发本轮未复现，未重跑） |
+| `test-g8.mjs` | 24/24 PASS |
+| `test-r10.mjs`（桌面 1–30）/ `MOBILE=1 test-r10.mjs`（手机 1–30） | 31/31、31/31 PASS |
+| `shot-hint11.mjs`（实现任务自检） | 32/32 断言、`ERRORS=0` |
+| `npm run typecheck` / `npm run check:game -- candy-rope` | 0 错；G1–G4 全部通过 |
+
+> G5 `build` / `smoke` / `check:dist` / Pages 发布未在本轮执行，由 ZCode 发布轮执行并另行记录，本轮不声称已跑 G5。
+
+### 截图索引与缩略图（本地 `analysis/visual11/`，不提交）
+
+| 项目 | 文件 | 说明 |
+| --- | --- | --- |
+| 主证据 | `desktop-scene01-hint-step1.png`、`desktop-scene01-hint-step2.png`、`desktop-scene19-pop-hint.png`、`portrait-scene01-hint.png`、`landscape-scene01-hint.png` | 三枚按钮 + 激活提示 + cut 箭头/脉冲环 + 提示条 `1/2`→`2/2`、场景 19 pop 脉冲环、手机竖/横屏 |
+| 辅助 | `desktop-scene01-before-hint.png`、`desktop-scene19-cut-hint.png`、`desktop-scene01-hint-expired.png` | 激活前对照、场景 19 cut 步骤、6 s 到期对照 |
+| 测试新增 | `test-scene01-step1.png`、`test-scene01-step2.png`、`test-scene19-pop-hint.png`、`test-portrait-scene01-hint.png`、`test-landscape-scene01-hint.png` | `test-r11-hint.mjs` 生成 |
+| 缩略图 | `games/candy-rope/thumbnail.png` | 由 `desktop-scene01-hint-step1.png`（1280×720）PIL LANCZOS 缩放为 **960×540 RGBA，647502 B**（>100KB）；`game.json` 保持 `"thumbnail": "thumbnail.png"` |
+
+### WorkBuddy 任务、模型与免费说明
+
+| 任务 key | 模型 | 内容 |
+| --- | --- | --- |
+| `candy-rope-hint11` | `deepseek-v4.1-flash` | 实现提示道具（数据 / 逻辑 / 渲染 / 样式）与自检 |
+| `candy-rope-hint11-tests` | `hy4.1-flash` | 新建 `test-r11-hint.mjs`、更新 `test-g7.mjs` 与全套回归 |
+| `candy-rope-hint11-docs` | `hy4.1-flash` | 本任务：文档与缩略图收尾 |
+
+- 全部使用免费模型白名单，未使用付费通道。
+
+### 未验证项（R11）
+
+- 真机触控/多指手感、iOS Safari 音频策略与滚动惯性、低端机实际帧率/GPU 性能未测；CDP 与无头视口/触摸模拟不覆盖真机手感、音频策略与真实性能。
+- 玩家主观反馈未收集；提示辅助在高难 30 场景中的实际帮助程度仍需真人体验评估。
+- 线上完整全量复跑未做，线上复验待发布轮；G5 `build` / `smoke` / `check:dist` / Pages 发布由 ZCode 发布轮执行并另行记录。

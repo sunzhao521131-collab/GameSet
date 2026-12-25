@@ -208,6 +208,11 @@ body,
   color: #255a4d;
 }
 
+.cr-prop-btn[data-prop="hint"] {
+  background: linear-gradient(180deg, #fff3cf, #ffd98a);
+  color: #6a3a10;
+}
+
 .cr-prop-btn:hover:not(:disabled) {
   background: linear-gradient(180deg, #fff0c8, #f2d49e);
   border-color: #3f2714;
@@ -220,6 +225,10 @@ body,
 
 .cr-prop-btn[data-prop="freeze"]:hover:not(:disabled) {
   background: linear-gradient(180deg, #f2fbf7, #d7eee6);
+}
+
+.cr-prop-btn[data-prop="hint"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff9e2, #ffe3a6);
 }
 
 .cr-prop-btn:active:not(:disabled) {
@@ -288,6 +297,24 @@ body,
   border-color: #2f86c4;
 }
 
+/* 提示进行中：暖金/橙黄高亮（与冰蓝冻结、橙红魔法手区分） */
+.cr-prop-btn[data-prop="hint"].is-active {
+  background: linear-gradient(180deg, #fff9d6, #ffc531);
+  border-color: #b45309;
+  color: #6a2c0c;
+  transform: translateY(-1px);
+  box-shadow:
+    0 3px 0 #8a3c10,
+    0 0 0 3px rgba(255, 178, 31, 0.5),
+    0 0 16px rgba(255, 150, 40, 0.55),
+    inset 0 1px 0 rgba(255, 255, 240, 0.9);
+}
+
+.cr-prop-btn[data-prop="hint"].is-active:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fffbe6, #ffd054);
+  border-color: #b45309;
+}
+
 /* 已用完 / 非游玩阶段：低饱和暗纸色，不可点 */
 .cr-prop-btn.is-used:not(.is-active):not(.is-grabbing),
 .cr-prop-btn:disabled:not(.is-active):not(.is-grabbing) {
@@ -296,6 +323,38 @@ body,
   cursor: default;
   transform: none;
   box-shadow: 0 2px 0 rgba(91, 52, 31, 0.6);
+}
+
+/* ---------- R11 提示条：牛皮纸标签（奶油底 / 深棕边 / 可可字） ---------- */
+
+.cr-hint-tip {
+  position: fixed;
+  left: 50%;
+  bottom: calc(42px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 6px 14px 7px;
+  border-radius: 12px;
+  border: 2px solid #4a2c17;
+  background: linear-gradient(180deg, #fff7e0, #f5dfb2);
+  color: #4a2c17;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  text-align: center;
+  white-space: normal;
+  pointer-events: none;
+  box-shadow:
+    0 3px 0 #5b341f,
+    0 6px 12px rgba(63, 39, 20, 0.26),
+    inset 0 1px 0 rgba(255, 250, 232, 0.8);
+}
+
+.cr-hint-tip[hidden] {
+  display: none !important;
 }
 
 /* ---------- HUD「选关」按钮：亮面橙红糖果按钮 ---------- */
@@ -1043,6 +1102,14 @@ body,
   .cr-prop-label {
     font-size: 9.5px;
   }
+
+  /* 手机竖屏：提示条贴底部居中，位于道具栏下方，不压道具按钮 */
+  .cr-hint-tip {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 20px);
+    padding: 5px 10px 6px;
+    font-size: 11.5px;
+  }
 }
 
 @media (max-width: 480px) {
@@ -1192,6 +1259,18 @@ body,
 
   .cr-prop-label {
     font-size: 9px;
+  }
+
+  /* 手机横屏：道具栏左下横排，提示条放右下侧空白区，不压舞台 / 团仔嘴 / 道具栏 */
+  .cr-hint-tip {
+    left: auto;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    max-width: min(320px, calc(100vw - 220px));
+    padding: 4px 10px 5px;
+    font-size: 11px;
+    text-align: right;
   }
 
   .cr-levels {
