@@ -190,6 +190,13 @@ export function killEnemyLevel(playerLevel: number, enemyLevel: number): number 
   return Math.min(MAX_LEVEL, playerLevel + enemyLevelGain(enemyLevel));
 }
 
+/** 撞到等级高于自身的角魔时扣除的等级：至少 10 级，约为敌群等级的一半 */
+export const ENEMY_HIT_MIN_LEVEL_LOSS = 10;
+export const ENEMY_HIT_LEVEL_LOSS_RATIO = 0.5;
+export function enemyHitLevelLoss(enemyLevel: number): number {
+  return Math.max(ENEMY_HIT_MIN_LEVEL_LOSS, Math.round(enemyLevel * ENEMY_HIT_LEVEL_LOSS_RATIO));
+}
+
 export function bossScore(stage: number): number {
   return BOSS_SCORE_PER_STAGE * Math.max(1, Math.floor(stage));
 }

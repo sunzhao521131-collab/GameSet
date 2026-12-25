@@ -17,6 +17,7 @@ import {
   createRun,
   damageRun,
   enemyChainDuration,
+  enemyHitLevelLoss,
   enemyScore,
   enterNextStage,
   formatScore,
@@ -203,6 +204,9 @@ export class BladeRush implements GameModule {
   private shownGems = -1;
   private shownHp = -1;
   private hpHitTimer = 0;
+  /** 角魔撞击等级损失飘字：单个 DOM 元素复用 + 动画/计时器跟踪，避免每次受击新建 */
+  private levelLossTimer = 0;
+  private levelLossAnim: Animation | null = null;
 
   private readonly unsubResize: () => void;
   private readonly hudRoot: HTMLDivElement;
@@ -238,6 +242,7 @@ export class BladeRush implements GameModule {
   private readonly flashEl: HTMLDivElement;
   private readonly comboEl: HTMLDivElement;
   private readonly comboNum: HTMLElement;
+  private readonly levelLossEl: HTMLDivElement;
   private readonly shopEl: HTMLDivElement;
   private readonly shopGemValue: HTMLElement;
   private readonly shopTabs: HTMLButtonElement[] = [];
@@ -556,6 +561,18 @@ export class BladeRush implements GameModule {
     this.comboEl.append(this.comboNum);
     this.hudRoot.append(this.comboEl);
 
+    // 高等级角魔撞击的红色等级损失飘字（与 Boss「等级不足!」横幅独立，不阻挡操作）
+    this.levelLossEl = el('div', undefined, '');
+    this.levelLossEl.setAttribute('aria-hidden', 'true');
+    this.levelLossEl.style.cssText =
+      'position:absolute;left:50%;top:40%;z-index:5;pointer-events:none;opacity:0;' +
+      'color:#ff4658;font:900 clamp(32px,7vw,56px)/1 system-ui,-apple-system,sans-serif;' +
+      'letter-spacing:.04em;white-space:nowrap;text-align:center;' +
+      '-webkit-text-stroke:5px #4a0715;paint-order:stroke fill;' +
+      'text-shadow:0 4px 0 rgba(50,4,16,.95),0 0 18px rgba(255,70,90,.9);' +
+      'transform:translate(-50%,-50%)';
+    this.hudRoot.append(this.levelLossEl);
+
     // ---------- 商店 ----------
     this.shopEl = el('div', 'br-shop');
     this.shopEl.hidden = true;
@@ -685,6 +702,7 @@ export class BladeRush implements GameModule {
     this.adTipTimer = 0;
     this.clearCombo();
     this.clearHpHit();
+    this.hideLevelLoss();
     this.hudRoot.remove();
     this.world.dispose();
     this.sfx.dispose();
@@ -951,6 +969,7 @@ export class BladeRush implements GameModule {
     this.wasPointerDown = false;
     this.swipeAccum = 0;
     this.clearCombo();
+    this.hideLevelLoss();
     this.hideReward();
     this.hideSkin();
     this.world.resetRun();
@@ -1052,6 +1071,7 @@ export class BladeRush implements GameModule {
     this.wasPointerDown = false;
     this.swipeAccum = 0;
     this.clearCombo();
+    this.hideLevelLoss();
     this.hideReady();
     this.mode = 'reward';
     this.showReward();
@@ -1082,6 +1102,7 @@ export class BladeRush implements GameModule {
     this.run.segment = next;
     this.run.progress = overshoot;
     this.visualProgress = overshoot;
+    this.hideLevelLoss();
     this.world.loadSegment(next);
     this.world.preloadSegment(this.nextSegmentFor(next));
     this.world.setLevel(this.run.level);
@@ -1454,7 +1475,7 @@ export class BladeRush implements GameModule {
       this.flash('up', 0.16);
       this.sfx.slash();
     } else {
-      this.fail();
+      this.takeEnemyHit(slot.level);
     }
   }
 
@@ -1477,6 +1498,30 @@ export class BladeRush implements GameModule {
     this.world.kickFov(-2.8);
     this.flash('hit', 0.6);
     this.sfx.hurt();
+  }
+
+  /** 撞到等级高于自身的角魔：扣 1 血 + 掉级 + 短停顿；血量归零才进入失败结算 */
+  private takeEnemyHit(enemyLevel: number): void {
+    const dead = damageRun(this.run);
+    this.refreshHud();
+    this.pulseHp();
+    if (dead) {
+      this.fail();
+      return;
+    }
+    const loss = enemyHitLevelLoss(enemyLevel);
+    this.run.level = Math.max(1, this.run.level - loss);
+    this.world.setLevel(this.run.level);
+    this.staggerTimer = HIT_STAGGER_TIME;
+    this.chainTimer = 0;
+    this.queuedShift = 0;
+    this.clearCombo();
+    this.world.onPlayerHurt(this.lane);
+    this.world.addShake(0.55);
+    this.world.kickFov(-2.8);
+    this.flash('hit', 0.6);
+    this.sfx.hurt();
+    this.showLevelLoss(loss);
   }
 
   private handleGem(event: Extract<TrackEvent, { kind: 'gem' }>): void {
@@ -1547,6 +1592,7 @@ export class BladeRush implements GameModule {
     this.rewardClaimed = false;
     this.pendingSkinUnlockId = null;
     this.clearCombo();
+    this.hideLevelLoss();
     this.deadSpeed = keepBossPose ? 0 : this.run.speed;
     this.visualProgress = this.run.progress;
     this.bossTimer = 0;
@@ -1785,6 +1831,31 @@ export class BladeRush implements GameModule {
     window.clearTimeout(this.comboHideTimer);
     this.comboHideTimer = 0;
     this.comboEl?.classList.remove('is-show');
+  }
+
+  /** 复用同一个 DOM 节点播放红色等级损失飘字（约 0.8s），连续触发会取消上一次动画 */
+  private showLevelLoss(loss: number): void {
+    this.hideLevelLoss();
+    this.levelLossEl.textContent = `-${loss} lv`;
+    this.levelLossAnim = this.levelLossEl.animate(
+      [
+        { opacity: 0, transform: 'translate(-50%, -34%) scale(0.7)' },
+        { opacity: 1, offset: 0.16, transform: 'translate(-50%, -50%) scale(1.12)' },
+        { opacity: 1, offset: 0.68, transform: 'translate(-50%, -64%) scale(1)' },
+        { opacity: 0, transform: 'translate(-50%, -84%) scale(0.96)' },
+      ],
+      { duration: 800, easing: 'cubic-bezier(0.18, 0.9, 0.22, 1)', fill: 'forwards' },
+    );
+    this.levelLossTimer = window.setTimeout(() => this.hideLevelLoss(), 820);
+  }
+
+  private hideLevelLoss(): void {
+    window.clearTimeout(this.levelLossTimer);
+    this.levelLossTimer = 0;
+    this.levelLossAnim?.cancel();
+    this.levelLossAnim = null;
+    this.levelLossEl.style.opacity = '0';
+    this.levelLossEl.textContent = '';
   }
 
   private flash(tone: FlashTone, alpha: number): void {
