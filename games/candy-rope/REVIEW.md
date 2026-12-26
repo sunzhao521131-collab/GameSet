@@ -568,7 +568,7 @@
 ### 截图索引、缩略图与 WorkBuddy 记录
 
 - 本地截图（`games/candy-rope/analysis/visual14/`，不提交，114 张 PNG）：idle 41 帧 `r14-scene01-t0.80.png`…`r14-scene01-t14.50.png` + 3× 裁切 `buddy-idle-t*.png`；cycle 17 重复伸懒腰 7 帧 `r14-scene01-t117.15.png`…`r14-scene01-t118.20.png` + 对应裁切；6 个动作帧 `r14-action-c0-stretch/c1-yawn/c2-scratch/c3-look/c4-leafshake/c6-pat.png` + `buddy-action-*.png`；4 列 × 12 行 48 格拼图 `buddy-idle-sheet.png`（1204×4604）；`r14-portrait-scene01.png`、`r14-landscape-scene01.png`、`r14-near-scene01.png`、`r14-win-scene01.png`、`r14-fail-scene01.png`。
-- 缩略图：静态缩略图不体现动画，`games/candy-rope/thumbnail.png` 保持 R13 纸箱背景画面不变，本轮未提交缩略图改动。
+- 缩略图：静态缩略图不体现动画，R14 当时 `games/candy-rope/thumbnail.png` 保持 R13 箱框画面不变，本轮未提交缩略图改动（R16 已更新缩略图，见末尾 R16 小节）。
 - WorkBuddy 任务/模型：`candy-rope-r14-buddy-idle`（主实现，`deepseek-v4.1-flash`，sunzhao 免费）、`candy-rope-r14-buddy-fix`（缺眼修复，deepseek）、`candy-rope-r14-eyelid`（眼睑造型，deepseek）、`candy-rope-r14-docs` / `candy-rope-r14-roadmap`（`hy4.1-flash`）；全部免费额度。
 
 ### 未验证项（R14）
@@ -650,7 +650,7 @@
 ### 截图索引、缩略图与 WorkBuddy 记录
 
 - 本地截图（`games/candy-rope/analysis/visual15/`，不提交，20 张 PNG）：`r15-desktop-1280-{start,scene01,hint,pause,levels,levels-ch5,win,fail,scene16,scene29}.png`、`r15-desktop-1440-{start,scene01}.png`、`r15-desktop-1024-{start,scene01}.png`、`r15-mobile-portrait-scene01.png`、`r15-mobile-landscape-{scene01,hint}.png`、`r15-resize-{900x700,700x700,back-1280x720}.png`。
-- 缩略图：静态缩略图不体现本轮桌面展示模式变化，`games/candy-rope/thumbnail.png` 保持 R13 纸箱背景画面不变，本轮未提交缩略图改动。
+- 缩略图：静态缩略图不体现本轮桌面展示模式变化，R15 当时 `games/candy-rope/thumbnail.png` 保持 R13 箱框画面不变，本轮未提交缩略图改动（R16 已更新缩略图，见末尾 R16 小节）。
 - WorkBuddy 任务/模型/免费额度：`candy-rope-r15-phone-frame`（主实现，`deepseek-v4.1-flash`，sunzhao 免费；完成实现/截图/大部分测试后遇 429 中断）、`candy-rope-r15-phone-frame-fix`（收尾验证与密度阈值，`hy4.1-flash` 免费）、`candy-rope-r15-docs`（本轮文档收尾，`hy4.1-flash` 免费）；未用付费通道。
 
 ### 未验证项（R15）
@@ -658,3 +658,71 @@
 - 真机触控/多指/性能/音频策略未测；Safari / Firefox 的 container query 与 `100cqh` 兼容性未测（仅在 Chromium 159 headless CDP 验证）。
 - 超宽屏/超矮屏桌面观感仅验证 1280×720、1440×900、1024×768、900×700、700×700；`thumbnail.png` 未体现 R15 手机竖框。
 - G5 构建/smoke/线上复验由发布轮执行；R12 轨迹 <0.2 s 短暂擦过、R13 `resizePaintMs` 观察上界为既有遗留（非本轮）。
+
+## 2026-12-26 R16 复核与验证记录（自然平铺纸箱背景）
+
+> 用户反馈「现在关卡背景的边框感很严重，我希望像原版游戏这种自然平铺的纸箱背景，没有厚重边框边界」；附当前 R13 箱框截图与原版参考（仅借鉴抽象风格）。R16 为纯背景美术改动：移除 R13 箱框结构，改为整张 canvas 全幅连续自然平铺的暖牛皮纸板拼贴；R15 桌面手机竖屏框/布局、R14 团仔 idle 动画、玩法/关卡/物理/角色/绳索/风区逻辑/UI/CSS/TS 结构均不变。R15 及以前各节原文保留为历史（§19 R13 箱框背景已由 R16 替代）。**G5 / 线上复验未在本轮执行，由 ZCode 发布轮做。**
+
+### 改动范围审计与净室声明
+
+| 类别 | 文件 / 内容 |
+| --- | --- |
+| 改动 | `games/candy-rope/render.ts`（`git diff --stat`：**+330 / −849，1179 行变更**；背景/地面/纸板绘制 + 必要 helper 清理）；`games/candy-rope/thumbnail.png`（960×540 RGB 重生成）；文档 `DESIGN.md` / `REVIEW.md` |
+| 未改 | `DrawState`、玩法、物理、判定、关卡、角色/团仔 idle 动画、绳索、风区逻辑、`CandyRope.ts`、`levels.ts`、`style.css`、`game.json`、`main.ts`、`index.html`、`shared/`、`package.json`、`docs/ROADMAP.md`、测试脚本、截图与历史 analysis 文档 |
+| 资源与约束 | 无外部素材/图片/字体/新依赖；源码扫描 `shadowBlurAssign=0 lighter=0 externalUrl=0`；原版截图仅留在 `analysis/`，未作为素材 |
+
+净室与原创：原版参考只用于抽象风格拆解（自然平铺纸板拼贴、暖牛皮/蜂蜜纸色、大块纸板错落重叠、柔和投影、少量撕边/胶带/涂鸦、无围绕玩法区的厚重边框）；全部画面为 Canvas2D 路径/渐变程序化原创重绘，标签/印章仅含原创几何图标、条码状竖线与抽象手写线，未复制原版贴图、文字、Logo、角色或关卡布局。
+
+### 实现与去框核对
+
+| 项目 | R16 现状（当前 `render.ts` 行号） |
+| --- | --- |
+| 已删除 R13 结构 | `drawCorrugatedStrip` / `drawPageCollage` / `drawStageBorderCollage` / `drawBoxFluteEdge` / `drawCardboardBoxBase` / `drawCardboardBoxDetails`——四壁梯形箱壁、折盖/箱角暗部、中央奶油底板与内阴影/底部折线、外缘瓦楞裁切边、舞台圆角投影 + `COCOA` 4px 粗描边 + 内高光、底部深棕厚条全部移除 |
+| 重写 / 新增 | `drawPaperScrap` (`1034`)、`drawCardboardSheet` (`1169`，替代旧瓦楞条 helper)、`drawGroundBoard` (`1422`，浅牛皮折盖 + 低对比瓦楞纹 + 手绘细地面线)、`drawCardboardTiling` (`1533`，全幅大纸板/纸片错档叠放 + 撕边/纸纤维/低对比瓦楞纹/3 层柔和小投影，延伸出画布自然裁切)、`drawCardboardCollageDetails` (`1617`，胶带/订书钉/撕边标签/邮票/圆章/水渍/铅笔涂鸦，中央玩法区留净)、`CanvasRenderer.paintBackground` (`2912`，整张 canvas 全幅连续拼贴 + 柔和亮面，离屏缓存 `bgKey` 仅 resize/DPR 重画、固定种子确定性) |
+| 仅降对比 | `CanvasRenderer.drawWind` (`3075`) 纸胶带式圆角虚线边界（奶油衬底 4.2px α0.46 + 淡墨蓝 2.2px α0.44 `[16,11]` 流动虚线）；淡蓝纸面/飘带/箭头/旋涡/四角卷曲风线小标与风区逻辑不变 |
+| 第二昼夜打磨 | 三档暖牛皮主色板替换浅奶油；相邻错档更大块面重叠、新增 8–15 片中等叠压纸片、3 条非连续局部瓦楞翻盖边（左上/左下/右中下）、3 段狭长角贴与角落小纸片；投影 2→3 层低 alpha；`centerGlow` 0.36→0.22、`unify` 0.14→0.08；地面折盖加暖加淡 |
+
+### 配色与指标表（最终 polish，`.zcode/tmp/shot-r16-cardboard-polish.log`）
+
+| 指标 | 打磨前 | 打磨后（最终） | 目标 / 对比 |
+| --- | --- | --- | --- |
+| 桌面 1280×720 scene01 中心亮度 / 饱和度 / 色相 | 207.72 / 0.2274 / 36.1° | **196.37 / 0.2791 / 34.4°** | 暖牛皮 196–210 / 0.24–0.31 / 32–37° |
+| 边缘带（各 6%）亮度 | 208.91–215.03 | **193.10–203.89**（上 198.09 / 下 203.89 / 左 197.09 / 右 193.10） | 176–205，无环形暗边 |
+| 边缘带饱和度 / 色相 | 0.1871–0.2227 / 37.0–38.3° | **0.2636–0.3005 / 34.3–35.4°** | 与中心同色系 |
+| `meanAbsEdgeDiff` | 3.40 | **3.31** | ≤8；对比 **R13 旧箱框边缘 144.47 vs 中心 230.86（Δ≈86）**，厚重边框已消除 |
+| 相邻大纸板 luma 差 | — | **P90=14.7 / P50=2.6**（`tierSpread=9.9`） | 8–16，柔和可辨 |
+| `popBox.gold`（scene01 / scene19） | 0 / 0 | **0 / 0**（边缘 1/13 属玩法元素） | 0，金色提示引导基线不受影响 |
+| `bgPaintMs` | `[4.1,3,3.3,3.2]` ms | **[3.2,2.9,2.7,2.7] ms**（2.7–3.2 ms） | 缓存直接绘制 |
+| `resizePaintMs` | `[10.1,8.9,8.2,8.6]` ms | **[8.7,7.9,7.2,7] ms**（观察 8.2–10.1 ms，本地无头） | R13 旧上界 178.1–189.9 ms 为历史 |
+
+- 三档暖牛皮主色板：浅 `#fae2c1/#f5ddba/#f8dfbc`、中 `#eecea6/#f0d2ac/#eacaa1`、暖 `#e4c59e/#e1c5a1/#ddc29d`（蓝通道 ≥150，合成后 ≥136，避开金色像素检测）；整页底 `#f3dcb8 → #efd3ac → #e9cba0`；地面 `GROUND_Y=1200..1280` 浅牛皮纸板折盖。
+- 竖屏 390×844（`meanAbsEdgeDiff=3.50`）/ 横屏 844×390（`2.82`）与桌面 1440 / 1024 视口正常；`SHOTS=13 ERRORS=0`、0 console/page error。
+
+### ZCode 目检结论
+
+- 目检 `analysis/visual16/` 中 `r16-desktop-scene01`、`r16-desktop-scene30`、`r16-portrait-scene16`、`r16-landscape-scene16`、`r16-crop-corner-3x` 等。
+- 结论：无厚箱壁/无框内底板边界/无深棕底条；暖牛皮纸板自然平铺、叠层与胶带/邮票/涂鸦细节在 320px 宽桌面手机框内可辨；风区蓝纸与弱化虚线边界清晰可辨；绳子/糖/星/团仔/尖刺/糖泡/弹跳垫/提示可读；HUD/文字可读；桌面手机框与手机竖/横屏布局保持不变；地面为浅牛皮纸板折盖、手绘地面线自然。
+
+### 截图索引、缩略图与 WorkBuddy 记录
+
+- 本地截图（`games/candy-rope/analysis/visual16/`，不提交，13 张 PNG）：`r16-desktop-scene01/16/19/29/30.png`、`r16-start.png`、`r16-levels.png`、`r16-portrait-scene01/16.png`、`r16-landscape-scene01/16.png`、`r16-crop-ground-2x.png`、`r16-crop-corner-3x.png`。
+- 缩略图：**R16 更新 `games/candy-rope/thumbnail.png`** 为 960×540 RGB（342286 B），由 `analysis/visual16/r16-desktop-scene16.png`（1280×720）PIL LANCZOS 等比缩放（16:9）生成，展示暖牛皮纸板背景 + 桌面手机竖屏框 + 风区（无旧箱框）；`game.json` 保持 `"thumbnail": "thumbnail.png"`。
+- WorkBuddy 任务/模型/免费额度：`candy-rope-r16-cardboard`（主实现，`hy4.1-flash`，sunzhao 免费）、`candy-rope-r16-cardboard-polish`（配色/层次打磨，`hy4.1-flash` 免费）、`candy-rope-r16-docs`（本轮文档收尾，`hy4.1-flash` 免费）；全部免费额度，未用付费通道。
+
+### 测试结果（最终 polish `render.ts`，均 0 console/page error）
+
+| 脚本 / 命令 | 结果 | 日志 |
+| --- | --- | --- |
+| `shot-r16-cardboard.mjs` | `SHOTS=13 ERRORS=0`；`bgPaintMs` 2.7–3.2ms；`shadowBlurAssign=0 lighter=0 externalUrl=0` | `.zcode/tmp/shot-r16-cardboard-polish.log` |
+| `test-r11-hint.mjs` ×3 | 各 **48/48**；C1 `densC0=0`，`densC2=56.79 / 45.97 / 52.73`（阈值 22） | `.zcode/tmp/test-r11-hint-r16-polish-t{1,2,3}.log` |
+| `test-r10.mjs` 桌面 / `MOBILE=1` 手机 | 各 **31/31** | `.zcode/tmp/r10-r16-polish.log`、`.zcode/tmp/test-r10-mobile-r16-polish.log` |
+| `test-g3` / `test-g7` / `test-g8` / `test-g6` | **13/13** / **22/22** / **24/24** / **22/22** | `.zcode/tmp/g{3,6,7,8}-r16-polish.log` |
+| `npm run typecheck` / `npm run check:game -- candy-rope` | 全仓 0 错；G0–G4 全部通过 | `.zcode/tmp/typecheck-r16.log`、`.zcode/tmp/checkgame-r16.log` |
+
+> **G5 `build` / `smoke` / `check:dist` / Pages 发布与线上复验尚未执行，由 ZCode 发布轮做，本轮不声称已跑；线上完整 30 场景未复跑。**
+
+### 未验证项（R16）
+
+- 真机触控/多指手感、音频策略、实际帧率与低端 GPU 性能未测；仅 Chromium headless CDP 三视口截图与 CDP 回归验证。
+- Safari / Firefox 容器查询与 `100cqh` 兼容（R15 遗留）；超宽/超矮屏观感只测既有视口；图形主观风格受原版参考启发但为原创程序化绘制。
+- R12 轨迹 <0.2 s 短暂擦过、R13 `resizePaintMs` 旧观察上界为既有遗留（R16 `resizePaintMs` 观察 8.2–10.1 ms 但仅本地无头）；G5/线上复验由发布轮执行。
