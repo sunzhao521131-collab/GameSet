@@ -740,56 +740,6 @@ function createFinishRampGeometry(): THREE.BufferGeometry {
   return mergeColoredGeos(parts);
 }
 
-/** 棱镜宝石顶点色：顶部极光青 → 蓝紫 → 紫 → 洋红 → 底部热粉，按三角切面做明度/冷暖微差 */
-function applyPrismGemGradient(geo: THREE.BufferGeometry): THREE.BufferGeometry {
-  const work = geo.index ? geo.toNonIndexed() : geo;
-  if (work !== geo) geo.dispose();
-  const pos = work.getAttribute('position');
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < pos.count; i += 1) {
-    const y = pos.getY(i);
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  }
-  const span = Math.max(0.0001, maxY - minY);
-  const cyan = new THREE.Color(0x35f2ff);
-  const blueViolet = new THREE.Color(0x6f7dff);
-  const violet = new THREE.Color(0xb44dff);
-  const magenta = new THREE.Color(0xf24dff);
-  const hotPink = new THREE.Color(0xff2e96);
-  const coolTint = new THREE.Color(0x28e6ff);
-  const warmTint = new THREE.Color(0xff2fa8);
-  const color = new THREE.Color();
-  const colors = new Float32Array(pos.count * 3);
-  const faces = Math.floor(pos.count / 3);
-  for (let f = 0; f < faces; f += 1) {
-    const i0 = f * 3;
-    const cx = (pos.getX(i0) + pos.getX(i0 + 1) + pos.getX(i0 + 2)) / 3;
-    const cz = (pos.getZ(i0) + pos.getZ(i0 + 1) + pos.getZ(i0 + 2)) / 3;
-    // 确定性切面明度变化（±10%）与左右/前后冷暖微差，强化刻面感而非平滑渐变
-    const h = Math.sin(f * 12.9898 + cx * 7.13 + cz * 5.71) * 43758.5453;
-    const shade = 0.9 + (h - Math.floor(h)) * 0.2;
-    const side = clamp(cx * 2.2 + cz * 0.8, -1, 1);
-    for (let k = 0; k < 3; k += 1) {
-      const idx = i0 + k;
-      const t = clamp((pos.getY(idx) - minY) / span, 0, 1);
-      if (t < 0.28) color.copy(hotPink).lerp(magenta, t / 0.28);
-      else if (t < 0.55) color.copy(magenta).lerp(violet, (t - 0.28) / 0.27);
-      else if (t < 0.8) color.copy(violet).lerp(blueViolet, (t - 0.55) / 0.25);
-      else color.copy(blueViolet).lerp(cyan, (t - 0.8) / 0.2);
-      if (side > 0) color.lerp(coolTint, side * 0.12);
-      else color.lerp(warmTint, -side * 0.12);
-      color.multiplyScalar(shade);
-      colors[idx * 3] = Math.min(1, color.r);
-      colors[idx * 3 + 1] = Math.min(1, color.g);
-      colors[idx * 3 + 2] = Math.min(1, color.b);
-    }
-  }
-  work.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  return work;
-}
-
 /** 四角星棱柱（原创星芒母题：灯顶星灯、终点金色星徽共用） */
 function createStarPrismGeometry(points: number, outer: number, inner: number, depth: number): THREE.BufferGeometry {
   const shape = new THREE.Shape();
@@ -914,51 +864,6 @@ function createStarTexture(): THREE.CanvasTexture {
     c.shadowBlur = 12;
     c.fillStyle = 'rgba(255,255,255,0.98)';
     c.fill();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/** 宝石专用有色光晕：洋红→紫径向渐变 + 克制的细线四角星芒（NormalBlending 防晴空泛白） */
-function createGemAuraTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const c = canvas.getContext('2d');
-  if (c) {
-    const half = 128;
-    const g = c.createRadialGradient(half, half, 0, half, half, half);
-    g.addColorStop(0, 'rgba(255,110,225,0.90)');
-    g.addColorStop(0.38, 'rgba(198,62,255,0.52)');
-    g.addColorStop(0.72, 'rgba(108,62,255,0.20)');
-    g.addColorStop(1, 'rgba(92,48,220,0)');
-    c.fillStyle = g;
-    c.fillRect(0, 0, 256, 256);
-
-    const drawGlint = (cx: number, cy: number, r: number): void => {
-      c.save();
-      c.translate(cx, cy);
-      c.beginPath();
-      c.moveTo(0, -r);
-      c.lineTo(r * 0.12, 0);
-      c.lineTo(0, r);
-      c.lineTo(-r * 0.12, 0);
-      c.closePath();
-      c.fillStyle = 'rgba(255,225,250,0.85)';
-      c.fill();
-      c.beginPath();
-      c.moveTo(-r * 0.55, 0);
-      c.lineTo(r * 0.55, 0);
-      c.moveTo(0, -r * 0.55);
-      c.lineTo(0, r * 0.55);
-      c.strokeStyle = 'rgba(255,215,248,0.55)';
-      c.lineWidth = 1.6;
-      c.stroke();
-      c.restore();
-    };
-    drawGlint(half + 52, half - 52, 15);
-    drawGlint(half - 46, half + 46, 11);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -2707,8 +2612,6 @@ export class World {
   private readonly gemInnerGeo: THREE.BufferGeometry;
   private readonly gemOuterMat: THREE.MeshPhysicalMaterial;
   private readonly gemInnerMat: THREE.MeshBasicMaterial;
-  private readonly gemAuraTexture: THREE.CanvasTexture;
-  private readonly gemHaloMat: THREE.SpriteMaterial;
 
   private readonly jumpPadTex: THREE.CanvasTexture;
   private readonly jumpPadFaceGeo: THREE.PlaneGeometry;
@@ -2839,7 +2742,6 @@ export class World {
     this.groundTexture.repeat.set(12, 16);
     this.flashTexture = this.track(createRadialTexture());
     this.starTexture = this.track(createStarTexture());
-    this.gemAuraTexture = this.track(createGemAuraTexture());
 
     this.fog = new THREE.Fog(0xffffff, 62, 164);
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.9);
@@ -3061,36 +2963,23 @@ export class World {
       }),
     );
 
-    // 宝石共享几何与材质：高饱和棱镜切面水晶 + 洋红晶体心 + 有色光晕
-    this.gemOuterGeo = this.track(applyPrismGemGradient(new THREE.OctahedronGeometry(0.46, 0)));
+    // 宝石共享几何与材质：无光晕的明亮纯色粉切面水晶（flatShading 自然明暗），三处宝石共用
+    this.gemOuterGeo = this.track(new THREE.OctahedronGeometry(0.46, 0));
     this.gemInnerGeo = this.track(new THREE.OctahedronGeometry(0.27, 0));
     this.gemOuterMat = this.track(
       new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
-        vertexColors: true,
-        emissive: 0xc21cff,
-        emissiveIntensity: 0.3,
-        roughness: 0.19,
-        metalness: 0.12,
-        clearcoat: 1,
-        clearcoatRoughness: 0.08,
+        color: 0xff5ad2,
+        emissive: 0xff2fbc,
+        emissiveIntensity: 0.42,
+        roughness: 0.23,
+        metalness: 0.06,
+        clearcoat: 0.82,
+        clearcoatRoughness: 0.1,
         flatShading: true,
       }),
     );
-    this.gemInnerMat = this.track(new THREE.MeshBasicMaterial({ color: 0xff36c4 }));
+    this.gemInnerMat = this.track(new THREE.MeshBasicMaterial({ color: 0xff7ae0 }));
     this.gemInnerMat.toneMapped = false;
-    this.gemHaloMat = this.track(
-      new THREE.SpriteMaterial({
-        map: this.gemAuraTexture,
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.88,
-        blending: THREE.NormalBlending,
-        depthWrite: false,
-      }),
-    );
-    this.gemHaloMat.toneMapped = false;
-    this.gemHaloMat.fog = false;
 
     // 跳台共享几何与材质（均带雾，远处从雾里平滑驶近）
     this.jumpPadTex = this.track(createJumpPadTexture());
@@ -4844,10 +4733,6 @@ export class World {
       const inner = new THREE.Mesh(this.gemInnerGeo, this.gemInnerMat);
       inner.scale.set(1, 1.35, 1);
       group.add(inner);
-      const halo = new THREE.Sprite(this.gemHaloMat);
-      halo.scale.set(1.65, 1.65, 1);
-      halo.renderOrder = 4;
-      group.add(halo);
       group.visible = false;
       this.root.add(group);
       this.gemSlots.push({ group, active: false, taken: false, timer: 0, phase: 0 });
@@ -4910,7 +4795,7 @@ export class World {
       glowPlane.renderOrder = 1;
       group.add(glowPlane);
 
-      // ---- 空中宝石串：5 颗粉紫大宝石沿弹跳飞行弧线排列 ----
+      // ---- 空中宝石串：5 颗明亮纯色粉大宝石（无光晕）沿弹跳飞行弧线排列 ----
       const gems: JumpGemSlot[] = [];
       for (let g = 0; g < JUMP_GEM_COUNT; g += 1) {
         const gemGroup = new THREE.Group();
@@ -4919,10 +4804,6 @@ export class World {
         const inner = new THREE.Mesh(this.gemInnerGeo, this.gemInnerMat);
         inner.scale.set(0.86, 1.12, 0.86);
         gemGroup.add(outer, inner);
-        const halo = new THREE.Sprite(this.gemHaloMat);
-        halo.scale.set(1.48, 1.48, 1);
-        halo.renderOrder = 4;
-        gemGroup.add(halo);
         const baseY = jumpGemBaseY(JUMP_GEM_LOCAL_Z[g]);
         gemGroup.position.set(0, baseY, JUMP_GEM_LOCAL_Z[g]);
         gemGroup.visible = false;
