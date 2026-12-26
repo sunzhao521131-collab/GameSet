@@ -12,13 +12,13 @@ import {
   MAX_LEVEL,
   ROUNDS_PER_STAGE,
   SHOP_ENTRIES,
+  TRAP_HIT_LEVEL_LOSS,
   advanceSegment,
   applyGateEffect,
   bossScore,
   clampLane,
   createRun,
   createRunAtLevel,
-  damageRun,
   enemyChainDuration,
   enemyHitLevelLoss,
   enemyScore,
@@ -207,7 +207,6 @@ export class BladeRush implements GameModule {
   private shownRound = -1;
   private shownGems = -1;
   private shownHp = -1;
-  private hpHitTimer = 0;
   /** 角魔撞击等级损失飘字：单个 DOM 元素复用 + 动画/计时器跟踪，避免每次受击新建 */
   private levelLossTimer = 0;
   private levelLossAnim: Animation | null = null;
@@ -708,7 +707,6 @@ export class BladeRush implements GameModule {
     this.run = createRunAtLevel(this.save.selectedLevel, this.startLevelBonus());
     this.pendingSkinUnlockId = null;
     this.ended = false;
-    this.clearHpHit();
     this.flashAlpha = 0;
     this.flashEl.style.opacity = '0';
     this.flashEl.dataset.tone = 'up';
@@ -764,7 +762,6 @@ export class BladeRush implements GameModule {
     window.clearTimeout(this.adTipTimer);
     this.adTipTimer = 0;
     this.clearCombo();
-    this.clearHpHit();
     this.hideLevelLoss();
     this.closeLevels(false);
     this.levelsOpen = false;
@@ -1562,36 +1559,27 @@ export class BladeRush implements GameModule {
     }
   }
 
-  /** 撞到尖刺/路障：扣 1 点血并短暂停顿；血量归零才进入失败结算 */
+  /** 撞到尖刺/路障：只扣 10 级（不低于 1）+ 短暂停顿 / 飘字，不扣血不死亡 */
   private takeTrapHit(eventId: number): void {
-    const dead = damageRun(this.run);
-    this.refreshHud();
-    this.pulseHp();
     this.world.onTrapBroken(eventId, this.lane);
-    if (dead) {
-      this.fail();
-      return;
-    }
+    const loss = TRAP_HIT_LEVEL_LOSS;
+    this.run.level = Math.max(1, this.run.level - loss);
+    this.world.setLevel(this.run.level);
     this.staggerTimer = HIT_STAGGER_TIME;
     this.chainTimer = 0;
     this.queuedShift = 0;
     this.clearCombo();
+    this.refreshHud();
     this.world.onPlayerHurt(this.lane);
     this.world.addShake(0.55);
     this.world.kickFov(-2.8);
     this.flash('hit', 0.6);
     this.sfx.hurt();
+    this.showLevelLoss(loss);
   }
 
-  /** 撞到等级高于自身的角魔：扣 1 血 + 掉级 + 短停顿；血量归零才进入失败结算 */
+  /** 撞到更强角魔：只扣等级（enemyHitLevelLoss ≥10 / 50% 敌等级，不低于 1）+ 停顿 / 飘字，不扣血不死亡 */
   private takeEnemyHit(enemyLevel: number): void {
-    const dead = damageRun(this.run);
-    this.refreshHud();
-    this.pulseHp();
-    if (dead) {
-      this.fail();
-      return;
-    }
     const loss = enemyHitLevelLoss(enemyLevel);
     this.run.level = Math.max(1, this.run.level - loss);
     this.world.setLevel(this.run.level);
@@ -1599,6 +1587,7 @@ export class BladeRush implements GameModule {
     this.chainTimer = 0;
     this.queuedShift = 0;
     this.clearCombo();
+    this.refreshHud();
     this.world.onPlayerHurt(this.lane);
     this.world.addShake(0.55);
     this.world.kickFov(-2.8);
@@ -1834,30 +1823,6 @@ export class BladeRush implements GameModule {
       heart.classList.toggle('is-empty', index >= hp);
     });
     this.hpEl.setAttribute('aria-label', `生命值 ${hp}/${MAX_HP}`);
-  }
-
-  /** 扣血时重播爱心受击动画（容器抖动 + 失去的那颗爱心碎裂变灰） */
-  private pulseHp(): void {
-    window.clearTimeout(this.hpHitTimer);
-    this.hpEl.classList.remove('is-hit');
-    for (const heart of this.hearts) heart.classList.remove('is-hit');
-    const lostIndex = Math.max(0, Math.min(MAX_HP - 1, Math.floor(this.run.hp)));
-    const lostHeart = this.hearts[lostIndex];
-    void this.hpEl.offsetWidth;
-    this.hpEl.classList.add('is-hit');
-    if (lostHeart) lostHeart.classList.add('is-hit');
-    this.hpHitTimer = window.setTimeout(() => {
-      this.hpEl.classList.remove('is-hit');
-      for (const heart of this.hearts) heart.classList.remove('is-hit');
-      this.hpHitTimer = 0;
-    }, 460);
-  }
-
-  private clearHpHit(): void {
-    window.clearTimeout(this.hpHitTimer);
-    this.hpHitTimer = 0;
-    this.hpEl.classList.remove('is-hit');
-    for (const heart of this.hearts) heart.classList.remove('is-hit');
   }
 
   private updateStageNodes(): void {

@@ -20,7 +20,7 @@ export const BASE_SPEED = 15;
 export const SPEED_STEP = 1;
 export const MAX_SPEED = 23;
 
-/** 每局初始 / 最大生命值：撞到陷阱扣 1 点，归零才失败 */
+/** 每局初始 / 最大生命值：仅作兼容保留（障碍物不再扣血，hp 恒为满值；Boss 等级不足才失败） */
 export const MAX_HP = 3;
 /** 撞到陷阱后的停顿时间（秒，真实时间） */
 export const HIT_STAGGER_TIME = 0.45;
@@ -29,7 +29,8 @@ export const BASE_ENEMY_LEVELS: readonly number[] = [10, 30, 70, 120, 180];
 /** 敌群等级达到该阈值时切换为红色精英恶魔（外观分档，不影响数值与判定） */
 export const ELITE_ENEMY_LEVEL = 30;
 export const BOSS_BASE_LEVEL = 900;
-export const BASE_GATE_ADD: readonly number[] = [20, 40, 80, 150, 240];
+/** 门加值基准：为 20 关等级曲线控制而整体下调（约旧值 ×0.35），避免加值 / 等级指数爆炸 */
+export const BASE_GATE_ADD: readonly number[] = [7, 14, 28, 53, 84];
 /** 线性难度：每过 1 关，敌人 / 门 / Boss 等级倍率 +0.35（第 1 关 1.0，第 20 关 7.65） */
 export const STAGE_SCALE_STEP = 0.35;
 export const MAX_LEVEL = 9_999_999_999_999;
@@ -200,6 +201,8 @@ export const ENEMY_HIT_LEVEL_LOSS_RATIO = 0.5;
 export function enemyHitLevelLoss(enemyLevel: number): number {
   return Math.max(ENEMY_HIT_MIN_LEVEL_LOSS, Math.round(enemyLevel * ENEMY_HIT_LEVEL_LOSS_RATIO));
 }
+/** 撞到尖刺/路障只掉等级：固定扣 10 级（等级不低于 1），不扣血不死亡 */
+export const TRAP_HIT_LEVEL_LOSS = 10;
 
 export function bossScore(stage: number): number {
   return BOSS_SCORE_PER_STAGE * Math.max(1, Math.floor(stage));
@@ -563,7 +566,10 @@ function shuffledOptions(options: GateOption[], rng: () => number): GateTuple {
   return [options[0], options[1], options[2]];
 }
 
-/** 等级门三选一：一种 add、一种 mult(2|3)、一种 gems；车道顺序每排确定性打乱 */
+/**
+ * 等级门三选一：多数门排为两档不同加值 + 宝石，约 10% 门排含倍率（主要 ×2，极少数 ×3）；
+ * 车道顺序每排确定性打乱，控制 20 关等级曲线不指数爆炸
+ */
 function makeGateRow(
   stage: number,
   roundIndex: number,
@@ -572,20 +578,27 @@ function makeGateRow(
 ): GateTuple {
   const base = BASE_GATE_ADD[roundIndex] * stageScaleFor(stage);
   const coefs: readonly number[] = [0.8, 1.5, 2.4];
-  const coef = coefs[(rowIndex + Math.floor(rng() * coefs.length)) % coefs.length];
+  const coefIndex = (rowIndex + Math.floor(rng() * coefs.length)) % coefs.length;
+  const coef = coefs[coefIndex];
   const add = gateAdd(Math.max(1, Math.round(base * coef)));
-  const triple = rng() < (roundIndex >= 2 ? 0.4 : 0.2);
-  const mult = gateMult(triple ? 3 : 2);
   const gemAmount = clamp(5 + Math.floor(rng() * 6) + Math.min(4, Math.floor(stage / 2)), 5, 14);
-  return shuffledOptions([add, mult, gateGems(gemAmount)], rng);
+  // 约 10% 门排出现倍率（主要 ×2，极少数 ×3），其余门排为两档不同加值 + 宝石，避免等级指数爆炸
+  if (rng() < 0.1) {
+    const triple = rng() < 0.1;
+    return shuffledOptions([add, gateMult(triple ? 3 : 2), gateGems(gemAmount)], rng);
+  }
+  const coef2 = coefs[(coefIndex + 1 + Math.floor(rng() * (coefs.length - 1))) % coefs.length];
+  const add2 = gateAdd(Math.max(1, Math.round(base * coef2)));
+  return shuffledOptions([add, add2, gateGems(gemAmount)], rng);
 }
 
+/** Boss 前三排门：全部为两档加值 + 宝石（不含倍率），避免最后连乘导致等级指数爆炸 */
 function bossGateRows(stage: number, rng: () => number): GateTuple[] {
   const base = BASE_GATE_ADD[BASE_GATE_ADD.length - 1] * stageScaleFor(stage);
   return [
-    shuffledOptions([gateAdd(base * 0.8), gateMult(2), gateGems(6)], rng),
-    shuffledOptions([gateAdd(base * 1.5), gateMult(3), gateGems(10)], rng),
-    shuffledOptions([gateAdd(base * 2.4), gateMult(2), gateGems(12)], rng),
+    shuffledOptions([gateAdd(base * 0.8), gateAdd(base * 1.5), gateGems(6)], rng),
+    shuffledOptions([gateAdd(base * 1.5), gateAdd(base * 2.4), gateGems(10)], rng),
+    shuffledOptions([gateAdd(base * 2.4), gateAdd(base * 1.5), gateGems(12)], rng),
   ];
 }
 
