@@ -3,6 +3,7 @@
 > 这个文件**提交进仓库**，只放文字，不放原版截图。
 > 原始截图放 `games/candy-rope/analysis/playtest/`（不提交），这里用文件名索引。
 > 目的：让用户/另一个会话不用重新玩原版，也能复核我们的判断。
+> **当前轮次：R18（2026-12-26「提示道具单步锁定 + 金色高亮视觉重做」，commit `c5caa5d`，已推 `origin/main`，Pages run `51940180917` success）**；复核与验证见文末「2026-12-26 R18 复核与验证记录」，R17 及更早小节原文保留为历史。
 
 ## 原版链接
 
@@ -813,3 +814,68 @@
 
 - WorkBuddy：`candy-rope-r17-frame`（R17-A 主实现含 v2 迭代）、`candy-rope-r17-dark-cardboard`（R17-B 主实现）、`candy-rope-r17-dark-polish`（R17-B 深色打磨）、`candy-rope-r17-final-docs`（本轮文档/缩略图收尾），均 `hy4.1-flash` 免费额度，未用付费通道。
 - **未验证 / 局限**：真机触控/音频/性能；Safari/Firefox 容器查询与 `100cqh`（R15 遗留，仅 Chromium 159 headless CDP）；超宽/超矮桌面仅测 FRAME 表列视口；R12 轨迹 6 场景 <0.2 s 短暂擦过、R13 `resizePaintMs` 旧观察上界为既有遗留；线上完整 30 场景未复跑（本地全量 + 线上 48 项提示 + 1/16/29/30 抽样 + JS/CSS 与本地 dist 同哈希 + 线上截图目检）；`test-r11-hint` C1 脉冲相位偶发 47/48 已知（重跑通过）；文档/缩略图提交后的 Pages run `51936138254`、`51937353548` 均 success，线上下载与本地 dist sha256 一致。
+
+## 2026-12-26 R18 复核与验证记录（提示道具单步锁定 + 金色高亮视觉重做）
+
+> 用户反馈：「提示道具点击一次时只会提示一次，现在是连续提示多次，另外这个提示效果做的也不是太好」+ 红框截图（旧 cut 提示在绳段两端叠两个大圆环 + 粗虚线 + 大箭头）。**commit `c5caa5d`（`feat(candy-rope): R18 提示锁定单步+重做金色高亮特效`）已推 `origin/main`，Pages run `51940180917` success**；线上 JS `assets/games/candy-rope-Bu121OkS.js` sha256 `6f63e454b05e7347fcefeb1b33fb0d95bcc4b14d76c569daa1f2ab00e868ff40` 与本地 dist 一致，线上直连 `test-r11-hint` 49/49 ERRORS=0。R17 及更早小节原文保留为历史；详细行号与像素指标见本地草稿 `analysis/HINT-R18.md`（不提交）。
+
+### 问题复现与根因
+
+- 复现：每场景提示按钮点击 1 次后 `hintLeft = HINT_DURATION`（6 s），玩家在 6 s 内完成第 1 步（切绳）后，引导立即跳到下一步（糖泡）乃至后续步骤，一次点击连续提示多次；红框截图指出旧 cut 视觉两端大圆环、粗深棕实线/虚线与大箭头堆叠遮挡绳体。
+- 根因：`CandyRope.ts` `onHintBtnClick()` 只置 `hintUsed = true; hintLeft = 6.0`，`syncView()` 每帧调用 `computeHintStep()` 按当前进度取第一个未完成步骤并实时重画引导，未锁定点击当时的步骤。
+
+### 修复与行为核对
+
+| 项 | R18 实现（当前行号） |
+| --- | --- |
+| 单步锁定 | `CandyRope.ts:643` 新增 `hintLocked: { step; index; total } \| null`；点击时 `CandyRope.ts:1023–1030` 用当时 `computeHintStep()` 锁定单步快照 |
+| 完成即结束 | `syncView()`（`CandyRope.ts:2674–2690`）不再每帧 `computeHintStep()`，只同步 `hintLocked`；锁定步骤完成（`isHintStepDone`，`2607`）即 `clearHint()`（`2615`）→ `hintLeft=0`、清空锁定、隐藏提示条与 canvas 引导，按钮仍 `disabled`/`.is-used`（`hintUsed` 不退还），不显示下一步 |
+| 兜底与重置 | 点击时所有步骤已完成（`step===null`）显示原兜底文案（`total===0` → `level.hint`，否则 `提示 · 让糖果飞进团仔嘴里`），不画引导；`clearHint()` 统一替换 4 处 `hintLeft=0`（`onEnd` 867、`loadLevel` 1743、`win` 1899、`fail` 1929），覆盖切场景/重试/下一关/失败/重开，每场景仍仅 1 次 |
+| 文案与 aria | `CandyRope.ts:2621–2644` 改单步语义 `提示 · 划断高亮的绳子` / `提示 · 等糖泡到位后，点破高亮的糖泡`（移除 `1 / 2` 分数）；按钮 aria（`951`）改「显示当前一步操作指引」；`hintTip.dataset.hintStep` / `hintLeft` 同步供本地 harness 读取 |
+
+### 视觉重做、净室与原创声明
+
+- `drawHintGuide`（`render.ts:5417–5435`）：淡出保留末尾 `0.35 s`，缩放 `k = clamp(0.46 / scale, 1, 1.6)`。
+- `drawHintCut` + `strokeHintRope`（`5437–5529`）：删除两端 15k/7.5k/3.6k 三层脉冲大圆环、30k 柔光 + 17k 深棕粗实线 + 10.5k 粗虚线 + 大三角箭头与 `HINT_CUT_DASH`；改按 `step.ropes` 取 `state.ropes` 未切断真实绳路径 `sampleRope()`，沿绳 1 层柔和金色外发光（宽 `(13+3*pulse)*k`，alpha `0.22–0.32`）+ 1 层亮金核心（宽 `5*k`，alpha `0.82–0.95`），兜底沿 `step` 线段；动态指示为沿绳流动奶黄细虚线 + 单枚移动光点 + 一根 ≤`13*k` 小方向尖角（仅 `pathLen > 80` 逻辑 px 才出现，短段自动省略/收窄）。
+- `drawHintPop`（`5531–5608`）：保留「泡中糖心优先，否则最近/首个未用糖泡」定位；删除旧 `(46+9*pulse)*k` 双层厚重圆环、18k 外柔光、6.6k 深棕虚线环与 3 个旋转大闪点及 `HINT_POP_DASH`；改贴合糖泡的 1 圈暖金脉冲轮廓（`r ≈ 50–53` 逻辑 px、`9*k` 柔光 + `4.2*k` `#ffd23f` 核心）+ 2 层 `2.2*k` 细扩散涟漪 + 糖泡上方 1 个向下轻点小尖角，不盖糖心。
+- **净室与约束**：仅 Canvas2D 原创路径/渐变/虚线绘制，确定性时间相位，无 `shadowBlur` / `filter` / `lighter` / `Math.random`；无新素材、图片、字体、音频或依赖；未复制原版代码、美术、音频、文案、Logo、角色或关卡数据；风区/背景/玩法/关卡/UI/CSS 未改。
+
+### 新视觉截图清单（`analysis/visual18/`，8 张，不提交）
+
+`shot-r18-hint.mjs`：`SUMMARY total=8 pass=8 fail=0`、`ERRORS=0 SHOTS=8`；日志 `.zcode/tmp/shot-r18-hint.log`。
+
+| 文件 | 视口 / 场景 | 指标与目检结论 |
+| --- | --- | --- |
+| `d01-scene01-cut.png` | 1280×720 scene01 cut | tip=`提示 · 划断高亮的绳子`，step=0，left=5.9，used/active；框内金色密度 6.1 → 250.6；单条沿绳金色高亮不遮绳 |
+| `d02-scene19-cut.png` | 1280×720 scene19 cut 第 1 步 | step=0，left=5.9；切完后 tip 隐藏、step=`''`、left=`0.0`、used=true、active=false（无 pop 跳步） |
+| `d03-scene19-pop.png` | 1280×720 scene19 先切绳再点提示 | tip=`提示 · 等糖泡到位后，点破高亮的糖泡`，step=1；`BOX_POP densC0=0 → densC2=578.8`；一圈暖金脉冲 + 小点击指示，不盖糖心 |
+| `d04-shortest-cut.png` | 1280×720 scene30 最短切段（56px，step0） | step=0，left=5.9，used/active |
+| `d05-shortest-cut-zoom2x.png` | 同上 2× clip 特写 | 220×220，金色 604px，主连通带 343px（76×34 细长沿绳），小尖角 96px（25×13），无双环重叠、不叠箭头 |
+| `p01-scene01-cut.png` | 390×844 scene01 cut | step=0，used/active；提示条右下不压道具/内容 |
+| `p02-scene19-pop.png` | 390×844 scene19 pop | step=1，used/active，糖泡环清晰 |
+| `l01-scene01-cut.png` | 844×390 scene01 cut | step=0，used/active，`k` 上限 1.6 不臃肿 |
+
+另 `shot-r17-frame.mjs` 18/18 ERRORS=0 SHOTS=16（`.zcode/tmp/shot-r17-frame-r18.log`），确认 R17 4:5 框与道具底部一排保持正常。**目检结论**：桌面 1280×720 / 手机竖屏 / 手机横屏下 cut 提示为单条沿绳金色高亮（短线段放大 2× 无双环重叠、不遮绳），pop 为糖泡周围一圈干净暖金脉冲 + 小点击指示；提示条右下不压道具/内容；R17 4:5 框与道具底部一排保持正常。
+
+### 本地 harness 同步与测试 PASS/FAIL 计数
+
+- `.zcode/tmp/test-r11-hint.mjs` 48→49 项，仅同步旧的多步行为断言：B2 改精确单步文案（金色增量 `>50` 阈值不变，实测 +96）；B4 改验证切完第 1 步提示立即结束、无糖泡跳步引导、按钮 used/disabled/非 active（保留 `diffPixels > 100`）；B5 去失效的 `snapWinB.gold < snapStep2.gold` 推导、改验证通关帧无残留引导；C1 改验证单步锁定（完成即结束、无 pop 引导）；新增 C1b（先切绳再点提示→锁定 pop 步并画出引导）；F2 / G1 / G2 改精确单步文案；C2 补 used/非 active；其它断言未弱化；`test-g3/g6/g7/g8/test-r10` 无多步 hint 断言未改。
+
+| 命令 | PASS/FAIL 结果 | 日志 |
+| --- | --- | --- |
+| `npm run typecheck` | EXIT=0 全仓 0 错 | `.zcode/tmp/typecheck-r18.log` |
+| `npm run check:game -- candy-rope` | G0–G4 全过 | `.zcode/tmp/checkgame-r18.log` |
+| `test-r11-hint.mjs`（新规格） | **49/49**，ERRORS=0 | `.zcode/tmp/test-r11-r18.log` |
+| `test-r10.mjs` 桌面 / `MOBILE=1` | **31/31** / **31/31**，ERRORS=0 | `.zcode/tmp/test-r10-r18.log`、`.zcode/tmp/test-r10-mobile-r18.log` |
+| `test-g3.mjs` / `test-g7.mjs` / `test-g8.mjs` / `test-g6.mjs` | **13/13** / **22/22** / **24/24** / **22/22** | `.zcode/tmp/test-g3-r18.log`、`.zcode/tmp/test-g7-r18.log`、`.zcode/tmp/test-g8-r18.log`、`.zcode/tmp/test-g6-r18.log` |
+| `shot-r17-frame.mjs` / `shot-r18-hint.mjs` | **18/18** ERRORS=0 SHOTS=16 / **8/8** ERRORS=0 SHOTS=8 | `.zcode/tmp/shot-r17-frame-r18.log`、`.zcode/tmp/shot-r18-hint.log` |
+| G5 `build` / `smoke --build` / `check:game --gate G5 --local` / `check:dist` / `npm run check` | 三视口（1280×720 / 390×844 / 844×390）通过；**0 失败 0 警告** | 发布轮日志 |
+
+### 发布与线上复验
+
+- `c5caa5d`（`CandyRope.ts` +74 行左右、`render.ts` 228 行改动，合计 +160/−142）已推 `origin/main`；Pages run `51940180917` success。
+- 线上 JS `assets/games/candy-rope-Bu121OkS.js` sha256 `6f63e454b05e7347fcefeb1b33fb0d95bcc4b14d76c569daa1f2ab00e868ff40` 与本地 dist 一致；线上直连 `test-r11-hint` **49/49 ERRORS=0**。
+
+### 未验证项（R18）
+
+- 真机触控/多指/性能/音频策略；Safari/Firefox 容器查询与 `cqh`/`clamp`（R15 遗留，仅 Chromium headless CDP）；>2560 超大屏观感；线上完整 30 场景未全量复跑（本地全量 + 线上 49 项提示回归 + 线上 JS/CSS 同哈希）；提示视觉为静态截图 + 本地/线上自动化验证，未做真人主观手感评估。
