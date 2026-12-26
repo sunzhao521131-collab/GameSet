@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,8 +40,39 @@ function gameEntries(): Record<string, string> {
   return entries;
 }
 
+/**
+ * 每个游戏的最后更新时间：取 games/<id>/ 目录最后一次 git 提交的时间戳（秒）。
+ * 首页按它倒序排，最近改过的游戏排最上面；拿不到时（没有 git 或提交历史）首页退回按 order 排序。
+ */
+function gameUpdatedTimes(): Record<string, number> {
+  const dir = join(root, 'games');
+  const times: Record<string, number> = {};
+  if (!existsSync(dir)) return times;
+
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !existsSync(join(dir, entry.name, 'index.html'))) continue;
+    try {
+      const output = execFileSync('git', ['log', '-1', '--format=%ct', '--', `games/${entry.name}`], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      const seconds = Number(output);
+      if (Number.isFinite(seconds) && seconds > 0) times[entry.name] = seconds;
+    } catch {
+      // 不是 git 仓库或没装 git 时忽略，首页继续用 order 排序
+    }
+  }
+  return times;
+}
+
 export default defineConfig(() => ({
   base: siteBase(),
+
+  // 构建期注入：游戏 id → 最后更新时间（秒），供首页排序使用
+  define: {
+    __GAME_UPDATED__: JSON.stringify(gameUpdatedTimes()),
+  },
 
   resolve: {
     alias: { '@': resolve(root, 'shared') },

@@ -23,7 +23,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # 首页按各游戏目录的最后提交时间排序，需要完整历史（vite.config.ts 里读 git log）
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:

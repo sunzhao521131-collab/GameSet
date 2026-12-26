@@ -4,11 +4,16 @@ import { el } from '@/dom';
 import { readMeta, type GameMeta } from '@/meta';
 import { strings } from '@/strings';
 
+// 构建时由 vite.config.ts 注入：游戏 id → games/<id>/ 最后一次提交的时间戳（秒）
+declare const __GAME_UPDATED__: Record<string, number>;
+
 interface HubGame {
   readonly id: string;
   readonly meta: GameMeta;
   /** 缩略图构建后的地址；没有缩略图时为 undefined */
   readonly thumbnail?: string;
+  /** 游戏目录最后更新时间（秒）；没有提交历史时为 undefined */
+  readonly updated?: number;
 }
 
 // 每个 games/<id>/game.json 都是一条游戏记录，缩略图按其中写的文件名去找。
@@ -36,10 +41,12 @@ function loadGames(): HubGame[] {
       if (typeof url === 'string') thumbnail = url;
       else console.warn(`[GameSet] games/${id}/ 里找不到缩略图 ${meta.thumbnail}`);
     }
-    games.push({ id, meta, thumbnail });
+    games.push({ id, meta, thumbnail, updated: __GAME_UPDATED__[id] });
   }
+  // 最近更新过的排最前；同一时间（或没有更新时间）再按 order、标题排序
   return games.sort(
     (a, b) =>
+      (b.updated ?? 0) - (a.updated ?? 0) ||
       (a.meta.order ?? Number.MAX_SAFE_INTEGER) - (b.meta.order ?? Number.MAX_SAFE_INTEGER) ||
       a.meta.title.localeCompare(b.meta.title, 'zh'),
   );

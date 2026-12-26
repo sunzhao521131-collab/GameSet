@@ -11,7 +11,7 @@ export interface GameMeta {
   thumbnail?: string;
   /** 标签，例如 ["反应", "街机"] */
   tags?: string[];
-  /** 首页排序，数字小的排在前面；省略时按标题排序 */
+  /** 首页排序的次关键字：更新时间相同时数字小的排在前面；省略时按标题排序 */
   order?: number;
   /** 操作说明，显示在游戏的开始面板上 */
   controls?: string;
