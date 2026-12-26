@@ -91,8 +91,9 @@ const CUSHION_HALF_START = 26;
 const CUSHION_HALF_END = 95;
 const RAIL_HOOK_RADIUS = 42;
 const SPARK_FAIL_DIST = 24;
-const SUPERPOWER_ACCEL = 1800;
-const SUPERPOWER_MAX_SPEED = 520;
+const SUPERPOWER_ACCEL = 4400;
+const SUPERPOWER_MAX_SPEED = 900;
+const SUPERPOWER_GRAVITY_SCALE = 0.35;
 
 // 第 4 章机关（糖泡 / 星门 / 顶部出界）
 const TAU = Math.PI * 2;
@@ -602,7 +603,7 @@ export class CandyRope implements GameModule {
   private readonly unsubscribeResize: () => void;
 
   private readonly hudRow = document.createElement('div');
-  private readonly levelStat = createStat('关卡 · 场景');
+  private readonly levelStat = createStat('原版关卡');
   private readonly attemptStat = createStat('尝试糖');
   private readonly starStat = createStat('糖星');
   private readonly scoreStat = createStat('得分');
@@ -2209,8 +2210,28 @@ export class CandyRope implements GameModule {
     }
     // 复刻：糖果中心进入自动绳触发圈 → 生成一根新绳（蜘蛛开始爬行）
     this.triggerAutoRopes();
-    let ax = 0;
-    let ay = GRAVITY;
+    // 复刻 1-14 superpower 近似：按住指针时减弱重力并施加强吸引力，使糖果跟随手指上升/移动
+    let superActive = false;
+    let superAx = 0;
+    let superAy = 0;
+    if (
+      this.level.special === 'superpower' &&
+      this.activePointerId !== null &&
+      !this.handGrabbing
+    ) {
+      const targetX = clamp(this.lastPointerX, 0, STAGE_WIDTH);
+      const targetY = clamp(this.lastPointerY, 0, STAGE_HEIGHT);
+      const sdx = targetX - c.x;
+      const sdy = targetY - c.y;
+      const sd = Math.hypot(sdx, sdy);
+      if (sd > 8) {
+        superAx = (sdx / sd) * SUPERPOWER_ACCEL;
+        superAy = (sdy / sd) * SUPERPOWER_ACCEL;
+        superActive = true;
+      }
+    }
+    let ax = superAx;
+    let ay = GRAVITY * (superActive ? SUPERPOWER_GRAVITY_SCALE : 1) + superAy;
 
     const wind = this.level.wind;
     if (
@@ -2241,25 +2262,6 @@ export class CandyRope implements GameModule {
       if (perp <= halfW) {
         ax += dirX * CUSHION_ACCEL;
         ay += dirY * CUSHION_ACCEL;
-      }
-    }
-
-    // 复刻 1-14 superpower 近似：按住指针时对糖果施加指向指针的吸引力并限速
-    let superActive = false;
-    if (
-      this.level.special === 'superpower' &&
-      this.activePointerId !== null &&
-      !this.handGrabbing
-    ) {
-      const targetX = clamp(this.lastPointerX, 0, STAGE_WIDTH);
-      const targetY = clamp(this.lastPointerY, 0, STAGE_HEIGHT);
-      const sdx = targetX - c.x;
-      const sdy = targetY - c.y;
-      const sd = Math.hypot(sdx, sdy);
-      if (sd > 8) {
-        ax += (sdx / sd) * SUPERPOWER_ACCEL;
-        ay += (sdy / sd) * SUPERPOWER_ACCEL;
-        superActive = true;
       }
     }
 
@@ -3113,7 +3115,7 @@ export class CandyRope implements GameModule {
   }
 
   private updateHud(force = false): void {
-    const levelText = `关卡 ${this.level.code}`;
+    const levelText = `第 ${this.level.chapter} 章 ${this.level.code}`;
     if (force || levelText !== this.lastLevelText) {
       this.lastLevelText = levelText;
       this.levelStat.set(levelText);
