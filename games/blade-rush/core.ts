@@ -222,6 +222,19 @@ export function enemyHitLevelLoss(enemyLevel: number): number {
 /** 撞到尖刺/路障只掉等级：固定扣 10 级（等级不低于 1），不扣血不死亡 */
 export const TRAP_HIT_LEVEL_LOSS = 10;
 
+/** 局内最低等级：撞怪 / 陷阱扣级后等级永远不会低于 1（不会因扣级到 0 或以下触发死亡） */
+export const MIN_RUN_LEVEL = 1;
+
+/**
+ * 统一扣级：对当前等级与扣级做有限整数保护，最低保持 MIN_RUN_LEVEL。
+ * 只影响等级数值，不触碰 HP / 死亡 / Boss 失败路径。
+ */
+export function applyLevelLoss(currentLevel: number, loss: number): number {
+  const safeLevel = Number.isFinite(currentLevel) ? Math.max(MIN_RUN_LEVEL, Math.floor(currentLevel)) : MIN_RUN_LEVEL;
+  const safeLoss = Number.isFinite(loss) ? Math.max(0, Math.round(loss)) : 0;
+  return Math.max(MIN_RUN_LEVEL, safeLevel - safeLoss);
+}
+
 export function bossScore(stage: number): number {
   return BOSS_SCORE_PER_STAGE * Math.max(1, Math.floor(stage));
 }

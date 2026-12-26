@@ -14,6 +14,7 @@ import {
   TRAP_HIT_LEVEL_LOSS,
   advanceSegment,
   applyGateEffect,
+  applyLevelLoss,
   bossScore,
   biomeForStage,
   clampLane,
@@ -1566,11 +1567,15 @@ export class BladeRush implements GameModule {
     }
   }
 
-  /** 撞到尖刺/路障：只扣 10 级（不低于 1）+ 短暂停顿 / 飘字，不扣血不死亡 */
+  /**
+   * 撞到尖刺/路障：只扣 10 级 + 短暂停顿 / 飘字，扣级后最低停在 Lv1。
+   * 即使本次扣级超过当前等级也只停在 Lv1，不扣血、不死亡、不调用 fail()；
+   * 死亡仅来自 Boss 等级不足演出路径（updateBossLoseCinematic → fail(true)）。
+   */
   private takeTrapHit(eventId: number): void {
     this.world.onTrapBroken(eventId, this.lane);
     const loss = TRAP_HIT_LEVEL_LOSS;
-    this.run.level = Math.max(1, this.run.level - loss);
+    this.run.level = applyLevelLoss(this.run.level, loss);
     this.world.setLevel(this.run.level);
     this.staggerTimer = HIT_STAGGER_TIME;
     this.chainTimer = 0;
@@ -1585,10 +1590,14 @@ export class BladeRush implements GameModule {
     this.showLevelLoss(loss);
   }
 
-  /** 撞到更强角魔：只扣等级（enemyHitLevelLoss ≥10 / 50% 敌等级，不低于 1）+ 停顿 / 飘字，不扣血不死亡 */
+  /**
+   * 撞到更强角魔：只扣等级（enemyHitLevelLoss ≥10 / 50% 敌等级）+ 停顿 / 飘字，扣级后最低停在 Lv1。
+   * 即使本次扣级超过当前等级也只停在 Lv1，不扣血、不死亡、不调用 fail()；
+   * 死亡仅来自 Boss 等级不足演出路径（updateBossLoseCinematic → fail(true)）。
+   */
   private takeEnemyHit(enemyLevel: number): void {
     const loss = enemyHitLevelLoss(enemyLevel);
-    this.run.level = Math.max(1, this.run.level - loss);
+    this.run.level = applyLevelLoss(this.run.level, loss);
     this.world.setLevel(this.run.level);
     this.staggerTimer = HIT_STAGGER_TIME;
     this.chainTimer = 0;
