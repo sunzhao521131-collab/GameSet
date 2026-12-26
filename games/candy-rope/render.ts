@@ -274,7 +274,7 @@ const WIND_WISPS: readonly WindWisp[] = [
   { off: -0.54, seed: 0.73, speed: 0.12, len: 0.27, bend: -0.1, color: 2, dash: null, hook: true, width: 4.8, alpha: 0.76 },
   { off: 0.82, seed: 0.88, speed: 0.09, len: 0.46, bend: 0.14, color: 2, dash: [42, 48], hook: false, width: 5.4, alpha: 0.68 },
 ];
-const WIND_WISP_COLORS = ['#256f8a', '#2f8ba8', '#3aa69c'] as const;
+const WIND_WISP_COLORS = ['#1e7494', '#2d9cc0', '#35b5a6'] as const;
 
 interface WindArrow {
   readonly off: number;
@@ -308,7 +308,7 @@ const WIND_SWIRLS: readonly WindSwirl[] = [
   { off: 0.8, seed: 0.72, speed: 0.06, radius: 16, turns: 1.15, color: 1, spin: -0.34, alpha: 0.68 },
   { off: -0.8, seed: 0.9, speed: 0.095, radius: 11, turns: 0.85, color: 0, spin: 0.42, alpha: 0.6 },
 ];
-const WIND_SWIRL_COLORS = ['#256f8a', '#2f8ba8', '#3aa69c'] as const;
+const WIND_SWIRL_COLORS = ['#1e7494', '#2d9cc0', '#35b5a6'] as const;
 
 interface WindParticle {
   readonly off: number;
@@ -353,13 +353,18 @@ const CANDY_DOTS: readonly (readonly [number, number, number])[] = [
 const STAR_PX = new Float64Array(10);
 const STAR_PY = new Float64Array(10);
 
-/** 按视口尺寸算 9:16 舞台的等比 contain 布局（桌面、手机竖屏、手机横屏各自留白） */
+/** 按视口尺寸算 9:16 舞台的等比 contain 布局（桌面竖屏框、手机竖屏、手机横屏各自留白） */
 export function computeLayout(width: number, height: number): StageLayout {
   const landscape = width >= height;
   let topInset: number;
   let bottomInset: number;
   let sideInset: number;
-  if (!landscape) {
+  if (!landscape && width / height > 0.5) {
+    // R17 桌面横屏的 4:5 竖屏框：HUD 浮在舞台顶部保留区（逻辑 y<110），舞台几乎撑满框高
+    topInset = 44;
+    bottomInset = 8;
+    sideInset = 4;
+  } else if (!landscape) {
     // 手机竖屏：HUD 下方铺满宽度，底部给拇指留出空间
     topInset = 104;
     bottomInset = 44;
@@ -1053,9 +1058,9 @@ function drawPaperScrap(
   traceTornRect(ctx, 0, 0, w, h, seed, jag);
   ctx.clip();
   const sheen = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
-  sheen.addColorStop(0, 'rgba(255,248,226,0.22)');
-  sheen.addColorStop(0.5, 'rgba(255,244,214,0.04)');
-  sheen.addColorStop(1, 'rgba(104,66,32,0.08)');
+  sheen.addColorStop(0, 'rgba(232,174,106,0.09)');
+  sheen.addColorStop(0.5, 'rgba(232,174,106,0.02)');
+  sheen.addColorStop(1, 'rgba(62,34,14,0.12)');
   ctx.fillStyle = sheen;
   ctx.fillRect(-w / 2, -h / 2, w, h);
   const fiberN = clamp(Math.round((w * h) / 900), 6, 46);
@@ -1064,7 +1069,7 @@ function drawPaperScrap(
     const fy = (hash01(i * 2.9 + 1.1, seed + 17) - 0.5) * h;
     const fl = 5 + hash01(i * 3.3, seed + 29) * 14;
     const fa = hash01(i * 4.1, seed + 41) * Math.PI;
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(84,50,22,0.07)' : 'rgba(255,244,214,0.15)';
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(62,34,14,0.10)' : 'rgba(230,172,104,0.07)';
     ctx.lineWidth = 0.9 + hash01(i, seed + 7) * 0.8;
     ctx.beginPath();
     ctx.moveTo(fx, fy);
@@ -1074,10 +1079,10 @@ function drawPaperScrap(
   ctx.restore();
   traceTornRect(ctx, 0, 0, w, h, seed, jag);
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(255,246,226,0.4)';
+  ctx.strokeStyle = 'rgba(230,172,104,0.20)';
   ctx.lineWidth = 1.6;
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(94,62,32,0.16)';
+  ctx.strokeStyle = 'rgba(62,34,14,0.20)';
   ctx.lineWidth = 0.9;
   ctx.stroke();
   ctx.restore();
@@ -1197,14 +1202,14 @@ function drawCardboardSheet(
   traceTornRect(ctx, 0, 0, w, h, seed, jag);
   ctx.clip();
   const sheen = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
-  sheen.addColorStop(0, 'rgba(255,250,234,0.15)');
-  sheen.addColorStop(0.55, 'rgba(255,246,224,0.02)');
-  sheen.addColorStop(1, 'rgba(112,74,38,0.06)');
+  sheen.addColorStop(0, 'rgba(232,174,106,0.055)');
+  sheen.addColorStop(0.55, 'rgba(232,174,106,0.015)');
+  sheen.addColorStop(1, 'rgba(62,34,14,0.06)');
   ctx.fillStyle = sheen;
   ctx.fillRect(-w / 2, -h / 2, w, h);
   if (flutes !== 'none') {
     ctx.lineWidth = 2.4;
-    ctx.strokeStyle = 'rgba(124,84,46,0.062)';
+    ctx.strokeStyle = 'rgba(62,34,14,0.09)';
     ctx.beginPath();
     if (flutes === 'v') {
       for (let x = -w / 2 + 5; x < w / 2; x += 12) {
@@ -1219,7 +1224,7 @@ function drawCardboardSheet(
     }
     ctx.stroke();
     ctx.lineWidth = 1.4;
-    ctx.strokeStyle = 'rgba(255,248,228,0.12)';
+    ctx.strokeStyle = 'rgba(230,172,104,0.06)';
     ctx.beginPath();
     if (flutes === 'v') {
       for (let x = -w / 2 + 8; x < w / 2; x += 12) {
@@ -1240,7 +1245,7 @@ function drawCardboardSheet(
     const fy = (hash01(i * 2.7 + 1.2, seed + 19) - 0.5) * h;
     const fl = 5 + hash01(i * 3.5, seed + 31) * 13;
     const fa = hash01(i * 4.3, seed + 43) * Math.PI;
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(104,68,34,0.055)' : 'rgba(255,248,228,0.12)';
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(62,34,14,0.085)' : 'rgba(230,172,104,0.06)';
     ctx.lineWidth = 0.9;
     ctx.beginPath();
     ctx.moveTo(fx, fy);
@@ -1250,10 +1255,10 @@ function drawCardboardSheet(
   ctx.restore();
   traceTornRect(ctx, 0, 0, w, h, seed, jag);
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(255,249,232,0.32)';
+  ctx.strokeStyle = 'rgba(230,172,104,0.18)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(112,76,42,0.1)';
+  ctx.strokeStyle = 'rgba(62,34,14,0.16)';
   ctx.lineWidth = 0.9;
   ctx.stroke();
   ctx.restore();
@@ -1418,12 +1423,12 @@ function drawCrease(
   ctx.restore();
 }
 
-/** 自然纸板地面：与背景同色系的浅牛皮折盖 + 柔和细瓦楞纹 + 手绘细地面线（y = GROUND_Y，无深棕厚底条） */
+/** 自然纸板地面：与深暖背景同色系的深牛皮折盖 + 柔和细瓦楞纹 + 手绘深棕地面线（y = GROUND_Y，无深棕厚底条） */
 function drawGroundBoard(ctx: CanvasRenderingContext2D): void {
   const base = ctx.createLinearGradient(0, GROUND_Y - 20, 0, STAGE_HEIGHT);
-  base.addColorStop(0, 'rgba(238,212,174,0)');
-  base.addColorStop(0.3, 'rgba(228,196,156,0.38)');
-  base.addColorStop(1, 'rgba(222,190,152,0.62)');
+  base.addColorStop(0, 'rgba(148,98,52,0)');
+  base.addColorStop(0.3, 'rgba(138,90,46,0.46)');
+  base.addColorStop(1, 'rgba(128,82,40,0.68)');
   ctx.fillStyle = base;
   ctx.fillRect(0, GROUND_Y - 20, STAGE_WIDTH, STAGE_HEIGHT - GROUND_Y + 20);
 
@@ -1433,12 +1438,12 @@ function drawGroundBoard(ctx: CanvasRenderingContext2D): void {
   ctx.rect(0, GROUND_Y + 4, STAGE_WIDTH, STAGE_HEIGHT - GROUND_Y - 4);
   ctx.clip();
   const fold = ctx.createLinearGradient(0, GROUND_Y + 8, 0, GROUND_Y + 44);
-  fold.addColorStop(0, 'rgba(255,245,218,0.12)');
-  fold.addColorStop(1, 'rgba(166,120,68,0)');
+  fold.addColorStop(0, 'rgba(226,168,102,0.07)');
+  fold.addColorStop(1, 'rgba(120,74,36,0)');
   ctx.fillStyle = fold;
   ctx.fillRect(0, GROUND_Y + 8, STAGE_WIDTH, 36);
   for (let x = 0, i = 0; x < STAGE_WIDTH; x += 12, i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,247,224,0.14)' : 'rgba(124,84,46,0.07)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(222,164,100,0.07)' : 'rgba(62,34,14,0.11)';
     ctx.fillRect(x, GROUND_Y + 4, 5.5, STAGE_HEIGHT - GROUND_Y - 4);
   }
   for (let i = 0; i < 36; i++) {
@@ -1446,7 +1451,7 @@ function drawGroundBoard(ctx: CanvasRenderingContext2D): void {
     const fy = GROUND_Y + 5 + hash01(i * 3.7 + 1.3, 0x91a7 + 5) * (STAGE_HEIGHT - GROUND_Y - 10);
     const fl = 6 + hash01(i * 4.3, 0x91a7 + 11) * 14;
     const fa = hash01(i * 5.1, 0x91a7 + 17) * Math.PI;
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(104,68,34,0.07)' : 'rgba(255,248,226,0.17)';
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(62,34,14,0.1)' : 'rgba(222,164,100,0.08)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(fx, fy);
@@ -1455,11 +1460,11 @@ function drawGroundBoard(ctx: CanvasRenderingContext2D): void {
   }
   ctx.restore();
 
-  // 折盖接缝：淡奶油纸边 + 极淡阴影，柔和过渡，不形成底边框
+  // 折盖接缝：暖牛皮纸边 + 极淡阴影，柔和过渡，不形成底边框
   ctx.save();
   ctx.lineWidth = 2;
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(255,249,232,0.46)';
+  ctx.strokeStyle = 'rgba(230,172,104,0.24)';
   ctx.beginPath();
   for (let x = 0; x <= STAGE_WIDTH; x += 16) {
     const y = GROUND_Y + 2 + (hash01(x * 0.21, 0x91b1) - 0.5) * 2.5;
@@ -1467,7 +1472,7 @@ function drawGroundBoard(ctx: CanvasRenderingContext2D): void {
     else ctx.lineTo(x, y);
   }
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(116,78,42,0.09)';
+  ctx.strokeStyle = 'rgba(62,34,14,0.2)';
   ctx.lineWidth = 1.2;
   ctx.beginPath();
   for (let x = 0; x <= STAGE_WIDTH; x += 16) {
@@ -1480,7 +1485,7 @@ function drawGroundBoard(ctx: CanvasRenderingContext2D): void {
 
   // 地面线 y=1200：深棕手绘细线 + 稀疏小锯齿，标示尖刺/团仔的地面基准
   ctx.save();
-  ctx.strokeStyle = 'rgba(74,44,23,0.68)';
+  ctx.strokeStyle = 'rgba(58,34,16,0.82)';
   ctx.lineWidth = 2.6;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -1491,7 +1496,7 @@ function drawGroundBoard(ctx: CanvasRenderingContext2D): void {
     else ctx.lineTo(x, y);
   }
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(92,58,28,0.22)';
+  ctx.strokeStyle = 'rgba(74,44,23,0.28)';
   ctx.lineWidth = 1.1;
   ctx.beginPath();
   for (let x = 14; x < STAGE_WIDTH - 10; x += 34) {
@@ -1503,8 +1508,8 @@ function drawGroundBoard(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 
   // 两侧纸面小涂鸦星星（低对比，远离核心玩法）
-  drawDoodleStar(ctx, 56, 1126, 14, -0.2, 0.12);
-  drawDoodleStar(ctx, STAGE_WIDTH - 56, 1126, 14, 0.25, 0.12);
+  drawDoodleStar(ctx, 56, 1126, 14, -0.2, 0.15);
+  drawDoodleStar(ctx, STAGE_WIDTH - 56, 1126, 14, 0.25, 0.15);
 }
 
 interface Twinkle {
@@ -1537,16 +1542,16 @@ function drawCardboardTiling(
   sy: number,
   sh: number,
 ): void {
-  // 三档暖牛皮色（保持色相 32~37°、蓝通道 ≥150，避免触及金色检测阈值），相邻档亮度差约 10~16
+  // 三档深暖焦糖/深牛皮色（色相 31~32°、饱和度 0.46~0.53、R≤199 避开金色检测阈值），相邻档亮度差约 13~14
   const tiers = [
-    ['#fae2c1', '#f5ddba', '#f8dfbc'],
-    ['#eecea6', '#f0d2ac', '#eacaa1'],
-    ['#e4c59e', '#e1c5a1', '#ddc29d'],
+    ['#c59968', '#c79b6c', '#c89c6b'],
+    ['#b78b5b', '#b98d5e', '#b98b5d'],
+    ['#aa7e50', '#ab8052', '#a87c4e'],
   ] as const;
 
   // 1) 大块牛皮纸板：宽大错落，慷慨重叠并伸出画布，相邻板面分档保证柔和但可辨的明暗差
-  const cellW = clamp(w / 3.0, 170, 340);
-  const cellH = clamp(h / 2.5, 175, 290);
+  const cellW = clamp(w / 3.6, 140, 260);
+  const cellH = clamp(h / 3.2, 155, 230);
   const cols = Math.max(2, Math.ceil(w / cellW) + 1);
   const rows = Math.max(2, Math.ceil(h / cellH) + 1);
   for (let r = 0; r < rows; r++) {
@@ -1557,7 +1562,7 @@ function drawCardboardTiling(
       const pw = cellW * (1.12 + hash01(seed, 3.1) * 0.42);
       const ph = cellH * (1.1 + hash01(seed, 4.9) * 0.42);
       const rot = (hash01(seed, 5.7) - 0.5) * 0.14;
-      const tier = (r * 2 + c + Math.floor(hash01(seed, 9.1) * 2)) % 3;
+      const tier = (r * 2 + c + 1) % 3;
       const group = tiers[tier];
       const color = group[Math.floor(hash01(seed, 6.3) * group.length)];
       const pick = hash01(seed, 7.1);
@@ -1584,9 +1589,9 @@ function drawCardboardTiling(
 
   // 3) 局部伸入的瓦楞纸板翻盖边（非连续、不对称，露出细楞纹与撕边）
   const flaps: readonly (readonly [number, number, number, number, number, string, number, 'v' | 'h'])[] = [
-    [-w * 0.02, h * 0.15, w * 0.33, h * 0.12, -0.11, '#ddc29d', 0x6b01, 'v'],
-    [w * 0.03, h * 0.88, w * 0.27, h * 0.09, 0.1, '#e1c5a1', 0x6b03, 'h'],
-    [w * 1.01, h * 0.73, w * 0.29, h * 0.13, -0.09, '#eecea6', 0x6b05, 'v'],
+    [-w * 0.02, h * 0.15, w * 0.33, h * 0.12, -0.11, '#aa7e50', 0x6b01, 'v'],
+    [w * 0.03, h * 0.88, w * 0.27, h * 0.09, 0.1, '#b78b5b', 0x6b03, 'h'],
+    [w * 1.01, h * 0.73, w * 0.29, h * 0.13, -0.09, '#b78b5b', 0x6b05, 'v'],
   ];
   for (const [cx, cy, pw, ph, rot, fill, seed, flutes] of flaps) {
     drawCardboardSheet(ctx, cx, cy, pw, ph, rot, fill, seed, 4.2, flutes);
@@ -1594,19 +1599,19 @@ function drawCardboardTiling(
 
   // 4) 少量斜搭的狭长纸片/角贴，打破块面规律感
   const strips: readonly (readonly [number, number, number, number, number, string, number])[] = [
-    [-w * 0.04, h * 0.09, w * 0.4, h * 0.045, -0.17, '#f0d2ac', 0x6301],
-    [w * 1.02, h * 0.71, w * 0.44, h * 0.05, 0.13, '#e4c59e', 0x6303],
-    [w * 0.14, h * 1.01, w * 0.48, h * 0.04, 0.09, '#eecea6', 0x6305],
+    [-w * 0.04, h * 0.09, w * 0.4, h * 0.045, -0.17, '#b78b5b', 0x6301],
+    [w * 1.02, h * 0.71, w * 0.44, h * 0.05, 0.13, '#aa7e50', 0x6303],
+    [w * 0.14, h * 1.01, w * 0.48, h * 0.04, 0.09, '#b78b5b', 0x6305],
   ];
   for (const [cx, cy, pw, ph, rot, fill, seed] of strips) {
     drawCardboardSheet(ctx, cx, cy, pw, ph, rot, fill, seed, 2.5, ph > pw ? 'v' : 'h');
   }
 
-  // 5) 角落几片浅色小纸片（低对比，不压中央玩法区）
+  // 5) 角落几片稍亮的小纸片（低对比，不压中央玩法区）
   const cornerScraps: readonly (readonly [number, number, number, number, number, string, number])[] = [
-    [w * 0.06, sy * 0.16, clamp(w * 0.28, 62, 130), clamp(sy * 0.44, 32, 70), -0.04, '#f8dfbc', 0x6411],
-    [w * 0.95, sy * 0.24, clamp(w * 0.22, 54, 110), clamp(sy * 0.36, 28, 60), 0.05, '#e4c59e', 0x6413],
-    [w * 0.08, sy + sh + 6, clamp(w * 0.26, 56, 120), clamp((h - sy - sh) * 0.8, 22, 50), 0.04, '#f0d2ac', 0x6415],
+    [w * 0.06, sy * 0.16, clamp(w * 0.28, 62, 130), clamp(sy * 0.44, 32, 70), -0.04, '#d9b88e', 0x6411],
+    [w * 0.95, sy * 0.24, clamp(w * 0.22, 54, 110), clamp(sy * 0.36, 28, 60), 0.05, '#aa7e50', 0x6413],
+    [w * 0.08, sy + sh + 6, clamp(w * 0.26, 56, 120), clamp((h - sy - sh) * 0.8, 22, 50), 0.04, '#b78b5b', 0x6415],
   ];
   for (const [cx, cy, pw, ph, rot, fill, seed] of cornerScraps) {
     if (ph > 24) drawPaperScrap(ctx, cx, cy, pw, ph, rot, fill, seed, 4);
@@ -2313,70 +2318,6 @@ function drawDoodleRopeLoop(
   ctx.restore();
 }
 
-/** 风区四角风向小标：卷曲风线 + 纸箭头（奶油衬底 + 墨蓝勾边，局部 x 为风向；不画团块） */
-function drawWindCornerMark(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  angle: number,
-  size: number,
-  alpha: number,
-): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.globalAlpha = alpha;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  const traceArrow = (): void => {
-    ctx.beginPath();
-    ctx.moveTo(-size * 0.52, 0);
-    ctx.lineTo(size * 0.42, 0);
-  };
-  const traceArrowHead = (): void => {
-    ctx.beginPath();
-    ctx.moveTo(size * 0.4, -size * 0.34);
-    ctx.lineTo(size * 0.74, 0);
-    ctx.lineTo(size * 0.4, size * 0.34);
-    ctx.closePath();
-  };
-  const traceCurl = (): void => {
-    // 尾部卷曲风线 + 顺势短风线，保持卷曲风旋的轻量造型
-    windSpiralPath(ctx, -size * 0.86, size * 0.04, size * 0.3, size * 0.09, 0.5, TAU * 0.82, 14);
-    const a = 0.5 + TAU * 0.82;
-    const ex = -size * 0.86 + Math.cos(a) * size * 0.09;
-    const ey = size * 0.04 + Math.sin(a) * size * 0.09;
-    ctx.moveTo(ex, ey);
-    ctx.quadraticCurveTo(-size * 0.52, -size * 0.18, -size * 0.24, 0);
-    ctx.lineTo(-size * 0.04, 0);
-    ctx.moveTo(-size * 1.18, -size * 0.42);
-    ctx.quadraticCurveTo(-size * 0.86, -size * 0.58, -size * 0.52, -size * 0.44);
-  };
-  // 奶油衬底
-  ctx.strokeStyle = 'rgba(255,248,230,0.86)';
-  ctx.lineWidth = 4.6;
-  traceArrow();
-  ctx.stroke();
-  traceCurl();
-  ctx.stroke();
-  ctx.lineWidth = 3.4;
-  traceArrowHead();
-  ctx.stroke();
-  // 墨蓝主体 + 奶油纸箭头
-  ctx.strokeStyle = 'rgba(34,66,86,0.66)';
-  ctx.lineWidth = 2.2;
-  traceArrow();
-  ctx.stroke();
-  traceCurl();
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255,248,230,0.92)';
-  traceArrowHead();
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.restore();
-}
-
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
@@ -2899,7 +2840,7 @@ export class CanvasRenderer {
       ctx.fillStyle =
         state.flashKind === 'fail'
           ? `rgba(255,77,94,${(state.flash * 0.22).toFixed(3)})`
-          : `rgba(255,214,90,${(state.flash * 0.18).toFixed(3)})`;
+          : `rgba(255,214,140,${(state.flash * 0.16).toFixed(3)})`;
       ctx.fillRect(-40, -40, STAGE_WIDTH + 80, STAGE_HEIGHT + 80);
     }
 
@@ -2922,17 +2863,17 @@ export class CanvasRenderer {
     ctx.clearRect(0, 0, this.bg.width, this.bg.height);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // 整页：暖牛皮纸箱底 + 大范围柔和明暗斑（无暗角/无深色边框）
+    // 整页：深暖焦糖牛皮纸箱底 + 大范围柔和明暗斑（无暗角/无深色边框）
     const page = ctx.createLinearGradient(0, 0, w * 0.4, h);
-    page.addColorStop(0, '#f3dcb8');
-    page.addColorStop(0.5, '#efd3ac');
-    page.addColorStop(1, '#e9cba0');
+    page.addColorStop(0, '#8a5e35');
+    page.addColorStop(0.5, '#7a512d');
+    page.addColorStop(1, '#6c4726');
     ctx.fillStyle = page;
     ctx.fillRect(0, 0, w, h);
 
     let glow = ctx.createRadialGradient(w * 0.2, h * 0.14, 0, w * 0.2, h * 0.14, Math.max(w, h) * 0.6);
-    glow.addColorStop(0, 'rgba(255,248,226,0.12)');
-    glow.addColorStop(1, 'rgba(255,248,226,0)');
+    glow.addColorStop(0, 'rgba(232,170,96,0.055)');
+    glow.addColorStop(1, 'rgba(232,170,96,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
 
@@ -2942,8 +2883,8 @@ export class CanvasRenderer {
       const mr = Math.max(w, h) * (0.18 + hash01(i + 9, 41.1) * 0.16);
       const blot = ctx.createRadialGradient(mx, my, 0, mx, my, mr);
       const dark = i % 2 === 0;
-      blot.addColorStop(0, dark ? 'rgba(116,76,38,0.05)' : 'rgba(255,246,222,0.07)');
-      blot.addColorStop(1, dark ? 'rgba(116,76,38,0)' : 'rgba(255,246,222,0)');
+      blot.addColorStop(0, dark ? 'rgba(62,34,14,0.07)' : 'rgba(230,170,100,0.045)');
+      blot.addColorStop(1, dark ? 'rgba(62,34,14,0)' : 'rgba(230,170,100,0)');
       ctx.fillStyle = blot;
       ctx.fillRect(0, 0, w, h);
     }
@@ -2957,8 +2898,8 @@ export class CanvasRenderer {
       const r = 0.7 + rand() * 1.5;
       ctx.fillStyle =
         i % 2 === 0
-          ? `rgba(112,76,40,${(0.04 + rand() * 0.05).toFixed(3)})`
-          : `rgba(255,248,228,${(0.08 + rand() * 0.09).toFixed(3)})`;
+          ? `rgba(64,38,16,${(0.06 + rand() * 0.05).toFixed(3)})`
+          : `rgba(228,168,100,${(0.045 + rand() * 0.045).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, TAU);
       ctx.fill();
@@ -2968,7 +2909,7 @@ export class CanvasRenderer {
       const y = rand() * h;
       const len = 6 + rand() * 16;
       const a = rand() * Math.PI;
-      ctx.strokeStyle = i % 2 === 0 ? 'rgba(112,76,40,0.055)' : 'rgba(255,248,228,0.09)';
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(62,34,14,0.075)' : 'rgba(228,168,100,0.06)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -2983,7 +2924,7 @@ export class CanvasRenderer {
     // 整张 canvas 连续自然平铺的纸箱/牛皮纸拼贴：舞台与四周留白同材质，舞台边界不可见
     drawCardboardTiling(ctx, w, h, sy, sh);
 
-    // 中央玩法区：大范围柔和暖亮面（亮度略高、渐变柔和、无硬边，保留纸板层叠差）
+    // 中央玩法区：柔和的暖焦糖亮光（中心略亮于边缘，保留纸板层叠差，不泛灰白）
     const centerGlow = ctx.createRadialGradient(
       w * 0.5,
       sy + sh * 0.5,
@@ -2992,9 +2933,9 @@ export class CanvasRenderer {
       sy + sh * 0.5,
       Math.max(w, h) * 0.72,
     );
-    centerGlow.addColorStop(0, 'rgba(255,248,228,0.22)');
-    centerGlow.addColorStop(0.62, 'rgba(255,244,216,0.07)');
-    centerGlow.addColorStop(1, 'rgba(255,244,216,0)');
+    centerGlow.addColorStop(0, 'rgba(232,172,104,0.12)');
+    centerGlow.addColorStop(0.62, 'rgba(232,172,104,0.045)');
+    centerGlow.addColorStop(1, 'rgba(232,172,104,0)');
     ctx.fillStyle = centerGlow;
     ctx.fillRect(0, 0, w, h);
 
@@ -3017,13 +2958,13 @@ export class CanvasRenderer {
       sy + sh * 0.52,
       Math.max(w, h) * 0.7,
     );
-    unify.addColorStop(0, 'rgba(255,247,224,0.08)');
-    unify.addColorStop(1, 'rgba(255,247,224,0)');
+    unify.addColorStop(0, 'rgba(226,166,100,0.02)');
+    unify.addColorStop(1, 'rgba(226,166,100,0)');
     ctx.fillStyle = unify;
     ctx.fillRect(0, 0, w, h);
 
-    // 整页统一一层极淡暖牛皮纸色，保持纸面温和厚度与金色引导对比
-    ctx.fillStyle = 'rgba(120,80,42,0.11)';
+    // 整页统一一层极淡深焦糖色，保持纸面温和厚度与金色引导对比
+    ctx.fillStyle = 'rgba(62,34,14,0.02)';
     ctx.fillRect(0, 0, w, h);
 
     // 手机横屏两侧的提示（文字柔光用描边模拟，避免 shadowBlur）
@@ -3071,7 +3012,7 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  /** 纸艺气流风区：淡蓝圆角纸区 + 纸纹/虚线边框 + 四角风向小标 + 顺风纸艺飘带（卷曲风头）+ 流动虚线/纸箭头/小旋涡 + 糖尘纸屑 */
+  /** 纸艺气流风区：无框无底，仅宽柔底气流带 + 顺风纸艺飘带（卷曲风头）+ 流动虚线/纸箭头/小旋涡 + 糖尘纸屑 */
   private drawWind(
     ctx: CanvasRenderingContext2D,
     wind: { readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly ax: number; readonly ay: number },
@@ -3098,71 +3039,16 @@ export class CanvasRenderer {
     if (Math.abs(px) > 1e-4) perpSpan = Math.min(perpSpan, halfW / Math.abs(px));
     if (Math.abs(py) > 1e-4) perpSpan = Math.min(perpSpan, halfH / Math.abs(py));
     if (!Number.isFinite(perpSpan) || perpSpan <= 0) perpSpan = Math.min(halfW, halfH);
+    // 气流元素收进内缩包络，避免在风区上下裁剪边出现硬切直线
+    perpSpan *= 0.86;
     const chord = span * 2;
     const angle = Math.atan2(dy, dx);
     const corner = Math.min(40, Math.min(w, h) * 0.12);
 
     ctx.save();
-    // 全部风元素裁剪在风区圆角矩形内
+    // 不可见的圆角裁剪边界：只约束气流元素，不画任何底色或描边
     roundRectPath(ctx, x1, y1, w, h, corner);
     ctx.clip();
-
-    // ---------- 0) 风区纸面提示：淡蓝圆角纸区 + 边缘纸纹晕染 ----------
-    roundRectPath(ctx, x1, y1, w, h, corner);
-    ctx.fillStyle = 'rgba(127,212,245,0.12)';
-    ctx.fill();
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(halfW, halfH);
-    const tint = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    tint.addColorStop(0, 'rgba(127,212,245,0)');
-    tint.addColorStop(0.55, 'rgba(127,212,245,0.06)');
-    tint.addColorStop(0.84, 'rgba(91,184,207,0.16)');
-    tint.addColorStop(1, 'rgba(91,184,207,0.24)');
-    ctx.fillStyle = tint;
-    ctx.beginPath();
-    ctx.arc(0, 0, 1, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-
-    // 顺风方向纸纹短线（低对比静态纸纹）
-    ctx.save();
-    ctx.strokeStyle = 'rgba(38,86,106,0.1)';
-    ctx.lineWidth = 1.4;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 42; i++) {
-      const gx = x1 + 14 + hash01(i * 1.9 + 0.4, 0x71ad) * (w - 28);
-      const gy = y1 + 14 + hash01(i * 2.7 + 1.1, 0x72bf) * (h - 28);
-      const gl = 10 + hash01(i * 3.3, 0x73c1) * 20;
-      ctx.beginPath();
-      ctx.moveTo(gx - dx * gl * 0.5, gy - dy * gl * 0.5);
-      ctx.lineTo(gx + dx * gl * 0.5, gy + dy * gl * 0.5);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // 纸胶带式圆角虚线边界：奶油衬底 + 顺风流动的淡墨蓝虚线（克制对比，避免第二层硬框）
-    ctx.save();
-    roundRectPath(ctx, x1 + 2, y1 + 2, w - 4, h - 4, Math.max(6, corner - 2));
-    ctx.strokeStyle = 'rgba(255,248,230,0.46)';
-    ctx.lineWidth = 4.2;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(34,66,86,0.44)';
-    ctx.lineWidth = 2.2;
-    ctx.setLineDash([16, 11]);
-    ctx.lineDashOffset = -((time * 22) % 27);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.lineDashOffset = 0;
-    ctx.restore();
-
-    // 四角风向小标（卷曲风线纸箭头，指向下风方向）
-    const markSize = clamp(Math.min(w, h) * 0.05, 14, 22);
-    const markInset = corner * 0.55 + markSize * 1.05;
-    drawWindCornerMark(ctx, x1 + markInset, y1 + markInset, angle, markSize, 0.7);
-    drawWindCornerMark(ctx, x2 - markInset, y1 + markInset, angle, markSize, 0.7);
-    drawWindCornerMark(ctx, x1 + markInset, y2 - markInset, angle, markSize, 0.7);
-    drawWindCornerMark(ctx, x2 - markInset, y2 - markInset, angle, markSize, 0.7);
 
     // 以下在顺风局部坐标系绘制：局部 x = 风向，局部 y = 垂直方向
     ctx.save();

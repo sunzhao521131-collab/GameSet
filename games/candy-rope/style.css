@@ -19,7 +19,7 @@ body,
   contain: layout paint;
 }
 
-/* ---------- R15 桌面横屏：整个游戏收进居中的 390:844 手机竖屏框 ---------- */
+/* ---------- R17 桌面横屏：整个游戏收进居中的 4:5 竖屏框（贴合视口高度，画面更大） ---------- */
 @media (orientation: landscape) and (min-width: 900px) and (min-height: 480px) {
   html,
   body {
@@ -32,10 +32,10 @@ body,
   }
 
   #app {
-    --cr-frame-h: min(900px, calc(100vh - 28px));
+    --cr-frame-h: calc(100vh - 16px);
     inset: 0;
     margin: auto;
-    width: calc(var(--cr-frame-h) * 390 / 844);
+    width: calc(var(--cr-frame-h) * 4 / 5);
     height: var(--cr-frame-h);
     overflow: hidden;
     border-radius: 28px;
@@ -1479,5 +1479,43 @@ body,
     min-width: 140px;
     padding: 10px 16px;
     font-size: 15px;
+  }
+}
+
+/* ---------- R17 桌面 4:5 竖屏框：道具改底部一排、提示条右下避开、按钮随框高自适应 ---------- */
+@media (orientation: landscape) and (min-width: 900px) and (min-height: 480px) {
+  #app .cr-props {
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    bottom: calc(clamp(8px, calc(100cqh * 0.011), 14px) + env(safe-area-inset-bottom, 0px));
+    flex-direction: row;
+    align-items: flex-end;
+    gap: clamp(6px, calc(100cqh * 0.009), 12px);
+  }
+
+  #app .cr-prop-btn {
+    min-width: clamp(46px, calc(100cqh * 0.068), 96px);
+    min-height: clamp(46px, calc(100cqh * 0.064), 92px);
+    padding: clamp(4px, calc(100cqh * 0.006), 8px) clamp(4px, calc(100cqh * 0.006), 10px) clamp(3px, calc(100cqh * 0.005), 7px);
+    border-radius: clamp(12px, calc(100cqh * 0.02), 24px);
+    gap: clamp(2px, calc(100cqh * 0.003), 4px);
+  }
+
+  #app .cr-prop-icon {
+    width: clamp(20px, calc(100cqh * 0.028), 38px);
+    height: clamp(20px, calc(100cqh * 0.028), 38px);
+  }
+
+  #app .cr-prop-label {
+    font-size: clamp(9.5px, calc(100cqh * 0.0135), 18px);
+  }
+
+  #app .cr-hint-tip {
+    left: auto;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(clamp(8px, calc(100cqh * 0.011), 14px) + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    max-width: min(320px, calc(100cqw - 200px));
+    font-size: clamp(11.5px, calc(100cqh * 0.016), 20px);
+    text-align: right;
   }
 }
