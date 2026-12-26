@@ -5,7 +5,6 @@ import {
   BOSS_SEGMENT_ROUND,
   GEM_SCORE,
   HIT_STAGGER_TIME,
-  JUMP_DISTANCE,
   LEVEL_COUNT,
   LEVEL_NAMES,
   MAX_HP,
@@ -16,6 +15,7 @@ import {
   advanceSegment,
   applyGateEffect,
   bossScore,
+  biomeForStage,
   clampLane,
   createRun,
   createRunAtLevel,
@@ -28,6 +28,7 @@ import {
   generateSegment,
   getSkin,
   hexColor,
+  jumpDurationFor,
   killEnemyLevel,
   loadSave,
   recordStageClear,
@@ -317,7 +318,7 @@ export class BladeRush implements GameModule {
     this.save = loadSave();
     this.settleOfflineReward();
     this.world = new World(this.scene, this.camera);
-    this.world.setTheme(this.save.theme);
+    this.applyStageTheme();
     this.world.setLoadout(this.save.skin, this.save.weapon);
     this.world.setLevel(this.run.level);
     this.sfx.setMuted(this.save.muted);
@@ -715,7 +716,7 @@ export class BladeRush implements GameModule {
     this.shownRound = -1;
     this.shownGems = -1;
     this.shownHp = -1;
-    this.world.setTheme(this.save.theme);
+    this.applyStageTheme();
     this.world.setLoadout(this.save.skin, this.save.weapon);
     this.sfx.setMuted(this.save.muted);
     this.sfx.unlock();
@@ -774,6 +775,11 @@ export class BladeRush implements GameModule {
 
   private startLevelBonus(): number {
     return startLevelOffsetFrom(this.save.upgrades.startLevel);
+  }
+
+  /** 按当前存档与关卡应用生物群系主题（themeAuto 开启时随关卡轮换，否则用固定主题） */
+  private applyStageTheme(): void {
+    this.world.setTheme(this.save.themeAuto ? biomeForStage(this.run.stage) : this.save.theme);
   }
 
   /** 写入存档并刷新 lastSeen，避免游玩时长被计入离线奖励 */
@@ -1322,6 +1328,7 @@ export class BladeRush implements GameModule {
     } else {
       advanceSegment(this.run);
     }
+    this.applyStageTheme();
     this.sfx.gate();
     this.enterReady();
     if (clearedAll) this.showBanner('全部 20 关通过!', 'clear');
@@ -1612,15 +1619,15 @@ export class BladeRush implements GameModule {
     event.resolved = true;
     // 没踩到跳台不触发、无惩罚
     if (event.lane !== this.lane || this.jumpTimer > 0) return;
-    const duration = JUMP_DISTANCE / Math.max(1, this.run.speed);
+    const duration = jumpDurationFor(event.variant, Math.max(1, this.run.speed));
     this.jumpTimer = duration;
     this.addGems(event.gems);
     this.run.score += GEM_SCORE;
-    this.world.onJumpStart(event.id, this.lane, duration);
+    this.world.onJumpStart(event.id, this.lane, duration, event.variant);
     this.sfx.jump();
-    this.world.addShake(0.18);
-    this.world.kickFov(2.4);
-    this.flash('gem', 0.22);
+    this.world.addShake(event.variant === 'launch' ? 0.26 : 0.18);
+    this.world.kickFov(event.variant === 'launch' ? 3.2 : 2.4);
+    this.flash('gem', event.variant === 'launch' ? 0.28 : 0.22);
     this.refreshHud();
   }
 
@@ -2024,6 +2031,7 @@ export class BladeRush implements GameModule {
     this.saveNow();
     this.ended = false;
     this.run = createRunAtLevel(safe, this.startLevelBonus());
+    this.applyStageTheme();
     this.ctx.setScore(0);
     this.enterReady();
     this.syncLevelsSelection();
@@ -2047,12 +2055,18 @@ export class BladeRush implements GameModule {
           ? this.save.owned.weapons
           : this.save.owned.themes;
     const equippedId =
-      this.activeTab === 'skins' ? this.save.skin : this.activeTab === 'weapons' ? this.save.weapon : this.save.theme;
+      this.activeTab === 'skins'
+        ? this.save.skin
+        : this.activeTab === 'weapons'
+          ? this.save.weapon
+          : this.save.themeAuto
+            ? 'auto'
+            : this.save.theme;
     const unlockEntries = SHOP_ENTRIES.skins.filter((item) => item.unlockOnly);
     const unlockStatus = unlockStatusFor(this.save);
 
     for (const entry of entries) {
-      const ownedItem = owned.includes(entry.id);
+      const ownedItem = entry.id === 'auto' ? true : owned.includes(entry.id);
       const equipped = equippedId === entry.id;
       const lockedUnlock = entry.unlockOnly && !ownedItem;
       const card = el('button', 'br-item');
@@ -2128,7 +2142,7 @@ export class BladeRush implements GameModule {
 
     this.saveNow();
     if (tab === 'themes') {
-      this.world.setTheme(this.save.theme);
+      this.applyStageTheme();
     } else {
       this.world.setLoadout(this.save.skin, this.save.weapon);
     }

@@ -25,24 +25,42 @@ export const MAX_HP = 3;
 /** 撞到陷阱后的停顿时间（秒，真实时间） */
 export const HIT_STAGGER_TIME = 0.45;
 
-export const BASE_ENEMY_LEVELS: readonly number[] = [10, 30, 70, 120, 180];
+/** 敌人各阶段等级基准（乘以关卡倍率与精英/首领/等级墙倍率后：第 1 关约 Lv10–150，第 20 关约 Lv67–1000） */
+export const BASE_ENEMY_LEVELS: readonly number[] = [10, 20, 35, 50, 70];
 /** 敌群等级达到该阈值时切换为红色精英恶魔（外观分档，不影响数值与判定） */
 export const ELITE_ENEMY_LEVEL = 30;
-export const BOSS_BASE_LEVEL = 900;
-/** 门加值基准：为 20 关等级曲线控制而整体下调（约旧值 ×0.35），避免加值 / 等级指数爆炸 */
-export const BASE_GATE_ADD: readonly number[] = [7, 14, 28, 53, 84];
-/** 线性难度：每过 1 关，敌人 / 门 / Boss 等级倍率 +0.35（第 1 关 1.0，第 20 关 7.65） */
-export const STAGE_SCALE_STEP = 0.35;
+/** Boss 基础等级：第 1 关约 150，第 20 关约 1005（按 stageScaleFor 线性递增） */
+export const BOSS_BASE_LEVEL = 150;
+/** 门加值基准：随关卡倍率同步缩放，保持加值门与 Boss 等级曲线同比例 */
+export const BASE_GATE_ADD: readonly number[] = [1, 2, 5, 9, 14];
+/** 线性难度：每过 1 关，敌人 / 门 / Boss 等级倍率 +0.3（第 1 关 1.0，第 20 关 6.7） */
+export const STAGE_SCALE_STEP = 0.3;
 export const MAX_LEVEL = 9_999_999_999_999;
 
 export const GEM_PICKUP = 5;
 export const GEM_SCORE = 10;
-/** 跳台机制：跳台距段起点距离（米）、踩台后飞行覆盖距离（米）、弹跳弧线最高点（米，非平台高度） */
+/** 跳台机制：跳台距段起点距离（米）、弹跳弧线最高点（米，非平台高度） */
 export const JUMP_PAD_D = 93;
+/** 旧单跳台飞行距离常量：仅保留导出兼容，现行跳台距离用 jumpDistanceFor(variant) */
 export const JUMP_DISTANCE = 14;
-/** 弹跳飞行的抛物线弧线峰值高度（米）：纯腾空飞行，不是高架平台 */
+/** 旧单跳台弧线峰值高度常量：仅保留导出兼容，现行跳台高度用 jumpHeightFor(variant) */
 export const JUMP_HEIGHT = 3.2;
 export const JUMP_GEM_REWARD = GEM_PICKUP;
+/** 双跳台变体：弹簧线圈跳台（短距、低弧）与蓝色箭头弹射板（长距、高弧） */
+export type JumpVariant = 'spring' | 'launch';
+export const JUMP_SPRING_DISTANCE = 11;
+export const JUMP_LAUNCH_DISTANCE = 19;
+export const JUMP_SPRING_HEIGHT = 3.3;
+export const JUMP_LAUNCH_HEIGHT = 3.8;
+export function jumpDistanceFor(variant: JumpVariant): number {
+  return variant === 'launch' ? JUMP_LAUNCH_DISTANCE : JUMP_SPRING_DISTANCE;
+}
+export function jumpHeightFor(variant: JumpVariant): number {
+  return variant === 'launch' ? JUMP_LAUNCH_HEIGHT : JUMP_SPRING_HEIGHT;
+}
+export function jumpDurationFor(variant: JumpVariant, speed: number): number {
+  return jumpDistanceFor(variant) / Math.max(1, speed);
+}
 /** 每通关 1 个小关推进的新角色解锁进度（每 5 关解锁 1 个角色） */
 export const UNLOCK_STAGES_PER_CHARACTER = 5;
 export const BOSS_SCORE_PER_STAGE = 500;
@@ -100,7 +118,7 @@ export type TrackEvent =
   | { readonly id: number; readonly kind: 'gate'; readonly d: number; readonly gates: GateTuple; resolved: boolean }
   | { readonly id: number; readonly kind: 'hazard'; readonly d: number; readonly slots: HazardTuple; resolved: boolean }
   | { readonly id: number; readonly kind: 'gem'; readonly d: number; readonly lane: LaneIndex; readonly amount: number; resolved: boolean }
-  | { readonly id: number; readonly kind: 'jump'; readonly d: number; readonly lane: LaneIndex; readonly gems: number; resolved: boolean }
+  | { readonly id: number; readonly kind: 'jump'; readonly d: number; readonly lane: LaneIndex; readonly gems: number; readonly variant: JumpVariant; resolved: boolean }
   | { readonly id: number; readonly kind: 'boss'; readonly d: number; readonly level: number; resolved: boolean };
 
 export interface Segment {
@@ -136,7 +154,7 @@ export function clampLane(lane: number): LaneIndex {
   return lane <= 0 ? 0 : lane >= 2 ? 2 : 1;
 }
 
-/** 线性关卡难度倍率：第 1 关 1，第 2 关 1.35，第 20 关 7.65（Boss 900 → 6885） */
+/** 线性关卡难度倍率：第 1 关 1，第 2 关 1.3，第 20 关 6.7（Boss 150 → 1005） */
 export function stageScaleFor(stage: number): number {
   return Math.min(1e12, 1 + Math.max(0, Math.floor(stage) - 1) * STAGE_SCALE_STEP);
 }
@@ -644,7 +662,7 @@ type PlannedEvent =
   | { readonly rel: number; readonly kind: 'gate'; readonly gates: GateTuple }
   | { readonly rel: number; readonly kind: 'hazard'; readonly slots: HazardTuple }
   | { readonly rel: number; readonly kind: 'gem'; readonly lane: LaneIndex; readonly amount: number }
-  | { readonly rel: number; readonly kind: 'jump'; readonly lane: LaneIndex; readonly gems: number };
+  | { readonly rel: number; readonly kind: 'jump'; readonly lane: LaneIndex; readonly gems: number; readonly variant: JumpVariant };
 
 interface PlanContext {
   readonly stage: number;
@@ -891,11 +909,18 @@ function planLevelWall(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
   return plan;
 }
 
-/** 刺毯飞跃：跳台前 3 颗引导宝石，跳台后 5–9m 放 1–3 排 3 道全陷阱（全部落在 14m 飞行窗口内） */
+/**
+ * 刺毯飞跃：跳台前 3 颗引导宝石，跳台后 5–9.5m 放陷阱排（全部落在对应变体的飞行窗口内）。
+ * 偶数轮为弹簧跳台（11m 窗口，1–2 排），奇数轮为蓝箭头弹射板（19m 窗口，2–3 排）。
+ */
 function planJumpCarpet(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
+  const variant: JumpVariant = ctx.roundIndex % 2 === 0 ? 'spring' : 'launch';
   const jumpRel = 8;
   const jumpLane = laneOf(rndInt(ctx.rng, 0, 2), ctx.flip);
-  const trapRows = clamp(spec.rows ?? rndInt(ctx.rng, 1, 3), 1, 3);
+  const trapRows =
+    variant === 'spring'
+      ? clamp(spec.rows ?? rndInt(ctx.rng, 1, 2), 1, 2)
+      : clamp(spec.rows ?? rndInt(ctx.rng, 2, 3), 2, 3);
   const trapStep = 1.9 + ctx.rng() * 0.3;
   const plan: PlannedEvent[] = [];
   for (let k = 0; k < 3; k += 1) {
@@ -906,7 +931,7 @@ function planJumpCarpet(spec: MotifSpec, ctx: PlanContext): PlannedEvent[] {
       amount: gemAmountFor(ctx.stage, ctx.roundIndex, ctx.rng),
     });
   }
-  plan.push({ rel: jumpRel, kind: 'jump', lane: jumpLane, gems: JUMP_GEM_REWARD });
+  plan.push({ rel: jumpRel, kind: 'jump', lane: jumpLane, gems: JUMP_GEM_REWARD, variant });
   for (let r = 0; r < trapRows; r += 1) {
     plan.push({
       rel: Math.round((jumpRel + 5 + r * trapStep) * 10) / 10,
@@ -925,7 +950,9 @@ function tuneLevelWalls(events: TrackEvent[], startLevel: number): void {
   let level = startLevel;
   for (const event of events) {
     if (event.kind === 'gate') {
-      for (const gate of event.gates) level = Math.max(level, applyGateEffect(level, gate.effect));
+      let best = level;
+      for (const gate of event.gates) best = Math.max(best, applyGateEffect(level, gate.effect));
+      level = best;
       continue;
     }
     if (event.kind !== 'hazard') continue;
@@ -1019,7 +1046,7 @@ function normalSegment(stage: number, round: number): Segment {
           push(item.rel, (d) => ({ id: ++id, kind: 'gem', d, lane: item.lane, amount: item.amount, resolved: false }));
           break;
         case 'jump':
-          push(item.rel, (d) => ({ id: ++id, kind: 'jump', d, lane: item.lane, gems: item.gems, resolved: false }));
+          push(item.rel, (d) => ({ id: ++id, kind: 'jump', d, lane: item.lane, gems: item.gems, variant: item.variant, resolved: false }));
           break;
       }
     }
@@ -1068,9 +1095,9 @@ export function generateSegment(stage: number, round: number): Segment {
   return normalSegment(safeStage, clamp(Math.floor(round), 1, ROUNDS_PER_STAGE));
 }
 
-/** 进入新关卡等级归 0，首关开局 1 级 */
-export function stageStartLevel(stage: number): number {
-  return stage <= 1 ? 1 : 0;
+/** 每关开始重置为 Lv1（对齐原版每关重置等级；起始等级升级偏移另加） */
+export function stageStartLevel(_stage: number): number {
+  return 1;
 }
 
 /** 起始等级升级的偏移：startLevel 1 级时不额外加级 */
@@ -1248,11 +1275,11 @@ function validLane(lane: number): boolean {
  * 校验一关是否公平、可通关（跨 6 段连续累计等级）与节奏密度：
  * - 普通段事件 ∈ [12, length - 30]（长度 232–280m），boss 段事件 ≤ BOSS_TRIGGER_D；
  * - 严格按 d 排序无重复；蛇列相邻单道敌群 4.0–6.8m，刺毯连续 trap-only 行 1.6–4.2m，
- *   散刺 7.5–12.5m，跳台覆盖 4–12m，其余结构事件间隔 ≥8m；gem 间 ≥1.6m，跳台间 ≥22m；
+ *   散刺 7.5–12.5m，跳台覆盖 4–(变体飞行距离-3)m，其余结构事件间隔 ≥8m；gem 间 ≥1.6m，跳台间 ≥22m；
  * - 门三选一含成长、enemy count 1..ENEMY_COUNT_MAX、gem/jump 车道与数值合法；
  * - 每普通段 2–4 排门、8–24 个 hazard、0–2 个跳台、≥3 个 hazard 母题组、
  *   ≥1 条 ≥4 颗 gem 引导线、≥4 种事件签名；相邻段签名不同、不同大关不完全相同；
- * - 每行 hazard 至少一条安全路径（空道 / 可斩敌群 / 3 道全 trap 由 4–12m 内跳台覆盖），
+ * - 每行 hazard 至少一条安全路径（空道 / 可斩敌群 / 3 道全 trap 由跳台飞行窗口内覆盖），
  *   level-check 必 ≥ ELITE_ENEMY_LEVEL 且留 ≥2 空道；level-wall 三条 lane 全 enemy，
  *   弱道 ≤ 可达等级 ×0.9 且前方 ≥9m 有成长门、强道 ≥ 弱道 ×1.4、每道 1–2 只；Boss 等级可达。
  * - 每个普通段 3–8 个 hazard 母题组（含 level-wall 独立组）。
@@ -1337,6 +1364,9 @@ export function validateStage(stage: number): StageValidation {
       if (event.kind === 'jump') {
         if (!validLane(event.lane)) issues.push(`${tag}：跳台车道非法`);
         if (!(event.gems > 0)) issues.push(`${tag}：跳台宝石数量非法`);
+        if (event.variant !== 'spring' && event.variant !== 'launch') {
+          issues.push(`${tag}：跳台 ${event.id} 变体非法`);
+        }
         continue;
       }
 
@@ -1344,12 +1374,11 @@ export function validateStage(stage: number): StageValidation {
       if (event.slots.length !== 3) issues.push(`${tag}：hazard 没有覆盖三条道`);
       const shape = shapeOf(event.slots);
       const wall = isLevelWall(event.slots);
-      const jumpCover = shape.trapOnly && structural.some((candidate) =>
-        candidate.kind === 'jump' &&
-        validLane(candidate.lane) &&
-        event.d - candidate.d >= 4 &&
-        event.d - candidate.d <= 12,
-      );
+      const jumpCover = shape.trapOnly && structural.some((candidate) => {
+        if (candidate.kind !== 'jump' || !validLane(candidate.lane)) return false;
+        const limit = jumpDistanceFor(candidate.variant) - 3;
+        return event.d - candidate.d >= 4 && event.d - candidate.d <= limit;
+      });
       const passable =
         jumpCover ||
         shape.emptyLanes > 0 ||
@@ -1424,8 +1453,9 @@ export function validateStage(stage: number): StageValidation {
         if (covered.length > 0) {
           const span = covered[covered.length - 1].d - covered[0].d;
           if (span > 8) issues.push(`${tag}：跳台 ${ev.id} 刺排总长 ${span.toFixed(1)}m 超过 8m`);
-          if (covered[covered.length - 1].d - ev.d > JUMP_DISTANCE) {
-            issues.push(`${tag}：跳台 ${ev.id} 刺排超出 ${JUMP_DISTANCE}m 飞行窗口`);
+          const jumpDistance = jumpDistanceFor(ev.variant);
+          if (covered[covered.length - 1].d - ev.d > jumpDistance) {
+            issues.push(`${tag}：跳台 ${ev.id} 刺排超出 ${jumpDistance}m 飞行窗口`);
           }
         }
         hazardGroups += 1;
@@ -1541,7 +1571,20 @@ export function validateStage(stage: number): StageValidation {
 /* 外观与商店数据                                                      */
 /* ------------------------------------------------------------------ */
 
-export type ThemeId = 'skyport' | 'sunset' | 'jade';
+export type ThemeId = 'skyport' | 'sunset' | 'crimson' | 'midnight' | 'jade' | 'temple';
+/** 20 关对应的生物群系轮换（4/4/3/3/3/3 关，共 20 项） */
+export const BIOME_BY_STAGE: readonly ThemeId[] = [
+  'skyport', 'skyport', 'skyport', 'skyport',
+  'sunset', 'sunset', 'sunset', 'sunset',
+  'crimson', 'crimson', 'crimson',
+  'midnight', 'midnight', 'midnight',
+  'jade', 'jade', 'jade',
+  'temple', 'temple', 'temple',
+];
+export function biomeForStage(stage: number): ThemeId {
+  const i = clamp(Math.floor(stage), 1, LEVEL_COUNT) - 1;
+  return BIOME_BY_STAGE[i] ?? 'skyport';
+}
 export type SkinId = 'azure' | 'coral' | 'mint' | 'royal' | 'sakura' | 'aurora';
 export type WeaponId = 'twin' | 'long' | 'nova';
 export type ShopTab = 'skins' | 'weapons' | 'themes';
@@ -1606,203 +1649,293 @@ export interface ThemeDef {
 export const SKINS: readonly SkinDef[] = [
   {
     id: 'azure',
-    name: '棱晶游侠',
-    desc: '珍珠白与淡紫陶瓷甲配极光青护目镜，月光下最轻盈的星旅者。',
+    name: '幽蓝刃客',
+    desc: '深海蓝战甲与黑钢内衬，青蓝目镜在暗夜里亮起；暗影边境的初始猎手。',
     price: 0,
-    body: 0xf7f4ff,
-    emissive: 0xc9b8ff,
-    cape: 0xc9b8ff,
-    scarf: 0x5cf2e0,
-    mask: 0x1b2a6b,
-    trim: 0x5cf2e0,
+    body: 0x1d4f9a,
+    emissive: 0x0f3a7a,
+    cape: 0x111a33,
+    scarf: 0x35d8ff,
+    mask: 0x0b1020,
+    trim: 0x6fe6ff,
   },
   {
     id: 'coral',
-    name: '蜜桃星使',
-    desc: '蜜桃珊瑚陶瓷甲配瓷奶油披肩与暖金护目镜，像一颗落进星海的糖。',
+    name: '熔铁剑士',
+    desc: '赤铁重甲与炭黑战斗服，熔金纹路沿甲缝流动，像刚从熔炉里走出。',
     price: 80,
-    body: 0xff9f8a,
-    emissive: 0xff7ac8,
-    cape: 0xfff2dd,
-    scarf: 0xffd36e,
-    mask: 0x34246e,
-    trim: 0xffd36e,
+    body: 0x9a3a20,
+    emissive: 0x6a1a0c,
+    cape: 0x3a120e,
+    scarf: 0xff7a3d,
+    mask: 0x1a0d0c,
+    trim: 0xffb347,
   },
   {
     id: 'mint',
-    name: '薄荷晶客',
-    desc: '薄荷釉青陶瓷甲配极光青飘带，清冽得像掠过玻璃星港的风。',
+    name: '幽绿影刃',
+    desc: '墨绿轻甲与暗色披风，青绿刃光收敛在袖口，安静得像林间影子。',
     price: 150,
-    body: 0xa8ffe8,
-    emissive: 0x5cf2e0,
-    cape: 0x5cf2e0,
-    scarf: 0xc9b8ff,
-    mask: 0x1b2a6b,
-    trim: 0x5cf2e0,
+    body: 0x1e6a58,
+    emissive: 0x0e4a3c,
+    cape: 0x0f2a24,
+    scarf: 0x5cf2c0,
+    mask: 0x081410,
+    trim: 0x9cffd8,
   },
   {
     id: 'royal',
-    name: '暮星领主',
-    desc: '淡紫陶瓷甲配棱镜粉披肩与暖金星徽，暮色里最耀眼的一抹星辉。',
+    name: '紫夜领主',
+    desc: '暗紫重甲配黑绒披风，金色扣饰与紫电披带在夜城下格外醒目。',
     price: 220,
-    body: 0xc9b8ff,
-    emissive: 0x8a6bff,
-    cape: 0xff7ac8,
-    scarf: 0x5cf2e0,
-    mask: 0x231a3f,
+    body: 0x4a2a8a,
+    emissive: 0x3a1a7a,
+    cape: 0x24103f,
+    scarf: 0xc07aff,
+    mask: 0x0d0818,
     trim: 0xffd36e,
   },
   {
     id: 'sakura',
-    name: '樱晶剑客',
-    desc: '通关解锁：樱粉珍珠陶瓷甲与奶油披肩，刃光如星屑落樱。',
+    name: '血樱刺客',
+    desc: '通关解锁：暗红轻甲与炭黑披风，绯红披带像一线落樱。',
     price: 0,
     unlockOnly: true,
-    body: 0xffd2e6,
-    emissive: 0xff7ac8,
-    cape: 0xfff2dd,
-    scarf: 0xff9f8a,
-    mask: 0x34246e,
-    trim: 0xff7ac8,
+    body: 0x7a2438,
+    emissive: 0x5a1228,
+    cape: 0x2a0d18,
+    scarf: 0xff6a9a,
+    mask: 0x140810,
+    trim: 0xffb3c8,
   },
   {
     id: 'aurora',
-    name: '极光星刃',
-    desc: '通关解锁：极光青陶瓷甲与淡紫星辉披风，随身流转双色星轨。',
+    name: '寒霜君王',
+    desc: '通关解锁：冰蓝战甲与玄黑披风，极光披带在身后划出冷冽弧光。',
     price: 0,
     unlockOnly: true,
-    body: 0x5cf2e0,
-    emissive: 0xa8ffe8,
-    cape: 0xc9b8ff,
-    scarf: 0xff7ac8,
-    mask: 0x1b2a6b,
-    trim: 0xff7ac8,
+    body: 0x1a5a7a,
+    emissive: 0x0f3a5a,
+    cape: 0x0d2030,
+    scarf: 0x7ff0ff,
+    mask: 0x06101a,
+    trim: 0xd8f6ff,
   },
 ];
 
 export const WEAPONS: readonly WeaponDef[] = [
   {
     id: 'twin',
-    name: '棱镜双刃',
-    desc: '一对半透明月牙双刃，青绿渐变到棱镜粉，暖金护手轻巧顺手。',
+    name: '裂魂双刃',
+    desc: '暗钢月牙双刃，青蓝刃口在挥斩时拖出冷光。',
     price: 0,
     shape: 'twin',
-    blade: 0xf7f4ff,
-    edge: 0xa8ffe8,
+    blade: 0x3a4254,
+    edge: 0xb8f4ff,
     glow: 0x5cf2e0,
   },
   {
     id: 'long',
-    name: '流光长刃',
-    desc: '加长奶油金月牙刃，暖金到蜜桃珊瑚渐变，斩击拉出长长星痕。',
+    name: '熔痕长刃',
+    desc: '黑铁长刃镶熔金刃脊，斩击留下灼热长痕。',
     price: 100,
     shape: 'long',
-    blade: 0xfff2dd,
-    edge: 0xffd36e,
-    glow: 0xff9f8a,
+    blade: 0x2a2420,
+    edge: 0xffb347,
+    glow: 0xff7a3d,
   },
   {
     id: 'nova',
-    name: '星云晶刃',
-    desc: '淡紫到极光青的星芒晶刃，挥动时迸出棱镜粉星屑。',
+    name: '霜魂晶刃',
+    desc: '暗紫晶刃嵌冰蓝刃芒，挥动时迸出霜色碎光。',
     price: 180,
     shape: 'nova',
-    blade: 0xf7f4ff,
-    edge: 0xff7ac8,
-    glow: 0xff7ac8,
+    blade: 0x3a2a6a,
+    edge: 0xb8f0ff,
+    glow: 0xc07aff,
   },
 ];
 
 export const THEMES: readonly ThemeDef[] = [
   {
     id: 'skyport',
-    name: '晴空港',
-    desc: '亮青蓝天空、奶白赛道与青蓝纸雕城市，海风从耳边掠过。',
+    name: '霜港水城',
+    desc: '青蓝冰海水城与高塔浮冰，冷雾沿冰晶赛道缓缓流动。',
     price: 0,
-    skyTop: 0x1f8fff,
-    skyMid: 0x67ccff,
-    skyHorizon: 0xe8fbff,
-    skyBottom: 0x9fe6ff,
-    fog: 0xd9f5ff,
-    fogNear: 56,
-    fogFar: 150,
-    road: 0xf2fbff,
-    shoulder: 0xbfefff,
-    laneLine: 0x7fd4f5,
-    arrow: 0x3cc9ff,
-    edge: 0x1fb8ff,
-    accent: 0x24c8ff,
-    accent2: 0xffe066,
-    ground: 0x7fd9f5,
-    silhouette: [0x3f8fe0, 0x59b6f0, 0x2f73c8],
-    prop: [0xe6f8ff, 0x9fe8ff, 0x5fc8f5],
-    cloud: 0xffffff,
-    sun: 0xfff6c8,
-    sunGlow: 0xffe27a,
-    hemiSky: 0xd8f4ff,
-    hemiGround: 0x4f8fb8,
+    skyTop: 0x0f5fbf,
+    skyMid: 0x2f9fe0,
+    skyHorizon: 0xbfeeff,
+    skyBottom: 0x6cc9ef,
+    fog: 0xbfe9f8,
+    fogNear: 54,
+    fogFar: 148,
+    road: 0xdff7ff,
+    shoulder: 0x9fe4ff,
+    laneLine: 0x5ecdf5,
+    arrow: 0x2bc6ff,
+    edge: 0x17a8f0,
+    accent: 0x2fd0ff,
+    accent2: 0xffd34d,
+    ground: 0x2f9fdc,
+    silhouette: [0x1d4f9e, 0x2f7fd4, 0x143a78],
+    prop: [0xd9f4ff, 0x7fd4ff, 0x3f9ce6],
+    cloud: 0xeafcff,
+    sun: 0xfff3c4,
+    sunGlow: 0x9fdcff,
+    hemiSky: 0xb8eaff,
+    hemiGround: 0x184878,
     sunColor: 0xfff3d6,
-    sunIntensity: 2.2,
+    sunIntensity: 2.1,
   },
   {
     id: 'sunset',
-    name: '赤霞谷',
-    desc: '桃橙天空、奶油赛道与赤褐台地，暖阳把影子拉得很长。',
+    name: '赤霞沙海',
+    desc: '橙霞沙漠、砂岩遗迹与孤峰，热风卷着赤色沙尘掠过赛道。',
     price: 120,
-    skyTop: 0xff5f5a,
-    skyMid: 0xff9a5f,
-    skyHorizon: 0xffe0a6,
-    skyBottom: 0xffb877,
-    fog: 0xffd7a3,
-    fogNear: 54,
-    fogFar: 146,
-    road: 0xfff1d4,
-    shoulder: 0xffc58a,
-    laneLine: 0xffb36b,
+    skyTop: 0xb83a2a,
+    skyMid: 0xf0793f,
+    skyHorizon: 0xffd08a,
+    skyBottom: 0xe08a4a,
+    fog: 0xf0b87a,
+    fogNear: 52,
+    fogFar: 144,
+    road: 0xffe8c8,
+    shoulder: 0xf2b070,
+    laneLine: 0xff9a55,
     arrow: 0xff7a3d,
-    edge: 0xff5f3a,
+    edge: 0xff5f2e,
     accent: 0xff8a3d,
-    accent2: 0xffe36e,
-    ground: 0xe98f58,
-    silhouette: [0xc24f3a, 0xe26a45, 0x9c3c34],
-    prop: [0xffd7a0, 0xf28b52, 0xc95a3c],
-    cloud: 0xfff1dc,
-    sun: 0xfff4c2,
-    sunGlow: 0xffb347,
-    hemiSky: 0xffe6cf,
-    hemiGround: 0x8a4030,
+    accent2: 0xffd36e,
+    ground: 0xb8562e,
+    silhouette: [0x6e2b1e, 0xa84028, 0xd0703c],
+    prop: [0xe2a25c, 0xb96a3a, 0x7c3e2a],
+    cloud: 0xffe2b8,
+    sun: 0xfff0b8,
+    sunGlow: 0xff9a4d,
+    hemiSky: 0xffd9b8,
+    hemiGround: 0x4a1c10,
     sunColor: 0xffd9a0,
-    sunIntensity: 2.3,
+    sunIntensity: 2.4,
+  },
+  {
+    id: 'crimson',
+    name: '赤焰裂谷',
+    desc: '黑曜岩峡、熔岩裂隙与赤红天幕，灼热灰烬在谷底翻涌。',
+    price: 220,
+    skyTop: 0x22070c,
+    skyMid: 0x6e1414,
+    skyHorizon: 0xf04a22,
+    skyBottom: 0x8a1c16,
+    fog: 0x5a1210,
+    fogNear: 46,
+    fogFar: 136,
+    road: 0x2a1b22,
+    shoulder: 0x4a2a2c,
+    laneLine: 0xff6a3a,
+    arrow: 0xff8a3d,
+    edge: 0xff3b1f,
+    accent: 0xff5a2a,
+    accent2: 0xffb347,
+    ground: 0x5e100e,
+    silhouette: [0x16080c, 0x2e1014, 0x4a1816],
+    prop: [0x1a1014, 0x2e1c22, 0xff6a2a],
+    cloud: 0x4a2428,
+    sun: 0xffc26a,
+    sunGlow: 0xff5a2a,
+    hemiSky: 0xff9a6a,
+    hemiGround: 0x1a0506,
+    sunColor: 0xffb070,
+    sunIntensity: 2.2,
+  },
+  {
+    id: 'midnight',
+    name: '紫夜魔城',
+    desc: '紫夜城邦、哥特尖塔与幽紫灯火，冷月悬在尖顶之上。',
+    price: 280,
+    skyTop: 0x070518,
+    skyMid: 0x1a1048,
+    skyHorizon: 0x5a2a9a,
+    skyBottom: 0x24145a,
+    fog: 0x241650,
+    fogNear: 46,
+    fogFar: 136,
+    road: 0x2a2348,
+    shoulder: 0x3a3060,
+    laneLine: 0x8d6bff,
+    arrow: 0xc07aff,
+    edge: 0x7a4dff,
+    accent: 0xb06bff,
+    accent2: 0xff5ad2,
+    ground: 0x120d2e,
+    silhouette: [0x0c0822, 0x1e1448, 0x321e68],
+    prop: [0x1b123a, 0x3a2470, 0xff5ad2],
+    cloud: 0x5a4890,
+    sun: 0xcfe4ff,
+    sunGlow: 0x8d7aff,
+    hemiSky: 0x7a6ad8,
+    hemiGround: 0x080514,
+    sunColor: 0xc8d8ff,
+    sunIntensity: 1.8,
   },
   {
     id: 'jade',
-    name: '碧晶涧',
-    desc: '薄荷青与靛蓝暮色、淡紫赛道，水晶柱和拱桥在雾里发光。',
+    name: '霜晶冰原',
+    desc: '极光冰原、霜晶尖峰与冻湖，寒光在冰面下缓缓游走。',
     price: 200,
-    skyTop: 0x272c7e,
-    skyMid: 0x4f58bd,
-    skyHorizon: 0xa6f2e2,
-    skyBottom: 0x6bc9c4,
-    fog: 0xa2e6de,
+    skyTop: 0x0a3554,
+    skyMid: 0x2678ac,
+    skyHorizon: 0xbff2ff,
+    skyBottom: 0x70c4dd,
+    fog: 0xa8e4f0,
+    fogNear: 50,
+    fogFar: 146,
+    road: 0xd9f4ff,
+    shoulder: 0x9fdcec,
+    laneLine: 0x6fd4f0,
+    arrow: 0x7ff0ff,
+    edge: 0x4ad4f0,
+    accent: 0x5ef2ff,
+    accent2: 0xb9a8ff,
+    ground: 0x3f86b0,
+    silhouette: [0x1e5478, 0x3a86ac, 0x7cc6dc],
+    prop: [0xe8fbff, 0x8fe0f2, 0x4fa8cc],
+    cloud: 0xf2fdff,
+    sun: 0xeaffff,
+    sunGlow: 0x8fe8ff,
+    hemiSky: 0xc9f4ff,
+    hemiGround: 0x163a50,
+    sunColor: 0xd8f6ff,
+    sunIntensity: 2.1,
+  },
+  {
+    id: 'temple',
+    name: '天空神殿',
+    desc: '云海神殿、浮空石柱与金色天光，圣阶悬于云层之上。',
+    price: 320,
+    skyTop: 0x103f9a,
+    skyMid: 0x3f86dc,
+    skyHorizon: 0xe0f0ff,
+    skyBottom: 0xa8ccff,
+    fog: 0xcfe4ff,
     fogNear: 54,
     fogFar: 148,
-    road: 0xe4ddff,
-    shoulder: 0xbcb0f0,
-    laneLine: 0xb7a6ff,
-    arrow: 0x7cf5df,
-    edge: 0x5ef2d6,
-    accent: 0x5ef2d6,
-    accent2: 0xc9a8ff,
-    ground: 0x4652ac,
-    silhouette: [0x303a8f, 0x4a55b8, 0x6d6fd6],
-    prop: [0x9ff7e4, 0xc9b8ff, 0x7f8fe8],
-    cloud: 0xe8fff8,
-    sun: 0xf2ffe0,
-    sunGlow: 0x9ff7e4,
-    hemiSky: 0xbff5ec,
-    hemiGround: 0x2a2f6a,
-    sunColor: 0xd8fff2,
-    sunIntensity: 1.9,
+    road: 0xeef4ff,
+    shoulder: 0xcfdfff,
+    laneLine: 0x9fc0ff,
+    arrow: 0xffd76a,
+    edge: 0xffd76a,
+    accent: 0xffd76a,
+    accent2: 0x6fd6ff,
+    ground: 0x7fa8e0,
+    silhouette: [0x3a5aa0, 0x6f96d8, 0xb8d0ff],
+    prop: [0xf0f6ff, 0xa8c8ff, 0xffd76a],
+    cloud: 0xffffff,
+    sun: 0xfff6d0,
+    sunGlow: 0xffe07a,
+    hemiSky: 0xe8f2ff,
+    hemiGround: 0x2f4a82,
+    sunColor: 0xfff0c8,
+    sunIntensity: 2.4,
   },
 ];
 
@@ -1849,14 +1982,24 @@ export const SHOP_ENTRIES: Record<ShopTab, readonly ShopEntry[]> = {
     unlockOnly: false,
     swatch: [hexColor(weapon.blade), hexColor(weapon.glow), hexColor(weapon.edge)],
   })),
-  themes: THEMES.map((theme) => ({
-    id: theme.id,
-    name: theme.name,
-    desc: theme.desc,
-    price: theme.price,
-    unlockOnly: false,
-    swatch: [hexColor(theme.skyTop), hexColor(theme.skyHorizon), hexColor(theme.road), hexColor(theme.accent)],
-  })),
+  themes: [
+    {
+      id: 'auto',
+      name: '跟随关卡',
+      desc: '随关卡自动轮换 6 种生物群系（霜港/沙海/裂谷/夜城/冰原/神殿）',
+      price: 0,
+      unlockOnly: false,
+      swatch: ['#2f9fe0', '#ff8a3d', '#f04a22', '#5a2a9a'],
+    },
+    ...THEMES.map((theme) => ({
+      id: theme.id,
+      name: theme.name,
+      desc: theme.desc,
+      price: theme.price,
+      unlockOnly: false,
+      swatch: [hexColor(theme.skyTop), hexColor(theme.skyHorizon), hexColor(theme.road), hexColor(theme.accent)],
+    })),
+  ],
 };
 
 /* ------------------------------------------------------------------ */
@@ -1868,6 +2011,8 @@ export interface SaveData {
   skin: string;
   weapon: string;
   theme: string;
+  /** 是否跟随关卡自动切换生物群系主题（默认 true；选择固定主题时置 false） */
+  themeAuto: boolean;
   owned: {
     skins: string[];
     weapons: string[];
@@ -1929,6 +2074,7 @@ export function defaultSave(): SaveData {
     skin: 'azure',
     weapon: 'twin',
     theme: 'skyport',
+    themeAuto: true,
     owned: {
       skins: ['azure'],
       weapons: ['twin'],
@@ -2021,6 +2167,8 @@ export function loadSave(storage: ReadStorage | null = defaultStorage()): SaveDa
     skin,
     weapon,
     theme,
+    // 旧存档缺字段按 true 处理：默认随关卡自动轮换生物群系
+    themeAuto: data.themeAuto !== false,
     owned,
     tutorialSeen: data.tutorialSeen === true,
     muted: data.muted === true,
@@ -2043,7 +2191,10 @@ export function writeSave(save: SaveData, storage: WriteStorage | null = default
 function equipItem(save: SaveData, tab: ShopTab, id: string): void {
   if (tab === 'skins') save.skin = id;
   else if (tab === 'weapons') save.weapon = id;
-  else save.theme = id;
+  else {
+    save.theme = id;
+    save.themeAuto = false;
+  }
 }
 
 function ownedListFor(save: SaveData, tab: ShopTab): string[] {
@@ -2151,6 +2302,11 @@ export function recordStageClear(save: SaveData): StageUnlockResult {
 export function trySelectOrBuy(save: SaveData, tab: ShopTab, id: string): ShopResult {
   const entry = SHOP_ENTRIES[tab].find((item) => item.id === id);
   if (!entry) return { result: 'unknown', cost: 0, missing: 0 };
+  // 主题「跟随关卡」：免费、无需拥有，直接开启自动轮换
+  if (tab === 'themes' && id === 'auto') {
+    save.themeAuto = true;
+    return { result: 'equipped', cost: 0, missing: 0 };
+  }
   const owned = ownedListFor(save, tab);
   if (owned.includes(id)) {
     equipItem(save, tab, id);
