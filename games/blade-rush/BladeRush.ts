@@ -178,7 +178,7 @@ export class BladeRush implements GameModule {
   private staggerTimer = 0;
   /** 踩跳台后的空中/高台计时（与进度同基的模拟时间，秒） */
   private jumpTimer = 0;
-  /** 小关结算 / 新皮肤面板状态 */
+  /** Boss 整关结算 / 新皮肤面板状态 */
   private pendingReward = 0;
   private pendingRoundBoss = false;
   private rewardClaimed = false;
@@ -189,7 +189,7 @@ export class BladeRush implements GameModule {
   private skinUnlockedId: string | null = null;
   /** 普通段检查点已解锁但尚未在皮肤面板展示的皮肤 id（Boss 结算后统一展示） */
   private pendingSkinUnlockId: string | null = null;
-  /** 每小关一次的免费 +999 级浮标是否已使用 */
+  /** 每阶段一次的免费 +999 级浮标是否已使用 */
   private freeBoostUsed = false;
   /** 离线奖励只在页面初始化后的首次启动结算一次 */
   private offlineSettled = false;
@@ -228,6 +228,7 @@ export class BladeRush implements GameModule {
   private readonly upgradeCards: Record<UpgradeKind, UpgradeCardRefs>;
   private readonly freeBoostEl: HTMLButtonElement;
   private readonly rewardEl: HTMLDivElement;
+  private readonly rewardTitleEl: HTMLElement;
   private readonly rewardAmountEl: HTMLElement;
   private readonly rewardDoubleAmountEl: HTMLElement;
   private readonly rewardDoubleBtn: HTMLButtonElement;
@@ -471,7 +472,7 @@ export class BladeRush implements GameModule {
     this.freeBoostEl.addEventListener('click', this.onFreeBoostClick);
     this.hudRoot.append(this.freeBoostEl);
 
-    // ---------- 小关结算奖励面板 ----------
+    // ---------- Boss 整关结算奖励面板 ----------
     this.rewardEl = el('div', 'br-reward');
     this.rewardEl.hidden = true;
     this.rewardEl.setAttribute('role', 'dialog');
@@ -479,7 +480,8 @@ export class BladeRush implements GameModule {
     this.rewardEl.setAttribute('aria-label', '关卡奖励');
     const rewardCard = el('div', 'br-reward-card');
     const rewardHeader = el('div', 'br-reward-header');
-    rewardHeader.append(el('span', undefined, '关卡完成！'));
+    this.rewardTitleEl = el('span', undefined, '关卡完成！');
+    rewardHeader.append(this.rewardTitleEl);
     const rewardEarned = el('div', 'br-reward-earned', '你赚取了 ');
     this.rewardAmountEl = el('b', 'br-reward-amount', '0');
     rewardEarned.append(iconSpan(ICON_GEM, 'br-gem-ico'), this.rewardAmountEl);
@@ -856,7 +858,7 @@ export class BladeRush implements GameModule {
       return;
     }
 
-    // 普通小关跑完：检查点自动结算并无缝进入下一段（不弹面板、不冻结、不中断）
+    // 普通阶段跑完：检查点自动结算并无缝进入下一段（不弹面板、不冻结、不中断）
     if (this.run.round !== BOSS_SEGMENT_ROUND && this.run.progress >= this.run.segment.length) {
       this.completeCheckpointSegment();
     }
@@ -939,7 +941,7 @@ export class BladeRush implements GameModule {
 
   /* ---------------------------- 准备态 / 关卡流程 ---------------------------- */
 
-  /** 进入准备态：重置本小关全部瞬时状态，加载当前段并显示升级卡与教学 */
+  /** 进入准备态：重置本阶段全部瞬时状态，加载当前段并显示升级卡与教学 */
   private enterReady(): void {
     this.mode = 'ready';
     this.lane = 1;
@@ -1085,7 +1087,6 @@ export class BladeRush implements GameModule {
   private completeCheckpointSegment(): void {
     const stage = this.run.stage;
     const round = this.run.round;
-    const completedDisplay = (stage - 1) * BOSS_SEGMENT_ROUND + round;
     const baseReward = 500 + (stage - 1) * 100 + (round - 1) * 25;
     const overshoot = Math.max(0, this.run.progress - this.run.segment.length);
 
@@ -1094,7 +1095,7 @@ export class BladeRush implements GameModule {
     const unlock = recordStageClear(this.save);
     if (unlock.unlockedNow) this.pendingSkinUnlockId = unlock.unlockedNow;
     this.saveNow();
-    this.showBanner(`第 ${completedDisplay} 关 完成! +${formatScore(baseReward)}`, 'clear');
+    this.showBanner(`阶段 ${round}/${ROUNDS_PER_STAGE} 完成! +${formatScore(baseReward)}`, 'clear');
     this.sfx.gate();
 
     const next = advanceSegment(this.run);
@@ -1112,6 +1113,7 @@ export class BladeRush implements GameModule {
 
   private showReward(): void {
     const base = this.pendingReward;
+    this.rewardTitleEl.textContent = `第 ${this.run.stage} 关 完成！`;
     this.rewardAmountEl.textContent = formatScore(base);
     this.rewardDoubleAmountEl.textContent = formatScore(base * 2);
     this.rewardDoubleBtn.disabled = false;
@@ -1294,7 +1296,7 @@ export class BladeRush implements GameModule {
       if (u.startLevel >= 999) return;
       this.save.gems -= cost;
       u.startLevel = Math.min(999, Math.floor(u.startLevel) + 1);
-      // 准备态购买后当前小关也立即生效（尚未出发）
+      // 准备态购买后当前阶段也立即生效（尚未出发）
       this.run.level = Math.min(MAX_LEVEL, this.run.level + 1);
       this.world.setLevel(this.run.level);
     } else if (kind === 'offline') {
@@ -1723,7 +1725,7 @@ export class BladeRush implements GameModule {
       this.shownScore = score;
       this.scoreValue.textContent = formatScore(score);
     }
-    const displayStage = (this.run.stage - 1) * BOSS_SEGMENT_ROUND + this.run.round;
+    const displayStage = this.run.stage;
     if (force || displayStage !== this.shownStage) {
       this.shownStage = displayStage;
       this.stageNumber.textContent = String(displayStage);
@@ -2008,7 +2010,7 @@ export class BladeRush implements GameModule {
       const need = status.need;
       const progress = Math.max(0, Math.min(status.totalCount * need, this.save.unlockProgress));
       const current = index < 0 ? 0 : Math.max(0, Math.min(need, progress - index * need));
-      this.shopHint.textContent = `新角色解锁：通关任意关卡推进进度（当前 ${current}/${need}）`;
+      this.shopHint.textContent = `新角色解锁：完成任意阶段推进进度（当前 ${current}/${need}）`;
       return;
     }
     if (result.result === 'insufficient') {

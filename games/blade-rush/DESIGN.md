@@ -3,7 +3,13 @@
 > 这个文件提交进仓库，是开发合同；数值与规则以已验收实现的 `core.ts` / `BladeRush.ts` / `world.ts` / `Sfx.ts` / `style.css` 为唯一事实。
 > 原版链接、截图索引等复核材料放在同目录的 `REVIEW.md`；原始截图/录屏只留在 `analysis/`（ignored，不提交）。
 >
-> **第 20 轮当前状态覆盖（2026-12-26，现行实现）**：以下第 1–19 轮的流程 / 数值 / 界面 / 美术描述保留作演进记录；与现行实现冲突处以本段、第 3.2 / 3.4 / 3.5 / 3.6 / 3.7 / 6 / 11 / 13 节与第 11 节「第 20 轮验收清单」为准。
+> **第 21 轮当前状态覆盖（2026-12-26，现行实现；仅可见编号语义修正）**：用户反馈「一个关卡可以有多个阶段，但现在我看到的是每过一个阶段就关卡+1。我希望所有阶段过完，到打boss时才是真正完整的关卡+1」（附 HUD「第 7 关 + 5 阶段圆点 + Boss 图标」截图）。**仅 `BladeRush.ts` 改动**（`core.ts` / `world.ts` / `style.css` 未改）；与现行实现冲突处以本段、第 3.8 / 5.0 / 11 / 12 / 13 节与第 11 节「第 21 轮验收清单」为准，第 20 轮及更早的流程 / 数值 / 界面 / 美术描述保留作演进记录。
+> - **根因**：旧 `refreshHud()` 的 `displayStage = (this.run.stage - 1) * BOSS_SEGMENT_ROUND + this.run.round`、`completeCheckpointSegment()` 的 `completedDisplay = (stage - 1) * 6 + round` 按「每 6 段一关」换算显示，导致每个普通阶段（round 1→5）检查点与 Boss 段都让 HUD / 横幅「第 N 关」+1（如 Stage2 第 1 阶段显示第 7 关）；实际一大关由 `run.stage` 计（5 个普通阶段 + Boss），仅 Boss 击败结算 → 奖励面板 → 皮肤面板「下一阶段」→ `enterNextStage()` 才 `stage += 1; round = 1`。
+> - **现行可见编号（详见第 3.8 节）**：HUD `displayStage = this.run.stage`，同一大关的 5 个普通阶段 + Boss 段全程「第 N 关」，5 个阶段圆点 + Boss 图标 `updateStageNodes()` 高亮不变、继续表示阶段进度；检查点横幅改紧凑 `阶段 ${round}/${ROUNDS_PER_STAGE} 完成! +${formatScore(baseReward)}`（如 `阶段 1/5 完成! +500`、`阶段 5/5 完成! +600`）；Boss 击败横幅保持 `第 ${cleared} 关 通过!`（`cleared = run.stage`）；奖励面板标题由固定「关卡完成！」改为动态 `第 ${this.run.stage} 关 完成！`（新增 `rewardTitleEl`，`showReward()` 更新）；商店提示改 `新角色解锁：完成任意阶段推进进度（当前 x/y）`，内部注释「小关」对齐为「阶段 / Boss 整关」。
+> - **命名映射**：旧文档「前 20 关（L1–L20）/ 20 关递进表」对应 **20 个普通阶段**（4 大关 × 5 阶段）；HUD 现按大关显示第 1–4 关（每关 5 阶段 + Boss，第 2 大关对应 L6–L10）。`LEVEL_PROGRESSION` / `validateStage` 内部仍用 levelIndex / 段命名，不影响玩家可见显示与生成。
+> - **不变项与验证**：奖励 / 分数公式、`recordStageClear`、`advanceSegment`、Boss 判定 / 失败、生成器 / 数值 / 流程 / 解锁均未改；第 21 轮**无美术 / 主题 / 资产变更**（第 7 / 9 节沿用现行版本）。`npm run typecheck` 0、`SITE_REPO=GameSet npm run build` 成功（`blade-rush-BuGB_aLD.js` 212,778 B，sha256 `17ecb1e70cd2866e4ebd80f144b6247affbdf07d7aa31c87d39c5b2b6d20e22b`）、`npm run smoke -- blade-rush` 三视口通过、`check:game --gate G5 --local` / `check:dist` / `check` / `check:docs` 全过；1280×720 实机 E2E 95.2 s 与 390×844 横幅宽度实测见第 11 节「第 21 轮验收清单」，未验证边界见第 11 / 12 节。
+
+> **第 20 轮状态覆盖（2026-12-26，已被第 21 轮可见编号语义修正覆盖；其余现行）**：以下第 1–19 轮的流程 / 数值 / 界面 / 美术描述保留作演进记录；与现行实现冲突处以第 21 轮状态覆盖、第 3.2 / 3.4 / 3.5 / 3.6 / 3.7 / 3.8 / 6 / 11 / 13 节与第 11 节「第 20 轮验收清单」为准。
 > - **角魔碰撞改为「扣血 + 掉级 + 停顿飘字」（`core.ts` + `BladeRush.ts`；`world.ts` 未改）**：`slot.kind === 'enemy'` 且 `run.level < slot.level` 不再 `fail()`，改走 `takeEnemyHit(slot.level)`：`damageRun(run, 1)` 扣 1 血（refreshHud / pulseHp），`hp` 归零仍走既有 `fail()`；未死亡则 `run.level = max(1, run.level - enemyHitLevelLoss(slot.level))`、`world.setLevel()`、`staggerTimer = HIT_STAGGER_TIME (0.45 s)`、`chainTimer = 0`、`queuedShift = 0`、`clearCombo()`、`world.onPlayerHurt(this.lane)`、`addShake(0.55)`、`kickFov(-2.8)`、`flash('hit', 0.6)`、`sfx.hurt()`，并显示 0.8 s 红色 `-${loss} lv` 飘字（单个池化 DOM `levelLossEl` + Web Animations API，不阻挡输入，与 Boss「等级不足!」横幅独立）。掉级公式 `enemyHitLevelLoss(enemyLevel) = max(10, round(enemyLevel × 0.5))`（导出常量 `ENEMY_HIT_MIN_LEVEL_LOSS = 10`、`ENEMY_HIT_LEVEL_LOSS_RATIO = 0.5`；Lv10→10、Lv30→15、Lv60→30、Lv90→45、Lv5→10）。`jumpTimer > 0` 仍无视整排高等级敌群；陷阱 `takeTrapHit`、Boss 判定/失败、宝石/门/跳台、关卡表 / 主题 / 美术全部不变。
 > - **与 `level-wall` 协同**：三路等级墙走错强道且等级不足不再「秒败」，改为扣 1 血 + 掉级 + 停顿飘字，仍有补救空间；墙前 ≥9 m 换道窗口与补救手感未长期手玩调平（见第 12 节）。
 > - **第 20 轮无美术 / 主题 / 资产变更**（第 7 / 9 节沿用现行版本）；生成器 / `validateStage` / `THEMES` / `SKINS` / `WEAPONS` / 现有导出均未改，仅新增 2 个常量与 1 个纯函数。
@@ -53,8 +59,8 @@
 1. 外壳显示开始面板；玩家点击开始 → `onStart()` 重置全部本局状态：关卡 `stage = 1`、段 `round = 1`、玩家等级 `level = stageStartLevel(1) = 1`（首关开局仍 1 级，与用户原版截图「1 level」一致）、生命 `hp = MAX_HP = 3`、得分 `0`、段内进度 `progress = 0`、当前道 `lane = 1`（中央）、`mode = 'run'`、`ended = false`、`shopOpen = false`、Boss 演出计时与受击停顿 `staggerTimer` 清零、输入手势状态与 HUD 受击动画清零；按存档装备主题与外观，`world.resetRun()` 后加载 `generateSegment(1, 1)`，`ctx.setScore(0)`，横幅显示「第 1 段」；若 `save.tutorialSeen === false` 显示底部教学条。
 2. 玩家以 `v(stage) = min(23, 15 + (stage - 1))` m/s 自动向前奔跑；赛道按 `d` 排出现事件，玩家通过键盘或触屏在 3 条道（0/1/2，中心 x = -2.3 / 0 / +2.3）间换道。
 3. 穿过等级门立即生效（`+N` 加等级，`×2` / `×3` 乘等级并四舍五入，`+N 宝石` 加宝石余额与得分）；拾取宝石点 / 宝石线增加宝石余额与得分；踩上跳台（第 18 轮 `jump-carpet` 母题：跳台前 3 颗引导宝石，跳台后 `5.0–9.4` m 内 1–3 排 3 道全 trap 刺毯、行距 `1.9–2.2` m，均在 14 m 飞行窗口内）立即 `+5` 宝石 / `+10` 分并进入约 14 m 的弹跳飞行弧线（峰值 `JUMP_HEIGHT = 3.2` m，全程腾空无平台）奔跑，期间无视该排陷阱与敌群（含高等级敌群），未踩到无惩罚；撞敌群按等级判定（`level >= slot.level` 则触发**连斩**：首次接触一次性结算得分/升级并逐个击飞整列敌人；`level < slot.level` 在第 20 轮起走 `takeEnemyHit()`：扣 1 血 + 掉级 + `HIT_STAGGER_TIME = 0.45` s 停顿 + 红色 `-N lv` 飘字，`hp` 归零才失败，见第 3.7 节）；撞陷阱（尖刺/路障）则扣 1 点血并停顿 `HIT_STAGGER_TIME = 0.45` s，撞碎隐藏该陷阱，`hp` 归零才失败。
-4. 普通段长度由 `roundLengthFor(stage, round)` 给出（第 18 轮基准 `[244,256,268,252,276]`、clamp 232–280 m，Stage1 为 240/252/264/248/272 m），由第 18 轮第二版 7 母题与 R1–R5 配方生成第 1–5 段；每段末尾为黑白格 + 上行 7 级 / 星徽白平台 / 下行 7 级旧版饱和彩虹阶梯（**无终点飞龙**）。`progress >= segment.length` 时 `completeCheckpointSegment()` 自动单倍发奖（`500 + (stage-1)*100 + (round-1)*25`、推进皮肤进度与横幅「第 X 关 完成! +N」），`advanceSegment()` 跨段继承等级/得分/宝石/生命并无缝进入下一段，**不中断为 reward/skin/ready**；5 段完成后进入第 6 段（Boss 段 60 m，Boss 位于 `BOSS_TRIGGER_D = 54` m，前有门 d=6/18/30、宝石线 d=33/35.8/38.6、hazard d=42）；Stage1 到 Boss 触发共约 1330 m。
-5. 到达 Boss：无论等级是否足够都进入 `mode = 'boss'` 播放战斗演出。有效等级足够时 5 连击（`0.15 / 0.38 / 0.61 / 0.84 / 1.07` s）、`1.25` s 击败（`+500 × stage`、推进 `unlockProgress`、横幅「第 N 关 通过!」）、`BOSS_END_TIME = 2.35` s 进入 `reward`「关卡完成！」（含 x2 模拟）→ `skin`「新皮肤！！！」→「下一阶段」`enterNextStage()`（`stage += 1`、等级按 `stageStartLevel(stage) + 升级加成` 重置、保留得分/宝石/生命，主题仍由商店装备决定）；有效等级不足时四阶段 `BOSS_LOSE`（0.22/0.62 两次斩击 → 0.98 蓄力 → 1.38 砸击反击「等级不足!」→ 2.9 s `fail(true)` 保留 Boss 与玩家死亡姿态）。
+4. 普通段长度由 `roundLengthFor(stage, round)` 给出（第 18 轮基准 `[244,256,268,252,276]`、clamp 232–280 m，Stage1 为 240/252/264/248/272 m），由第 18 轮第二版 7 母题与 R1–R5 配方生成第 1–5 段；每段末尾为黑白格 + 上行 7 级 / 星徽白平台 / 下行 7 级旧版饱和彩虹阶梯（**无终点飞龙**）。`progress >= segment.length` 时 `completeCheckpointSegment()` 自动单倍发奖（`500 + (stage-1)*100 + (round-1)*25`、推进皮肤进度与横幅「第 X 关 完成! +N」；**第 21 轮起横幅改为 `阶段 ${round}/5 完成! +N`，见第 3.8 节**），`advanceSegment()` 跨段继承等级/得分/宝石/生命并无缝进入下一段，**不中断为 reward/skin/ready**；5 段完成后进入第 6 段（Boss 段 60 m，Boss 位于 `BOSS_TRIGGER_D = 54` m，前有门 d=6/18/30、宝石线 d=33/35.8/38.6、hazard d=42）；Stage1 到 Boss 触发共约 1330 m。
+5. 到达 Boss：无论等级是否足够都进入 `mode = 'boss'` 播放战斗演出。有效等级足够时 5 连击（`0.15 / 0.38 / 0.61 / 0.84 / 1.07` s）、`1.25` s 击败（`+500 × stage`、推进 `unlockProgress`、横幅「第 N 关 通过!」）、`BOSS_END_TIME = 2.35` s 进入 `reward`「关卡完成！」（含 x2 模拟；**第 21 轮起标题为动态 `第 ${this.run.stage} 关 完成！`，见第 3.8 节**）→ `skin`「新皮肤！！！」→「下一阶段」`enterNextStage()`（`stage += 1`、等级按 `stageStartLevel(stage) + 升级加成` 重置、保留得分/宝石/生命，主题仍由商店装备决定）；有效等级不足时四阶段 `BOSS_LOSE`（0.22/0.62 两次斩击 → 0.98 蓄力 → 1.38 砸击反击「等级不足!」→ 2.9 s `fail(true)` 保留 Boss 与玩家死亡姿态）。
 6. 失败时 `fail(keepBossPose)` 受 `ended` 保护，`ctx.end()` **只调用一次**，播放 `outro = 1.1` 秒受击/倒地动画后由外壳显示结算面板（最高分由外壳保存）。重开回到第 1 关准备态、`stageStartLevel(1)` 级、生命 3、得分 0；持久宝石余额、已解锁/已装备外观、升级项、`unlockProgress`、教学已看标记、静音设置保留。
 
 > 历史版本说明（第 1–11 轮）：旧版为固定 `ROUND_LENGTH = 120` m、每段 9 事件（4 门 + 2 hazard + 1 jump + 2 gem）、按 10 m 间距与排数校验，段尾进 `reward`/`skin` 并出现 `.br-unlock` 面板、`outro = 0.65`；此后第 12 轮改准备态/升级卡/240 m、第 15 轮改连续检查点、第 17 轮改 7 母题变长关卡、第 18 轮改 7 母题第二版与新段长，旧流程已由本节上述现行描述取代。
@@ -206,6 +212,24 @@
 - **边界与协同**：`jumpTimer > 0` 仍忽略整排高等级敌群；三路等级墙走错强道现在扣 1 血 + 掉级 + 停顿（不再秒败），弱道引导与 `validateStage` 校验不变；陷阱 `takeTrapHit`、Boss 判定 / 失败、宝石 / 门 / 跳台、关卡表 / 主题 / 美术全部不变。
 - **观察依据（抽象）**：2026-12-26 第三方 B 站通关录屏 `BV16g41197Zs` STAGE 13 紫夜段可见撞到更高等级红角魔时出现红色「-10 lv」飘字并继续游戏（掉等级 + 受伤停顿，不立即失败），我方据此把「撞强敌即失败」改为扣血 + 掉级 + 停顿飘字；掉级公式与 3 血 / 0.45 s 停顿均为我方自洽设计，不复制原版数值表或布局（来源与局限见第 13 节）。
 
+### 3.8 可见关卡编号与阶段语义（第 21 轮现行）
+
+> 用户反馈（2026-12-26）：「一个关卡可以有多个阶段，但现在我看到的是每过一个阶段就关卡+1。我希望所有阶段过完，到打boss时才是真正完整的关卡+1」，附 HUD「第 7 关 + 5 阶段圆点 + Boss 图标」截图。本轮仅修正玩家可见编号与文案语义，**不改关卡数据、生成、数值、奖励公式、流程、解锁、主题或美术**。
+
+- **关卡组成与推进**：1 个完整关卡 = 5 个普通阶段（`round = 1..5`，对应内部 `LEVEL_PROGRESSION` 的 L1–L5 / L6–L10 / … / L16–L20）+ 1 个 Boss 段；HUD 关卡号 `displayStage = this.run.stage` 在同一大关内**全程不变**（普通阶段 1–5、Boss 战、Boss 击败横幅、奖励面板、皮肤面板均显示「第 N 关」）。只有 Boss 击败 → 奖励面板 → 皮肤面板「下一阶段」→ `enterNextStage()`（`stage += 1; round = 1`）进入下一大关并回到准备态后，HUD 才变为「第 N+1 关」。
+- **阶段进度反馈**：5 个阶段圆点 + Boss 图标的 `updateStageNodes()` 高亮规则不变，继续表示「大关内第几个阶段 / Boss」；旧实现 `displayStage = (this.run.stage - 1) * BOSS_SEGMENT_ROUND + this.run.round` 与 `completedDisplay = (stage - 1) * 6 + round` 把每个普通阶段和 Boss 段都算作「关 +1」，现已移除。
+- **文案对照（现行）**：
+
+  | 位置 | 第 21 轮现行文案 | 旧文案（历史） |
+  | --- | --- | --- |
+  | HUD 关卡号 | `第 ${run.stage} 关`（同一大关全程不变） | `(stage-1)*6 + round`（Stage2 第 1 阶段显示第 7 关） |
+  | 普通阶段检查点横幅 | `阶段 ${round}/${ROUNDS_PER_STAGE} 完成! +${formatScore(baseReward)}`（如 `阶段 1/5 完成! +500`、`阶段 5/5 完成! +600`） | `第 X 关 完成! +N` |
+  | Boss 击败横幅 | `第 ${cleared} 关 通过!`（`cleared = run.stage`，与新编号一致；Boss 战期间 HUD 仍为「第 N 关」+ Boss 节点高亮） | 同文案（旧编号语义不同） |
+  | Boss 结算奖励面板标题 | `第 ${this.run.stage} 关 完成！`（新增 `rewardTitleEl`，`showReward()` 更新） | 固定「关卡完成！」 |
+  | 商店 `unlockOnly` 皮肤点击提示 | `新角色解锁：完成任意阶段推进进度（当前 x/y）` | `新角色解锁：通关任意关卡推进进度（当前 x/y）` |
+
+- **命名映射与不变项**：旧文档中「前 20 关（L1–L20）/ 20 关递进表」实为 **20 个普通阶段**（4 大关 × 5 阶段），HUD 现按大关显示第 1–4 关（第 2 大关对应 L6–L10）；`LEVEL_PROGRESSION` / `validateStage` 内部仍用 `levelIndex` / 段命名，不影响玩家可见显示与生成。检查点奖励公式 `500 + (stage-1)*100 + (round-1)*25`、`formatScore`、`recordStageClear`、`advanceSegment`、Boss `+500 × stage`、解锁逻辑与 `need`、横幅与奖励面板流程全部未改；内部注释「小关」对齐为「阶段 / Boss 整关」。
+
 ## 4. 操作与移动端
 
 - 键盘：`←` / `→` 或 `A` / `D` 换道，**每次一格，边沿触发**（`input.pressed('ArrowLeft' | 'KeyA' | 'ArrowRight' | 'KeyD')`），不要求按住，长按不连续换道；`P` / `Esc` 暂停由外壳负责。按钮焦点会主动 `blur()`（打开商店时 `shopBtn.blur()`、静音切换时 `muteBtn.blur()`、关闭商店时清除商店内焦点），避免方向键被按钮吞掉。
@@ -225,6 +249,8 @@
 
 ### 5.0 第 16 / 17 / 18 / 19 轮现行内容与关卡（与 `core.ts` / `world.ts` 一致）
 
+> **第 21 轮命名映射（2026-12-26，仅 `BladeRush.ts` 可见编号与文案；关卡数据 / 生成器 / 数值 / 流程 / 解锁 / 美术全不变）**：HUD 大关号 = `run.stage`（1 大关 = 5 普通阶段 + Boss，Boss 击败结算后才 `stage += 1`）；本节与第 3.5 / 3.6 节旧称「前 20 关（L1–L20）/ `LEVEL_PROGRESSION` 20 关显式递进表」对应 **20 个普通阶段**（`levelIndex = (stage - 1) * 5 + roundIndex`，即 4 大关 × 5 阶段），HUD 依次显示「第 1–4 关」（第 2 大关对应 L6–L10，第 4 大关对应 L16–L20）；`LEVEL_PROGRESSION` / `validateStage` 内部仍用 levelIndex / 段命名，玩家可见显示与生成规则详见第 3.8 节。
+>
 > **第 19 轮增量（2026-12-26，仅 `core.ts` 关卡递进 + `world.ts` 池微调；`BladeRush.ts` 与全部美术 / 主题 / 资产不变）**：
 > - **前 20 个普通段显式递进表 `LEVEL_PROGRESSION`**：`levelIndex = (stage - 1) * 5 + roundIndex`（stage 1..4 × round 1..5），每关独立 name（L1 启程、L2 长蛇、L3 星刺、L4 飞跃、L5 港区试炼、L6 冰海初探、L7 双毯、L8 刺影长廊、L9 等级试炼、L10 冰海终场、L11 赤霞起步、L12 双跳毯、L13 长链、L14 角魔阵、L15 赤霞终场、L16 碧晶起步、L17 双壁、L18 刺毯迷宫、L19 魔潮、L20 终局试炼）与独立母题序列（8 母题：`gate-run` / `gem-slalom` / `serpentine-chain` / `spike-stagger` / `spike-carpet` / `level-check` / `jump-carpet` / `level-wall`，带 rows / lanes / path / trail / carpetRows 等参数），前松后紧；逐关事件统计与长度见第 3.6 节。12 关含 `level-wall`（L5/7/9/10/12/14/15/16/17/18/19/20）、16 关含 `level-check`、12 关含 `jump-carpet`；Boss 段 60 m / Boss d=54 / 3 门 + 3 宝石 + 1 障碍 + Boss 不变。
 > - **`level-wall` 三路等级墙规则与公平性**：单 hazard 行三条 lane 全为 enemy（每道 count 1–2），一条弱道 `level = max(1, round(baseEnemy × 0.9–1.15))` 且封顶「到达墙前贪心可达等级 ×0.9」确保可斩；另外两道强道 `level ≥ max(weak+1, ceil(weak×1.4), round(baseEnemy×1.7–2.3×boost))`；弱道由种子确定性选择，墙前弱道放 2 颗引导宝石，墙前 ≥9 m 必有成长门；`validateStage` 校验弱道 ≤ 可达×0.9、强道 ≥ ceil(weak×1.4)、组间距 ≥8 m、3 道合法、聚类为独立 hazard 组。已录原版第 2 关可见多只高等级角魔形成等级墙（抽象观察），我方 `level-wall` 仅借鉴「多道等级压制检验」这一抽象机制，其单排三路强度差 / 弱道封顶 / 引导宝石 / 校验公式全部自定。**失败风险**：走错强道且等级不足在第 19 轮会本局失败，**第 20 轮起改为扣 1 血 + 掉级 + 停顿飘字（HP 归零才失败）**；墙前 ≥9 m 换道窗口与补救手感偏紧，需真机 / 手玩调平（见第 3.7 / 12 节）。
@@ -315,7 +341,7 @@
   - 武器：双月弯刃 0 / 长虹双刃 100 / 星辉晶刃 180 宝石。
   - 配色（主题）：晴空港 0 / 赤霞谷 120 / 碧晶涧 200 宝石；装备后通过 `world.setTheme()` 立即生效，关卡推进不自动轮换。
   - 第 8 轮皮肤配件开关（`world.ts` `setLoadout()`）：默认 `azure` 为**纯蓝亮面人偶**（无五官、无深色短裤/腰带/靴子分色，隐藏披风/围巾/领圈），`coral` / `mint` 保留细围巾，`royal` / `sakura` / `aurora` 保留小披风 + 细围巾（配色仍取 `skin.*`）；武器三套切换 `twin`（暗钢弯月短刃 + 浅青亮刃线 + 金色护手/握柄/柄尾 + 轻微 additive 光晕）/ `long` 金色长刃 / `nova` 紫粉晶刃。
-  - 未拥有的 `unlockOnly` 皮肤卡片显示「通关解锁 current/3」「未解锁」（`.is-unlock-locked`，虚线粉边、无宝石价格），点击只提示「新角色解锁：通关任意关卡推进进度（当前 X/3）」；`trySelectOrBuy` 返回 `{ result: 'locked', cost: 0, missing: 0 }`，不扣宝石、不改存档；解锁后正常显示「点击装备 / 已装备」并可立即装备。
+  - 未拥有的 `unlockOnly` 皮肤卡片显示「通关解锁 current/3」「未解锁」（`.is-unlock-locked`，虚线粉边、无宝石价格），点击只提示「新角色解锁：通关任意关卡推进进度（当前 X/3）」（**第 21 轮 `handleShopPick` 文案改为「新角色解锁：完成任意阶段推进进度（当前 x/y）」，解锁逻辑 / `recordStageClear` / `need` 不变，见第 3.8 节**）；`trySelectOrBuy` 返回 `{ result: 'locked', cost: 0, missing: 0 }`，不扣宝石、不改存档；解锁后正常显示「点击装备 / 已装备」并可立即装备。
 - 通关解锁与存档规则（第 5 轮）：
   - 两位通关解锁原创皮肤（`unlockOnly: true`、`price: 0`）：`sakura`「绯樱剑客」（「通关解锁：亮面绯樱粉身躯与花瓣披风，刃光如落樱。」，body `0xff7fb2` / emissive `0xa82a64` / cape `0xffd0e4` / scarf `0xffe08a` / mask `0x5a1238` / trim `0xfff0f6`）；`aurora`「极光刃使」（「通关解锁：亮面极光青身躯与星辉披风。」，body `0x4fe0e8` / emissive `0x1a6f9a` / cape `0xa98cff` / scarf `0xff9ce0` / mask `0x101a54` / trim `0x8ff7ff`）。`SkinId` 增加两 id，`ShopEntry` 增加 `unlockOnly: boolean`。第 7 轮配合新亮面人偶造型同步更新 `SKINS` 全部 6 条 `desc` 文案（去掉「晶甲 / 护甲 / 重甲」，改为「亮面…身躯」等贴合新造型的描述）；id / name / price / unlockOnly 与全部颜色数值不变，商店与 `setLoadout()` 颜色映射全保留。
   - `UNLOCK_STAGES_PER_CHARACTER = 3`；`SaveData.unlockProgress` 默认 0，`loadSave()` 容错取整并夹在 `[0, 6]`（旧存档缺字段回退 0），`writeSave()` 持久化。
@@ -339,7 +365,7 @@
 
 ### 7.0 同风格原创美术 Brief（第 16 轮「棱镜星旅 / Prism Star Odyssey」造型 / 角色来源 + 第 18 轮环境色调回旧，现行）
 
-> 依据 [`docs/tools/original-art.md`](../../docs/tools/original-art.md) 第 3 节：只借鉴原版抽象风格（追尾 3 道构图、明亮多主题、亮面玩具质感、清晰信息层级、短促明亮打击反馈），表达与资产全部自己重做。第 16 轮 brief 保留作造型 / 角色 / 道具来源；第 18 轮按用户反馈「粉色的地图不好看，改回原来的色调」只回退环境色板与对应 tokens。**第 19 轮无美术 / 主题 / 资产变更**（仅 `core.ts` 前 20 关递进表与 `world.ts` 池微调），**第 20 轮同样无美术 / 主题 / 资产变更**（仅角魔碰撞扣血 / 掉级 / 红色 `-N lv` 飘字 DOM 反馈，`world.ts` 未改），本节与第 9 节资产计划表均沿用现行版本。
+> 依据 [`docs/tools/original-art.md`](../../docs/tools/original-art.md) 第 3 节：只借鉴原版抽象风格（追尾 3 道构图、明亮多主题、亮面玩具质感、清晰信息层级、短促明亮打击反馈），表达与资产全部自己重做。第 16 轮 brief 保留作造型 / 角色 / 道具来源；第 18 轮按用户反馈「粉色的地图不好看，改回原来的色调」只回退环境色板与对应 tokens。**第 19 轮无美术 / 主题 / 资产变更**（仅 `core.ts` 前 20 关递进表与 `world.ts` 池微调），**第 20 轮同样无美术 / 主题 / 资产变更**（仅角魔碰撞扣血 / 掉级 / 红色 `-N lv` 飘字 DOM 反馈，`world.ts` 未改），**第 21 轮仍无美术 / 主题 / 资产变更**（仅 `BladeRush.ts` HUD 关卡号 / 检查点横幅 / 奖励面板标题 / 商店提示文案，`core.ts` / `world.ts` / `style.css` 未改），本节与第 9 节资产计划表均沿用现行版本。
 
 - **原创题材 / 世界观**：「棱镜星旅 / Prism Star Odyssey」——由星辉陶瓷、透光树脂与果冻星灵构成的光亮玩具幻想宇宙。玩家扮演穿梭于浮空星港、暮光峡谷与萤光翠涧的「棱晶游侠」，以双持月牙棱镜刃斩开成长之门、唤醒星核巨像；全程不使用原版名称、角色、Logo、叙事与「救村庄」文案。
 - **自有配色 tokens（HEX + 用途比例）**：
@@ -420,9 +446,9 @@
 - 暂停 / 恢复：`onPause()` 关闭商店、清手势残留并写存档；`onResume()` 清手势残留并解锁音频；切后台由外壳触发暂停。
 - `dispose()`：取消 `resize` 订阅与窗口/画布事件监听，移除 HUD DOM，遍历释放 `world` 中登记的全部几何体、材质、Canvas 纹理、对象池与粒子系统，关闭 `AudioContext`；连续重开 3 次不残留对象或监听器。
 
-## 9. 资产计划（第 16 / 17 / 18 轮现行；第 19 / 20 轮无美术 / 资产变更）
+## 9. 资产计划（第 16 / 17 / 18 轮现行；第 19 / 20 / 21 轮无美术 / 资产变更）
 
-> 全部游戏内几何 / 材质 / 贴图 / UI / 图标 / 音效为原创 three.js 程序化 / Canvas / CSS / WebAudio，无外部图片 / 字体 / 音频 URL，无原版素材；AI 概念图仅作只读参考，不作为游戏资产提交或构建。第 18 轮仅将环境色调回旧（见第 7.0 节）与关卡第二版母题更新，**第 19 轮无美术 / 主题 / 资产变更**（仅前 20 关递进表与池微调），**第 20 轮无美术 / 主题 / 资产变更**（仅角魔碰撞扣血 / 掉级 / 飘字 DOM 反馈，`world.ts` 未改），**下表资产来源不变**，AI 概念参考亦未新增或变更。
+> 全部游戏内几何 / 材质 / 贴图 / UI / 图标 / 音效为原创 three.js 程序化 / Canvas / CSS / WebAudio，无外部图片 / 字体 / 音频 URL，无原版素材；AI 概念图仅作只读参考，不作为游戏资产提交或构建。第 18 轮仅将环境色调回旧（见第 7.0 节）与关卡第二版母题更新，**第 19 轮无美术 / 主题 / 资产变更**（仅前 20 关递进表与池微调），**第 20 轮无美术 / 主题 / 资产变更**（仅角魔碰撞扣血 / 掉级 / 飘字 DOM 反馈，`world.ts` 未改），**第 21 轮无美术 / 主题 / 资产变更**（仅 `BladeRush.ts` 可见编号与文案语义修正，`core.ts` / `world.ts` / `style.css` 未改），**下表资产来源不变**，AI 概念参考亦未新增或变更。
 
 | 资产 | 内容 | 工具 | 原创 / 授权来源 | 与原版差异点 |
 | --- | --- | --- | --- | --- |
@@ -662,6 +688,16 @@
 - [x] 来源合规与抽象观察：2026-12-26 搜索原版通关录屏，YouTube 直连 000 / Clash 7897 节点失效（Bing 502、google/youtube 000）/ Bing·百度·搜狗无效，360 搜索与 Bilibili 可用；Bilibili `BV16g41197Zs`「Solo Leveling: Hit & Run」（UP：每日休闲小游戏，2022-06-13，6:10 / 370s，360×640）第三方转载录屏仅作抽象机制 / 节奏分析，本地 `analysis/recordings/thirdparty_bili_BV16g41197Zs.mp4` 与 `analysis/round20/`（ignored）不提交、不入库、不作游戏素材、不等同于直接实机捕获原版；STAGE 8–15 抽象观察见第 13 节与 `analysis/ANALYSIS.md` 第 13.7 / 14.2 节。
 - [ ] 未验证 / 回归边界：Stage1 胜利 / 失败自动跑关与 `validateStage(1..10)` 已在改动前第 19 轮验证，本轮仅改 `run.level < slot.level` 分支且由实机撞强敌测试覆盖，**未重新跑整段 120s 胜利 / 失败脚本**；真机触控 / iOS Safari 音频 / 低端机帧率未测，390×844 / 844×390 仅 smoke 三视口 + 截图；`level-wall` 走错强道后的补救手感未长期手玩调平；第三方录屏非直接实机捕获，原版后续关卡手感 / 数值细节未逐项对齐。
 
+**第 21 轮验收清单（2026-12-26：可见关卡编号与阶段语义修正，仅 `BladeRush.ts`）**
+
+- [x] 用户反馈与根因：「一个关卡可以有多个阶段，但现在我看到的是每过一个阶段就关卡+1。我希望所有阶段过完，到打boss时才是真正完整的关卡+1」（附 HUD「第 7 关 + 5 阶段圆点 + Boss 图标」截图）。旧 `refreshHud()` `displayStage = (run.stage - 1) * BOSS_SEGMENT_ROUND + run.round`、`completeCheckpointSegment()` `completedDisplay = (stage - 1) * 6 + round` 使每普通阶段与 Boss 段都让 HUD / 横幅「第 N 关」+1；改为 1 完整关卡 = 5 普通阶段 + Boss、`displayStage = run.stage`，仅 Boss 结算后 `enterNextStage` 才 `stage += 1`。
+- [x] HUD / 横幅 / 面板文案：`refreshHud()` 全程「第 N 关」，5 阶段圆点 + Boss 图标 `updateStageNodes()` 高亮不变；检查点横幅 `阶段 ${round}/${ROUNDS_PER_STAGE} 完成! +${formatScore(baseReward)}`（`阶段 1/5 完成! +500` … `阶段 5/5 完成! +600`）；Boss 击败横幅保持 `第 ${cleared} 关 通过!`；奖励面板动态标题 `第 ${this.run.stage} 关 完成！`（新增 `rewardTitleEl`，`showReward()` 更新）；商店提示 `新角色解锁：完成任意阶段推进进度（当前 x/y）`，内部注释「小关」对齐为「阶段 / Boss 整关」；奖励 / 分数公式、`recordStageClear`、`advanceSegment`、生成 / 数值 / 流程 / 解锁全未改。
+- [x] 自动化验证：`npm run typecheck` 全仓 0；`SITE_REPO=GameSet npm run build` 成功（`blade-rush-BuGB_aLD.js` 212,778 B，sha256 `17ecb1e70cd2866e4ebd80f144b6247affbdf07d7aa31c87d39c5b2b6d20e22b`）；`npm run smoke -- blade-rush` 三视口（1280×720 / 390×844 / 844×390）通过；`npm run check:game -- blade-rush --gate G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check`、`npm run check:docs` 全过。
+- [x] 1280×720 实机 E2E（localhost:4173 预览，种子存档 `startLevel=999` 仅用于 Stage1 胜利，ArrowRight 起跑 + 时间轴换道脚本避陷阱、R4 踩 841.6 m 跳台越三排尖刺；总耗时 95.2 s）：DOM 记录检查点横幅精确为 `阶段 1/5 完成! +500`、`阶段 2/5 完成! +525`、`阶段 3/5 完成! +550`、`阶段 4/5 完成! +575`、`阶段 5/5 完成! +600`、`第 1 关 通过!`；HUD 关卡号轨迹 `1`（t=0.05 s）→ `2`（t=94.44 s，Boss 结算 / 皮肤面板「下一阶段」之后），中间 5 阶段、Boss、奖励、皮肤面板全程保持「1」；奖励面板标题实测 `第 1 关 完成！`；到达下一关准备态；console error 0 / warning 0；截图存本地 `games/blade-rush/analysis/round21/r21-ready1/cp1/cp5/boss/reward/skin/ready2.png`（ignored，不提交）。
+- [x] 手机横幅宽度实测（390×844，启动后测 `.br-banner`）：初版集中文案 `第 1 关 · 阶段 1 完成! +500` `scrollWidth 411px > max-width 358px`（会溢出 / 裁切），按复测改为 `阶段 M/5 完成! +分数`；改后 `阶段 1/5 完成! +500` `scrollWidth 333px ≤ 358px`，最宽实测 `阶段 5/5 完成! +1,650` / `+1,500` `scrollWidth = 358px = clientWidth`（贴合不溢出）；`第 1 关 通过!` 220px、`第 10 关 通过!` 239px。
+- [x] 净室与资产：仅 `BladeRush.ts` 可见编号与文案修正，无美术 / 主题 / 资产 / core / 生成 / 数值 / 流程变更，同风格原创美术复核与关卡数据与节奏复核均保持 PASS，无授权使用数据（见第 9 / 13 节与 `REVIEW.md`）。
+- [ ] 未验证 / 回归边界：真机触控 / iOS Safari 音频 / 低端机帧率未测；390×844 / 844×390 仅 smoke 三视口 + 横幅宽度实测，未在手机视口整段跑完 5 阶段 + Boss；360px 宽屏未测（超大 `stage` 的 `+score` 位数增长后横幅可能接近 / 超出 358 px 上限）；Boss 胜利为 Stage1 种子 `startLevel=999` + 时间轴换道脚本，失败路径未重跑（本轮未改 Boss / 失败逻辑）；第 2 关以后（含 `stage ≥ 5` 轮换）关卡号仅由代码 / 静态逻辑确认，未逐关实机跑；第 20 轮列的未验证边界仍有效（WAAPI 无降级、`level=1` 名义 `-10 lv` 等）。
+
 **功能与内容验收**
 
 - [x] 桌面完整玩一局；开始 / 暂停 / 结束 / 重开正常，`onStart()` 重置等级与得分。
@@ -693,6 +729,7 @@
 - [ ] 第 16 / 17 轮「棱镜星旅」美术与 7 母题关卡的真机手感 / 性能（Android / iOS 真机触控滑动阈值、iOS Safari 首次手势音频解锁、低端机在 clearcoat / 顶点色合并几何与 120 敌池下的帧率与内存稳定性）；390×844 / 844×390 仅 smoke 自动门禁与三视口构建复核，未重跑整段连续关卡；原版 Boss 关未录屏，精确动画 / 数值 / 模型比例仍【待验证】。
 - [ ] 第 18 轮地图色调回旧与关卡第二版的真机手感 / 性能（Android / iOS 在 180 敌池 / 72 陷阱池 / 96 宝石池下的帧率与内存稳定性、旧色板三主题真机亮度可读性、新 7 母题密度与难度长期手玩调平）；390×844 / 844×390 仅 smoke 自动门禁与三视口构建复核，未重跑整段连续关卡；Boss 胜 / 败路径为脚本换道实测，原版第 3 关及 Boss 关与本机广告遮挡下的新关卡仍【待验证】。
 - [ ] 第 19 轮前 20 关递进与 `level-wall` 的真机手感 / 性能（真机触控换道精度、iOS Safari 首次手势音频解锁、低端机帧率与内存稳定性；`level-wall` 走错强道直接失败、墙前 ≥9 m 换道窗口偏紧需手玩调平；20 关仅 Stage1 L1–L5 实机跑通，L6–L20 仅 `validateStage` / 生成器静态验证；390×844 / 844×390 仅 smoke 三视口 + 截图；Boss 胜 / 败为种子 + 脚本换道；原版第 3 关以后实机未采集到）。
+- [ ] 第 21 轮可见关卡编号与手机横幅的真机复核（真机触控 / iOS Safari 音频 / 低端机帧率未测；390×844 / 844×390 仅 smoke 三视口 + 横幅宽度实测，未在手机视口整段跑完 5 阶段 + Boss；360px 宽屏与超大 `stage` 高位数 `+score` 的横幅宽度未测；Boss 失败路径未重跑，第 2 关以后含 `stage ≥ 5` 轮换未逐关实机跑）。
 
 ## 12. 风险与未决问题
 
@@ -705,6 +742,7 @@
 - 玩法与美术风险（第 9 轮）：按用户反馈「怪物做的再精细些，另外怪物被击飞时像原版游戏那样向上方高高的飞起来」，重做净室原创果冻/红色骷髅角魔精英几何（约 12.4k 顶点/几何，6 份共享）与高抛击飞（`ENEMY_KNOCK_GRAVITY = 16`、`vy ≈ 12.5–17.3 m/s`、峰值约 4.9–9.4 m、1.36–1.74 s 生命周期）；原版怪物精确造型/比例与击飞精确物理/规则均未实机核对【待验证】，我方数值为自洽回退，可能与原版不同；银白果冻与红色精英本轮未单独近景截图；新增顶点数与 clearcoat 材质开销需在低端机帧率复核；门板隐藏阈值收至 `z > 0.6` 消除通过后的遮挡。
 - 玩法风险（第 19 轮）：新增 `level-wall` 三路全 enemy 行中仅一条弱道可斩（弱道 ≤ 墙前贪心可达×0.9，另两强道 ≥ max(weak+1, ceil(weak×1.4), …)），第 19 轮走错强道且等级不足会本局直接失败；**第 20 轮起改为扣 1 血 + 掉级 + 停顿飘字（HP 归零才失败）**，墙前 ≥9 m 必有成长门且弱道前有 2 颗引导宝石，但换道窗口在 15–23 m/s 下偏紧，补救手感需真机 / 手玩调平。20 关仅 Stage1（L1–L5）实机跑通，L6–L20 依赖 `validateStage` 与生成器静态验证。
 - 技术 / 玩法风险（第 20 轮）：① 飘字显示名义掉级 `enemyHitLevelLoss(slot.level)`，当玩家等级已为 1 时仍显示 `-10 lv` 但实际 `max(1, ...)` 钳制到 1（与原版弹字表现一致，属表现与数值的名义差）；② `-N lv` 飘字依赖 Web Animations API（Chrome / Safari / Firefox 现代版本支持，无降级实现），旧浏览器上飘字可能不显示但扣血 / 掉级 / 停顿逻辑不受影响；③ 三路等级墙走错强道现在可带伤通过，连吃多次强敌会快速耗尽 3 血，补救窗口与难度平衡未长期手玩调平；④ 未重新跑整段 120s 胜利 / 失败脚本（改动前第 19 轮已验证，新分支由实机撞强敌测试覆盖）。
+- 技术 / 文案风险（第 21 轮）：① 检查点横幅 `阶段 M/5 完成! +score` 在 390×844 实测最宽 `358px = max-width 358px`（贴合不溢出），但 360px 宽屏未测，且超大 `stage` 时 `baseReward = 500 + (stage-1)*100 + (round-1)*25` 的 `formatScore` 位数增长可能使横幅接近 / 超出 358 px 上限（初版集中文案 `第 1 关 · 阶段 1 完成! +500` 曾实测 `scrollWidth 411px` 溢出，故改为紧凑阶段提示）；② Boss 胜利为 Stage1 种子 `startLevel=999` + 时间轴换道脚本，Boss 失败路径未重跑（本轮未改 Boss / 失败逻辑）；③ 第 2 关以后（含 `stage ≥ 5` 轮换）HUD 关卡号仅由代码 / 静态逻辑确认，未逐关实机跑；④ 文档术语风险：旧文档「前 20 关（L1–L20）/ 20 关递进表」指 20 个**普通阶段**（4 大关 × 5 阶段），与现行 HUD「第 N 关 = 一大关（5 阶段 + Boss）」语义不同，阅读历史轮次描述时以第 3.8 / 5.0 节命名映射为准，避免再把「阶段完成」误读为「关卡 +1」。
 - 资产风险：纯程序化几何与 CanvasTexture 在低端机上的材质/纹理开销 → 共享几何与材质、Canvas 标签纹理仅在文本变化时重绘、对象池与 30 fps 预算验收；3 个原创 SVG 图标通过 `new URL('./assets/icon-*.svg', import.meta.url).href` 由 Vite 处理 hash 与子路径。
 - 未决问题：是否需要新增第 4 套主题；是否需要调整商店外观价格；发布后的真机触控手感与音频策略复核；原版血量/停顿机制与实际手感复核；原版跳台精确飞行高度/弧度/滞空时间与解锁进度界面实机核对后是否调整回退数值与视觉细节；原版角色精确比例/配件/皮肤风格与原版跳台配对频率/是否单独出现实机核对后是否调整第 7 轮回退数值与模型细节；原版新关卡起始等级与美术素材精确风格/配色/文案实机核对后是否调整第 8 轮 level=0 与原创美术方案。
 - 真机未决：iOS Safari 首次手势音频策略、Android 真机滑动阈值手感、低端机实际帧率（smoke 的无头触摸模拟不覆盖真机）。
@@ -730,3 +768,4 @@
 - [x] 第 19 轮前 20 关原创性与授权登记：`LEVEL_PROGRESSION` 20 关、`level-wall` 母题与公平性公式、`validateStage` 更新、`world.ts` 池微调全部自有原创，无授权使用数据；20 关每关 ≥2 抽象差异点、逐项登记见第 5.0 节；未 1:1 复刻原版关卡，未脚本批量迁移；`ANALYSIS.md` 仅抽象机制 / 节奏拆解与不可复用清单（见 `REVIEW.md`「关卡数据与节奏复核」）
 - [x] 第 20 轮第三方通关录屏来源与合规（2026-12-26）：按用户要求自行搜索原版通关录屏（YouTube）。YouTube 直连被阻断（`www.youtube.com` 000），本机 Clash 7897 节点失效（代理访问 Bing 502、google/youtube 000），Bing / 百度 / 搜狗对游戏关键词返回无效结果；360 搜索与 Bilibili 直连可用。在 Bilibili 找到原版通关录屏 `BV16g41197Zs`「Solo Leveling: Hit & Run」（UP：每日休闲小游戏，2022-06-13 发布，时长 6:10 / 370s，360×640），仅下载到本地 `games/blade-rush/analysis/recordings/thirdparty_bili_BV16g41197Zs.mp4`（ignored）与 `analysis/round20/` 分析拼图 / 关键帧（`bili_sheet.jpg`、`bili_1fps_0..2.jpg`、`bili_mA/B/C.jpg`、`hud_all.jpg`、`source_bili_view.json`）。**该录屏为第三方转载，仅作抽象机制 / 节奏分析，不提交、不入库、不作为游戏素材、不等同于直接实机捕获原版**；未提取原版坐标 / 关卡布局 / 障碍组合 / 关卡序列 / 整表数值 / 生成表，不可复用清单不变（见第 13 节与 `analysis/ANALYSIS.md` 第 13.7 / 14.2 节）。
 - [x] 第 20 轮抽象观察摘要与自研改进：STAGE 8–15 可见多生物群系（STAGE 8 青蓝冰城、13 紫夜、14 青蓝、15 橙桃峡谷）、同一 STAGE 内多次「Level Completed!」奖励弹窗（宝石 507/651/670/1953 + 倍率条 x2/x3/x5/x3/x2 + No Thanks）、进入下一 STAGE 等级重置（STAGE14 606 级 → STAGE15 82 级）；STAGE 13 紫夜见橙怪长链、红色角魔 Lv10/Lv30/Lv60/Lv90 单只 / 错落 / 并排、黑色多排长刺毯、蓝箭头弹射板、弹簧跳台（线圈底座）、斜向 / 弧线粉宝石、棋盘格 + 彩虹阶梯 + 龙终点，且**撞到更高等级角魔时出现红色「-10 lv」飘字并继续游戏（掉等级 + 受伤停顿，不立即失败）**；STAGE 14 见巨型红色角魔 Boss 级阻挡并触发 Level Completed；STAGE 15 见斜向宝石 / 散刺排 / 橙怪链 / 红角魔。我方据此在 `core.ts` / `BladeRush.ts` 实现角魔撞击扣 1 血 + 掉级 `max(10, round(敌等级×0.5))` + 0.45 s 停顿 + 红色 `-N lv` 飘字，公式与血量 / 停顿数值均为我方自洽设计，20 关正式表仍为原创递进，无授权使用数据、无美术 / 主题 / 资产变更（见第 3.7 节与 `REVIEW.md`「关卡数据与节奏复核」）。
+- [x] 第 21 轮可见编号与文案语义修正（2026-12-26）：依据用户反馈仅改 `BladeRush.ts` 的 HUD 关卡号、检查点横幅、奖励面板标题与商店提示文案，使「第 N 关」与 5 阶段 + Boss 的完整关卡语义一致；**无新素材 / 授权 / 合规变更**，无新原版观察或关卡数据引用（非原版新观察，用户截图仅作反馈依据留本地 `analysis/`），关卡表 / 生成器 / 数值 / 流程 / 解锁 / 美术 / 主题 / 资产全不变，无授权使用数据（见第 3.8 / 9 节与 `REVIEW.md`「同风格原创美术复核」「关卡数据与节奏复核」）。
