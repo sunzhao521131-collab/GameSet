@@ -637,10 +637,13 @@ export class CandyRope implements GameModule {
   /** 道具：时间冻结（每关一次，4 秒） */
   private freezeUsed = false;
   private freezeLeft = 0;
-  /** 道具：提示（每场景一次，6 秒操作指引） */
+  /** 道具：提示（每场景一次，6 秒单步指引，点击时锁定当前步骤） */
   private hintUsed = false;
   private hintLeft = 0;
+  private hintLocked: { step: HintGuideStep | null; index: number; total: number } | null = null;
   private lastHintTipText = '';
+  private lastHintStepText = '';
+  private lastHintLeftText = '';
   private lastPropsUiKey = '';
   private lastPointerX = 0;
   private lastPointerY = 0;
@@ -861,7 +864,7 @@ export class CandyRope implements GameModule {
     if (this.menuOpen) this.closeLevels(false);
     this.sfx.suspend();
     this.cancelPointer();
-    this.hintLeft = 0;
+    this.clearHint();
     this.cancelHandAndFreeze();
     this.phase = 'ended';
     this.banner = null;
@@ -945,7 +948,7 @@ export class CandyRope implements GameModule {
     this.hintBtn.type = 'button';
     this.hintBtn.className = 'cr-prop-btn';
     this.hintBtn.dataset.prop = 'hint';
-    this.hintBtn.setAttribute('aria-label', '提示：每场景一次，显示下一步操作指引');
+    this.hintBtn.setAttribute('aria-label', '提示：每场景一次，显示当前一步操作指引');
     this.hintBtn.setAttribute('aria-pressed', 'false');
     this.hintBtn.innerHTML = `${HINT_ICON_SVG}<span class="cr-prop-label">提示</span>`;
     this.hintBtn.addEventListener('click', this.onHintBtnClick);
@@ -1021,8 +1024,10 @@ export class CandyRope implements GameModule {
     if (this.menuOpen || this.paused || this.phase !== 'playing') return;
     if (this.hintUsed) return;
     this.sfx.unlock();
+    const info = this.computeHintStep();
     this.hintUsed = true;
     this.hintLeft = HINT_DURATION;
+    this.hintLocked = info;
     this.sfx.play('ui');
     this.updatePropsUi();
     this.syncView();
@@ -1735,7 +1740,7 @@ export class CandyRope implements GameModule {
     this.freezeUsed = false;
     this.freezeLeft = 0;
     this.hintUsed = false;
-    this.hintLeft = 0;
+    this.clearHint();
 
     this.remnants.length = 0;
     this.trail.length = 0;
@@ -1891,7 +1896,7 @@ export class CandyRope implements GameModule {
           duration: WIN_TIME,
         };
     this.cancelPointer();
-    this.hintLeft = 0;
+    this.clearHint();
     this.cancelHandAndFreeze();
     this.updateHud();
     this.updatePropsUi();
@@ -1921,7 +1926,7 @@ export class CandyRope implements GameModule {
       duration: this.failTimer,
     };
     this.cancelPointer();
-    this.hintLeft = 0;
+    this.clearHint();
     this.cancelHandAndFreeze();
     this.updateHud();
     this.updatePropsUi();
@@ -2594,33 +2599,52 @@ export class CandyRope implements GameModule {
     if (!guide || guide.length === 0) return { step: null, index: 0, total: 0 };
     for (let i = 0; i < guide.length; i++) {
       const step = guide[i];
-      let done: boolean;
-      if (step.kind === 'cut') {
-        done = step.ropes.every((ropeIndex) => this.ropes[ropeIndex]?.cut === true);
-      } else {
-        done = !this.candyInBubble && this.bubbles.some((bubble) => bubble.used);
-      }
-      if (!done) return { step, index: i, total: guide.length };
+      if (!this.isHintStepDone(step)) return { step, index: i, total: guide.length };
     }
     return { step: null, index: guide.length, total: guide.length };
   }
 
+  private isHintStepDone(step: HintGuideStep): boolean {
+    if (step.kind === 'cut') {
+      return step.ropes.every((ropeIndex) => this.ropes[ropeIndex]?.cut === true);
+    }
+    return !this.candyInBubble && this.bubbles.some((bubble) => bubble.used);
+  }
+
+  /** 结束本次提示并清空锁定；hintUsed 保持已消耗 */
+  private clearHint(): void {
+    this.hintLeft = 0;
+    this.hintLocked = null;
+    this.syncHintTip(false, null, 0, 0);
+  }
+
   private syncHintTip(active: boolean, step: HintGuideStep | null, index: number, total: number): void {
     this.hintTip.hidden = !active;
-    if (!active) return;
     let text: string;
-    if (total === 0) {
+    if (!active) {
+      text = '';
+    } else if (total === 0) {
       text = `提示 · ${this.level.hint}`;
     } else if (!step) {
       text = '提示 · 让糖果飞进团仔嘴里';
     } else if (step.kind === 'cut') {
-      text = `提示 ${index + 1} / ${total} · 划断高亮的绳子`;
+      text = '提示 · 划断高亮的绳子';
     } else {
-      text = `提示 ${index + 1} / ${total} · 等糖泡到位后，点破高亮的糖泡`;
+      text = '提示 · 等糖泡到位后，点破高亮的糖泡';
     }
     if (text !== this.lastHintTipText) {
       this.lastHintTipText = text;
       this.hintTip.textContent = text;
+    }
+    const stepKey = active && step ? String(index) : '';
+    if (stepKey !== this.lastHintStepText) {
+      this.lastHintStepText = stepKey;
+      this.hintTip.dataset.hintStep = stepKey;
+    }
+    const leftKey = active ? this.hintLeft.toFixed(1) : '0.0';
+    if (leftKey !== this.lastHintLeftText) {
+      this.lastHintLeftText = leftKey;
+      this.hintTip.dataset.hintLeft = leftKey;
     }
   }
 
@@ -2646,14 +2670,18 @@ export class CandyRope implements GameModule {
     v.freezeLeft = this.freezeLeft;
     v.handArmed = this.handArmed;
     v.handGrabbing = this.handGrabbing;
+    // 锁定的单步被玩家完成时立即结束本次提示，绝不推进到下一步
+    if (this.hintLocked?.step && this.isHintStepDone(this.hintLocked.step)) {
+      this.clearHint();
+    }
     const hintActive = this.phase === 'playing' && !this.menuOpen && !this.paused && this.hintLeft > 0;
-    if (hintActive) {
-      const info = this.computeHintStep();
+    if (hintActive && this.hintLocked) {
+      const locked = this.hintLocked;
       v.hintLeft = this.hintLeft;
-      v.hintStep = info.step;
-      v.hintStepIndex = info.index;
-      v.hintStepTotal = info.total;
-      this.syncHintTip(true, info.step, info.index, info.total);
+      v.hintStep = locked.step;
+      v.hintStepIndex = locked.index;
+      v.hintStepTotal = locked.total;
+      this.syncHintTip(true, locked.step, locked.index, locked.total);
     } else {
       v.hintLeft = 0;
       v.hintStep = null;

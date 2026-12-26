@@ -187,8 +187,6 @@ export interface StageLayout {
 }
 
 export const TRAIL_LIFE = 0.18;
-const HINT_CUT_DASH: number[] = [22, 16];
-const HINT_POP_DASH: number[] = [18, 14];
 
 const TAU = Math.PI * 2;
 const FONT_STACK =
@@ -5415,21 +5413,21 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  /** R11 提示道具：当前步骤的原创 Canvas2D 引导（划绳箭头 / 糖泡脉冲环），横幅之下 */
+  /** R18 提示道具：单步锁定引导（沿绳柔和金光 / 糖泡轻脉冲轮廓），清爽不遮挡玩法 */
   private drawHintGuide(ctx: CanvasRenderingContext2D, state: DrawState): void {
     if (state.phase !== 'playing' || state.hintLeft <= 0) return;
     const step = state.hintStep;
     if (!step) return;
     const fade = clamp(state.hintLeft / 0.35, 0, 1);
     if (fade <= 0.002) return;
-    // 横屏舞台缩放较小，按比例加粗/放大引导，保证手机横屏也清晰可见
-    const k = clamp(0.46 / Math.max(0.05, this.layout.scale), 1, 1.9);
+    // 横屏舞台缩放较小，适度放大线宽但不臃肿
+    const k = clamp(0.46 / Math.max(0.05, this.layout.scale), 1, 1.6);
     ctx.save();
     ctx.globalAlpha *= fade;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     if (step.kind === 'cut') {
-      this.drawHintCut(ctx, step, state.time, k);
+      this.drawHintCut(ctx, state, step, state.time, k);
     } else {
       this.drawHintPop(ctx, state, step, state.time, k);
     }
@@ -5438,94 +5436,96 @@ export class CanvasRenderer {
 
   private drawHintCut(
     ctx: CanvasRenderingContext2D,
+    state: DrawState,
     step: Extract<HintGuideStep, { kind: 'cut' }>,
     time: number,
     k: number,
   ): void {
-    const { x1, y1, x2, y2 } = step;
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const len = Math.hypot(dx, dy);
-    if (len < 1) return;
-    const ux = dx / len;
-    const uy = dy / len;
-    const baseAlpha = ctx.globalAlpha;
-
-    // 起点 / 终点脉冲圆环：暖金光晕 + 深棕描边 + 亮黄/暖橙环
-    const pulse = 0.5 + 0.5 * Math.sin(time * 4.2);
-    const ringR = (18 + pulse * 7) * k;
-    ctx.globalAlpha = baseAlpha * (0.6 + pulse * 0.35);
-    for (let i = 0; i < 2; i++) {
-      const px = i === 0 ? x1 : x2;
-      const py = i === 0 ? y1 : y2;
-      const pr = ringR + (i === 0 ? 0 : 2 * k);
-      ctx.strokeStyle = 'rgba(255,196,80,0.32)';
-      ctx.lineWidth = 15 * k;
-      ctx.beginPath();
-      ctx.arc(px, py, pr, 0, TAU);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(74,44,23,0.92)';
-      ctx.lineWidth = 7.5 * k;
-      ctx.beginPath();
-      ctx.arc(px, py, pr, 0, TAU);
-      ctx.stroke();
-      ctx.strokeStyle = i === 0 ? '#ffd23f' : '#ff9a3c';
-      ctx.lineWidth = 3.6 * k;
-      ctx.beginPath();
-      ctx.arc(px, py, pr, 0, TAU);
-      ctx.stroke();
+    // 优先沿真正要切的未断绳实际路径高亮，而不是两端画圆环
+    const targets = step.ropes.map((index) => state.ropes[index]).filter((rope) => rope && !rope.cut);
+    if (targets.length > 0) {
+      for (const rope of targets) {
+        sampleRope(rope.ax, rope.ay, state.candyX, state.candyY, rope.l0, this.rx, this.ry);
+        this.strokeHintRope(ctx, time, k);
+      }
+      return;
     }
-    ctx.globalAlpha = baseAlpha;
+    const dx = step.x2 - step.x1;
+    const dy = step.y2 - step.y1;
+    if (Math.hypot(dx, dy) < 1) return;
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      this.rx[i] = step.x1 + dx * t;
+      this.ry[i] = step.y1 + dy * t;
+    }
+    this.strokeHintRope(ctx, time, k);
+  }
 
-    // 分层划绳引导线：暖金光晕 → 深棕描边 → 流动虚线核心 → 奶黄高光
-    ctx.strokeStyle = 'rgba(255,196,80,0.3)';
-    ctx.lineWidth = 30 * k;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+  /** 沿采样折线画柔和金光 + 亮金核心 + 流动虚线 + 单枚光点/小方向尖角 */
+  private strokeHintRope(ctx: CanvasRenderingContext2D, time: number, k: number): void {
+    let pathLen = 0;
+    for (let i = 1; i < 9; i++) {
+      pathLen += Math.hypot(this.rx[i] - this.rx[i - 1], this.ry[i] - this.ry[i - 1]);
+    }
+    if (pathLen < 1) return;
+    const baseAlpha = ctx.globalAlpha;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 3.2);
 
-    ctx.strokeStyle = 'rgba(74,44,23,0.92)';
-    ctx.lineWidth = 17 * k;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+    // 1 层柔和金色外发光（半透明，绳体仍清晰可见）
+    ctx.globalAlpha = baseAlpha * (0.22 + pulse * 0.1);
+    this.strokeRope(ctx, this.rx, this.ry, (13 + pulse * 3) * k, '#ffb21f');
 
-    ctx.setLineDash(HINT_CUT_DASH);
-    ctx.lineDashOffset = -time * 70;
-    ctx.strokeStyle = '#ffb21f';
-    ctx.lineWidth = 10.5 * k;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
-    ctx.strokeStyle = '#fff6c8';
-    ctx.lineWidth = 4.2 * k;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+    // 1 层亮金核心高光（细于绳体，不用不透明深棕粗线遮挡）
+    ctx.globalAlpha = baseAlpha * (0.82 + pulse * 0.13);
+    this.strokeRope(ctx, this.rx, this.ry, 5 * k, '#ffd23f');
+
+    // 沿绳流动的奶黄虚线，柔和指示划断方向
+    ctx.setLineDash([Math.min(9 * k, pathLen * 0.14), Math.min(20 * k, pathLen * 0.28)]);
+    ctx.lineDashOffset = -time * 44 * k;
+    ctx.globalAlpha = baseAlpha * 0.9;
+    this.strokeRope(ctx, this.rx, this.ry, 2.1 * k, '#fff6c8');
     ctx.setLineDash([]);
     ctx.lineDashOffset = 0;
 
-    // 终点箭头三角（长度按线段收窄，避免短划段被箭头占满）
-    const headLen = Math.min(26 * k, len * 0.5);
-    const headW = headLen * 0.86;
-    const baseX = x2 - ux * headLen;
-    const baseY = y2 - uy * headLen;
-    const nx = -uy;
-    const ny = ux;
+    // 单枚沿绳循环移动的柔和光点
+    const s = ((time * 0.52) % 1) * 8;
+    const seg = Math.min(7, Math.floor(s));
+    const f = s - seg;
+    const px = this.rx[seg] + (this.rx[seg + 1] - this.rx[seg]) * f;
+    const py = this.ry[seg] + (this.ry[seg + 1] - this.ry[seg]) * f;
+    const tx = this.rx[seg + 1] - this.rx[seg];
+    const ty = this.ry[seg + 1] - this.ry[seg];
+    const tl = Math.hypot(tx, ty) || 1;
+    const ux = tx / tl;
+    const uy = ty / tl;
+    ctx.globalAlpha = baseAlpha * (0.45 + pulse * 0.25);
+    ctx.fillStyle = 'rgba(255,196,80,0.55)';
     ctx.beginPath();
-    ctx.moveTo(x2 + ux * 2 * k, y2 + uy * 2 * k);
-    ctx.lineTo(baseX + nx * headW * 0.5, baseY + ny * headW * 0.5);
-    ctx.lineTo(baseX - nx * headW * 0.5, baseY - ny * headW * 0.5);
-    ctx.closePath();
-    ctx.fillStyle = '#ffd23f';
+    ctx.arc(px, py, 7.5 * k, 0, TAU);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(74,44,23,0.95)';
-    ctx.lineWidth = 5.5 * k;
-    ctx.stroke();
+    ctx.globalAlpha = baseAlpha;
+    ctx.fillStyle = '#fff6c8';
+    ctx.beginPath();
+    ctx.arc(px, py, (pathLen > 80 ? 3.4 : 2.6) * k, 0, TAU);
+    ctx.fill();
+
+    // 长线段才加一枚小方向尖角；短线段收窄/省略，避免元素挤压重叠
+    const head = Math.min(13 * k, pathLen * 0.2);
+    if (pathLen > 80 && head >= 5 * k) {
+      const nx = -uy;
+      const ny = ux;
+      const tipX = px + ux * head * 0.5;
+      const tipY = py + uy * head * 0.5;
+      const backX = tipX - ux * head;
+      const backY = tipY - uy * head;
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineWidth = 2.4 * k;
+      ctx.beginPath();
+      ctx.moveTo(backX + nx * head * 0.42, backY + ny * head * 0.42);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(backX - nx * head * 0.42, backY - ny * head * 0.42);
+      ctx.stroke();
+    }
   }
 
   private drawHintPop(
@@ -5566,57 +5566,47 @@ export class CanvasRenderer {
       }
     }
 
-    const pulse = 0.5 + 0.5 * Math.sin(time * 4.4);
-    const r = (46 + pulse * 9) * k;
-    const r2 = r + 15 * k;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 3.6);
+    const r = 50 + pulse * 3 + (k - 1) * 2;
 
-    // 外圈柔光
-    ctx.globalAlpha = baseAlpha * 0.85;
-    ctx.strokeStyle = 'rgba(255,196,80,0.3)';
-    ctx.lineWidth = 18 * k;
-    ctx.beginPath();
-    ctx.arc(tx, ty, r, 0, TAU);
-    ctx.stroke();
-
-    // 深棕描边 + 亮黄主环
-    ctx.globalAlpha = baseAlpha;
-    ctx.strokeStyle = 'rgba(74,44,23,0.92)';
+    // 1 圈贴合糖泡尺寸的暖金脉冲轮廓 + 柔光，中心图案完全留空
+    ctx.globalAlpha = baseAlpha * (0.72 + pulse * 0.12);
+    ctx.strokeStyle = 'rgba(255,196,80,0.28)';
     ctx.lineWidth = 9 * k;
     ctx.beginPath();
     ctx.arc(tx, ty, r, 0, TAU);
     ctx.stroke();
+
+    ctx.globalAlpha = baseAlpha * (0.85 + pulse * 0.12);
     ctx.strokeStyle = '#ffd23f';
-    ctx.lineWidth = 5.2 * k;
+    ctx.lineWidth = 4.2 * k;
     ctx.beginPath();
     ctx.arc(tx, ty, r, 0, TAU);
     ctx.stroke();
 
-    // 外圈流动虚线环（深棕底 + 暖橙虚线）
-    ctx.strokeStyle = 'rgba(74,44,23,0.9)';
-    ctx.lineWidth = 6.6 * k;
-    ctx.setLineDash(HINT_POP_DASH);
-    ctx.lineDashOffset = -time * 40;
-    ctx.beginPath();
-    ctx.arc(tx, ty, r2, 0, TAU);
-    ctx.stroke();
-    ctx.strokeStyle = '#ff9a3c';
-    ctx.lineWidth = 3.4 * k;
-    ctx.beginPath();
-    ctx.arc(tx, ty, r2, 0, TAU);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.lineDashOffset = 0;
-
-    // 3 个旋转闪点提示点击
-    for (let i = 0; i < 3; i++) {
-      const a = time * 1.7 + (i * TAU) / 3;
-      const sx = tx + Math.cos(a) * (r2 + 14 * k);
-      const sy = ty + Math.sin(a) * (r2 + 14 * k);
-      const sr = (i === 0 ? 8.5 : 6.5) * k;
-      ctx.globalAlpha = baseAlpha;
-      drawSparkle(ctx, sx, sy, sr, 'rgba(74,44,23,0.9)');
-      drawSparkle(ctx, sx, sy, sr * 0.58, i % 2 === 0 ? '#fff6c8' : '#ffb21f');
+    // 2 层细扩散涟漪（低透明，替代旧的厚重双层环与旋转闪点）
+    for (let i = 0; i < 2; i++) {
+      const phase = (time * 0.55 + i * 0.5) % 1;
+      ctx.globalAlpha = baseAlpha * (1 - phase) * 0.42;
+      ctx.strokeStyle = i === 0 ? '#ffb21f' : '#fff6c8';
+      ctx.lineWidth = 2.2 * k;
+      ctx.beginPath();
+      ctx.arc(tx, ty, r + 5 + phase * 20 * k, 0, TAU);
+      ctx.stroke();
     }
+
+    // 单个向下轻点指示（位于糖泡上方，不遮糖心）
+    const tapY = ty - r - (8 + pulse * 3) * k;
+    const tapSize = 8 * k;
+    ctx.globalAlpha = baseAlpha * (0.85 + pulse * 0.12);
+    ctx.strokeStyle = '#ffd23f';
+    ctx.lineWidth = 2.8 * k;
+    ctx.beginPath();
+    ctx.moveTo(tx - tapSize * 0.6, tapY - tapSize * 0.45);
+    ctx.lineTo(tx, tapY + tapSize * 0.45);
+    ctx.lineTo(tx + tapSize * 0.6, tapY - tapSize * 0.45);
+    ctx.stroke();
+    ctx.globalAlpha = baseAlpha;
   }
 
   /** 时间冻结：克制的冰蓝霜雾边角 + 固定数量雪花/冰晶 + 糖果淡蓝霜环（轻量、不遮玩法） */
