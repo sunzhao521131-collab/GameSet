@@ -29,10 +29,10 @@ export const HIT_STAGGER_TIME = 0.45;
 export const BASE_ENEMY_LEVELS: readonly number[] = [10, 20, 35, 50, 70];
 /** 敌群等级达到该阈值时切换为红色精英恶魔（外观分档，不影响数值与判定） */
 export const ELITE_ENEMY_LEVEL = 30;
-/** Boss 基础等级：第 1 关约 150，第 20 关约 1005（按 stageScaleFor 线性递增） */
-export const BOSS_BASE_LEVEL = 150;
-/** 门加值基准：随关卡倍率同步缩放，保持加值门与 Boss 等级曲线同比例 */
-export const BASE_GATE_ADD: readonly number[] = [1, 2, 5, 9, 14];
+/** Boss 基础等级：第 1 关约 240，第 20 关约 1608（按 stageScaleFor 线性递增） */
+export const BOSS_BASE_LEVEL = 240;
+/** 门加值基准：提高前期加值让玩家开局即可斩怪，同时随关卡倍率缩放，保持 20 关加值曲线可控 */
+export const BASE_GATE_ADD: readonly number[] = [7, 8, 8, 8, 8];
 /** 线性难度：每过 1 关，敌人 / 门 / Boss 等级倍率 +0.3（第 1 关 1.0，第 20 关 6.7） */
 export const STAGE_SCALE_STEP = 0.3;
 export const MAX_LEVEL = 9_999_999_999_999;
@@ -154,7 +154,7 @@ export function clampLane(lane: number): LaneIndex {
   return lane <= 0 ? 0 : lane >= 2 ? 2 : 1;
 }
 
-/** 线性关卡难度倍率：第 1 关 1，第 2 关 1.3，第 20 关 6.7（Boss 150 → 1005） */
+/** 线性关卡难度倍率：第 1 关 1，第 2 关 1.3，第 20 关 6.7（Boss 240 → 1608） */
 export function stageScaleFor(stage: number): number {
   return Math.min(1e12, 1 + Math.max(0, Math.floor(stage) - 1) * STAGE_SCALE_STEP);
 }
@@ -199,8 +199,9 @@ export function enemyScore(enemyLevel: number): number {
   return enemyLevel * 2 + 20;
 }
 
+/** 击杀等级收益：提高比例，强化连斩成长反馈 */
 export function enemyLevelGain(enemyLevel: number): number {
-  return Math.max(1, Math.round(enemyLevel * 0.15));
+  return Math.max(1, Math.round(enemyLevel * 0.25));
 }
 
 /** 连斩整列敌群所需的演出/锁输入时长（秒），与敌列长度和当前速度匹配 */
@@ -598,7 +599,7 @@ function shuffledOptions(options: GateOption[], rng: () => number): GateTuple {
 }
 
 /**
- * 等级门三选一：多数门排为两档不同加值 + 宝石，约 10% 门排含倍率（主要 ×2，极少数 ×3）；
+ * 等级门三选一：多数门排为两档不同加值 + 宝石，约 6% 门排含倍率（主要 ×2，极少数 ×3，×3 仍占其中 10%）；
  * 车道顺序每排确定性打乱，控制 20 关等级曲线不指数爆炸
  */
 function makeGateRow(
@@ -613,8 +614,8 @@ function makeGateRow(
   const coef = coefs[coefIndex];
   const add = gateAdd(Math.max(1, Math.round(base * coef)));
   const gemAmount = clamp(5 + Math.floor(rng() * 6) + Math.min(4, Math.floor(stage / 2)), 5, 14);
-  // 约 10% 门排出现倍率（主要 ×2，极少数 ×3），其余门排为两档不同加值 + 宝石，避免等级指数爆炸
-  if (rng() < 0.1) {
+  // 约 6% 门排出现倍率（主要 ×2，极少数 ×3，×3 仍占其中 10%），其余门排为两档不同加值 + 宝石，避免等级指数爆炸
+  if (rng() < 0.06) {
     const triple = rng() < 0.1;
     return shuffledOptions([add, gateMult(triple ? 3 : 2), gateGems(gemAmount)], rng);
   }

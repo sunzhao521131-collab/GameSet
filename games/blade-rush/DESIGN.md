@@ -3,7 +3,14 @@
 > 这个文件提交进仓库，是开发合同；数值与规则以已验收实现的 `core.ts` / `BladeRush.ts` / `world.ts` / `Sfx.ts` / `style.css` 为唯一事实。
 > 原版链接、截图索引等复核材料放在同目录的 `REVIEW.md`；原始截图/录屏只留在 `analysis/`（ignored，不提交）。
 >
-> **第 27 轮当前状态覆盖（2026-12-26，现行实现；用户反馈「角色在碰到障碍物时不会死亡，但碰到怪物时如果level减到0以下就会死亡」）**：本轮为**防御性收口与回归复验**，不改玩法 / 数值 / 美术 / 主题；仅改 `core.ts` + `BladeRush.ts`，与现行实现冲突处以本段及第 3.2 / 3.7 / 11 / 12 节第 27 轮段落为准，第 26 轮及更早描述保留作历史演进记录。
+> **第 28 轮当前状态覆盖（2026-12-26，现行实现；用户反馈「另外我玩了第一关，怎么第一关就感觉 level 升级很少？完全没有去击败怪物的爽快感，只能不断逃避怪物」）**：本轮为**第一关升级与斩怪节奏调优**，仅改 `core.ts` 1 个文件；与现行实现冲突处以本段及第 3.5 / 3.6 / 5.0 / 6 / 11 / 12 节第 28 轮段落为准，第 1–27 轮描述保留作历史演进记录。
+> - **诊断（第 27 轮及以前）**：第一关开局 Lv1，首排门只有 `+1/+2`（或 `+10 宝石`），而第一批怪 Lv15/Lv11/Lv10；玩家等级 ≤3 完全打不过，只能全程逃避；门加值基准太低、击杀等级收益仅 15%，前期到第 5 阶段前几乎无法斩怪（旧 L1 add 阶段等级约 `5/11/35/71/179`）。
+> - **本轮数值改动（全部原创自洽平衡）**：`BOSS_BASE_LEVEL` 150 → `240`（Boss L1 240 → L20 1608，随 `stageScaleFor` 1→6.7 线性递增）；`BASE_GATE_ADD` `[1,2,5,9,14]` → `[7,8,8,8,8]`（第一关首排门为 `+17 / +6 / +10 宝石`，由既有 coefs `0.8/1.5/2.4` 与确定性 rng 决定，开局选 `+17` 即可到 Lv18 击败 Lv15/Lv11/Lv10；第二排门 L1 R1 为 `+11 / +5 宝石 / +17`）；`enemyLevelGain` 系数 `0.15` → `0.25`（Lv10→+3、Lv15→+4、Lv35→+9、Lv100→+25，连斩 / 击杀升级反馈更明显，`killEnemyLevel` 仍按此加级）；倍率门概率 `0.1` → `0.06`（仍约 6% 门排含倍率，主要 ×2、极少数 ×3（×3 仍占其中 10%）；`bossGateRows` 仍全为两档加值 + 宝石无倍率；rng 调用顺序不变）。
+> - **不变项**：20 关名 / 滑动窗口 / 线性 `0.3` 难度 / 敌人基准 `[10,20,35,50,70]` / Boss 公式 / `validateStage` / 双跳台 / `applyLevelLoss` 最低 Lv1 不死亡 / 6 群系 / 商店 / 皮肤武器 / 美术全部不变。
+> - **20 关模拟与浏览器 E2E（PASS）**：20 关模拟 `.zcode/tmp/simulate-r28.mjs`（本地 ignored 报告 `analysis/round28/simulation.json` / `simulation.txt`）`ok=true`、23 项 checks 全 true、anomalies 0；Boss 240→1608，最佳策略路径（选加值门 + 杀可杀最强敌、避开不可杀 / 陷阱）`fightRatio=2.41–3.62× Boss`（L1 2.63、L16 3.62）、level@Boss 630→4777，best 路径（含偶发倍率门）`2.41–5.93×`、最高 level@Boss 7289，Lv.999 起始升级满偏移 bestUp 最高 10866，无数字爆炸；第一关 add 阶段等级 `[57,130,210,337,564]`（旧 `[5,11,35,71,179]`），第一关全部 30 个敌人事件在 fight 策略下均可击败（30/30，avoided=0），20 关 fight 击杀覆盖率 73%–100%（L13 最低 30/41，后期仍保留少量需避开的巨型等级墙 / 高等级角魔属设计）；每关倍率门 0–2 排；sloppy 撞所有障碍 `minLevel` 恒 ≥1 无死亡无 NaN；6 群系 / 商店 auto/pin / 旧存档 `themeAuto` 校验全过。浏览器 E2E（headless Chrome，最终 build，`test-r28-level1.mjs`，本地 ignored 截图 `analysis/round28/r28-l1-*.png`，结果 `.zcode/tmp/r28-level1-result.json`）：新存档 `selectedLevel=1` / `startLevel=1` / `gems=0` / `muted`，Stage1 R1 走位 d12 门选 `+17` 到 Lv18 → 斩 E15（Lv→22）→ 斩 E11×5（连斩 ×5，Lv→25）→ 换 lane1 斩 E10×5（Lv→28）→ 换 lane2 避开 124.9/135.2/145.4 三排陷阱 → d175.9 门 lane2 选 `+17`（Lv→45）→ 换 lane0 斩 E35（Lv→54）→ `t=16.80s` 到达检查点 `阶段 1/5 完成! +500`，最终 score 752 / gems 507；全程 `losses=[]`、无 gameover/restart、0 console error/warn、E2E checks 8/8 全 true。
+> - **未验证 / 缓存提示**：E2E 为脚本按最优走位演示「第一关可斩怪且升级明显」，不代表不需要走位（不选加值门 / 不换道避开陷阱仍会掉级，但不死亡）；真机触控 / iOS Safari 音频 / 低端机帧率内存未测；20 关仅逻辑模拟非逐关实机；浏览器实机仅验证 Stage1 R1 战斗走位（未跑整关 Boss / 后续关卡新手感）；后期 73%–100% 敌人可杀率依赖走位与门选择，仍存在需避开的等级墙 / 高等级怪；fight 路径 2.4–3.6× Boss 属偏爽快成长（若玩家避开太多怪可能 Boss 等级不足失败，需选门 / 击杀成长）；Boss 失败路径本轮未重跑；360px 未测；参数为原型 + 模拟调优，未长期手玩调平；旧缓存需强刷或带 `?v=28` 访问；第 1–27 轮既有未验证边界仍有效。
+>
+> **第 27 轮历史状态覆盖（2026-12-26，防御性收口与回归复验仍现行；玩法 / 数值已被第 28 轮覆盖；用户反馈「角色在碰到障碍物时不会死亡，但碰到怪物时如果level减到0以下就会死亡」）**：本轮为**防御性收口与回归复验**，不改玩法 / 数值 / 美术 / 主题；仅改 `core.ts` + `BladeRush.ts`，与现行实现冲突处以本段及第 3.2 / 3.7 / 11 / 12 节第 27 轮段落为准，第 26 轮及更早描述保留作历史演进记录。
 > - **诊断（0 血 / HP 死亡早已移除）**：第 25 轮起 `takeTrapHit` / `takeEnemyHit` 已不扣血、不调用 `damageRun` / `fail()`，撞怪只掉级且第 25 / 26 轮源码已用 `Math.max(1, ...)` 兜底；第 26 轮线上 bundle 复现（低等级 Stage1 故意 lane0 撞 E15/E11/E35）：关卡 1 + gate `+2→3` 级后连续撞怪显示 `-10 lv` / `-10 lv` / `-18 lv`，等级下限保持 1、到达检查点 `阶段 1/5 完成! +500`，无 gameover / restart、0 console error。用户看到的「撞怪 level 降到 0 以下死亡」推测为**旧缓存 / 旧版本**：第 24 轮及以前撞怪 / 陷阱扣 HP（隐藏 HP 归零即 `fail()`），第 25 轮起已移除 HP 伤害；若仍见旧行为需强刷或带 `?v=27` 访问。
 > - **防御性收口（`MIN_RUN_LEVEL` / `applyLevelLoss`）**：`core.ts` 在 `TRAP_HIT_LEVEL_LOSS` 之后、`bossScore` 之前新增 `export const MIN_RUN_LEVEL = 1` 与 `export function applyLevelLoss(currentLevel, loss)`：对 `currentLevel` 做 finite / floor 且最低 1 保护，对 `loss` 做 finite / round 且最小 0（负数不反向升级），返回 `Math.max(1, safeLevel - safeLoss)`；**只返回等级数值，不触碰 HP、不调用 `fail()`**。`BladeRush.ts` import `applyLevelLoss`，把 `takeTrapHit` / `takeEnemyHit` 的旧兜底 `Math.max(1, this.run.level - loss)` 统一改为 `applyLevelLoss(this.run.level, loss)`；两方法注释明确：扣级后最低停在 Lv1，即使扣级超过当前等级也不扣血、不死亡、不调用 `fail()`；**死亡仅来自 Boss 等级不足演出路径 `updateBossLoseCinematic` → `fail(true)`**。其余伤害 / 受击反馈 / 飘字 / 停顿 / 清连击逻辑未改。
 > - **第 27 轮验证**：`npm run typecheck` 0；`applyLevelLoss` 12 个边界用例全过（`(1,10)→1`、`(3,10)→1`、`(5,10)→1`、`(20,10)→10`、`(NaN,10)→1`、`(Infinity,10)→1`、`(5,NaN)→5`、`(5,Infinity)→5`、`(5,-10)→5`、`(5.9,10.2)→1`、`(1,999)→1`、`(999,1)→998`）；`SITE_REPO=GameSet npm run build` 成功，最终 bundle `assets/games/blade-rush-Di5zAIq2.js` 248,421 B / sha256 `54cf0956adfdd482338385a9c52fa4158df97aa3a727a61674d1d1b37cffc1af`（CSS `assets/blade-rush-ByIodaiM.css` 67,501 B / sha256 `3399514a…` 未变）；`npm run smoke -- blade-rush` 三视口（1280×720 / 390×844 / 844×390）通过；浏览器 E2E（headless Chrome，最终 build，`analysis/round27/r27-lowlevel-after-enemy-hits.png` 本地 ignored）：Stage1 新存档 `selectedLevel=1` / `startLevel=1`，ArrowLeft 起跑 lane0，`t=5.31s` 撞 E15 `-10 lv`、`t=9.98s` 撞 E11 `-10 lv`、`t=15.06s` 撞 E35 `-18 lv`（三次均满足 level-loss≤0），`t=17.9s` 到达检查点 `阶段 1/5 完成! +500`，全程 HUD 第 1 关、`restartVisible=false`、无 gameover / dead、0 console error / warn。
@@ -148,9 +155,19 @@
 
 `core.ts` 只含纯规则与确定性生成，不引用原版任何数据。
 
-> **第 26 轮现行曲线与双跳台合同（覆盖以下第 24 / 25 轮曲线与旧跳台描述；以下历史段落保留作演进记录）**：
+> **第 28 轮现行曲线覆盖（仅改 `core.ts`；覆盖以下第 26 轮 Boss / 门加值 / 倍率门概率，其余曲线与双跳台合同仍以第 26 轮为准）**：
 >
-> | 项 | 第 26 轮现行取值 / 公式 | 与第 25 轮历史的差异 |
+> | 项 | 第 28 轮现行取值 / 公式 | 第 26 轮历史（仍为演进记录） |
+> | --- | --- | --- |
+> | Boss 等级 | `BOSS_BASE_LEVEL = 240`；`240 × S(stage)`，L1 240 → L20 1608，严格递增 | `BOSS_BASE_LEVEL = 150`（150→1005） |
+> | 门加值 | `BASE_GATE_ADD = [7,8,8,8,8]`，随 `S` 缩放；L1 首排门 `+17 / +6 / +10 宝石`（coefs `0.8/1.5/2.4` + 确定性 rng），第二排门 L1 R1 `+11 / +5 宝石 / +17`；Boss 三排门仍全为两档加值 + 宝石无倍率 | `[1,2,5,9,14]`（L1 首排仅 `+1/+2` 或宝石，开局打不过第一批怪） |
+> | 击杀等级收益 | `enemyLevelGain` 系数 `0.25`（Lv10→+3、Lv15→+4、Lv35→+9、Lv100→+25），`killEnemyLevel` 仍按此加级 | 系数 `0.15`（连斩升级反馈弱） |
+> | 倍率门概率 | `0.06`（约 6% 门排含倍率，主要 ×2、极少数 ×3（×3 仍占其中 10%）；rng 调用顺序不变） | `0.1`（约 10%） |
+> | 不变项 | `STAGE_SCALE_STEP = 0.3`、`BASE_ENEMY_LEVELS = [10,20,35,50,70]`、`stageStartLevel = 1`、Boss 公式 / 滑动窗口 / 20 关名 / `validateStage` / 双跳台 / `applyLevelLoss` / 6 群系 / 商店 / 美术 | 同左 |
+>
+> **第 26 轮历史曲线与双跳台合同（Boss / 门加值 / 倍率门概率 / 击杀收益已被第 28 轮覆盖；双跳台与其余生成器合同仍现行；覆盖以下第 24 / 25 轮曲线与旧跳台描述；以下历史段落保留作演进记录）**：
+>
+> | 项 | 第 26 轮历史取值 / 公式 | 与第 25 轮历史的差异 |
 > | --- | --- | --- |
 > | 关卡缩放 `S` | `STAGE_SCALE_STEP = 0.3`；`stageScaleFor(stage) = min(1e12, 1 + max(0, floor(stage) - 1) × 0.3)`，1.0→6.7 | 第 24–25 轮为 `0.35` 步长（1.0→7.65）；第 19–23 轮 `2.4^(stage-1)` 指数记为更早历史 |
 > | Boss 等级 | `BOSS_BASE_LEVEL = 150`；`150 × S(stage)`，L1 150 → L20 1005，严格递增 | 第 24–25 轮 `BOSS_BASE_LEVEL = 900`（900→6885） |
@@ -201,14 +218,37 @@
 
 ### 3.6 关键数值表
 
-**第 26 轮现行关键常量与公式（与 `core.ts` / `BladeRush.ts` / `world.ts` 一致；以下第 24 / 25 轮数值表保留作历史）**
+**第 28 轮现行关键常量与公式（与 `core.ts` 一致；仅 Boss / 门加值 / 击杀收益 / 倍率门概率更新，其余沿用第 26 轮）**
+
+| 常量 / 公式 | 第 28 轮现行取值 | 说明 |
+| --- | --- | --- |
+| `BOSS_BASE_LEVEL` | `240` | Boss L1 240 → L20 1608 严格递增（`240 × S(stage)`）；历史 `150`（150→1005）、更早 `900`（900→6885） |
+| `BASE_GATE_ADD` | `[7, 8, 8, 8, 8]` | 随 `S` 缩放；L1 首排门 `+17 / +6 / +10 宝石`（coefs `0.8/1.5/2.4` + 确定性 rng），L1 R1 第二排 `+11 / +5 宝石 / +17`；历史 `[1,2,5,9,14]` / `[7,14,28,53,84]` / `[20,40,80,150,240]` |
+| `enemyLevelGain` | 系数 `0.25` | 击杀等级收益：Lv10→+3、Lv15→+4、Lv35→+9、Lv100→+25；`killEnemyLevel` 仍按此加级；历史系数 `0.15` |
+| 倍率门概率 | `0.06` | 约 6% 门排含倍率（主要 ×2、极少数 ×3（×3 仍占其中 10%））；`bossGateRows` 仍全为两档加值 + 宝石无倍率；rng 调用顺序不变；历史 `0.1` |
+| `STAGE_SCALE_STEP` / `BASE_ENEMY_LEVELS` / `stageStartLevel` | `0.3` / `[10,20,35,50,70]` / 恒 `1` | 沿用第 26 轮；线性 1.0→6.7；双跳台 / `applyLevelLoss` / 6 群系 / 障碍掉级规则均不变 |
+
+**第 28 轮 20 关曲线关键节点（现行 Boss 等级；其余列沿用第 26 轮）**
+
+| 关数 | `S = 1 + 0.3 × (stage - 1)` | 进入起始等级 `stageStartLevel` | 速度 (m/s) | Boss 等级（第 28 轮） | 历史 Boss（第 26 轮） | 生物群系 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1.00 | 1 | 15 | 240 | 150 | `skyport` 霜港水城 |
+| 2 | 1.30 | 1 | 16 | 312 | 195 | `skyport` 霜港水城 |
+| 5 | 2.20 | 1 | 19 | 528 | 330 | `sunset` 赤霞沙海 |
+| 9 | 3.40 | 1 | 23 | 816 | 510 | `crimson` 赤焰裂谷 |
+| 12 | 4.30 | 1 | 23 | 1032 | 645 | `midnight` 紫夜魔城 |
+| 15 | 5.20 | 1 | 23 | 1248 | 780 | `jade` 霜晶冰原 |
+| 18 | 6.10 | 1 | 23 | 1464 | 915 | `temple` 天空神殿 |
+| 20 | 6.70 | 1 | 23 | 1608 | 1005 | `temple` 天空神殿 |
+
+**第 26 轮历史关键常量与公式（Boss / 门加值 / 击杀收益 / 倍率门概率已被第 28 轮覆盖；双跳台与其余数值仍现行；以下第 24 / 25 轮数值表保留作历史）**
 
 | 常量 / 公式 | 取值 | 说明 |
 | --- | --- | --- |
 | `STAGE_SCALE_STEP` / `stageScaleFor(stage)` | `0.3` / `min(1e12, 1 + max(0, floor(stage) - 1) × 0.3)` | 线性 1.0→6.7（第 20 关 6.7）；历史 `0.35` / `2.4^(stage-1)` |
-| `BOSS_BASE_LEVEL` | `150` | Boss L1 150 → L20 1005 严格递增；历史 `900`（900→6885） |
+| `BOSS_BASE_LEVEL` | `150` | Boss L1 150 → L20 1005 严格递增；已被第 28 轮 `240`（240→1608）覆盖；历史 `900`（900→6885） |
 | `BASE_ENEMY_LEVELS` | `[10, 20, 35, 50, 70]` | 乘 `S` 与既有 elite / leader / wall 倍率，约 Lv10→1000 量级；模拟 minEnemy 3–43 / maxEnemy 143–1037 |
-| `BASE_GATE_ADD` | `[1, 2, 5, 9, 14]` | 随 `S` 缩放；约 10% 门排含倍率（主要 ×2、少数 ×3）、其余两档不同系数加值 `[0.8,1.5,2.4]` + 宝石；Boss 三排门全加值 + 宝石无倍率；历史 `[7,14,28,53,84]` / `[20,40,80,150,240]` |
+| `BASE_GATE_ADD` | `[1, 2, 5, 9, 14]` | 已被第 28 轮 `[7,8,8,8,8]` 覆盖；历史约 10% 门排含倍率（主要 ×2、少数 ×3）、其余两档不同系数加值 `[0.8,1.5,2.4]` + 宝石；Boss 三排门全加值 + 宝石无倍率；更早 `[7,14,28,53,84]` / `[20,40,80,150,240]` |
 | `stageStartLevel(stage)` | 恒 `1` | 每关起点重置 Lv1（对齐原版第 2 关起点 Lv1 观察；初始等级升级偏移另加）；历史第 8–25 轮 `stage <= 1 ? 1 : 0` |
 | `JumpVariant` | `'spring'` 或 `'launch'` | `planJumpCarpet` 按 `roundIndex % 2 === 0 ? 'spring' : 'launch'`（偶数轮弹簧、奇数轮弹射板）；`jump` 事件带 `variant` |
 | `JUMP_SPRING_DISTANCE` / `JUMP_LAUNCH_DISTANCE` | `11` m / `19` m | 弹簧线圈跳台 / 蓝箭头弹射板飞行距离；旧 `JUMP_DISTANCE = 14` 仅兼容保留 |
@@ -217,7 +257,7 @@
 | spring / launch 陷阱排 | `clamp(1..2)` / `clamp(2..3)` 排 | 首排仍 +5 m、排距 1.9–2.2 m；`validateStage` `jumpCover = jumpDistanceFor(variant) - 3`（spring 8 m / launch 16 m）并校验陷阱排落在窗口内 |
 | `tuneLevelWalls` 修复 | 用原 level 求 best 再赋值 | 修复同排门多选项原地连加（L5 R1 +3/+2 被算成 1→4→6）导致弱道 cap 高于 `validateStage` 贪心可达的问题；修复后 `validateStage(1..20)` 20/20 |
 
-**第 26 轮 20 关曲线关键节点（现行）**
+**第 26 轮 20 关曲线关键节点（历史；Boss 等级已被第 28 轮 240→1608 覆盖）**
 
 | 关数 | `S = 1 + 0.3 × (stage - 1)` | 进入起始等级 `stageStartLevel` | 速度 (m/s) | Boss 等级 | 生物群系 |
 | --- | --- | --- | --- | --- | --- |
@@ -362,9 +402,14 @@
 
 ## 5. 内容与关卡
 
-### 5.0 第 26 轮现行内容与关卡：20 个完整关卡 + 6 生物群系 + 双跳台模拟审计（与 `core.ts` / `world.ts` 一致）
+### 5.0 第 28 轮现行内容与关卡：20 个完整关卡 + 6 生物群系 + 双跳台模拟审计（与 `core.ts` / `world.ts` 一致）
 
-> **第 26 轮 20 关模拟摘要表（本地 ignored 报告：`games/blade-rush/analysis/round26/simulation.json` / `simulation.txt`；`ok=true`、23 项 checks 全 true、anomalies 0、`validateStage(1..20)` 20/20、20 关 5 阶段序列 unique=20）**：`addRatio` / `bestRatio` = 对应策略到 Boss 时等级 ÷ Boss 等级；`lvl@Boss add/best` 为绝对等级；`jumps` 列按阶段列出跳台变体与事件距离；`multRows` 每关 0–4 排（L1/2/5/7/9/10/11/17 为 1、L14/15 为 2、L8 为 3、L13 为 4，其余 0）；jumps 共 60 个（spring 36 / launch 24）。sloppy 压力策略（撞全部障碍 / 随便选门）minLevel 恒 ≥1、无 NaN / 负值、不死亡。以下第 25 轮模拟表保留作历史对照。
+> **第 28 轮 20 关模拟摘要（本地 ignored 报告：`games/blade-rush/analysis/round28/simulation.json` / `simulation.txt`，脚本 `.zcode/tmp/simulate-r28.mjs`；`ok=true`、23 项 checks 全 true、anomalies 0、`validateStage(1..20)` 20/20、20 关 5 阶段序列 unique=20、jumps 60（spring 36 / launch 24）、killGainRule / levelFloorRule 通过）**：
+> - **Boss 与最佳路径**：Boss 等级 `240→1608` 严格递增；最佳策略路径（选加值门 + 杀可杀最强敌，避开不可杀 / 陷阱）`fightRatio = 2.41–3.62× Boss`（L1 2.63×、L16 3.62×），`level@Boss = 630→4777`；best 路径（含偶发倍率门）`bestRatio = 2.41–5.93×`，最高 `level@Boss = 7289`；Lv.999 起始升级满偏移 bestUp 最高 `10866`；数字无爆炸。
+> - **第一关斩怪节奏（用户反馈核心）**：add 阶段等级 `[57,130,210,337,564]`（旧 `[5,11,35,71,179]`）；第一关全部 30 个敌人事件（5/7/4/6/7 阶段）在 fight 策略下均可击败（**30/30，avoided=0**）；浏览器 E2E 实测 Stage1 R1 由 Lv1 选 `+17` 门到 Lv18 起连斩 E15 / E11×5 / E10×5 / E35，检查点时 Lv54、score 752、gems 507（详见第 11 节）。
+> - **20 关击杀覆盖率与边界**：20 关 fight 策略下击杀覆盖率最低 **73%**（L13 30/41；后期仍保留少量需避开的巨型等级墙 / 高等级角魔属设计），最高 100%；每关倍率门 0–2 排；sloppy 撞所有障碍 `minLevel` 恒 ≥1、无死亡无 NaN；6 群系 / 商店 auto/pin / 旧存档 `themeAuto` 校验全过。
+>
+> **第 26 轮 20 关模拟摘要表（历史；Boss / 门加值 / 击杀收益 / 倍率门概率已被第 28 轮覆盖；以下第 25 轮模拟表保留作历史对照）**（本地 ignored 报告：`games/blade-rush/analysis/round26/simulation.json` / `simulation.txt`；`ok=true`、23 项 checks 全 true、anomalies 0、`validateStage(1..20)` 20/20、20 关 5 阶段序列 unique=20）**：`addRatio` / `bestRatio` = 对应策略到 Boss 时等级 ÷ Boss 等级；`lvl@Boss add/best` 为绝对等级；`jumps` 列按阶段列出跳台变体与事件距离；`multRows` 每关 0–4 排（L1/2/5/7/9/10/11/17 为 1、L14/15 为 2、L8 为 3、L13 为 4，其余 0）；jumps 共 60 个（spring 36 / launch 24）。sloppy 压力策略（撞全部障碍 / 随便选门）minLevel 恒 ≥1、无 NaN / 负值、不死亡。以下第 25 轮模拟表保留作历史对照。
 >
 > | stage | name | biome | boss | addRatio | bestRatio | lvl@Boss add | lvl@Boss best | maxEnemy | jumps |
 > | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -466,8 +511,11 @@
   | `LEVEL_COUNT = 20` / `LEVEL_NAMES` / 滑动窗口 / 线性难度（第 24 轮） | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `core.ts` / `BladeRush.ts` | 20 个完整关卡（每关 5 阶段 + Boss），第 N 关第 k 阶段用 `LEVEL_PROGRESSION[(N-1+k) % 20]`；`魔潮` `spike-stagger` rows 4→3 / path `[1,2,0,1]→[1,2,0]`；`STAGE_SCALE_STEP = 0.35` 替代 `STAGE_SCALE_BASE = 2.4`；`createRunAtLevel` 与 `save.selectedLevel`；仅借鉴原版抽象机制 / 节奏 / 难度曲线，不复制原版关卡布局 / 坐标 / 组合 / 序列 / 数值表 | 无（代码即来源） | 2026-12-26 |
   | 第 25 轮门数值与障碍掉级规则（`BASE_GATE_ADD` / `makeGateRow` / `bossGateRows` / `TRAP_HIT_LEVEL_LOSS`；门加值已被第 26 轮覆盖，障碍掉级仍现行） | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `core.ts` / `BladeRush.ts` | `BASE_GATE_ADD` `[20,40,80,150,240]`→`[7,14,28,53,84]`（约 ×0.35）；约 10% 门排含倍率（主要 ×2、其中 10% ×3）、其余两档不同系数 `[0.8,1.5,2.4]` 加值 + 宝石，Boss 三门排无倍率；陷阱固定掉 10 级、强敌掉 `max(10, round(敌等级×0.5))`、均不扣血不死亡；20 关模拟异常 0，所有数值为自有平衡而非原版整表 | 无（代码即来源；本地模拟报告 `analysis/round25/simulation.json`） | 2026-12-26 |
   | 第 26 轮 20 关曲线 / 双跳台变体 / 6 群系轮换 / 暗黑猎魔美术（`STAGE_SCALE_STEP` / `BOSS_BASE_LEVEL` / `BASE_*` / `JumpVariant` / `BIOME_BY_STAGE` / `themeAuto` / 4 类 CanvasTexture） | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `core.ts` / `BladeRush.ts` / `world.ts` / `style.css` | 线性 `S = 1 + 0.3×(stage-1)`（1.0→6.7）、Boss `150→1005`、`BASE_ENEMY_LEVELS=[10,20,35,50,70]`、`BASE_GATE_ADD=[1,2,5,9,14]`、`stageStartLevel=1`、`tuneLevelWalls` 用原 level 求 best；`spring` 11m/3.3m 与 `launch` 19m/3.8m 按 `roundIndex%2` 交替、`jumpCover=距离-3`；6 群系 1–4/5–8/9–11/12–14/15–17/18–20 与 `themeAuto` 默认 true；暗黑猎魔角色 / 怪物 / Boss / 陷阱 / 程序化贴图；仅借鉴原版抽象机制、量级与风格方向，不复制原版曲线表 / 关卡布局 / 组合 / 序列 / 数值表 / IP 造型 / 贴图 / 素材 | 无（代码即来源；本地模拟报告 `analysis/round26/simulation.json`） | 2026-12-26 |
+  | 第 28 轮第一关升级与斩怪节奏调优（`BOSS_BASE_LEVEL` / `BASE_GATE_ADD` / `enemyLevelGain` / 倍率门概率） | 自有原创 | 不适用（自有） | 本作可修改 / 商用 / 再分发 | `core.ts` | Boss `150→240`（240→1608）、`BASE_GATE_ADD=[7,8,8,8,8]`、`enemyLevelGain` 系数 `0.15→0.25`、倍率门概率 `0.1→0.06`；仅按用户反馈调整我方自洽成长曲线，20 关布局 / 组合 / 顺序 / 生成表 / rng 调用顺序与美术均不变，不复制原版数值表 / 关卡数据，无授权使用数据 | 无（代码即来源；本地模拟报告 `analysis/round28/simulation.json`） | 2026-12-26 |
 
-  **第 26 轮 20 关与美术原创性声明**：20 关曲线（`STAGE_SCALE_STEP = 0.3` / Boss 150→1005 / `BASE_ENEMY_LEVELS` / `BASE_GATE_ADD` / `stageStartLevel = 1` / `tuneLevelWalls` 修复）、双跳台变体（`spring` 11m / 3.3m、`launch` 19m / 3.8m、生成交替与 `jumpCover` 窗口）、6 生物群系（`BIOME_BY_STAGE` / `THEMES` / `themeAuto`）、暗黑猎魔角色 / 怪物 / Boss / 陷阱 / 4 类程序化 CanvasTexture 全部为我方原创设计；仅借鉴原版抽象观察（蓝箭头弹射板 + 弹簧线圈跳台、Lv10–300 / 玩家数百 / 每关重置 Lv1、暗色低模写实猎魔造型、多生物群系），**不复制原版具体曲线表、关卡布局 / 组合 / 顺序、数值表、角色 / 怪物 / Boss IP 造型、贴图、音频、文案、Logo，无授权使用数据**；详见第 7.0 / 9 / 13 节与 `REVIEW.md`。
+  **第 28 轮原创性声明（现行）**：上述第 28 轮 4 项数值与 20 关模拟 / 浏览器 E2E 均为我方原型 + 模拟调优的原创平衡（详见第 3.5 / 3.6 / 5.0 / 11 节与 `REVIEW.md`）；仅借鉴原版抽象机制与节奏，不复制原版曲线表 / 关卡布局 / 组合 / 序列 / 数值表 / 生成表，无脚本批量迁移，无新素材 / AI 图 / 授权使用数据，第 1–27 轮原创关卡与授权登记继续有效。
+
+  **第 26 轮 20 关与美术原创性声明（历史；曲线数值已被第 28 轮覆盖）**：20 关曲线（`STAGE_SCALE_STEP = 0.3` / Boss 150→1005 / `BASE_ENEMY_LEVELS` / `BASE_GATE_ADD` / `stageStartLevel = 1` / `tuneLevelWalls` 修复）、双跳台变体（`spring` 11m / 3.3m、`launch` 19m / 3.8m、生成交替与 `jumpCover` 窗口）、6 生物群系（`BIOME_BY_STAGE` / `THEMES` / `themeAuto`）、暗黑猎魔角色 / 怪物 / Boss / 陷阱 / 4 类程序化 CanvasTexture 全部为我方原创设计；仅借鉴原版抽象观察（蓝箭头弹射板 + 弹簧线圈跳台、Lv10–300 / 玩家数百 / 每关重置 Lv1、暗色低模写实猎魔造型、多生物群系），**不复制原版具体曲线表、关卡布局 / 组合 / 顺序、数值表、角色 / 怪物 / Boss IP 造型、贴图、音频、文案、Logo，无授权使用数据**；详见第 7.0 / 9 / 13 节与 `REVIEW.md`。
 
   **第 24 轮 20 完整关卡原创性声明（历史）**：20 关仅参考原版抽象机制与节奏（长蛇怪列、长刺毯、等级墙、跳台、成长门、多关卡递进），母题顺序 / 车道路径 / 行数 / 数值全部为我方原创；滑动窗口配方组合与线性难度曲线 `1 + 0.35 × (stage-1)` 为我方自洽设计，20 关 5 阶段事件签名组合 unique=20，无原版地图 / 坐标 / 障碍组合 / 关卡序列 / 数值表复制，无新美术 / AI / 授权数据，**授权使用关卡数据：无**。下表第 19 轮逐关差异点作为 20 个配方基准的历史记录保留。
 
@@ -541,7 +589,9 @@
 
 ## 6. 数值与难度
 
-> **第 26 轮现行数值与难度（覆盖以下第 24 / 25 轮描述；以下历史段落保留作演进记录）**：`STAGE_SCALE_STEP = 0.3`（线性 1.0→6.7）、`BOSS_BASE_LEVEL = 150`（Boss 150→1005）、`BASE_ENEMY_LEVELS = [10,20,35,50,70]`、`BASE_GATE_ADD = [1,2,5,9,14]`（约 10% 门排含倍率、Boss 三排门无倍率）、`stageStartLevel(stage)` 恒 1；速度仍 `min(23, 15 + stage - 1)` m/s、普通段长度与滑动窗口不变；双跳台 `spring` 11 m / 3.3 m（陷阱 1–2 排、覆盖 8 m）与 `launch` 19 m / 3.8 m（陷阱 2–3 排、覆盖 16 m）按 `roundIndex % 2` 交替，`jumpDurationFor(variant, speed)` 决定飞行时长（spring 11/23≈0.478 s、launch 19/17≈1.118 s），跳跃飞行期间仍无视整排陷阱与敌群、锁换道但缓冲 ±2 格；主题由 `applyStageTheme()` 随 6 生物群系自动轮换（`themeAuto = true` 默认）或固定装备；障碍只掉级不死亡、Boss 等级不足仍 `fail(true)` 全部沿用第 25 轮。20 关模拟 23 项 checks 全 true / anomalies 0 / `validateStage(1..20)` 20/20（详见第 3.5 / 3.6 / 5.0 节）。
+> **第 28 轮现行数值与难度（覆盖以下第 26 轮 Boss / 门加值 / 击杀收益 / 倍率门概率；其余沿用第 26 轮；以下历史段落保留作演进记录）**：`BOSS_BASE_LEVEL = 240`（Boss L1 240 → L20 1608，随 `stageScaleFor` 1→6.7 线性递增）、`BASE_GATE_ADD = [7,8,8,8,8]`（L1 首排门 `+17 / +6 / +10 宝石`，选 `+17` 开局 Lv18 可斩 Lv15/Lv11/Lv10；L1 R1 第二排 `+11 / +5 宝石 / +17`）、`enemyLevelGain` 系数 `0.25`（Lv10→+3、Lv15→+4、Lv35→+9、Lv100→+25，`killEnemyLevel` 仍按此加级）、倍率门概率 `0.06`（约 6% 门排含倍率，主要 ×2、极少数 ×3（×3 仍占其中 10%）；`bossGateRows` 仍全为两档加值 + 宝石无倍率；rng 调用顺序不变）；`STAGE_SCALE_STEP = 0.3`、`BASE_ENEMY_LEVELS = [10,20,35,50,70]`、`stageStartLevel(stage)` 恒 1、速度 / 段长 / 双跳台 / `applyLevelLoss` 最低 Lv1 不死亡 / 6 群系 / 商店 / 美术全部不变。20 关模拟 23 项 checks 全 true / anomalies 0：`fightRatio = 2.41–3.62× Boss`（L1 2.63、L16 3.62）、`level@Boss = 630→4777`、best `2.41–5.93×`（最高 7289）、Lv.999 满偏移 bestUp 最高 10866；第一关 add 阶段等级 `[57,130,210,337,564]`（旧 `[5,11,35,71,179]`）、30/30 敌人可斩；20 关 fight 击杀覆盖率 73%–100%（L13 最低 30/41，后期留有需避开的等级墙 / 高等级角魔属设计），倍率门 0–2 排，sloppy 不死亡无 NaN（详见第 3.5 / 3.6 / 5.0 节）。
+>
+> **第 26 轮历史数值与难度（Boss / 门加值 / 击杀收益 / 倍率门概率已被第 28 轮覆盖；其余仍现行；覆盖以下第 24 / 25 轮描述）**：`STAGE_SCALE_STEP = 0.3`（线性 1.0→6.7）、`BOSS_BASE_LEVEL = 150`（Boss 150→1005）、`BASE_ENEMY_LEVELS = [10,20,35,50,70]`、`BASE_GATE_ADD = [1,2,5,9,14]`（约 10% 门排含倍率、Boss 三排门无倍率）、`stageStartLevel(stage)` 恒 1；速度仍 `min(23, 15 + stage - 1)` m/s、普通段长度与滑动窗口不变；双跳台 `spring` 11 m / 3.3 m（陷阱 1–2 排、覆盖 8 m）与 `launch` 19 m / 3.8 m（陷阱 2–3 排、覆盖 16 m）按 `roundIndex % 2` 交替，`jumpDurationFor(variant, speed)` 决定飞行时长（spring 11/23≈0.478 s、launch 19/17≈1.118 s），跳跃飞行期间仍无视整排陷阱与敌群、锁换道但缓冲 ±2 格；主题由 `applyStageTheme()` 随 6 生物群系自动轮换（`themeAuto = true` 默认）或固定装备；障碍只掉级不死亡、Boss 等级不足仍 `fail(true)` 全部沿用第 25 轮。20 关模拟 23 项 checks 全 true / anomalies 0 / `validateStage(1..20)` 20/20（详见第 3.5 / 3.6 / 5.0 节）。
 
 - 玩家速度：`v(stage) = min(23, 15 + max(0, stage - 1))` m/s；自动匀速，无加速度，换道与旋斩不减速；第 1 关普通段 `240/252/264/248/272` m + Boss 段 60 m（Boss 触发 d=54）约 1328 m ÷ 15 ≈ 88.5 s + 2.35 s Boss 演出 ≈ 90.9 s（第 19 轮实测胜利 92.17 s 横幅 / 93.28 s 结算；第 18 轮 92.39 / 93.49 s），第 9 关起封顶 23 m/s（约 57.8 s 至 Boss 触发）。
 - 敌人 / AI 速度：敌群、陷阱与 Boss 静止（仅有视觉呼吸/摆动，不参与碰撞位移）；碰撞仅按沿 z 轴到达事件线与所在道判定。
@@ -999,6 +1049,16 @@
 - [x] `npm run typecheck` 0；`SITE_REPO=GameSet npm run build` 成功（`assets/games/blade-rush-Di5zAIq2.js` 248,421 B / sha256 `54cf0956adfdd482338385a9c52fa4158df97aa3a727a61674d1d1b37cffc1af`；CSS `assets/blade-rush-ByIodaiM.css` 67,501 B / sha256 `3399514a…` 未变）；`npm run smoke -- blade-rush` 三视口（1280×720 / 390×844 / 844×390）通过。
 - [x] 浏览器 E2E（headless Chrome，最终 build；本地 ignored 截图 `analysis/round27/r27-lowlevel-after-enemy-hits.png`）：Stage1 新存档 `selectedLevel=1` / `startLevel=1`，ArrowLeft 起跑 lane0，`t=5.31s` 撞 E15 `-10 lv`、`t=9.98s` 撞 E11 `-10 lv`、`t=15.06s` 撞 E35 `-18 lv`（三次均满足 level-loss≤0），`t=17.9s` 检查点 `阶段 1/5 完成! +500`，全程 HUD 第 1 关、`restartVisible=false`、无 gameover / dead、0 console error / warn。
 
+**第 28 轮验收清单与证据（2026-12-26，已实现并验证；第一关升级与斩怪节奏调优，仅 `core.ts`）**
+
+- [x] 用户反馈与诊断：「另外我玩了第一关，怎么第一关就感觉 level 升级很少？完全没有去击败怪物的爽快感，只能不断逃避怪物」。第 27 轮及以前第一关开局 Lv1，首排门仅 `+1/+2`（或 `+10 宝石`），第一批怪 Lv15/Lv11/Lv10，玩家等级 ≤3 完全打不过；门加值基准低、击杀等级收益仅 15%，前期到第 5 阶段前几乎无法斩怪（旧 L1 add 阶段等级约 `5/11/35/71/179`）。
+- [x] 数值改动（仅 `core.ts` 1 个文件）：`BOSS_BASE_LEVEL` 150→240（L1 240 → L20 1608）；`BASE_GATE_ADD` `[1,2,5,9,14]`→`[7,8,8,8,8]`（L1 首排 `+17 / +6 / +10 宝石`，第二排 L1 R1 `+11 / +5 宝石 / +17`）；`enemyLevelGain` 系数 `0.15→0.25`（Lv10→+3、Lv15→+4、Lv35→+9、Lv100→+25，`killEnemyLevel` 仍按此加级）；倍率门概率 `0.1→0.06`（`bossGateRows` 仍全为两档加值 + 宝石无倍率、rng 调用顺序不变）。20 关名 / 滑动窗口 / 线性 `0.3` / 敌人基准 `[10,20,35,50,70]` / Boss 公式 / `validateStage` / 双跳台 / `applyLevelLoss` / 6 群系 / 商店 / 皮肤武器 / 美术全不变。
+- [x] 20 关模拟审计（ZCode 脚本 `.zcode/tmp/simulate-r28.mjs`，本地 ignored 报告 `analysis/round28/simulation.json` / `simulation.txt`）：`ok=true`、23 项 checks 全 true、anomalies 0；`validateStage(1..20)` 20/20、unique=20、jumps 60（spring 36 / launch 24）、killGainRule / levelFloorRule 通过；Boss 240→1608 严格递增；fight 路径 `2.41–3.62× Boss`（L1 2.63、L16 3.62）、level@Boss 630→4777，best 路径 `2.41–5.93×`、最高 level@Boss 7289，Lv.999 满偏移 bestUp 最高 10866，无数字爆炸；第一关 add 阶段等级 `[57,130,210,337,564]`（旧 `[5,11,35,71,179]`），第一关 30 个敌人事件 fight 策略 30/30 可击败（avoided=0），20 关 fight 击杀覆盖率 73%–100%（L13 最低 30/41，后期留有需避开的等级墙 / 高等级角魔属设计）；每关倍率门 0–2 排；sloppy 撞全部障碍 `minLevel` 恒 ≥1、无死亡无 NaN；6 群系 / 商店 auto/pin / 旧存档 `themeAuto` 校验全过。
+- [x] 浏览器 E2E（headless Chrome，最终 build，`test-r28-level1.mjs`，本地 ignored 截图 `analysis/round28/r28-l1-*.png`，结果 `.zcode/tmp/r28-level1-result.json`）：新存档 `selectedLevel=1` / `startLevel=1`（初始等级升级未买）、`gems=0`、`muted`；Stage1 R1 ArrowLeft 起跑 lane0，`d12` 门选 `+17` 到 Lv18（`t≈0.86s` score+5；`r28-l1-after-first-gate.png` 显示 18 level）→ 撞/斩 E15（`t=5.26s` score+50，Lv→22）→ 斩 E11×5（`t=5.73s` score+42，连斩 ×5，Lv→25；`r28-l1-kill-e11-combo.png` 显示 连斩×5 + 25 level）→ 换 lane1 斩 E10×5（`t=6.53s` score+40，连斩 ×5，Lv→28；`r28-l1-kill-e10.png` 显示 连斩×5 + 28 level）→ 换 lane2 避开 124.9/135.2/145.4 三排陷阱（`r28-l1-to-gate2-lane2.png` 显示 28 level + 安全道）→ `d175.9` 门 lane2 选 `+17`（`t=12.36s` score+5，Lv→45）→ 换 lane0 斩 E35（`t=14.23s` score+90，Lv→54；`r28-l1-after-e35.png` 显示 54 level 击飞）→ `t=16.80s` 到达检查点 `阶段 1/5 完成! +500`，最终 score 752 / gems 507、HUD 第 1 关（`r28-l1-checkpoint.png` 显示 阶段 1/5 完成! +500 + 54 level）；全程 `losses=[]` 无 `-N lv` 掉级飘字、无 gameover/restart、0 console error/warn，E2E checks 8/8 全 true（`reachedCheckpoint` / `noLevelLoss` / `noGameOver` / `combosFromKills`（×5 + 4 次击杀分跳 +50/+42/+40/+90）/ `scoreGrew` / `titleStayed1` / `shotsTaken` / `consoleClean`）。
+- [x] 构建与门禁：`npm run typecheck` 0；`SITE_REPO=GameSet npm run build` 成功，bundle `assets/games/blade-rush-B91nLQDj.js` 248,421 B / sha256 `87d81f843a1af97113e9ca3d17b37ede61a4209dbb5166e39131cadef78bb0c3`（CSS `assets/blade-rush-ByIodaiM.css` 67,501 B 未变）；`npm run smoke -- blade-rush` 三视口（1280×720 / 390×844 / 844×390）通过；`npm run check:game -- blade-rush --gate G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check`、`npm run check:docs` 全过。
+- [x] 净室与资产：仅 `core.ts` 4 项数值调整，无 `world.ts` / `BladeRush.ts` / `Sfx.ts` / `style.css` / 美术 / 主题 / 资产变更，无原版新观察 / 新素材 / AI 图 / 授权数据；同风格原创美术复核 PASS、关卡数据与节奏复核 PASS（见 `REVIEW.md`）。
+- [ ] 证据与边界说明：E2E 为脚本按最优走位演示「第一关可斩怪且升级明显」，不代表不需要走位（不选加值门 / 不换道避开陷阱仍会掉级，但不会死亡）；真机触控 / iOS Safari 音频 / 低端机帧率内存未测；20 关仅逻辑模拟非逐关实机；浏览器实机仅验证 Stage1 R1 战斗走位（未跑整关 Boss / 后续关卡新手感）；Boss 失败路径本轮未重跑；360px 未测；参数为原型 + 模拟调优未长期手玩调平；旧缓存需强刷或带 `?v=28` 访问；第 1–27 轮既有未验证边界仍有效。
+
 **未验证项（需真机确认）**
 
 - [ ] 真机触控：Android / iOS 实际滑动阈值手感（28 px 阈值，轻点半屏换道已于第 11 轮移除，不再评估其误触率；smoke 为无头 Chrome 触摸模拟，不覆盖真机）。
@@ -1020,6 +1080,7 @@
 - [ ] 第 25 轮障碍只掉级不死亡与 20 关新门数值的复核（真机触控 / iOS Safari 音频 / 低端机帧率与内存未测；20 关仅逻辑模拟 `analysis/round25/simulation.json|txt` + `validateStage(1..20)`，非逐关真机跑通；Boss 失败 / 死亡路径本轮未重跑浏览器，代码未改仍由 `updateBossLoseCinematic` → `fail(true)` 触发；HP 爱心隐藏且恒满值、仅兼容保留；线性难度与新门数值为模拟平衡而非长期手玩调平；倍率门稀有（0–4 排）为刻意设计；手机仅 smoke 三视口未整段跑、360px 未单独测；第 20 / 21 / 22 / 23 / 24 轮既有未验证边界仍有效）。
 - [ ] 第 26 轮双跳台 / 20 关曲线 / 暗黑猎魔美术 / 6 群系的复核（真机触控 / iOS Safari 音频 / 低端机帧率与内存未测；本轮 `world.ts` 场景 / 角色 / 贴图复杂度增加、bundle 248 KB / gzip 70 KB，仅桌面截图与三视口 smoke，无帧率 / 内存基准；20 关仅逻辑模拟 `validateStage(1..20)` 20/20 + 策略模拟，未逐关实机跑通；实机只跑 Stage1 通关与 Stage16 R1、Stage3 R1–R2 双跳台；6 群系各自只在 ready / 部分关卡（Stage1 霜港、Stage3 霜港、Stage9/12/15/18 ready、Stage16 霜晶）实机看过，未逐关截图 / 可读性调优；暗黑风仍为 three.js 程序化低模 + 128–256 CanvasTexture，未达到照片写实 / 高清贴图，无外部 HD 模型 / 贴图 / AI 图；新难度曲线锚定原版可见量级为我方原创线性公式，非逐关对齐原版（原版 STAGE3+ 直接采集仍受阻、曲线未实机验证）；Lv.999 初始等级升级叠乘倍率门可到 ~2.6 万级 level@Boss，属预期增益但未长期调平；Boss 失败 / 死亡路径本轮未重跑浏览器（仅 Boss 胜利路径）；360px 宽度未单独实测；第 1–25 轮既有未验证边界仍有效）。
 - [ ] 第 27 轮 `applyLevelLoss` 防御性收口与低等级撞怪不死亡的复核（真机触控 / iOS Safari 音频 / 低端机帧率未测；Boss 失败 / 死亡路径本轮未重跑浏览器，仍仅由 Boss 等级不足演出路径触发；360px 宽度未单独测；本轮不改玩法 / 数值 / 美术 / 主题，仅防御性收口与回归验证；第 1–26 轮既有未验证边界仍有效；如用户仍看到旧行为，需强刷或带 `?v=27` 访问避免旧缓存）。
+- [ ] 第 28 轮第一关升级与斩怪节奏调优的复核（真机触控 / iOS Safari 音频 / 低端机帧率与内存未测；20 关仅逻辑模拟 `analysis/round28/simulation.json|txt` + `validateStage(1..20)`，非逐关实机跑通；浏览器实机仅验证 Stage1 R1 最优走位战斗，未跑整关 Boss / 后续关卡新手感，且脚本走位不代表无需走位——不选加值门 / 不换道避开陷阱仍会掉级；后期 73%–100% 敌人可杀率依赖走位与门选择，仍存在需避开的等级墙 / 高等级怪；fight 路径 2.4–3.6× Boss 属偏爽快成长，若玩家避开太多怪可能 Boss 等级不足失败，需选门 / 击杀成长；Boss 失败路径本轮未重跑；360px 宽度未单独测；参数为原型 + 模拟调优未长期手玩调平；旧缓存需强刷或带 `?v=28` 访问；第 1–27 轮既有未验证边界仍有效）。
 
 ## 12. 风险与未决问题
 
@@ -1039,6 +1100,7 @@
 - 技术 / 玩法风险（第 25 轮）：① 倍率门变稀有（每关 0–4 排，多数 0–1；L3/4/6/12/16/18/19/20 为 0）是为控制数值爆炸的刻意设计，可能削弱「×2 / ×3 大翻盘」的爽点，需长期手玩调平；② 20 关为逻辑模拟（策略模拟 + `validateStage`）而非逐关真机跑通，add-only/best/sloppy 策略不能替代真实手玩节奏与难度手感；③ Boss 失败 / 死亡路径（本轮仅剩的 `fail` 路径）本轮未重跑浏览器（代码未改，仍由 `updateBossLoseCinematic` → `fail(true)` 触发）；④ `MAX_HP` / `hp` / 爱心 DOM 与 `core.damageRun` 仅兼容保留（隐藏、恒满值），历史文档中的「扣血 / 3 血归零」描述已失效，阅读时以第 3.2 / 3.7 节为准；⑤ 陷阱 / 强敌均不死亡使容错显著提升，连吃多次只掉级 + 停顿的节奏与 `level-wall` 强道补救手感未长期手玩调平；⑥ 玩家等级已 1 时仍显示名义 `-10 lv`（实际钳制到 1），`-N lv` 飘字依赖 WAAPI（无降级）；真机触控 / iOS Safari 音频 / 低端机帧率与内存未测，手机仅 smoke 三视口、360px 未单独测；第 20 / 21 / 22 / 23 / 24 轮既有风险与未验证边界仍有效。
 - 技术 / 玩法 / 美术风险（第 26 轮）：① `world.ts` 场景 / 角色 / 4 类贴图与 6 群系复杂度增加（bundle 248,303 B / gzip 70.24 kB），仅有桌面截图与三视口 smoke，无低端机帧率 / 内存基准，暗金属 / 皮革 / 鳞甲材质与 128–256 CanvasTexture 在真机亮度下的可读性需复核；② 6 群系各自只在 ready / 部分关卡实机看过（Stage1/3 霜港、Stage9/12/15/18 ready、Stage16 霜晶），未对 20 关逐关截图与可读性调优，暗色背景下的等级牌 / 门 / 陷阱 / 宝石对比度未量化；③ 20 关曲线仅逻辑模拟（validate 20/20 + 策略模拟）而非逐关实机跑通，实机只跑 Stage1 通关与 Stage16 R1、Stage3 R1–R2 双跳台；④ 新曲线锚定原版可见量级为我方原创线性公式，**非逐关对齐原版**（原版 STAGE3+ 直接采集仍受阻、曲线未实机验证）；⑤ Lv.999 初始等级升级偏移（998）叠偶发倍率门可到约 16,447（L8）/ 26,156（L13）level@Boss（预期增益，硬上限 40,000 通过），长期重玩平衡未手玩调平；⑥ Boss 失败 / 死亡路径本轮未重跑浏览器（仅 Boss 胜利路径）；⑦ 360px 宽度未单独实测；真机触控 / iOS Safari 音频 / 低端机帧率未测；第 20–25 轮既有风险与未验证边界仍有效。
 - 技术 / 缓存与玩法风险（第 27 轮）：① 用户反馈「撞怪 level 减到 0 以下死亡」与第 25 / 26 轮源码、第 26 轮线上 bundle 复现及第 27 轮最终 build E2E 均不符，推测为旧缓存 / 第 24 轮及以前扣 HP 的旧版本，Pages `Cache-Control: max-age=600` 下需强刷或带 `?v=27` 访问排除；② 玩家等级为 Lv1 时仍显示名义 `-10 lv` / `-18 lv` 飘字（实际 `applyLevelLoss` 钳制到 `MIN_RUN_LEVEL = 1`），属表现与数值的名义差；③ `-N lv` 飘字依赖 WAAPI 无降级；④ Boss 失败 / 死亡路径本轮未重跑（仍仅由 Boss 等级不足触发，为设计保留）；⑤ 真机触控 / iOS Safari 音频 / 低端机帧率、360px 宽度未测；第 1–26 轮既有风险与未验证边界仍有效。
+- 玩法 / 数值与缓存风险（第 28 轮）：① 爽快曲线风险——`BASE_GATE_ADD=[7,8,8,8,8]` + `enemyLevelGain=0.25` + Boss 240→1608 + 倍率门 6% 使第一关 Lv1 选 `+17` 即可斩怪、30/30 敌人可斩且检查点 Lv54，fight 路径 `2.41–3.62× Boss` 属偏爽快成长；若玩家不选加值门 / 避开太多怪，可能 Boss 等级不足失败，仍需选门 + 击杀成长与换道避开陷阱（E2E 仅演示最优走位，不代表无需走位）；② 后期 20 关 fight 策略击杀覆盖率 73%–100%（L13 最低 30/41），仍有意保留少量需避开的巨型等级墙 / 高等级角魔，走位与门选择依赖高、墙前换道手感未长期手玩调平；③ 20 关仅逻辑模拟（策略模拟 + `validateStage`）非逐关实机跑通，浏览器实机仅验证 Stage1 R1 战斗走位，未跑整关 Boss / 后续关卡新手感，Boss 失败 / 死亡路径本轮未重跑；④ 参数与模拟平衡属原型调优，未经过真实玩家长期手玩调平；⑤ 真机触控 / iOS Safari 音频 / 低端机帧率与内存、360px 宽度未测；⑥ Pages `Cache-Control: max-age=600` 下旧缓存需强刷或带 `?v=28` 访问；第 1–27 轮既有风险与未验证边界仍有效。
 - 资产风险：纯程序化几何与 CanvasTexture 在低端机上的材质/纹理开销 → 共享几何与材质、Canvas 标签纹理仅在文本变化时重绘、对象池与 30 fps 预算验收；3 个原创 SVG 图标通过 `new URL('./assets/icon-*.svg', import.meta.url).href` 由 Vite 处理 hash 与子路径。
 - 未决问题：是否需要新增第 4 套主题；是否需要调整商店外观价格；发布后的真机触控手感与音频策略复核；原版血量/停顿机制与实际手感复核；原版跳台精确飞行高度/弧度/滞空时间与解锁进度界面实机核对后是否调整回退数值与视觉细节；原版角色精确比例/配件/皮肤风格与原版跳台配对频率/是否单独出现实机核对后是否调整第 7 轮回退数值与模型细节；原版新关卡起始等级与美术素材精确风格/配色/文案实机核对后是否调整第 8 轮 level=0 与原创美术方案。
 - 真机未决：iOS Safari 首次手势音频策略、Android 真机滑动阈值手感、低端机实际帧率（smoke 的无头触摸模拟不覆盖真机）。
