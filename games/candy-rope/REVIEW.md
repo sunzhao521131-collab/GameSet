@@ -3,7 +3,7 @@
 > 这个文件**提交进仓库**，只放文字，不放原版截图。
 > 原始截图放 `games/candy-rope/analysis/playtest/`（不提交），这里用文件名索引。
 > 目的：让用户/另一个会话不用重新玩原版，也能复核我们的判断。
-> **当前轮次：R18b（2026-12-26「提示可重复点击 + 卡通指示手手势演示」，commit `97a0985`，已推 `origin/main`，Pages run `51948274276` success）**；复核与验证见文末「2026-12-26 R18b 复核与验证记录」，R18（单步锁定 + 金色高亮视觉重做，`c5caa5d`）、R17 及更早小节原文保留为历史。
+> **当前轮次：R19 + R20（2026-12-26，commit `d54b6fd` 设施重合清零与难度曲线调优 + `a4ac7f0` 团仔形象按参考图重做，均已推 `origin/main`，Pages run `51962521783` success）**；复核与验证见文末「2026-12-26 R19 复核与验证记录」与「2026-12-26 R20 复核与验证记录」。R18b（提示可重复点击 + 卡通指示手手势演示，`97a0985`，Pages run `51948274276`）、R18（单步锁定 + 金色高亮视觉重做，`c5caa5d`）、R17 及更早小节原文保留为历史；提示契约仍以 R18b 为准。
 
 ## 原版链接
 
@@ -940,3 +940,117 @@
 ### 未验证项（R18b）
 
 - 真机触控/多指/性能/音频策略；Safari/Firefox；>2560 超大屏观感；线上完整 30 场景未全量复跑（本地全量 + 线上 49 项提示回归 + 线上 JS 同哈希）；手势为静态多相位截图 + 本地/线上自动化验证，未做真人主观手感评估。
+
+## 2026-12-26 R19 复核与验证记录（设施重合、难度曲线与团仔遮挡清理）
+
+> 用户反馈：「避免出现不同设施重合的现象。另外你自行去对比原版游戏关卡设计（分析二十个关卡，你可以去搜原版游戏的录制视频资源），总结分析关卡难度曲线，避免出现过于困难或过于简单的关卡」+ 弹跳垫与移动尖刺重叠红框截图。**commit `d54b6fd`（`feat(candy-rope): R19 设施重合清零与难度曲线调优`，仅 `games/candy-rope/levels.ts` +276/−226）已推 `origin/main`**；与 R20 合并后 Pages run `51962521783` success。R18b 及更早小节原文保留为历史；逐场景 30 场景新旧窗口表、14 处重合逐项修复、遮挡/团仔框清理明细见本地 `analysis/LEVELS-R18.md`（不提交），原版前 20 关调研摘要与来源见 `analysis/ORIGINAL-20.md`。
+
+### 改动范围审计
+
+| 项 | 结论 |
+| --- | --- |
+| 源码 | 仅 `games/candy-rope/levels.ts`（+276/−226）；R19 阶段另同步本地 `.zcode/tmp/r10-solutions.mjs`（未提交） |
+| 未改 | `CandyRope.ts` / `render.ts` / `style.css` / `game.json` / `thumbnail.png` / `shared/` / `docs/ROADMAP.md` / 物理常量 / 碰撞与判定 / 测试脚本 / 进度 v2 / `LEVEL_NAMES` |
+| 契约保持 | 30 场景 id/名称/数量与 5 章机制主题不变；`hintGuide` 与 `SOLUTIONS` 严格同步（`test-r11-hint` 49/49 校验） |
+
+### 实现与行为核对
+
+- **设施重合清零**：`audit-levels-overlap.mjs` 采用保守包络 + 6 px 安全间隙（弹跳垫 `x±0.58w, y-4..y+80`；尖刺含 `|dx|/|dy|` 扫掠与 `-27/+9/±9` 外扩；星门 r34、糖泡 r48、糖钉 r30、锚点/星 r16），不缩小碰撞、不藏匿设施、不改物理常量。`OVERLAP_COUNT 14→0`，`NEAR_MISS_COUNT(6..14px) 7→18`（均 ≥6 px）。修复含 S24 anchor D↔portal `(560,300)→(620,300)`、S26 anchor D `(540,460)→(620,460)` + bouncer↔spikes0（用户红框，尖刺 y 800→850、糖钉改移动）、S28 bouncer↔spikes0（y 750→850）、S29 anchor C `(100,430)→(60,470)` + 尖刺 y=440/dx=-60、S30 star0 `(375,530)` / spikes2 y=450 / spikes4 y=930 等共 14 处。
+- **难度曲线调优**：按原版前 20 关抽象原则（每关 ≤1 新机制、短关即时重试、通关窗口宽容、峰值 ≥0.8–1.0 s、避免多机关叠加 + 双极限时机），用本地确定性物理模拟器与坐标下降/模拟退火重调 30 场景几何/星位/周期/相位/par/提示；底线 Ch1 ≥1.10（S1 ≥2.0）、Ch2 ≥0.95、Ch3/4 ≥0.90、Ch5 ≥0.85（S26/28 ≥0.95）。
+- **R12 遮挡回归修复**：ZCode 复核发现 R19-b 将 S29 `mouth` 上移至 `(270,435)` 后被 3 绳横穿（轨迹 rope0 1.192 s）；修复回 `(270,565)`、`portal A (560,690)`、`par 3 切/4 s`，其它 29 场景布局不变。
+- **团仔框-设施清理**：新增 `audit-buddy-box.mjs`（mouth±95、`my-68..+131`，margin 8），对照 pre-R19 基线 27 发现 S18/S23/S24/S26/S30 新增重叠后，将 `mouth` 分别调至 `(560,1120)`、`(360,1100)`、`(160,1100)`、`(440,940)`、`(655,1095)`；S26 另调 `spikes0.phase 0.09→0.3`、`par 5 s`、`SOLUTIONS[26]` B+C t=3，`hintGuide` 坐标/顺序不变。
+
+### 审计与指标表
+
+| 指标 | pre-R19 / 旧表 | R19 最终 | 说明 |
+| --- | --- | --- | --- |
+| 设施重合 `OVERLAP_COUNT` / `NEAR_MISS(6..14px)` | 14 / 7 | **0 / 18** | `audit-r19-overlap.log`、`r19-fix-overlap.log` |
+| 基准 3★通关 / 窗口达标 / 扰动稳健 | 30/30 / 0/30 / 27/30 | **30/30 / 30/30 / 30/30** | `.zcode/tmp/r19-final-clear.json`；扰动 ±0.20 s / 切点 ±20 px |
+| 各章 `mainWindow` min–max | Ch1 0.00–1.15、Ch2 0.00–1.20、Ch3 0.55–1.15、Ch4 0.60–1.05、Ch5 0.60–1.00 | **Ch1 1.10–9.65、Ch2 1.05–9.80、Ch3 1.00–2.40、Ch4 1.05–1.80、Ch5 1.00–2.30** | 最易 S08 9.80 / S03 9.65（仍 ≥2 动作）；最难 S30 1.05（4 步终局）；重点 S18 1.00、S23 1.05、S24 1.10、S26 1.05、S29 1.55 |
+| 3★零坏解场景 | 14/30 | **27/30** | 20 个坏解变体清零；`r19-sim-clear.log` 的 `ALL_OK=0 SCENES=30` 因 3 场景标 `TUNE`，非失败 |
+| R12 静态 core/full 命中 | 0/0（R19-b 回归为 1/1） | **0/0** | S29 轨迹为空；全局轨迹 `[1,2,3,4,5,6,7,9]` 全部 ≤0.21 s（pre-R19 基线 6 场景 `[1,2,3,5,7,9]`） |
+| 团仔框 `BUDDY_BOX_VIOLATIONS` margin8 / margin0 | 27 / —（R19-b 37→31） | **23 / 18** | 低于 pre-R19 27，无新增场景/类型；margin0 为 6 处终点星贴嘴 + 12 处 `y=1120` 地面尖刺带与站台保守框 `gap=0` 边界 |
+
+### 截图清单与 ZCode 目检
+
+- `analysis/visual19-levels/` 共 15 张（不提交）：桌面 `s01/s04/s08/s09/s16/s18/s22/s24/s26/s28/s29/s30-desktop.png`（1280×720）与手机 `s26/s29/s30-mobile.png`（390×844 DPR2）；`shot-r19-clear.log` `SHOTS=15 ERRORS=0`，0 console/page error。
+- **ZCode 目检**：`s29-desktop.png`（S29 团仔回到下方，绳/星/刺不压住团仔）、`s18/s24/s26/s30-desktop.png`（团仔与设施分离）通过；S23 未列入脚本截图清单，由 `margin=8/0`、`audit-levels-overlap` 与 `audit-r12-occlusion` 几何审计确认无设施重叠。
+
+### 测试 PASS/FAIL 计数
+
+| 命令（CDP 9694） | 结果 | 日志 |
+| --- | --- | --- |
+| `test-r10.mjs` 桌面 / `MOBILE=1` | **31/31** / **31/31**，ERRORS=0 | `.zcode/tmp/r19-clear-test-r10.log`、`.zcode/tmp/r19-clear-test-r10-mobile.log` |
+| `test-r11-hint.mjs` | **49/49**，ERRORS=0 | `.zcode/tmp/r19-clear-test-r11-hint.log` |
+| `test-g3` / `test-g6` / `test-g7` / `test-g8` | **13/13** / **22/22** / **22/22** / **24/24**，ERRORS=0 | `.zcode/tmp/r19-clear-{g3,g6,g7,g8}.log` |
+| `audit-levels-overlap` / `audit-r12-occlusion` / `audit-buddy-box` | `OVERLAP_COUNT=0`；静态 0/0、S29 轨迹空；`margin8=23`、`margin0=18` | `.zcode/tmp/r19-fix-overlap.log`、`r12-after-r19clear.log`、`buddy-box-after-r19clear{,-m0}.log` |
+| `npm run typecheck` / `check:game -- candy-rope` | 0 错 / G0–G4 全过 | `.zcode/tmp/r19-clear-typecheck.log`、`.zcode/tmp/r19-clear-checkgame.log` |
+| G5 `build` / `smoke --build` / `check:game --gate G5 --local` / `check:dist` / `npm run check` | 三视口（1280×720 / 390×844 / 844×390）全过；**0 失败 0 警告** | `.zcode/tmp/r19r20-{build,smoke,g5,dist,check}.log` |
+
+### 净室与原创声明
+
+- 原版前 20 关调研仅取抽象节奏与设计原则（Bilibili `BV1Pm4y1f7J3` / `BV12m4y1M7SQ` / `BV1Tv4y117Da` / `BV1SCPsesEnL` / `BV1Fy4y1N7iw` 等、百度经验与搜索摘要），视频仅本地观看分析、未下载入库、未作素材；未复制原版布局、坐标、机关组合序列、名称、文案、音频、美术或关卡数据。我方 30 场景由本地确定性模拟器与优化搜索生成，来源可信度与对比表见 `analysis/ORIGINAL-20.md`。
+
+### WorkBuddy、发布与线上复验
+
+- WorkBuddy（均 `hy4.1-flash` 免费额度，未用付费模型）：`candy-rope-r19-levels`（首轮遇 Apple 主号 429 仅留基线脚本/日志）、`candy-rope-r19-levels-b`、`candy-rope-r19-occlusion-fix`、`candy-rope-r19-buddy-clear`、`candy-rope-r19-r20-docs`。
+- 发布：`d54b6fd` 与 R20 `a4ac7f0` 均已推 `origin/main`；Pages run `51962521783`（headSha `a4ac7f0`）success。线上 HTML 引用 `/GameSet/assets/games/candy-rope-DLSSsgLm.js`（165493B，sha256 `d3968488d84937fb38f3dd71934fd07e1485719f7160d6ea1a5a89bcd557b259`）与 `/GameSet/assets/candy-rope-8CWHftTZ.css`（23345B，sha256 `02b4fb1bf7d0819dc7182b35aa69d40dcd2db0314db35b3acb4e1483075f8be3`），与本地 dist 一致。
+- 线上浏览器复验（CDP 9694，`CANDY_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope/`）：`test-r11-hint` 首跑 47/49（A1/A2 页面加载失败 `entered:false/button count=0`，CDN 抖动，`ERRORS=0`），重跑 **49/49 ERRORS=0**（`.zcode/tmp/r19r20-online-r11.log`、`r19r20-online-r11b.log`）；`test-r10` 抽样场景 1/18/23/24/26/29/30 **total=8 pass=8 ERRORS=0**（`.zcode/tmp/r19r20-online-r10.log`）。
+
+### 未验证项与已知限制（R19）
+
+- 真机触屏/音频/性能、Safari/Firefox；未逐帧录屏验证全部 30 场景（静态截图 + 三种审计 + 模拟器 + 真实输入回归覆盖）。
+- S23（2：`allSwipes@0`、`releaseFirst`）、S24（2：`allSwipes@0`、`omitSwipe0`）、S27（3：`allSwipes@0`、`releaseFirst`、`pop@2.5`）共 7 个「同位捷径/同物理首刀」3★坏解变体，均仍要求 ≥2–3 个有意义动作与时机；按「零重合 > 零坏解 > 窗口达标 > 30 场景全可 3★」取舍记录为已知限制。
+- R12 轨迹 8 场景（含新增 S4/S6 兜网松绳收糖瞬间擦过，core 0.008/0.133 s、full 0.042/0.166 s，均 ≤0.21 s）与团仔框 `margin8=23` / `margin0=18` 历史保守框交叠（地面尖刺行、终点星贴嘴）按 `LEVELS-R18.md` §7.3/§8.3 评估保留。
+
+## 2026-12-26 R20 复核与验证记录（团仔形象按参考图重做）
+
+> 用户反馈原话：「这个图片里的角色形象我非常希望，你把角色改成这个样子，注意要尽可能和图片里一致，你可以调用workbuddyuse 里面的生图模型作为辅助。」附 1536×1536 AI 生成绿色团子贴纸参考图（带「AI生成」「即梦AI」水印）。**commit `a4ac7f0`（`feat(candy-rope): R20 团仔形象按参考图重做（保留 R14 动画/R12 包围盒）`，仅 `games/candy-rope/render.ts` +414/−416）已推 `origin/main`**；Pages run `51962521783`（headSha `a4ac7f0`）success。R19 及更早小节原文保留为历史；参考图→Canvas 逐项映射与两轮精修数值见本地 `analysis/BUDDY-R20.md`。
+
+### 改动范围审计与净室/原创声明
+
+| 项 | 结论 |
+| --- | --- |
+| 源码 | 仅 `games/candy-rope/render.ts`（+414/−416）：配色常量约 220–239、`traceBuddyBody` 约 534–561、`drawBuddy` 约 4496–5355 |
+| 未改 | `CandyRope.ts` / `levels.ts` / `style.css` / `game.json` / `shared/` / 物理 / 判定 / 关卡 / 提示 / 背景 / 风 / 绳索 / 星 / 糖 / 机关 / 测试脚本；`DrawState` 接口不变 |
+| 净室与合规 | 参考图仅存本地 `analysis/art20/reference-user.png` 作视觉参考/取色，**未裁切、未去水印、未嵌入游戏、未提交**；最终为**纯原创程序化 Canvas2D 绘制**，未调用图像生成模型，未将用户图作图生图输入；无外部图片/字体/依赖，无 `shadowBlur`/`filter`/`lighter` |
+
+### 实现与行为核对
+
+- **参考图映射（polish2 最终）**：圆拱青柠绿蛋形主体 `#a9cd2f` / 亮 `#c4d66a` / 暗 `#92b922`/`#74ac19`、粗深棕描边 `#3f2714/#341606`（4.6px）；左尖椭圆叶 `#b0c229` + 卷须 `#6cab16`（精修更饱满、卷须 ~1.15×）；大奶油白眼 `#fdf8e6/#fffdf5` + 深棕大圆瞳 `#341606`（`eyeX=30.5, erx=18.5, ery=17.5, pr=7.2`）；张口笑嘴 `mouthRx=32 / mouthRy=13.5` + 暗红口腔 `#99141c` + 珊瑚舌 `#e35a4e`（G=90≤110）+ 两颗 ~1.3× 白尖牙 `#fffdf5`；珊瑚腮红 `#f2a58f`（B≥132）；浅黄绿肚皮 `#c4d266`（R=196≤198，45×28）；粗圆短臂 + 3 指苞（`handScale=1.25`，硬钳 `handReach=93.5-20.5*handScale`）；黄绿大脚掌 `#c3d05a`（R=195，1.23×）；撕边牛皮纸板底座 `#c49a6c/#8a5e35`。
+- **R14 动画与 R12 契约保留**：`BUDDY_IDLE_CYCLE=6.8`、`updateBuddyIdlePose`、`BUDDY_GAZE_*`、`BUDDY_BLINK_*`/闭眼睑鼓包+睫毛弧、idle 权重、5 种 6.8s 小剧场（伸懒腰/张望/打哈欠舔嘴/小跳·挥手·拍肚/挠头·晃叶鼓腮）、呼吸/重心/抖叶/舔嘴/脚点/happy 吃糖踮脚/sad 垂泪皱眉脚不动/near 全保留并按新造型适配；嘴心严格 `(mx,my)`、命中圆心/半径 54/58 不变。
+
+### 指标表
+
+| 指标 | 结果 | 约束 / 说明 |
+| --- | --- | --- |
+| `shot-r20-buddy.mjs` | `SHOTS=59 ERRORS=0`；`EYE_SUMMARY frames=59 ok=59 fail=0 closedLidFrames=12`；`PIL_OK tiles=48 sheet=(1276,4244) actions=6` | 0 console/page error |
+| 全 59 帧 bbox | `x∈[550.4,719.3]`、`y∈[586,767.7]`（相对场景 1 mouth `(640,650)`：`x∈[mx-89.6,mx+79.3]`、`y∈[my-64,my+117.7]`） | 在 R12/R14 框 `x±95`、`my-68..+131` 内，余量左 5.4 / 顶 4 / 底 13.3 px |
+| 判金 `R>200 && 120<G<240 && B<130 && R-B>90` | 团仔区金色像素 **0–7.7 世界 px²**（仅卷须叶尖抗锯齿） | 黄绿 R≤198/196、腮红过渡 B≥132、舌 G≤90；排除场景 1 左上星朵 |
+| 动画丰富度 | idle `fullDiffFrac` / `fullMeanDiff` 保持 R14 水平 | 5 种小剧场与闭眼动作帧齐全 |
+
+### 截图清单与 ZCode 目检
+
+- `analysis/visual20/` 共 59 帧 + 动作帧 + sheet + 对照裁切（不提交）：桌面场景 1 时间序列 41 帧 + 周期重复 7 帧、6 个小剧场动作峰值帧（`r20-action-c0-stretch` / `c1-yawn` / `c2-scratch` / `c3-look` / `c4-leafshake` / `c6-pat`）、竖屏 `r20-portrait-scene01.png`、横屏 `r20-landscape-scene01.png`、`r20-near-scene01.png`、`r20-win-scene01.png`、`r20-fail-scene01.png`、`buddy-idle-sheet.png`（1276×4244）与 3× 局部裁切/对照拼图。
+- **ZCode 目检结论**：对照参考图目检 polish2 桌面/动作帧/竖屏/横屏/near/win/fail/idle sheet——整体造型、粗描边、叶+卷须、大眼+深棕瞳、张口双牙+珊瑚舌、腮红、浅肚皮、3 指苞、黄绿脚掌、底座、小剧场（伸懒腰闭眼/哈欠/挠头/张望/抖叶/拍肚）、开心/难过状态均成立；无缺眼/无出界/无遮绳星糖。
+
+### 测试 PASS/FAIL 计数
+
+| 命令 | 结果 | 日志 |
+| --- | --- | --- |
+| `npm run typecheck` / `check:game -- candy-rope` | 0 错 / G0–G4 全过 | `.zcode/tmp/r20-polish-*.log` |
+| `test-r11-hint.mjs` | **49/49**，ERRORS=0 | `.zcode/tmp/r20-polish-test-r11-hint.log` |
+| `test-r10.mjs` 桌面 / `MOBILE=1` | **31/31** / **31/31**，ERRORS=0 | `.zcode/tmp/r20-polish-test-r10.log`、`r20-polish-test-r10-mobile.log` |
+| `test-g3` / `test-g6` / `test-g7` / `test-g8` | **13/13** / **22/22** / **22/22** / **24/24**，ERRORS=0 | `.zcode/tmp/r20-polish-test-{g3,g6,g7,g8}.log` |
+| G5 `build` / `smoke --build` / `check:game --gate G5 --local` / `check:dist` / `npm run check` | 三视口全过；**0 失败 0 警告** | `.zcode/tmp/r19r20-{build,smoke,g5,dist,check}.log` |
+
+### 发布、线上复验、WorkBuddy 与缩略图
+
+- 发布：`a4ac7f0` 已推 `origin/main`；Pages run `51962521783`（headSha `a4ac7f0`）success；线上 `/GameSet/assets/games/candy-rope-DLSSsgLm.js` 165493B sha256 `d3968488d84937fb38f3dd71934fd07e1485719f7160d6ea1a5a89bcd557b259`、CSS `/GameSet/assets/candy-rope-8CWHftTZ.css` 23345B sha256 `02b4fb1bf7d0819dc7182b35aa69d40dcd2db0314db35b3acb4e1483075f8be3`，与本地 dist 一致；线上直连 `test-r11-hint` 首跑 47/49（CDN 抖动，`ERRORS=0`）→ 重跑 **49/49 ERRORS=0**，`test-r10` 抽样 8/8。
+- WorkBuddy（均 `hy4.1-flash` 免费额度，未用付费模型）：`candy-rope-r20-buddy`、`candy-rope-r20-buddy-polish`（等待循环空转 35 分钟无改动被终止）、`candy-rope-r20-buddy-polish2`、`candy-rope-r19-r20-docs`。
+- 缩略图：`games/candy-rope/thumbnail.png` 由最终含新团仔的 `analysis/visual19-levels/s01-desktop.png`（1280×720）PIL LANCZOS 等比缩放重生成 **960×540 RGB**，展示 R17 深焦糖 4:5 框 + R19 最终关卡 + R20 新团仔；`game.json` 保持 `"thumbnail": "thumbnail.png"`。
+
+### 未验证项与已知限制（R20）
+
+- `shot-r20-buddy.mjs` 的 `WIN ok=false` 因 R19 改了场景 1 解法，脚本里的旧 WIN 动作不再触发通关，`r20-win-scene01.png` 不是真实通关帧；happy/win 流程由 `test-r10` 真实输入 31/31 与 R14 状态机保留验证，后续如需真实 win 截图须按当前 `SOLUTIONS` 重拍。
+- 参考图叶片黄绿高光略更柔、腮红中心偏橙珊瑚；受判金公式与包围盒约束，珊瑚粉中心保留 B≥143 与过渡段蓝通道抬升，视觉上略收敛。未跑真机触控/iOS Safari/音频/性能。
