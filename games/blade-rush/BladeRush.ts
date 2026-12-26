@@ -6,6 +6,8 @@ import {
   GEM_SCORE,
   HIT_STAGGER_TIME,
   JUMP_DISTANCE,
+  LEVEL_COUNT,
+  LEVEL_NAMES,
   MAX_HP,
   MAX_LEVEL,
   ROUNDS_PER_STAGE,
@@ -15,6 +17,7 @@ import {
   bossScore,
   clampLane,
   createRun,
+  createRunAtLevel,
   damageRun,
   enemyChainDuration,
   enemyHitLevelLoss,
@@ -161,6 +164,7 @@ export class BladeRush implements GameModule {
   private mode: Mode = 'ready';
   private ended = false;
   private shopOpen = false;
+  private levelsOpen = false;
   private activeTab: ShopTab = 'skins';
   private lane = 1;
   private bossTimer = 0;
@@ -250,6 +254,11 @@ export class BladeRush implements GameModule {
   private readonly shopList: HTMLDivElement;
   private readonly shopHint: HTMLElement;
   private readonly shopCloseBtn: HTMLButtonElement;
+  private readonly levelsBtn: HTMLButtonElement;
+  private readonly levelsEl: HTMLDivElement;
+  private readonly levelsGrid: HTMLDivElement;
+  private readonly levelsCloseBtn: HTMLButtonElement;
+  private readonly levelBtns: { stage: number; el: HTMLButtonElement }[] = [];
 
   private readonly onWindowKeyDown = (): void => {
     this.sfx.unlock();
@@ -272,6 +281,11 @@ export class BladeRush implements GameModule {
   private readonly onAdClick = (): void => {
     this.adBtn.blur();
     this.showAdTip();
+  };
+
+  private readonly onLevelsClick = (): void => {
+    this.levelsBtn.blur();
+    this.openLevels();
   };
 
   private readonly onFreeBoostClick = (): void => {
@@ -328,7 +342,12 @@ export class BladeRush implements GameModule {
     this.adBtn.setAttribute('aria-label', '广告说明');
     this.adBtn.append(iconSpan(ICON_AD_RING, 'br-ad-ring'), el('span', 'br-ad-text', 'AD'));
     this.adBtn.addEventListener('click', this.onAdClick);
-    actions.append(this.gearBtn, this.adBtn);
+    this.levelsBtn = el('button', 'br-round-btn br-levels-btn', '选关');
+    this.levelsBtn.type = 'button';
+    this.levelsBtn.setAttribute('aria-label', '选择关卡');
+    this.levelsBtn.title = '选择关卡';
+    this.levelsBtn.addEventListener('click', this.onLevelsClick);
+    actions.append(this.gearBtn, this.adBtn, this.levelsBtn);
 
     const scoreBox = el('div', 'br-score');
     scoreBox.append(el('small', undefined, strings.score));
@@ -629,6 +648,45 @@ export class BladeRush implements GameModule {
     });
     this.hudRoot.append(this.shopEl);
 
+    // ---------- 选关面板 ----------
+    this.levelsEl = el('div', 'br-levels');
+    this.levelsEl.hidden = true;
+    this.levelsEl.setAttribute('role', 'dialog');
+    this.levelsEl.setAttribute('aria-modal', 'true');
+    this.levelsEl.setAttribute('aria-label', '选择关卡');
+    const levelsCard = el('div', 'br-levels-card');
+    const levelsHead = el('div', 'br-levels-head');
+    const levelsHeadText = el('div', 'br-levels-head-text');
+    levelsHeadText.append(
+      el('h3', 'br-levels-title', '选择关卡'),
+      el('p', 'br-levels-sub', '选择关卡直接测试 · 每关 5 个阶段 + Boss'),
+    );
+    this.levelsCloseBtn = el('button', 'br-levels-close', '×');
+    this.levelsCloseBtn.type = 'button';
+    this.levelsCloseBtn.setAttribute('aria-label', '关闭选关');
+    this.levelsCloseBtn.addEventListener('click', () => this.closeLevels());
+    levelsHead.append(levelsHeadText, this.levelsCloseBtn);
+    this.levelsGrid = el('div', 'br-levels-grid');
+    LEVEL_NAMES.slice(0, LEVEL_COUNT).forEach((name, index) => {
+      const stage = index + 1;
+      const btn = el('button', 'br-level-btn');
+      btn.type = 'button';
+      btn.dataset.stage = String(stage);
+      btn.append(el('span', 'br-level-num', `第 ${stage} 关`), el('span', 'br-level-name', name));
+      btn.addEventListener('click', () => {
+        btn.blur();
+        this.selectLevel(stage);
+      });
+      this.levelsGrid.append(btn);
+      this.levelBtns.push({ stage, el: btn });
+    });
+    levelsCard.append(levelsHead, this.levelsGrid);
+    this.levelsEl.append(levelsCard);
+    this.levelsEl.addEventListener('click', (event) => {
+      if (event.target === this.levelsEl) this.closeLevels();
+    });
+    this.hudRoot.append(this.levelsEl);
+
     ctx.hud.append(this.hudRoot);
 
     this.unsubResize = ctx.on('resize', () => this.handleResize());
@@ -644,9 +702,10 @@ export class BladeRush implements GameModule {
 
   onStart(): void {
     this.closeShop(false);
+    this.closeLevels(false);
     this.hideAdTip();
     this.settleOfflineReward();
-    this.run = createRun(this.startLevelBonus());
+    this.run = createRunAtLevel(this.save.selectedLevel, this.startLevelBonus());
     this.pendingSkinUnlockId = null;
     this.ended = false;
     this.clearHpHit();
@@ -671,6 +730,7 @@ export class BladeRush implements GameModule {
 
   onPause(): void {
     this.closeShop(false);
+    this.closeLevels(false);
     this.hideAdTip();
     this.wasPointerDown = false;
     this.swipeAccum = 0;
@@ -692,6 +752,7 @@ export class BladeRush implements GameModule {
     this.hideSkin();
     this.hideAdTip();
     this.closeShop(false);
+    this.closeLevels(false);
     this.syncFreeBoost();
     this.saveNow();
   }
@@ -705,6 +766,8 @@ export class BladeRush implements GameModule {
     this.clearCombo();
     this.clearHpHit();
     this.hideLevelLoss();
+    this.closeLevels(false);
+    this.levelsOpen = false;
     this.hudRoot.remove();
     this.world.dispose();
     this.sfx.dispose();
@@ -745,7 +808,7 @@ export class BladeRush implements GameModule {
   }
 
   update(dt: number, time: number): void {
-    if (this.shopOpen) return;
+    if (this.shopOpen || this.levelsOpen) return;
 
     if (this.mode === 'ready') {
       this.updateReadyFrame(dt, time);
@@ -996,7 +1059,7 @@ export class BladeRush implements GameModule {
   }
 
   private handleReadyInput(): void {
-    if (this.mode !== 'ready' || this.ended || this.shopOpen) return;
+    if (this.mode !== 'ready' || this.ended || this.shopOpen || this.levelsOpen) return;
     const input = this.ctx.input;
     if (input.pressed('ArrowLeft') || input.pressed('KeyA')) {
       this.beginRun(-1);
@@ -1030,7 +1093,7 @@ export class BladeRush implements GameModule {
 
   /** 首次滑动/方向键：结束准备态、隐藏升级卡与教学，并立即按方向换道 */
   private beginRun(direction: -1 | 1): void {
-    if (this.mode !== 'ready' || this.ended || this.shopOpen) return;
+    if (this.mode !== 'ready' || this.ended || this.shopOpen || this.levelsOpen) return;
     this.mode = 'run';
     this.bossTimer = 0;
     this.bossHitIndex = 0;
@@ -1247,10 +1310,24 @@ export class BladeRush implements GameModule {
     this.rewardClaimed = false;
     this.pendingSkinUnlockId = null;
     // 正常流程只在 Boss 结算后进入这里 → 新大关重置等级；保留连续推进 fallback，避免重置等级
-    if (wasBoss) enterNextStage(this.run, bonus);
-    else advanceSegment(this.run);
+    let clearedAll = false;
+    if (wasBoss) {
+      enterNextStage(this.run, bonus);
+      if (this.run.stage > LEVEL_COUNT) {
+        // 第 20 关 Boss 已通过：循环回第 1 关开启新一局
+        this.run = createRunAtLevel(1, bonus);
+        this.save.selectedLevel = 1;
+        clearedAll = true;
+      } else {
+        this.save.selectedLevel = this.run.stage;
+      }
+      this.saveNow();
+    } else {
+      advanceSegment(this.run);
+    }
     this.sfx.gate();
     this.enterReady();
+    if (clearedAll) this.showBanner('全部 20 关通过!', 'clear');
   }
 
   /* ---------------------------- 升级卡 / 免费浮标 ---------------------------- */
@@ -1285,7 +1362,7 @@ export class BladeRush implements GameModule {
   }
 
   private buyUpgrade(kind: UpgradeKind): void {
-    if (this.mode !== 'ready' || this.ended || this.shopOpen) return;
+    if (this.mode !== 'ready' || this.ended || this.shopOpen || this.levelsOpen) return;
     const cost = this.upgradeCost(kind);
     if (this.save.gems < cost) {
       this.sfx.error();
@@ -1315,11 +1392,13 @@ export class BladeRush implements GameModule {
   }
 
   private syncFreeBoost(): void {
-    this.freeBoostEl.hidden = !(this.mode === 'run' && !this.freeBoostUsed && !this.ended && !this.shopOpen);
+    this.freeBoostEl.hidden = !(
+      this.mode === 'run' && !this.freeBoostUsed && !this.ended && !this.shopOpen && !this.levelsOpen
+    );
   }
 
   private claimFreeBoost(): void {
-    if (this.mode !== 'run' || this.freeBoostUsed || this.ended || this.shopOpen) return;
+    if (this.mode !== 'run' || this.freeBoostUsed || this.ended || this.shopOpen || this.levelsOpen) return;
     this.freeBoostUsed = true;
     this.run.level = Math.min(MAX_LEVEL, this.run.level + FREE_BOOST_LEVELS);
     this.world.setLevel(this.run.level);
@@ -1337,7 +1416,7 @@ export class BladeRush implements GameModule {
   private handleInput(_dt: number): void {
     const input = this.ctx.input;
     const playing =
-      this.mode === 'run' && !this.shopOpen && !this.ended && this.staggerTimer <= 0;
+      this.mode === 'run' && !this.shopOpen && !this.levelsOpen && !this.ended && this.staggerTimer <= 0;
     // 跳跃期间锁换道：输入仍会进入 queuedShift 缓冲，落地后立即执行
     const canControl = playing && this.chainTimer <= 0 && this.jumpTimer <= 0;
     const queue = (direction: -1 | 1): void => {
@@ -1385,6 +1464,7 @@ export class BladeRush implements GameModule {
       this.mode !== 'run' ||
       this.ended ||
       this.shopOpen ||
+      this.levelsOpen ||
       this.chainTimer > 0 ||
       this.jumpTimer > 0 ||
       this.staggerTimer > 0
@@ -1405,6 +1485,7 @@ export class BladeRush implements GameModule {
       this.mode === 'run' &&
       !this.ended &&
       !this.shopOpen &&
+      !this.levelsOpen &&
       this.chainTimer <= 0 &&
       this.jumpTimer <= 0 &&
       this.staggerTimer <= 0
@@ -1901,7 +1982,7 @@ export class BladeRush implements GameModule {
   }
 
   private openShop(tab?: ShopTab): void {
-    if ((this.mode !== 'run' && this.mode !== 'ready') || this.ended || this.shopOpen) return;
+    if ((this.mode !== 'run' && this.mode !== 'ready') || this.ended || this.shopOpen || this.levelsOpen) return;
     // 让 HUD 按钮失焦，避免关闭商店后方向键被按钮焦点吞掉
     this.shopBtn.blur();
     if (tab) this.activeTab = tab;
@@ -1925,6 +2006,63 @@ export class BladeRush implements GameModule {
     if (wasOpen && withSound) this.sfx.click();
     const active = document.activeElement;
     if (active instanceof HTMLElement && this.shopEl.contains(active)) active.blur();
+  }
+
+  /* ---------------------------- 选关面板 ---------------------------- */
+
+  private openLevels(): void {
+    if (this.ended || this.levelsOpen || this.shopOpen) return;
+    if (this.mode !== 'run' && this.mode !== 'ready') return;
+    this.closeShop(false);
+    this.sfx.unlock();
+    this.levelsOpen = true;
+    this.wasPointerDown = false;
+    this.swipeAccum = 0;
+    this.syncLevelsSelection();
+    this.levelsEl.hidden = false;
+    this.levelsEl.classList.remove('is-show');
+    void this.levelsEl.offsetWidth;
+    this.levelsEl.classList.add('is-show');
+    this.syncFreeBoost();
+    this.sfx.click();
+    this.levelsCloseBtn.focus({ preventScroll: true });
+  }
+
+  private closeLevels(withSound = true): void {
+    if (!this.levelsOpen) return;
+    this.levelsOpen = false;
+    this.levelsEl.classList.remove('is-show');
+    this.levelsEl.hidden = true;
+    this.syncFreeBoost();
+    if (withSound) this.sfx.click();
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && this.levelsEl.contains(active)) active.blur();
+    this.levelsBtn.blur();
+  }
+
+  private syncLevelsSelection(): void {
+    const rawStage =
+      this.run.stage >= 1 && this.run.stage <= LEVEL_COUNT ? this.run.stage : this.save.selectedLevel;
+    const current = Math.min(LEVEL_COUNT, Math.max(1, Math.floor(rawStage)));
+    for (const item of this.levelBtns) {
+      const isCurrent = item.stage === current;
+      item.el.classList.toggle('is-current', isCurrent);
+      if (isCurrent) item.el.setAttribute('aria-current', 'true');
+      else item.el.removeAttribute('aria-current');
+    }
+  }
+
+  private selectLevel(stage: number): void {
+    const safe = Math.min(LEVEL_COUNT, Math.max(1, Math.floor(stage)));
+    this.closeLevels(false);
+    this.save.selectedLevel = safe;
+    this.saveNow();
+    this.ended = false;
+    this.run = createRunAtLevel(safe, this.startLevelBonus());
+    this.ctx.setScore(0);
+    this.enterReady();
+    this.syncLevelsSelection();
+    this.sfx.click();
   }
 
   private renderShop(): void {

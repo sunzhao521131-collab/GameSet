@@ -8,6 +8,8 @@ export const LANE_X: readonly [number, number, number] = [-LANE_WIDTH, 0, LANE_W
 export const ROAD_HALF_WIDTH = 4.2;
 
 export const ROUNDS_PER_STAGE = 5;
+/** 关卡总数：每关 5 个普通阶段 + Boss，共 20 个完整关卡 */
+export const LEVEL_COUNT = 20;
 /** 旧版固定段长，仅保留兼容文档/旧引用；实际普通段长度由 roundLengthFor 决定 */
 export const ROUND_LENGTH = 240;
 export const BOSS_LENGTH = 60;
@@ -28,7 +30,8 @@ export const BASE_ENEMY_LEVELS: readonly number[] = [10, 30, 70, 120, 180];
 export const ELITE_ENEMY_LEVEL = 30;
 export const BOSS_BASE_LEVEL = 900;
 export const BASE_GATE_ADD: readonly number[] = [20, 40, 80, 150, 240];
-export const STAGE_SCALE_BASE = 2.4;
+/** 线性难度：每过 1 关，敌人 / 门 / Boss 等级倍率 +0.35（第 1 关 1.0，第 20 关 7.65） */
+export const STAGE_SCALE_STEP = 0.35;
 export const MAX_LEVEL = 9_999_999_999_999;
 
 export const GEM_PICKUP = 5;
@@ -132,8 +135,9 @@ export function clampLane(lane: number): LaneIndex {
   return lane <= 0 ? 0 : lane >= 2 ? 2 : 1;
 }
 
+/** 线性关卡难度倍率：第 1 关 1，第 2 关 1.35，第 20 关 7.65（Boss 900 → 6885） */
 export function stageScaleFor(stage: number): number {
-  return Math.min(1e12, Math.pow(STAGE_SCALE_BASE, Math.max(0, stage - 1)));
+  return Math.min(1e12, 1 + Math.max(0, Math.floor(stage) - 1) * STAGE_SCALE_STEP);
 }
 
 export function speedForStage(stage: number): number {
@@ -287,7 +291,9 @@ export interface LevelEntry {
 }
 
 /**
- * 前 20 个普通段关卡的原创显式递进表：levelIndex = (stage-1)*5 + roundIndex（stage 1..4）。
+ * 20 个完整关卡（每关 5 个普通阶段 + Boss）的原创阶段配方表：
+ * 第 N 关第 1 阶段使用 LEVEL_PROGRESSION[N-1]，第 k 阶段（roundIndex 0..4）使用
+ * LEVEL_PROGRESSION[(N - 1 + k) % LEVEL_COUNT] 的滑动窗口（第 21 关起循环）。
  * 只借鉴抽象机制与难度曲线（长蛇怪列、长刺毯、三路角魔等级墙、斜向/弧线宝石、散刺、跳台/弹簧、成长门），
  * 母题顺序、车道路径、行数与数值全部为我方原创设计，配合 hashSeed(stage*97+13, round*131+7) + mulberry32
  * 确定性可复现；不复用原版任何坐标、障碍组合、关卡序列或数值表。
@@ -514,7 +520,7 @@ export const LEVEL_PROGRESSION: readonly LevelEntry[] = [
       { kind: 'serpentine-chain', rows: 5, long: true, path: [0, 0, 1, 2, 2] },
       { kind: 'level-check', rows: 3, path: [0, 1, 2] },
       { kind: 'level-wall' },
-      { kind: 'spike-stagger', rows: 4, path: [1, 2, 0, 1] },
+      { kind: 'spike-stagger', rows: 3, path: [1, 2, 0] },
       { kind: 'spike-carpet', rows: 7, lanes: [1] },
       { kind: 'jump-carpet', rows: 2 },
       { kind: 'gate-run', rows: 2 },
@@ -536,12 +542,14 @@ export const LEVEL_PROGRESSION: readonly LevelEntry[] = [
   },
 ];
 
+/** 20 个关卡名（第 1 关启程 … 第 20 关终局试炼），供 HUD / 选关 UI 使用 */
+export const LEVEL_NAMES: readonly string[] = LEVEL_PROGRESSION.map((item) => item.name);
+
 function motifsFor(stage: number, roundIndex: number): readonly MotifSpec[] {
   const safeStage = Math.max(1, Math.floor(stage));
-  // 第 1–20 关严格按表；第 21 关起在后 10 关中确定性轮换，不复制粘贴固定 5 段
-  const levelIndex = safeStage <= 4
-    ? (safeStage - 1) * ROUNDS_PER_STAGE + roundIndex
-    : 10 + ((((safeStage - 5) * ROUNDS_PER_STAGE + roundIndex - 1) % 10) + 10) % 10;
+  const safeRound = clamp(Math.floor(roundIndex), 0, ROUNDS_PER_STAGE - 1);
+  // 20 关滑动窗口：第 N 关首阶段对应关卡名，后续 4 个阶段顺延到下一关配方；第 21 关起循环
+  const levelIndex = ((((safeStage - 1) + safeRound) % LEVEL_COUNT) + LEVEL_COUNT) % LEVEL_COUNT;
   return LEVEL_PROGRESSION[levelIndex]?.motifs ?? LEVEL_PROGRESSION[0].motifs;
 }
 
@@ -1057,19 +1065,25 @@ export function startLevelOffsetFrom(startLevel: number): number {
   return Math.max(0, Math.floor(startLevel) - 1);
 }
 
-/** 开局等级 = stageStartLevel(1) + 升级带来的起始等级偏移（仅新大关开始时重置到基准） */
-export function createRun(startLevelOffset = 0): RunState {
+/** 从指定关卡（1..LEVEL_COUNT）开始新一局：第 1 阶段、0 分、满血，等级 = stageStartLevel(stage) + 起始等级偏移 */
+export function createRunAtLevel(stage: number, startLevelOffset = 0): RunState {
+  const safeStage = clamp(Math.floor(stage), 1, LEVEL_COUNT);
   const offset = Math.max(0, Math.floor(startLevelOffset));
   return {
-    stage: 1,
+    stage: safeStage,
     round: 1,
-    level: stageStartLevel(1) + offset,
+    level: stageStartLevel(safeStage) + offset,
     score: 0,
     hp: MAX_HP,
     progress: 0,
-    speed: speedForStage(1),
-    segment: generateSegment(1, 1),
+    speed: speedForStage(safeStage),
+    segment: generateSegment(safeStage, 1),
   };
+}
+
+/** 从第 1 关开始新一局（保留导出/签名/行为兼容） */
+export function createRun(startLevelOffset = 0): RunState {
+  return createRunAtLevel(1, startLevelOffset);
 }
 
 /** 扣除生命值并返回是否死亡（hp 归零） */
@@ -1848,6 +1862,8 @@ export interface SaveData {
   };
   tutorialSeen: boolean;
   muted: boolean;
+  /** 当前所在关卡（1..LEVEL_COUNT）：通关 / 选关后保存，刷新或重开时从该关恢复 */
+  selectedLevel: number;
   /** 通关解锁进度：每通过 1 个小关 +1，封顶为可解锁角色数 × 5 */
   unlockProgress: number;
   /** 准备界面购买的永久升级 */
@@ -1907,6 +1923,7 @@ export function defaultSave(): SaveData {
     },
     tutorialSeen: false,
     muted: false,
+    selectedLevel: 1,
     unlockProgress: 0,
     upgrades: {
       startLevel: 1,
@@ -1983,6 +2000,8 @@ export function loadSave(storage: ReadStorage | null = defaultStorage()): SaveDa
   };
   const lastSeenRaw = numberOr(data.lastSeen, fallback.lastSeen);
   const lastSeen = lastSeenRaw >= 0 ? lastSeenRaw : fallback.lastSeen;
+  // 旧存档没有 selectedLevel 字段时自动回退到第 1 关；越界/非整数统一夹到 1..LEVEL_COUNT
+  const selectedLevel = clamp(Math.floor(numberOr(data.selectedLevel, fallback.selectedLevel)), 1, LEVEL_COUNT);
 
   return {
     gems: Math.max(0, Math.min(MAX_LEVEL, Math.floor(gemsRaw))),
@@ -1992,6 +2011,7 @@ export function loadSave(storage: ReadStorage | null = defaultStorage()): SaveDa
     owned,
     tutorialSeen: data.tutorialSeen === true,
     muted: data.muted === true,
+    selectedLevel,
     unlockProgress: clamp(Math.floor(unlockRaw), 0, maxUnlock),
     upgrades,
     lastSeen,
