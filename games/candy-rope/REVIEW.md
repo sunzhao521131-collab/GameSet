@@ -726,3 +726,90 @@
 - 真机触控/多指手感、音频策略、实际帧率与低端 GPU 性能未测；仅 Chromium headless CDP 三视口截图与 CDP 回归验证。
 - Safari / Firefox 容器查询与 `100cqh` 兼容（R15 遗留）；超宽/超矮屏观感只测既有视口；图形主观风格受原版参考启发但为原创程序化绘制。
 - R12 轨迹 <0.2 s 短暂擦过、R13 `resizePaintMs` 旧观察上界为既有遗留（R16 `resizePaintMs` 观察 8.2–10.1 ms 但仅本地无头）；G5/线上复验由发布轮执行。
+
+## 2026-12-26 R17 复核与验证记录（桌面 4:5 竖屏框 + 风区去框去椭圆 + 深焦糖背景）
+
+> 用户反馈：(A)「现在改成竖屏后，电脑上的游戏画面比例不是太好，把竖屏做的大些」→「还是太小 + 道具放下面一排」；(B)「这个虚线框和椭圆圈是怎么回事？看起来很别扭，去掉。另外背景现在偏灰白，改成深色调」。R17 在 R15 桌面竖框与 R16 全幅自然平铺背景基础上做纯展示/背景美术收尾：**桌面框放大为 4:5 满高、道具底部一排、提示条右下、计算布局新增桌面框分支；风区去虚线框/椭圆/四角标；背景改暖深焦糖/深牛皮纸箱色调**。R15/R16 及以前小节原文保留为历史。**feature commit `c95f1e5` 已推 `origin/main`，Pages run `51934813512` success**。文档/缩略图提交后会再触发 Pages（JS/CSS 哈希不变）。
+
+### 改动范围审计与净室声明
+
+| 类别 | 文件 / 内容 |
+| --- | --- |
+| 改动 | `games/candy-rope/render.ts`（**+79 / −193**）、`games/candy-rope/style.css`（**+41 / −3**），合计 **+120 / −196**（feature commit `c95f1e5`）；文档 `DESIGN.md` / `REVIEW.md` 与 `thumbnail.png`（本轮文档收尾） |
+| 未改 | 玩法、物理、判定、关卡数据 `levels.ts`、角色/团仔 idle、绳索、风区力学/`WindDef`、`CandyRope.ts`、`game.json`、UI 结构/HUD DOM、`shared/`、`package.json`、`docs/ROADMAP.md`、测试脚本、截图与历史 analysis 文档 |
+| 资源与约束 | 无新素材/图片/字体/外部资源/依赖；源码扫描 `shadowBlurAssign=0 lighter=0 externalUrl=0`；`windFrameResidue {"cornerMarkFn":0,"paperTintFill":0,"ellipseRadial":0,"dashedBorder":0}`；`bgKey` 缓存与固定种子不变 |
+
+净室与原创：原版参考只用于抽象风格拆解（竖屏比例与展示节奏、暖深纸箱色、无明显外框的风气流），全部画面为程序化 Canvas2D 路径/渐变与手写 CSS 原创，未复制原版代码、美术、音频、文案、Logo、角色或关卡数据；原版截图仅留在 `analysis/`，未作为素材。
+
+### 实现与行为核对
+
+| 项 | R17 现状（当前行号） |
+| --- | --- |
+| 桌面 4:5 框 | `style.css:22–55`，`@media (orientation: landscape) and (min-width: 900px) and (min-height: 480px)`：`--cr-frame-h: calc(100vh - 16px)`、`width: calc(var(--cr-frame-h) * 4 / 5)`、`height: var(--cr-frame-h)`、`inset:0; margin:auto` 居中，保留 28px 圆角、三层 bezel 环与两层投影、框外暖色木桌渐变；取消 R15 900px 上限与 390:844 比例；手机 390×844 与 844×390 样式未变 |
+| 道具与提示 | `style.css:1485–1521`：`.cr-props` 底部横排（`left 10px`、`bottom clamp(8px, 1.1cqh, 14px)`、`gap clamp(6px, 0.009cqh, 12px)`、`align-items: flex-end`）；`.cr-prop-btn` min `clamp(46px, 6.8cqh, 96px)` × `clamp(46px, 6.4cqh, 92px)`，icon/label/padding/圆角随 cqh（≥44px 触控）；`.cr-hint-tip` 右下（`right 12px`、底部同 clamp、`max-width: min(320px, calc(100cqw - 200px))`、`font clamp(11.5px, 1.6cqh, 20px)`、`text-align: right`） |
+| `computeLayout` | `render.ts:357–391`：新增 `if (!landscape && width / height > 0.5)` → `topInset=44, bottomInset=8, sideInset=4`（HUD 浮在舞台顶部逻辑 y<110 / 最小锚点 y≥120 保留区，不遮锚点）；手机竖屏 `104/44/4`、手机横屏 `96/6/12`、非框视口（700×700 等）`44/34/16` 均不变 |
+| 风区删除 | `CanvasRenderer.drawWind`（`render.ts:3016–`）：删除步骤 0 淡蓝圆角纸区填充 + 椭圆径向渐变（`rgba(127,212,245,0.12)` + `scale(halfW,halfH); arc`）+ 42 条静态纸纹、纸胶带圆角虚线边界（奶油衬底 + `[16,11]` 墨蓝虚线）、4 处 `drawWindCornerMark` 调用并删除该函数 |
+| 风区保留/增强 | 不可见 `roundRectPath` clip（`perpSpan *= 0.86`，`render.ts:3043` 避免上下裁剪硬切）、`WIND_BANDS` 宽柔底气流带、3 条纸艺飘带（卷曲风头）、流动虚线风丝、纸箭头、小旋涡、糖尘纸屑；`WIND_WISP_COLORS`/`WIND_SWIRL_COLORS`（`render.ts:277`/`311`）提亮为 `#1e7494/#2d9cc0/#35b5a6` |
+| 深暖背景 | `drawCardboardTiling`（`render.ts:1538`）三档 `#c59968/#c79b6c/#c89c6b`、`#b78b5b/#b98d5e/#b98b5d`、`#aa7e50/#ab8052/#a87c4e`；翻盖/狭长片 `#aa7e50`/`#b78b5b`；角贴 `#d9b88e`/`#aa7e50`/`#b78b5b`；`paintBackground`（`render.ts:2853`）page 底 `#8a5e35→#7a512d→#6c4726`、暖金 sheen/纤维 `rgba(232,174,106|230,172,104,...)`、暗部暖棕 `rgba(62,34,14,...)`、中心暖光/统一光/暖罩低 alpha；`drawGroundBoard`（`render.ts:1427`）深牛皮折盖（底 `rgba(148,98,52,0)→rgba(138,90,46,0.46)→rgba(128,82,40,0.68)`、地面线 `rgba(58,34,16,0.82)`） |
+
+### 几何指标表（`.zcode/tmp/shot-r17-frame-v2b.log`）
+
+`SUMMARY total=18 pass=18 fail=0`、`ERRORS=0 SHOTS=16`；0 console/page error；1280×720 框 **563.19×704**（ratio 0.8、占视口高 97.8%、居中偏差 0、舞台 366.75×652 `scale=0.50938`、舞台占框 60.3%；R15 旧框 319.75×692 舞台 306×544，舞台面积约 **1.436×**），框内 hudBottom 105.3 / propsTop 650 不重叠。
+
+| 视口 | 框 W×H | ratio / 占视口高 | 舞台 W×H | 舞台/框 | HUD底 / 道具顶 |
+| --- | --- | --- | --- | --- | --- |
+| 1280×720 (start / scene01) | 563.19×704 | 0.8 / 97.8% | 366.75×652 | 60.3% | 105.3 / 650 |
+| 1440×900 | 707.19×884 | 0.8 / 98.2% | 468×832 | 62.3% | 105.3 / 817.7 |
+| 1920×1080 | 851.19×1064 | 0.8 / 98.5% | 569.25×1012 | 63.6% | 105.3 / 984.2 |
+| 2560×1440 | 1139.19×1424 | 0.8 / 98.9% | 771.75×1372 | 65.3% | 105.3 / 1318.9 |
+| 2000×900 | 707.19×884 | 0.8 / 98.2% | 468×832 | 62.3% | 105.3 / 817.7 |
+| 1024×768 | 601.59×752 | 0.8 / 97.9% | 393.75×700 | 60.9% | 105.3 / 695.6 |
+| 900×700 | 547.19×684 | 0.8 / 97.7% | 355.5×632 | 60% | 105.3 / 630 |
+| 700×700（无框） | 700×700 | 1 / 100% | 349.88×622 | 44.4% | 105.3 / 472 |
+| 390×844（手机竖屏） | 390×844 | 0.4621 / 100% | 382×679.11 | 78.8% | 102 / 618 |
+| 844×390（手机横屏） | 844×390 | 2.1641 / 100% | 162×288 | 14.2% | 100 / 334 |
+
+### 深色指标表（`.zcode/tmp/shot-r17-dark-polish.log`）
+
+| 指标 | R16（历史） | R17 首轮 | R17 最终 | 说明 |
+| --- | --- | --- | --- | --- |
+| 桌面 1280×720 scene01 中心 luma / 饱和 / 色相 | 196.37 / 0.279 / 34.4° | 158.01 / 0.413 / 32.0° | **141.18 / 0.5348 / 31.0°** | 由偏灰白改暖深焦糖，明显深色调 |
+| 边缘带 luma（上/下/左/右） | 198.09 / 203.89 / 197.09 / 193.10 | — | **131.49 / 128.30 / 138.17 / 143.09** | 饱和 0.515–0.555，色相 30.3–30.9° |
+| `meanAbsEdgeDiff` | 3.31 | — | **6.87** | 无环形暗边/边框 |
+| 相邻纸板差 P90 / P50 | 13.7 / 2.6 | — | **13.7 / 2.9** | 纸板叠层可辨 |
+| `popBox.gold` / `densC0` | 0 / 0 | — | **0 / 0**（3 次），`edgeGold=1` | 金色提示引导基线不受影响（边缘单像素 201,155,104） |
+| 地面区 luma / 地面线 min | — | — | **118.51 / 54.6** | 深牛皮折盖 + 深棕地面线 |
+| `bgPaintMs` | `[3.2,2.9,2.7,2.7]` | — | **[6.6,3.8,5,4.9]** | 缓存直接绘制 |
+| 源码/风区残留 | — | — | `shadowBlurAssign=0 lighter=0 externalUrl=0`；`windFrameResidue` 四项全 0 | 无虚线框/椭圆/四角标/重特效 |
+
+`SHOTS=12 ERRORS=0`；文字与风区线条未再改，深底上对比足够。
+
+### 截图索引与 ZCode 目检结论
+
+- `analysis/visual17-frame/`（16 张，由 `shot-r17-frame-v2b.log` 登记；本地目录当前为空，不提交）：`r17-desktop-1280-{start,scene01,hint,pause,levels,levels-ch5,win}.png`、`r17-desktop-{1440,1920,2560,2000,1024,900}-scene01.png`、`r17-noframe-700-scene01.png`、`r17-mobile-portrait-scene01.png`、`r17-mobile-landscape-scene01.png`。
+- `analysis/visual17/`（12 张，不提交）：`r17-start.png`、`r17-levels.png`、`r17-desktop-scene{01,16,19,29,30}.png`、`r17-portrait-scene{01,16}.png`、`r17-landscape-scene16.png`、`r17-crop-ground-2x.png`、`r17-crop-corner-3x.png`。
+- `analysis/visual17-online/`（9 张，不提交）：`r10-scene{01,16,29,30}.png`、`test-landscape-scene01-hint.png`、`test-portrait-scene01-hint.png`、`test-scene01-step{1,2}.png`、`test-scene19-pop-hint.png`。
+- **ZCode 目检最终版**：无虚线框/椭圆/四角标；风带/飘带/风丝/箭头/旋涡清晰；背景暖深焦糖有明显深色调、纸板叠层/撕边/胶带/标签/涂鸦细节保留、无边框/暗环；绳/糖/星/团仔/尖刺/糖泡/弹跳垫/文字可读；桌面 4:5 框与手机竖/横屏布局正常（`r17-desktop-scene01` 中心采样 RGB 约 176,130,81；`portrait-scene16` 约 183,143,100）；线上 `r10-scene30.png` 目检 4:5 深暖框 + 无框风区 + 新背景正常。
+
+### 测试结果（最终合并代码，均 `ERRORS=0`）
+
+| 脚本 / 命令 | 结果 | 日志 |
+| --- | --- | --- |
+| `shot-r17-frame-v2b` | `SUMMARY total=18 pass=18 fail=0`、`SHOTS=16`、0 console/page error | `.zcode/tmp/shot-r17-frame-v2b.log` |
+| `shot-r17-dark-polish` | `SHOTS=12 ERRORS=0`；`bgPaintMs [6.6,3.8,5,4.9]`；`windFrameResidue` 四项 0 | `.zcode/tmp/shot-r17-dark-polish.log` |
+| `test-r11-hint` | 多次 **48/48**（离线 polish 3 连 48/48；另一次脉动相位 `densC2=18.85<22` 报 47/48 重跑通过） | `.zcode/tmp/online-r11-r17v2.log` 等 |
+| `test-r10` 桌面 / `MOBILE=1` | 各 **31/31** | `.zcode/tmp/r17v2-*.log` |
+| `test-g3` / `test-g7` / `test-g8` / `test-g6` | **13/13** / **22/22** / **24/24** / **22/22** | `.zcode/tmp/r17v2-*.log` |
+| `npm run typecheck` / `check:game -- candy-rope` | 全仓 0 错；G0–G4 全过 | `.zcode/tmp/r17v2-typecheck.log`、`.zcode/tmp/r17v2-g4.log` |
+| G5 `build` / `smoke --build` / `check:game --gate G5 --local` / `check:dist` / `npm run check` | 三视口（1280×720 / 390×844 / 844×390）通过；**0 失败 0 警告**；`handoff` G5 0/0 | `.zcode/tmp/r17v2-{build,smoke,g5,dist,check}.log` |
+
+### 缩略图更新、发布与线上复验
+
+- 缩略图：**由 `analysis/visual17/r17-desktop-scene16.png`（1280×720）PIL LANCZOS 等比缩放重生成 `games/candy-rope/thumbnail.png`（960×540 RGB，378497 B）**，展示 R17 4:5 深暖框 + 无框风区；`game.json` 保持 `"thumbnail": "thumbnail.png"`。
+- 发布：feature commit `c95f1e5`（`render.ts` +79/−193、`style.css` +41/−3，+120/−196）已推 `origin/main`；Pages run `51934813512` success。线上 HTML 200 引用 `/GameSet/assets/games/candy-rope-D91zruLB.js` 162559B sha256 `980c947a2d67a2aa287ac212383af1b1c8030de78a47bb76491ec5731d10bdc2`、CSS `/GameSet/assets/candy-rope-CpkcQdQR.css` 22453B sha256 `8675fb01a45c42fa998d5b47c5fab1dee4fcba6c27da01fd9484c65fe3e0a491`，线上下载与本地 dist sha256 一致。
+- 线上 headless Chrome（`JR_CDP_PORT=9694`、线上 URL）：`test-r11-hint` **48/48**（首次 44/48 因三次 CDN `ERR_CONNECTION_RESET` 致 A1/A2 页面未加载 + C1 脉动相位 `densC2=12.25`，重跑 48/48 `ERRORS=0`）、`test-r10` 抽样 1/16/29/30 `total=5 pass=5`；线上截图 9 张已目检。文档/缩略图提交后会再触发 Pages（JS/CSS 哈希不变），复验由发布轮后补。
+
+### WorkBuddy 记录与未验证项
+
+- WorkBuddy：`candy-rope-r17-frame`（R17-A 主实现含 v2 迭代）、`candy-rope-r17-dark-cardboard`（R17-B 主实现）、`candy-rope-r17-dark-polish`（R17-B 深色打磨）、`candy-rope-r17-final-docs`（本轮文档/缩略图收尾），均 `hy4.1-flash` 免费额度，未用付费通道。
+- **未验证 / 局限**：真机触控/音频/性能；Safari/Firefox 容器查询与 `100cqh`（R15 遗留，仅 Chromium 159 headless CDP）；超宽/超矮桌面仅测 FRAME 表列视口；R12 轨迹 6 场景 <0.2 s 短暂擦过、R13 `resizePaintMs` 旧观察上界为既有遗留；线上完整 30 场景未复跑（本地全量 + 线上 48 项提示 + 1/16/29/30 抽样 + JS/CSS 同哈希 + 线上截图目检）；`test-r11-hint` C1 脉冲相位偶发 47/48 已知（重跑通过）；文档/缩略图提交后的 Pages 复验待补。
