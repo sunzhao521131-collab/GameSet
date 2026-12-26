@@ -729,7 +729,7 @@
 
 ## 2026-12-26 R17 复核与验证记录（桌面 4:5 竖屏框 + 风区去框去椭圆 + 深焦糖背景）
 
-> 用户反馈：(A)「现在改成竖屏后，电脑上的游戏画面比例不是太好，把竖屏做的大些」→「还是太小 + 道具放下面一排」；(B)「这个虚线框和椭圆圈是怎么回事？看起来很别扭，去掉。另外背景现在偏灰白，改成深色调」。R17 在 R15 桌面竖框与 R16 全幅自然平铺背景基础上做纯展示/背景美术收尾：**桌面框放大为 4:5 满高、道具底部一排、提示条右下、计算布局新增桌面框分支；风区去虚线框/椭圆/四角标；背景改暖深焦糖/深牛皮纸箱色调**。R15/R16 及以前小节原文保留为历史。**feature commit `c95f1e5` 已推 `origin/main`，Pages run `51934813512` success**。文档/缩略图提交后会再触发 Pages（JS/CSS 哈希不变）。
+> 用户反馈：(A)「现在改成竖屏后，电脑上的游戏画面比例不是太好，把竖屏做的大些」→「还是太小 + 道具放下面一排」；(B)「这个虚线框和椭圆圈是怎么回事？看起来很别扭，去掉。另外背景现在偏灰白，改成深色调」。R17 在 R15 桌面竖框与 R16 全幅自然平铺背景基础上做纯展示/背景美术收尾：**桌面框放大为 4:5 满高、道具底部一排、提示条右下、计算布局新增桌面框分支；风区去虚线框/椭圆/四角标；背景改暖深焦糖/深牛皮纸箱色调**。R15/R16 及以前小节原文保留为历史。**feature commit `c95f1e5` 已推 `origin/main`，Pages run `51934813512` success**。文档/缩略图提交后 Pages run `51936138254`（929655c）、`51937353548`（7063caa，含 R17 docs/ROADMAP）均 success；JS 不变（`D91zruLB` 162559B `980c947a…`），CSS 随 R17 `style.css` 更新为 `8CWHftTZ` 23345B `02b4fb1b…`。
 
 ### 改动范围审计与净室声明
 
@@ -806,10 +806,10 @@
 ### 缩略图更新、发布与线上复验
 
 - 缩略图：**由 `analysis/visual17/r17-desktop-scene16.png`（1280×720）PIL LANCZOS 等比缩放重生成 `games/candy-rope/thumbnail.png`（960×540 RGB，378497 B）**，展示 R17 4:5 深暖框 + 无框风区；`game.json` 保持 `"thumbnail": "thumbnail.png"`。
-- 发布：feature commit `c95f1e5`（`render.ts` +79/−193、`style.css` +41/−3，+120/−196）已推 `origin/main`；Pages run `51934813512` success。线上 HTML 200 引用 `/GameSet/assets/games/candy-rope-D91zruLB.js` 162559B sha256 `980c947a2d67a2aa287ac212383af1b1c8030de78a47bb76491ec5731d10bdc2`、CSS `/GameSet/assets/candy-rope-CpkcQdQR.css` 22453B sha256 `8675fb01a45c42fa998d5b47c5fab1dee4fcba6c27da01fd9484c65fe3e0a491`，线上下载与本地 dist sha256 一致。
-- 线上 headless Chrome（`JR_CDP_PORT=9694`、线上 URL）：`test-r11-hint` **48/48**（首次 44/48 因三次 CDN `ERR_CONNECTION_RESET` 致 A1/A2 页面未加载 + C1 脉动相位 `densC2=12.25`，重跑 48/48 `ERRORS=0`）、`test-r10` 抽样 1/16/29/30 `total=5 pass=5`；线上截图 9 张已目检。文档/缩略图提交后会再触发 Pages（JS/CSS 哈希不变），复验由发布轮后补。
+- 发布：feature commit `c95f1e5`（`render.ts` +79/−193、`style.css` +41/−3，+120/−196）已推 `origin/main`；Pages run `51934813512` success。线上 HTML 200 引用 `/GameSet/assets/games/candy-rope-D91zruLB.js` 162559B sha256 `980c947a2d67a2aa287ac212383af1b1c8030de78a47bb76491ec5731d10bdc2`、CSS `/GameSet/assets/candy-rope-8CWHftTZ.css` 23345B sha256 `02b4fb1bf7d0819dc7182b35aa69d40dcd2db0314db35b3acb4e1483075f8be3`，线上下载与本地 dist sha256 一致（JS 不变 `D91zruLB` 162559B `980c947a…`；CSS 随 R17 `style.css` 更新为 `8CWHftTZ` 23345B `02b4fb1b…`）。
+- 线上 headless Chrome（`JR_CDP_PORT=9694`、线上 URL）：`test-r11-hint` **48/48**（首次 44/48 因三次 CDN `ERR_CONNECTION_RESET` 致 A1/A2 页面未加载 + C1 脉动相位 `densC2=12.25`，重跑 48/48 `ERRORS=0`）、`test-r10` 抽样 1/16/29/30 `total=5 pass=5`；线上截图 9 张已目检。文档/缩略图提交后 Pages run `51936138254`（929655c）、`51937353548`（7063caa，含 R17 docs/ROADMAP）均 success，线上下载与本地 dist sha256 一致；JS 不变（`D91zruLB` 162559B `980c947a…`），CSS 随 R17 `style.css` 更新为 `8CWHftTZ` 23345B `02b4fb1b…`。
 
 ### WorkBuddy 记录与未验证项
 
 - WorkBuddy：`candy-rope-r17-frame`（R17-A 主实现含 v2 迭代）、`candy-rope-r17-dark-cardboard`（R17-B 主实现）、`candy-rope-r17-dark-polish`（R17-B 深色打磨）、`candy-rope-r17-final-docs`（本轮文档/缩略图收尾），均 `hy4.1-flash` 免费额度，未用付费通道。
-- **未验证 / 局限**：真机触控/音频/性能；Safari/Firefox 容器查询与 `100cqh`（R15 遗留，仅 Chromium 159 headless CDP）；超宽/超矮桌面仅测 FRAME 表列视口；R12 轨迹 6 场景 <0.2 s 短暂擦过、R13 `resizePaintMs` 旧观察上界为既有遗留；线上完整 30 场景未复跑（本地全量 + 线上 48 项提示 + 1/16/29/30 抽样 + JS/CSS 同哈希 + 线上截图目检）；`test-r11-hint` C1 脉冲相位偶发 47/48 已知（重跑通过）；文档/缩略图提交后的 Pages 复验待补。
+- **未验证 / 局限**：真机触控/音频/性能；Safari/Firefox 容器查询与 `100cqh`（R15 遗留，仅 Chromium 159 headless CDP）；超宽/超矮桌面仅测 FRAME 表列视口；R12 轨迹 6 场景 <0.2 s 短暂擦过、R13 `resizePaintMs` 旧观察上界为既有遗留；线上完整 30 场景未复跑（本地全量 + 线上 48 项提示 + 1/16/29/30 抽样 + JS/CSS 与本地 dist 同哈希 + 线上截图目检）；`test-r11-hint` C1 脉冲相位偶发 47/48 已知（重跑通过）；文档/缩略图提交后的 Pages run `51936138254`、`51937353548` 均 success，线上下载与本地 dist sha256 一致。
