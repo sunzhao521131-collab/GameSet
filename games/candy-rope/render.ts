@@ -219,7 +219,23 @@ const ROPE_COLORS = [
 ];
 const SIDES = [-1, 1] as const;
 const BUDDY_OUTLINE = '#3f2714';
-const BUDDY_LINE = '#4a2c17';
+const BUDDY_LINE = '#341606';
+// R20 参考图配色（全部避开 test-r11-hint 判金 R>200 && 120<G<240 && B<130 && R-B>90）
+const BUDDY_GREEN = '#a9cd2f';
+const BUDDY_GREEN_LIGHT = '#c4d66a';
+const BUDDY_GREEN_DARK = '#92b922';
+const BUDDY_GREEN_DEEP = '#74ac19';
+const BUDDY_BELLY = '#c4d266';
+const BUDDY_FOOT = '#c3d05a';
+const BUDDY_LEAF = '#b0c229';
+const BUDDY_LEAF_DARK = '#6cab16';
+const BUDDY_EYE_WHITE = '#fdf8e6';
+const BUDDY_PUPIL = '#341606';
+const BUDDY_MOUTH_DARK = '#99141c';
+const BUDDY_TONGUE = '#e35a4e';
+const BUDDY_TONGUE_LIGHT = '#e36e60';
+const BUDDY_CARDBOARD = '#c49a6c';
+const BUDDY_CARDBOARD_DARK = '#8a5e35';
 interface WindBand {
   readonly off: number;
   readonly seed: number;
@@ -514,7 +530,7 @@ function starPath(
   ctx.closePath();
 }
 
-/** 团仔矮胖圆润坐姿身体路径（顶部略窄、腹部宽、底部圆润） */
+/** 团仔圆拱蛋形坐姿身体路径（顶部圆拱、底部略宽，widen/lean 保持 R14 契约） */
 function traceBuddyBody(
   ctx: CanvasRenderingContext2D,
   mx: number,
@@ -524,21 +540,20 @@ function traceBuddyBody(
   widen = 0,
   lean = 0,
 ): void {
-  const topHalf = 44;
+  const topHalf = 52;
   const w = 1 + widen;
   const x = (off: number): number => mx + off * w;
   const topL = lean;
   const midL = lean * 0.35;
   ctx.beginPath();
-  ctx.moveTo(x(-topHalf + 8) + topL, topY);
-  ctx.lineTo(x(topHalf - 8) + topL, topY);
-  ctx.quadraticCurveTo(x(topHalf) + topL, topY, x(topHalf + 2) + topL * 0.85, topY + 8);
-  ctx.bezierCurveTo(x(62) + topL * 0.55, topY + 16, x(78) + midL, my + 22, x(78), my + 54);
-  ctx.bezierCurveTo(x(78), my + 84, x(58), bottomY - 6, x(30), bottomY);
-  ctx.bezierCurveTo(x(13), bottomY + 4, x(-13), bottomY + 4, x(-30), bottomY);
-  ctx.bezierCurveTo(x(-58), bottomY - 6, x(-78), my + 84, x(-78), my + 54);
-  ctx.bezierCurveTo(x(-78) + midL, my + 22, x(-62) + topL * 0.55, topY + 16, x(-topHalf - 2) + topL * 0.85, topY + 8);
-  ctx.quadraticCurveTo(x(-topHalf) + topL, topY, x(-topHalf + 8) + topL, topY);
+  ctx.moveTo(x(0) + topL, topY);
+  ctx.bezierCurveTo(x(topHalf - 14) + topL, topY, x(topHalf) + topL, topY + 4, x(topHalf) + topL, topY + 14);
+  ctx.bezierCurveTo(x(66) + topL * 0.6, topY + 30, x(82) + midL, my + 40, x(82), my + 66);
+  ctx.bezierCurveTo(x(82), bottomY - 28, x(65), bottomY - 4, x(33), bottomY);
+  ctx.bezierCurveTo(x(13), bottomY + 3, x(-13), bottomY + 3, x(-33), bottomY);
+  ctx.bezierCurveTo(x(-65), bottomY - 4, x(-82), bottomY - 28, x(-82), my + 66);
+  ctx.bezierCurveTo(x(-82) + midL, my + 40, x(-66) + topL * 0.6, topY + 30, x(-topHalf) + topL, topY + 14);
+  ctx.bezierCurveTo(x(-topHalf) + topL, topY + 4, x(-topHalf + 14) + topL, topY, x(0) + topL, topY);
   ctx.closePath();
 }
 
@@ -4503,14 +4518,15 @@ export class CanvasRenderer {
 
     const bodyLift = pose.topShift;
     const lean = pose.leanX;
-    const topY = my - 30 + upperBob + bodyLift;
-    const bottomY = my + 108;
-    const eyeY = my - 34 + upperBob * 0.85 + bodyLift * 0.9;
-    const handY = my + 48 + upperBob * 0.7 + bodyLift * 0.5;
+    // R20 参考图比例：圆拱蛋形身体、大眼完整落在头内、嫩芽从头顶长出，整体严格落在旧 R14 框内
+    const topY = Math.max(my - 47, my - 47 + upperBob + bodyLift);
+    const bottomY = my + 118;
+    const eyeY = my - 28 + upperBob * 0.85 + bodyLift * 0.9;
+    const handY = my + 47 + upperBob * 0.7 + bodyLift * 0.5;
 
     ctx.save();
 
-    // 坐姿下方撕边瓦楞纸片 + 叠层投影
+    // 坐姿下方撕边牛皮纸板 + 叠层投影（参考图撕边纸片配色，避开金色判据）
     ctx.fillStyle = 'rgba(52,28,12,0.24)';
     ctx.beginPath();
     ctx.ellipse(mx, my + 121, 82, 8.5, 0, 0, TAU);
@@ -4526,7 +4542,7 @@ export class CanvasRenderer {
     ctx.fill();
     ctx.restore();
     traceTornRect(ctx, 0, 0, 190, 31, 0x3c0d, 3.8);
-    ctx.fillStyle = '#c9925b';
+    ctx.fillStyle = BUDDY_CARDBOARD_DARK;
     ctx.fill();
     ctx.strokeStyle = 'rgba(63,39,20,0.8)';
     ctx.lineWidth = 2.4;
@@ -4537,16 +4553,16 @@ export class CanvasRenderer {
     ctx.translate(0, -2);
     traceTornRect(ctx, 0, 0, 180, 27, 0x4d1e, 3.4);
     const scrapGrad = ctx.createLinearGradient(0, -14, 0, 14);
-    scrapGrad.addColorStop(0, '#f6dfb4');
-    scrapGrad.addColorStop(0.55, '#eccd99');
-    scrapGrad.addColorStop(1, '#d9b47c');
+    scrapGrad.addColorStop(0, '#c8a070');
+    scrapGrad.addColorStop(0.55, BUDDY_CARDBOARD);
+    scrapGrad.addColorStop(1, '#ad8052');
     ctx.fillStyle = scrapGrad;
     ctx.fill();
     ctx.save();
     traceTornRect(ctx, 0, 0, 180, 27, 0x4d1e, 3.4);
     ctx.clip();
     for (let x = -90 + 4, i = 0; x < 90; x += 8, i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(176,123,69,0.24)' : 'rgba(255,244,214,0.22)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(138,94,53,0.24)' : 'rgba(214,178,130,0.2)';
       ctx.fillRect(x, -15, 2.6, 30);
     }
     ctx.restore();
@@ -4556,18 +4572,18 @@ export class CanvasRenderer {
     ctx.lineJoin = 'round';
     ctx.stroke();
     traceTornRect(ctx, 0, -1.5, 168, 20, 0x4d1e, 2.8);
-    ctx.strokeStyle = 'rgba(255,246,220,0.36)';
+    ctx.strokeStyle = 'rgba(255,246,220,0.26)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.restore();
     ctx.restore();
 
-    // 极轻暖光晕
+    // 极轻暖光晕（贴近羊皮纸贴纸感，避开金色像素判据）
     const halo = ctx.createRadialGradient(mx, my + 28, 18, mx, my + 28, 126);
     halo.addColorStop(
       0,
       happy
-        ? 'rgba(255,214,90,0.28)'
+        ? 'rgba(224,240,130,0.24)'
         : near > 0.05
           ? `rgba(190,240,120,${(0.16 + near * 0.08).toFixed(3)})`
           : 'rgba(190,240,120,0.14)',
@@ -4583,120 +4599,113 @@ export class CanvasRenderer {
     ctx.save();
     ctx.translate(0, -pose.hopY);
 
-    // 矮胖坐姿身体：果冻体积感（亮草绿→深绿 + 左上高光弧 + 底部透光/暗部 + 肚皮柔光）
+    // 圆拱蛋形团子：青柠绿底色 + 左上柔和黄绿高光 + 右下草绿阴影 + 大浅黄绿肚皮
     traceBuddyBody(ctx, mx, my, topY, bottomY, pose.widen, lean);
-    const body = ctx.createLinearGradient(0, topY, 0, bottomY);
-    body.addColorStop(0, '#bdf36c');
-    body.addColorStop(0.3, '#8adf46');
-    body.addColorStop(0.68, '#5fc032');
-    body.addColorStop(1, '#3d9422');
+    const body = ctx.createLinearGradient(mx - 30, topY, mx + 36, bottomY);
+    body.addColorStop(0, BUDDY_GREEN_LIGHT);
+    body.addColorStop(0.28, BUDDY_GREEN);
+    body.addColorStop(0.72, BUDDY_GREEN_DARK);
+    body.addColorStop(1, BUDDY_GREEN_DEEP);
     ctx.fillStyle = body;
     ctx.fill();
 
     ctx.save();
     traceBuddyBody(ctx, mx, my, topY, bottomY, pose.widen, lean);
     ctx.clip();
-    // 左上柔和高光
+    // 左上水彩柔和黄绿高光（R≤198，避开金色判据）
     const topLight = ctx.createRadialGradient(
-      mx - 26 + lean * 0.7,
+      mx - 30 + lean * 0.7,
       topY + 24,
       4,
-      mx - 16 + lean * 0.7,
-      topY + 42,
-      98,
+      mx - 22 + lean * 0.7,
+      topY + 46,
+      95,
     );
-    topLight.addColorStop(0, 'rgba(244,255,196,0.58)');
-    topLight.addColorStop(0.42, 'rgba(204,248,146,0.16)');
-    topLight.addColorStop(1, 'rgba(200,245,140,0)');
+    topLight.addColorStop(0, 'rgba(196,214,106,0.84)');
+    topLight.addColorStop(0.48, 'rgba(196,214,106,0.28)');
+    topLight.addColorStop(1, 'rgba(196,214,106,0)');
     ctx.fillStyle = topLight;
-    ctx.fillRect(mx - 92, topY - 4, 184, 154);
-    // 右侧/底部暖暗部
-    const bottomShade = ctx.createLinearGradient(mx - 20, my + 40, mx + 30, bottomY);
-    bottomShade.addColorStop(0, 'rgba(34,92,20,0)');
-    bottomShade.addColorStop(1, 'rgba(30,84,18,0.42)');
+    ctx.fillRect(mx - 92, topY - 4, 184, 170);
+    // 左上头部柔黄绿高光斑 + 右下/底部草绿暗部层次
+    const headPatch = ctx.createRadialGradient(
+      mx - 34 + lean * 0.7,
+      topY + 16,
+      2,
+      mx - 30 + lean * 0.7,
+      topY + 22,
+      34,
+    );
+    headPatch.addColorStop(0, 'rgba(196,214,106,0.62)');
+    headPatch.addColorStop(1, 'rgba(196,214,106,0)');
+    ctx.fillStyle = headPatch;
+    ctx.beginPath();
+    ctx.arc(mx - 30 + lean * 0.7, topY + 22, 34, 0, TAU);
+    ctx.fill();
+    const bottomShade = ctx.createLinearGradient(mx - 24, my + 36, mx + 38, bottomY);
+    bottomShade.addColorStop(0, 'rgba(116,172,25,0)');
+    bottomShade.addColorStop(1, 'rgba(116,172,25,0.56)');
     ctx.fillStyle = bottomShade;
-    ctx.fillRect(mx - 92, my + 34, 184, bottomY - my - 30);
-    // 底部边缘透光 / 反光弧
-    ctx.strokeStyle = 'rgba(214,255,150,0.3)';
+    ctx.fillRect(mx - 92, my + 30, 184, bottomY - my - 26);
+    // 大浅黄绿椭圆肚皮（无描边、柔和边界，呼吸/拍肚时微胀）
+    const bellyRx = 45 + pose.breath * 1.5 * pose.idle + pose.bellyPulse * 2.4;
+    const bellyRy = 28 + pose.breath * 1.1 * pose.idle + pose.bellyPulse * 1.8;
+    const belly = ctx.createRadialGradient(mx, my + 74, 4, mx, my + 74, Math.max(bellyRx, bellyRy));
+    belly.addColorStop(0, BUDDY_BELLY);
+    belly.addColorStop(0.82, BUDDY_BELLY);
+    belly.addColorStop(1, 'rgba(196,210,102,0)');
+    ctx.fillStyle = belly;
+    ctx.beginPath();
+    ctx.ellipse(mx + lean * 0.25, my + 74, bellyRx, bellyRy, 0, 0, TAU);
+    ctx.fill();
+    // 左上笔触高光弧 + 小白亮点
+    ctx.strokeStyle = 'rgba(255,255,238,0.56)';
     ctx.lineWidth = 7;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.ellipse(mx, my + 48, 68, 54, 0, Math.PI * 0.18, Math.PI * 0.82);
-    ctx.stroke();
-    // 左缘透光
-    ctx.strokeStyle = 'rgba(226,255,170,0.24)';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.ellipse(mx, my + 44, 74, 58, 0, Math.PI * 0.72, Math.PI * 1.04);
-    ctx.stroke();
-    // 浅黄绿肚皮柔光（随呼吸/拍肚子微胀微亮）
-    const bellyRx = 37 + pose.breath * 1.5 * pose.idle + pose.bellyPulse * 2.2;
-    const bellyRy = 28 + pose.breath * 1.1 * pose.idle + pose.bellyPulse * 1.6;
-    const belly = ctx.createRadialGradient(mx, my + 74, 4, mx, my + 74, 40);
-    belly.addColorStop(0, 'rgba(224,250,160,0.9)');
-    belly.addColorStop(0.55, 'rgba(200,240,138,0.42)');
-    belly.addColorStop(1, 'rgba(200,240,138,0)');
-    ctx.fillStyle = belly;
-    ctx.beginPath();
-    ctx.ellipse(mx, my + 74, bellyRx, bellyRy, 0, 0, TAU);
-    ctx.fill();
-    // 左上果冻高光弧（白/浅黄绿）
-    ctx.strokeStyle = 'rgba(255,255,232,0.5)';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.ellipse(
-      mx - 30 + lean * 0.7,
-      topY + 34,
-      33 + pose.breath * 0.8 * pose.idle,
-      21 + pose.breath * 0.5 * pose.idle,
-      -0.55,
-      Math.PI * 1.02,
-      Math.PI * 1.72,
-    );
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,245,0.42)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
     ctx.ellipse(
       mx - 28 + lean * 0.7,
-      topY + 33,
-      29 + pose.breath * 0.7 * pose.idle,
-      17 + pose.breath * 0.4 * pose.idle,
+      topY + 34,
+      30 + pose.breath * 0.8 * pose.idle,
+      19 + pose.breath * 0.5 * pose.idle,
       -0.55,
-      Math.PI * 1.12,
-      Math.PI * 1.56,
+      Math.PI * 1.02,
+      Math.PI * 1.62,
     );
     ctx.stroke();
-    // 果冻小亮点
-    ctx.fillStyle = 'rgba(255,255,235,0.5)';
+    ctx.fillStyle = 'rgba(255,255,240,0.72)';
     ctx.beginPath();
-    ctx.ellipse(mx - 38 + lean * 0.7, topY + 52, 7, 4 + pose.breath * 0.3 * pose.idle, -0.6, 0, TAU);
+    ctx.ellipse(mx - 42 + lean * 0.7, topY + 48, 7.5, 4.2 + pose.breath * 0.3 * pose.idle, -0.6, 0, TAU);
     ctx.fill();
-    // 内缘浅色透光描边
+    ctx.fillStyle = 'rgba(255,255,240,0.46)';
+    ctx.beginPath();
+    ctx.ellipse(mx - 31 + lean * 0.7, topY + 26, 3.4, 2.1, -0.5, 0, TAU);
+    ctx.fill();
+    // 内缘柔和浅色透光描边
     traceBuddyBody(ctx, mx, my, topY, bottomY, pose.widen, lean);
-    ctx.strokeStyle = 'rgba(220,255,164,0.26)';
-    ctx.lineWidth = 7;
+    ctx.strokeStyle = 'rgba(196,214,106,0.28)';
+    ctx.lineWidth = 6;
     ctx.stroke();
     ctx.restore();
 
+    // 粗深棕贴纸描边（约占体宽 2.5%–3%，圆头圆角）
     traceBuddyBody(ctx, mx, my, topY, bottomY, pose.widen, lean);
     ctx.strokeStyle = BUDDY_OUTLINE;
-    ctx.lineWidth = 4.4;
+    ctx.lineWidth = 4.6;
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // 两侧短小绿色手臂（短圆筒状 + 圆润手掌/指缝线/高光；idle 时轻摆/手势）
+    // 两侧短圆臂：外展欢迎姿态，手端 3 个圆指苞（左臂略低、右臂略高）
     for (const side of SIDES) {
       const sx = mx + side * 52 + lean * 0.35;
-      const sy = my + 40 + upperBob * 0.5 + bodyLift * 0.4;
-      let hx = mx + side * 72 + lean * 0.45;
-      let hy = handY;
-      let cx = mx + side * 64;
-      let cy = sy + 5;
-      let handRot = 0;
-      let handScale = 1;
+      const sy = my + 28 + upperBob * 0.5 + bodyLift * 0.4;
+      let hx = mx + side * 73 + lean * 0.45;
+      let hy = handY + (side === 1 ? -11 : 1);
+      let cx = mx + side * 66;
+      let cy = sy + 2;
+      let handRot = side * 0.12;
+      let handScale = 1.25;
 
-      // 持续微摆：手掌随呼吸轻晃 + 手指微动
+      // 持续微摆：手掌随呼吸轻晃 + 指苞微动
       hx += side * Math.sin(time * 1.3 + side * 0.7) * 1.5 * pose.idle;
       hy += Math.sin(time * 1.7 + side * 0.9) * 1.8 * pose.idle;
       handRot += Math.sin(time * 2.1 + side * 0.5) * 0.06 * pose.idle;
@@ -4707,10 +4716,10 @@ export class CanvasRenderer {
         const st = pose.stretch;
         hx += side * 2 * st;
         hy -= 24 * st;
-        cx += side * 12 * st;
+        cx += side * 10 * st;
         cy -= 10 * st;
         handRot += side * 0.45 * st;
-        handScale += 0.1 * st;
+        handScale += 0.08 * st;
       }
       // 挥手打招呼：一只手抬到脸侧左右摆
       if (pose.waveEnv > 0 && side === pose.waveSide) {
@@ -4755,256 +4764,296 @@ export class CanvasRenderer {
         hy += 2.5 * pose.yawn;
         hx -= side * 1.5 * pose.yawn;
       }
-      // 舞台右缘保护：团仔在场景 1 贴近右缘，idle 时把右手轻收进舞台内避免手掌被裁切（near/happy/sad 保持原布局）
+      // 舞台右缘保护：团仔在场景 1 贴近右缘，idle 时把右手轻收进舞台内避免手掌被裁切
       if (side === 1 && pose.idle > 0.001) {
-        const maxHx = STAGE_WIDTH - 14.2 * handScale;
+        const maxHx = STAGE_WIDTH - 19 * handScale;
         if (hx > maxHx) hx += (maxHx - hx) * pose.idle;
       }
+      // R12 包围盒硬约束：手端指苞最远不超过 mx±95（含 1.25× 掌部与旋转余量）
+      const handReach = 93.5 - 20.5 * handScale;
+      hx = clamp(hx, mx - handReach, mx + handReach);
 
       ctx.save();
       ctx.lineCap = 'round';
       ctx.strokeStyle = BUDDY_OUTLINE;
-      ctx.lineWidth = 19.5;
+      ctx.lineWidth = 21;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.quadraticCurveTo(cx, cy, hx, hy);
       ctx.stroke();
-      ctx.strokeStyle = '#5cbd31';
-      ctx.lineWidth = 12;
+      ctx.strokeStyle = BUDDY_GREEN;
+      ctx.lineWidth = 14.2;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.quadraticCurveTo(cx, cy, hx, hy);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(182,240,100,0.82)';
-      ctx.lineWidth = 4.2;
+      ctx.strokeStyle = 'rgba(196,214,106,0.82)';
+      ctx.lineWidth = 4.4;
       ctx.beginPath();
       ctx.moveTo(sx + side * 2, sy - 3);
       ctx.quadraticCurveTo(cx - side * 2, cy - 4, hx - side * 2, hy - 5);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(38,102,22,0.3)';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(sx + side * 3, sy + 4);
-      ctx.quadraticCurveTo(cx - side * 2, cy + 3, hx - side * 2, hy + 5);
-      ctx.stroke();
       ctx.restore();
-      // 手掌：深棕描边 + 径向渐变 + 掌部高光 + 指缝线（随手势旋转/缩放/手指微动）
+
+      // 手端 3 圆指苞：统一深棕外轮廓 + 青柠绿内填充 + 小高光
       ctx.save();
       ctx.translate(hx, hy);
       ctx.rotate(handRot);
       const hs = handScale;
+      const budAngles = [-0.62, 0, 0.62];
+      const bud = (i: number): readonly [number, number] => {
+        const a = budAngles[i] + fingerWiggle * (i === 1 ? 0.12 : 0.08);
+        return [side * (8.2 + Math.cos(a) * 1.2) * hs, Math.sin(a) * 9.6 * hs] as const;
+      };
       ctx.fillStyle = BUDDY_OUTLINE;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 13.6 * hs, 12 * hs, side * 0.35, 0, TAU);
+      ctx.ellipse(-side * 1.5 * hs, 0, 10.2 * hs, 10.6 * hs, 0, 0, TAU);
       ctx.fill();
-      const hand = ctx.createRadialGradient(-3.5 * hs, -4.5 * hs, 1, 0, 0, 12.5 * hs);
-      hand.addColorStop(0, '#bdf36c');
-      hand.addColorStop(0.55, '#6fce38');
-      hand.addColorStop(1, '#4aa72a');
-      ctx.fillStyle = hand;
+      for (let i = 0; i < 3; i++) {
+        const [bx, by] = bud(i);
+        ctx.beginPath();
+        ctx.arc(bx, by, 5.8 * hs, 0, TAU);
+        ctx.fill();
+      }
+      ctx.fillStyle = BUDDY_GREEN;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 10.2 * hs, 8.8 * hs, side * 0.35, 0, TAU);
+      ctx.ellipse(-side * 1.5 * hs, 0, 7.6 * hs, 8.2 * hs, 0, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = 'rgba(240,255,205,0.5)';
+      for (let i = 0; i < 3; i++) {
+        const [bx, by] = bud(i);
+        ctx.beginPath();
+        ctx.arc(bx - side * 0.6 * hs, by, 3.4 * hs, 0, TAU);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(255,255,238,0.55)';
       ctx.beginPath();
-      ctx.ellipse(-3 * hs, -3.6 * hs, 3.6 * hs, 2.1 * hs, -0.5, 0, TAU);
+      ctx.ellipse(-side * 3 * hs, -3.4 * hs, 3.2 * hs, 1.9 * hs, -0.5, 0, TAU);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(44,100,26,0.72)';
-      ctx.lineWidth = 1.7;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(side * 1 + fingerWiggle * 0.3, -3.4);
-      ctx.quadraticCurveTo(side * 1.6 + fingerWiggle * 0.6, 0, side * 1.2 + fingerWiggle * 0.3, 3);
-      ctx.moveTo(side * 5.6 + fingerWiggle * 0.8, -1.8);
-      ctx.quadraticCurveTo(side * 6.2 + fingerWiggle, 0.8, side * 5.8 + fingerWiggle * 0.7, 3.4);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(44,100,26,0.36)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(
-        -side * 1.5,
-        1.5,
-        4.2,
-        (side > 0 ? -0.9 : Math.PI - 0.9) + fingerWiggle * 0.18,
-        (side > 0 ? 0.8 : Math.PI + 0.8) + fingerWiggle * 0.18,
-      );
-      ctx.stroke();
       ctx.restore();
     }
 
-    // 底部两只小绿脚（圆润脚掌 + 脚趾线/高光/底部暗面；idle 轻点/压扁，happy 轻踮）
+    // 底部两只大圆脚掌朝前（黄绿脚垫 + 粗深棕描边 + 趾点高光；idle 轻点/压扁，happy 轻踮）
     const happyFootLift = happy ? Math.abs(Math.sin(state.mouthEat * Math.PI * 3)) * 2.2 : 0;
     for (const side of SIDES) {
-      const fx = mx + side * 26;
+      const fx = mx + side * 35;
       const tapLift = side === -1 ? pose.footTapL : pose.footTapR;
       const tapSquash = (side === -1 ? pose.footSquashL : pose.footSquashR) + pose.squash * 0.55;
-      const fy = my + 101 - tapLift - happyFootLift;
+      const fy = my + 102.5 - tapLift - happyFootLift;
       const fsq = clamp(tapSquash, 0, 1.4);
+      const rx = 24.2 * (1 + 0.05 * fsq);
+      const ry = 16.2 * (1 - 0.12 * fsq);
       ctx.fillStyle = BUDDY_OUTLINE;
       ctx.beginPath();
-      ctx.ellipse(fx, fy, 20.6 * (1 + 0.05 * fsq), 13 * (1 - 0.12 * fsq), side * 0.08, 0, TAU);
+      ctx.ellipse(fx, fy, rx, ry, side * 0.16, 0, TAU);
       ctx.fill();
-      const foot = ctx.createLinearGradient(0, fy - 11, 0, fy + 12);
-      foot.addColorStop(0, '#a8e85a');
-      foot.addColorStop(0.5, '#6fce38');
-      foot.addColorStop(1, '#3a8f22');
+      const foot = ctx.createLinearGradient(0, fy - ry, 0, fy + ry);
+      foot.addColorStop(0, BUDDY_FOOT);
+      foot.addColorStop(0.62, BUDDY_FOOT);
+      foot.addColorStop(1, '#a9c03a');
       ctx.fillStyle = foot;
       ctx.beginPath();
-      ctx.ellipse(fx, fy, 16.8 * (1 + 0.05 * fsq), 9.6 * (1 - 0.12 * fsq), side * 0.08, 0, TAU);
+      ctx.ellipse(fx, fy, rx - 4.4, ry - 4, side * 0.16, 0, TAU);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(240,255,205,0.5)';
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = 'rgba(198,214,150,0.62)';
+      ctx.lineWidth = 2.4;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.ellipse(
         fx,
-        fy,
-        12.2 * (1 + 0.04 * fsq),
-        6.2 * (1 - 0.1 * fsq),
-        side * 0.08,
+        fy - 1,
+        (rx - 9) * (1 + 0.04 * fsq),
+        (ry - 8.5) * (1 - 0.1 * fsq),
+        side * 0.16,
         Math.PI * 1.12,
         Math.PI * 1.62,
       );
       ctx.stroke();
-      ctx.fillStyle = 'rgba(32,84,20,0.32)';
-      ctx.beginPath();
-      ctx.ellipse(fx, fy + 4.4, 11.4 * (1 + 0.04 * fsq), 3.4 * (1 - 0.08 * fsq), side * 0.08, 0, TAU);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(44,100,26,0.62)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(fx - 4.5, fy + 1.8);
-      ctx.quadraticCurveTo(fx - 4.2, fy + 4.6, fx - 3.4, fy + 6.4);
-      ctx.moveTo(fx + 4.5, fy + 1.8);
-      ctx.quadraticCurveTo(fx + 4.2, fy + 4.6, fx + 3.4, fy + 6.4);
-      ctx.stroke();
+      // 脚面小趾点
+      ctx.fillStyle = 'rgba(116,172,25,0.5)';
+      for (let k = -1; k <= 1; k++) {
+        ctx.beginPath();
+        ctx.arc(fx + k * 5.2 - side * 2.5, fy + 5.2, 1.35, 0, TAU);
+        ctx.fill();
+      }
     }
 
-    // 嘴巴：视觉中心严格对齐 (mx, my)
-    let mouthRx = 39;
-    let mouthRy = 19.5 + Math.sin(time * 2.1) * 0.7;
+    // 宽大张口笑嘴：视觉中心严格对齐 (mx, my)，暗红口腔 + 大珊瑚舌 + 上唇两颗小白尖牙
+    let mouthRx = 32;
+    let mouthRy = 13.5 + Math.sin(time * 2.1) * 0.6;
     if (happy) {
-      mouthRx = 40;
-      mouthRy = 21 + 5 * Math.cos(state.mouthEat * Math.PI * 6) + Math.sin(state.mouthEat * Math.PI * 2) * 0.8;
+      mouthRx = 34;
+      mouthRy = 15.5 + 4 * Math.cos(state.mouthEat * Math.PI * 6) + Math.sin(state.mouthEat * Math.PI * 2) * 0.8;
     } else if (sad) {
-      mouthRx = 32;
-      mouthRy = 9;
+      mouthRx = 26.5;
+      mouthRy = 8;
     } else if (near > 0.01) {
       const nearOpen = near * near * (3 - 2 * near);
-      mouthRx = 39 + nearOpen * 2.5;
+      mouthRx = 32 + nearOpen * 3.2;
       mouthRy =
-        (19.5 + Math.sin(time * 2.1) * 0.7) * (1 + nearOpen * 0.42) +
+        (13.5 + Math.sin(time * 2.1) * 0.6) * (1 + nearOpen * 0.42) +
         nearOpen * 1.2 +
         Math.sin(time * 8.5) * 0.5 * near * near;
     } else if (pose.idle > 0.001) {
-      mouthRx += pose.mouthRxDelta;
-      mouthRy += pose.mouthRyDelta;
+      mouthRx += pose.mouthRxDelta * 0.78;
+      mouthRy += pose.mouthRyDelta * 0.78;
     }
-    mouthRy = Math.max(8, mouthRy);
+    mouthRy = Math.max(6.5, mouthRy);
 
-    ctx.fillStyle = 'rgba(48,26,12,0.18)';
-    ctx.beginPath();
-    ctx.ellipse(mx, my + 2, mouthRx + 2.5, mouthRy + 2.5, 0, 0, TAU);
-    ctx.fill();
-
-    const mouthGrad = ctx.createLinearGradient(0, my - mouthRy, 0, my + mouthRy);
-    mouthGrad.addColorStop(0, '#5e0b0f');
-    mouthGrad.addColorStop(0.5, '#8a1215');
-    mouthGrad.addColorStop(1, '#ad1c1c');
-    ctx.fillStyle = mouthGrad;
-    ctx.beginPath();
-    ctx.ellipse(mx, my, mouthRx, mouthRy, 0, 0, TAU);
-    ctx.fill();
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(mx, my, mouthRx, mouthRy, 0, 0, TAU);
-    ctx.clip();
-    // 口腔上沿内阴影（深红）
-    ctx.fillStyle = 'rgba(54,5,9,0.42)';
-    ctx.beginPath();
-    ctx.ellipse(mx, my - mouthRy * 0.94, mouthRx * 1.04, mouthRy * 0.62, 0, 0, TAU);
-    ctx.fill();
-    if (mouthRy > 11) {
-      const tongueY = my + mouthRy * 0.48;
-      const tongueX = mx + pose.tongue * mouthRx * 0.24;
-      const tongueGrad = ctx.createLinearGradient(0, tongueY - mouthRy * 0.42, 0, tongueY + mouthRy * 0.42);
-      tongueGrad.addColorStop(0, '#ff8a72');
-      tongueGrad.addColorStop(0.55, '#f25c50');
-      tongueGrad.addColorStop(1, '#d63c3a');
-      ctx.fillStyle = tongueGrad;
+    const traceMouth = (): void => {
       ctx.beginPath();
-      ctx.ellipse(tongueX, tongueY, mouthRx * 0.56, mouthRy * 0.42, 0, 0, TAU);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,186,170,0.58)';
-      ctx.beginPath();
-      ctx.ellipse(
-        tongueX - mouthRx * 0.16,
-        tongueY - mouthRy * 0.12,
-        mouthRx * 0.18,
-        Math.max(2, mouthRy * 0.08),
-        -0.3,
-        0,
-        TAU,
-      );
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(120,26,26,0.5)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(tongueX, tongueY - mouthRy * 0.18);
-      ctx.lineTo(tongueX, tongueY + mouthRy * 0.12);
-      ctx.stroke();
-    }
-    ctx.restore();
+      if (sad) {
+        // 难过：嘴角下弯的闭/微张小嘴
+        ctx.moveTo(mx - mouthRx, my + 5);
+        ctx.quadraticCurveTo(mx, my - mouthRy * 1.4, mx + mouthRx, my + 5);
+        ctx.quadraticCurveTo(mx, my + mouthRy * 0.7, mx - mouthRx, my + 5);
+      } else {
+        // 圆润倒梯形/拱形张口笑嘴
+        ctx.moveTo(mx - mouthRx, my - mouthRy * 0.48);
+        ctx.bezierCurveTo(
+          mx - mouthRx * 0.92,
+          my - mouthRy * 1.12,
+          mx + mouthRx * 0.92,
+          my - mouthRy * 1.12,
+          mx + mouthRx,
+          my - mouthRy * 0.48,
+        );
+        ctx.bezierCurveTo(
+          mx + mouthRx * 1.02,
+          my + mouthRy * 0.58,
+          mx + mouthRx * 0.56,
+          my + mouthRy,
+          mx,
+          my + mouthRy,
+        );
+        ctx.bezierCurveTo(
+          mx - mouthRx * 0.56,
+          my + mouthRy,
+          mx - mouthRx * 1.02,
+          my + mouthRy * 0.58,
+          mx - mouthRx,
+          my - mouthRy * 0.48,
+        );
+      }
+      ctx.closePath();
+    };
 
-    // 两颗小尖牙（上沿两侧，失败时收起）
     if (!sad) {
-      const toothH = clamp(mouthRy * 0.34, 5.5, 8.2);
-      const toothW = 8;
-      const edgeFactor = 0.76;
-      const edgeY = my - mouthRy * Math.sqrt(1 - edgeFactor * edgeFactor);
-      ctx.fillStyle = '#fffdf5';
-      ctx.strokeStyle = 'rgba(63,39,20,0.85)';
-      ctx.lineWidth = 1.5;
-      ctx.lineJoin = 'round';
-      for (const side of SIDES) {
-        const tx = mx + side * mouthRx * edgeFactor;
+      ctx.fillStyle = 'rgba(48,26,12,0.16)';
+      ctx.save();
+      ctx.translate(0, 2.5);
+      traceMouth();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 口腔上部暗红 #99141c
+    const mouthGrad = ctx.createLinearGradient(0, my - mouthRy, 0, my + mouthRy);
+    mouthGrad.addColorStop(0, BUDDY_MOUTH_DARK);
+    mouthGrad.addColorStop(0.55, '#8c121b');
+    mouthGrad.addColorStop(1, '#b52b2b');
+    ctx.fillStyle = mouthGrad;
+    traceMouth();
+    ctx.fill();
+
+    if (!sad) {
+      ctx.save();
+      traceMouth();
+      ctx.clip();
+      // 口腔上沿暗影
+      ctx.fillStyle = 'rgba(72,6,12,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(mx, my - mouthRy * 0.98, mouthRx * 1.04, mouthRy * 0.56, 0, 0, TAU);
+      ctx.fill();
+      if (mouthRy > 9.5) {
+        const tongueY = my + mouthRy * 0.52;
+        const tongueX = mx + pose.tongue * mouthRx * 0.22;
+        // 大块珊瑚红舌 #e35a4e（G<120，避开金色判据）
+        const tongueGrad = ctx.createLinearGradient(0, tongueY - mouthRy * 0.5, 0, tongueY + mouthRy * 0.55);
+        tongueGrad.addColorStop(0, BUDDY_TONGUE_LIGHT);
+        tongueGrad.addColorStop(0.5, BUDDY_TONGUE);
+        tongueGrad.addColorStop(1, '#d6453d');
+        ctx.fillStyle = tongueGrad;
         ctx.beginPath();
-        ctx.moveTo(tx - toothW / 2, edgeY + 1);
-        ctx.lineTo(tx + toothW / 2, edgeY + 1);
-        ctx.lineTo(tx + side * 1.2, edgeY + toothH);
-        ctx.closePath();
+        ctx.ellipse(tongueX, tongueY, mouthRx * 0.8, mouthRy * 0.62, 0, 0, TAU);
         ctx.fill();
-        ctx.stroke();
+        ctx.fillStyle = 'rgba(236,124,108,0.5)';
+        ctx.beginPath();
+        ctx.ellipse(
+          tongueX - mouthRx * 0.18,
+          tongueY - mouthRy * 0.14,
+          mouthRx * 0.22,
+          Math.max(1.8, mouthRy * 0.09),
+          -0.25,
+          0,
+          TAU,
+        );
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // 上唇左右各垂下一颗小白尖牙
+      if (mouthRy > 10.5) {
+        const toothH = clamp(mouthRy * 0.62, 7.6, 11.5);
+        const toothW = 9.8;
+        const txOff = mouthRx * 0.58;
+        const ty = my - mouthRy * 0.8;
+        ctx.fillStyle = '#fffdf5';
+        ctx.strokeStyle = BUDDY_LINE;
+        ctx.lineWidth = 1.4;
+        ctx.lineJoin = 'round';
+        for (const side of SIDES) {
+          const tx = mx + side * txOff;
+          ctx.beginPath();
+          ctx.moveTo(tx - toothW / 2, ty + 1.2);
+          ctx.quadraticCurveTo(tx - toothW / 2 + 0.8, ty - 1.2, tx, ty - 0.6);
+          ctx.quadraticCurveTo(tx + toothW / 2 - 0.8, ty - 1.2, tx + toothW / 2, ty + 1.2);
+          ctx.bezierCurveTo(
+            tx + toothW * 0.42,
+            ty + toothH * 0.65,
+            tx + side * 1.6,
+            ty + toothH,
+            tx + side * 0.6,
+            ty + toothH,
+          );
+          ctx.bezierCurveTo(
+            tx - side * 1.6,
+            ty + toothH,
+            tx - toothW * 0.42,
+            ty + toothH * 0.65,
+            tx - toothW / 2,
+            ty + 1.2,
+          );
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
       }
     }
 
     ctx.strokeStyle = BUDDY_OUTLINE;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.ellipse(mx, my, mouthRx, mouthRy, 0, 0, TAU);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.ellipse(mx, my, mouthRx * 0.86, mouthRy * 0.86, 0, Math.PI * 1.14, Math.PI * 1.86);
+    ctx.lineWidth = sad ? 3.2 : 3.6;
+    ctx.lineJoin = 'round';
+    traceMouth();
     ctx.stroke();
 
-    // 淡粉腮红（嘴两侧轻粉红）
+    // 两眼外下方的粉珊瑚腮红（柔和边缘，颜色避开金色判据）
     for (const side of SIDES) {
-      const bx = mx + side * 57 + lean * 0.45;
-      const by = my + 8 + upperBob * 0.2 + bodyLift * 0.15;
-      const blushAlpha = happy ? 0.52 : sad ? 0.18 : 0.34 + pose.bellyPulse * 0.08;
-      const blush = ctx.createRadialGradient(bx, by, 1, bx, by, 16);
-      blush.addColorStop(0, `rgba(255,150,150,${(blushAlpha * 0.72).toFixed(3)})`);
-      blush.addColorStop(1, 'rgba(255,150,150,0)');
+      const bx = mx + side * 51 + lean * 0.45;
+      const by = my - 4 + upperBob * 0.2 + bodyLift * 0.15;
+      const blushAlpha = happy ? 0.98 : sad ? 0.38 : 0.92 + pose.bellyPulse * 0.05;
+      const blush = ctx.createRadialGradient(bx, by, 1, bx, by, 13.5);
+      // 中心珊瑚粉 #f2a58f；过渡段提高 B 通道，保证任何 alpha 混合/抗锯齿像素不触发判金
+      blush.addColorStop(0, `rgba(242,165,143,${blushAlpha.toFixed(3)})`);
+      blush.addColorStop(0.45, `rgba(240,166,168,${(blushAlpha * 0.86).toFixed(3)})`);
+      blush.addColorStop(0.78, `rgba(232,172,190,${(blushAlpha * 0.52).toFixed(3)})`);
+      blush.addColorStop(1, 'rgba(232,172,190,0)');
       ctx.fillStyle = blush;
       ctx.beginPath();
-      ctx.ellipse(bx, by, 16, 9.5, 0, 0, TAU);
+      ctx.ellipse(bx, by, 13.5, 10.5, 0, 0, TAU);
       ctx.fill();
     }
 
-    // 头顶双叶卷曲嫩芽（带叶脉/高光，随呼吸/身体延迟轻摆 + 偶发抖叶）
+    // 头顶嫩芽：左侧向上偏左尖椭圆叶 + 向右弯曲末端小螺旋卷须（约占体高 1/7）
     const sway =
       Math.sin(time * 1.9 + 0.4) * 0.12 +
       (near > 0.05 ? Math.sin(time * 5.2) * 0.05 : 0) +
@@ -5024,98 +5073,69 @@ export class CanvasRenderer {
       pose.leafShake -
       pose.leafTwitch;
     ctx.save();
-    ctx.translate(mx + 2 + lean, topY + 3);
+    ctx.translate(mx + 2 + lean, topY + 2);
     ctx.rotate(sway);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // 茎：深棕绿描边 + 亮绿茎 + 高光
-    ctx.strokeStyle = '#2f6b1c';
-    ctx.lineWidth = 6.4;
+    // 茎向右弯曲并在末端卷成小钩/螺旋（卷须随 leafRRot 轻摆）
+    ctx.save();
+    ctx.rotate(leafRRot * 0.22);
+    ctx.strokeStyle = BUDDY_OUTLINE;
+    ctx.lineWidth = 7.2;
     ctx.beginPath();
-    ctx.moveTo(0, 2);
-    ctx.quadraticCurveTo(-3, -11, 0, -21);
-    ctx.quadraticCurveTo(1, -25, 1, -27);
+    ctx.moveTo(0, 3);
+    ctx.bezierCurveTo(0, -7, 5, -15.5, 13.5, -16.5);
+    ctx.bezierCurveTo(21.5, -17.5, 23.5, -11, 19, -9);
+    ctx.bezierCurveTo(15.5, -8, 14.5, -12.5, 18, -13.5);
     ctx.stroke();
-    ctx.strokeStyle = '#6fce38';
+    ctx.strokeStyle = BUDDY_LEAF_DARK;
     ctx.lineWidth = 3.4;
     ctx.beginPath();
     ctx.moveTo(0, 2);
-    ctx.quadraticCurveTo(-3, -11, 0, -21);
-    ctx.quadraticCurveTo(1, -25, 1, -27);
+    ctx.bezierCurveTo(0, -7, 5, -15.5, 13.5, -16.5);
+    ctx.bezierCurveTo(21, -17.5, 23, -11, 19, -9);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(200,245,140,0.7)';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(-1, 0);
-    ctx.quadraticCurveTo(-4, -11, -1, -20);
-    ctx.stroke();
-    // 左小叶
+    ctx.restore();
+    // 左侧饱满尖椭圆黄绿叶（浅黄绿高光 + 深绿叶脉/暗缘 + 粗深棕描边）
     ctx.save();
-    ctx.translate(-1, -21);
-    ctx.rotate(leafLRot);
+    ctx.translate(-1, -7);
+    ctx.rotate(leafLRot - 0.08);
     ctx.beginPath();
-    ctx.moveTo(0, 2);
-    ctx.bezierCurveTo(-9, 1, -14, -6, -12, -12);
-    ctx.bezierCurveTo(-6, -12, -1, -7, 0, 2);
+    ctx.moveTo(1.5, 3);
+    ctx.bezierCurveTo(-5, -4, -14, -15, -22, -22);
+    ctx.bezierCurveTo(-24, -11, -18, 1, -5, 4);
     ctx.closePath();
-    const leafL = ctx.createLinearGradient(0, -12, -10, 2);
-    leafL.addColorStop(0, '#d2f78c');
-    leafL.addColorStop(0.5, '#8adf46');
-    leafL.addColorStop(1, '#5fc032');
+    const leafL = ctx.createLinearGradient(-17, -17, 1, 4);
+    leafL.addColorStop(0, BUDDY_GREEN_LIGHT);
+    leafL.addColorStop(0.5, BUDDY_LEAF);
+    leafL.addColorStop(1, BUDDY_LEAF_DARK);
     ctx.fillStyle = leafL;
     ctx.fill();
-    ctx.strokeStyle = '#2f6b1c';
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = BUDDY_OUTLINE;
+    ctx.lineWidth = 4.2;
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(47,107,28,0.6)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(108,171,22,0.48)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(-1, 0);
-    ctx.quadraticCurveTo(-5, -4, -9, -9);
-    ctx.moveTo(-4, -4);
-    ctx.lineTo(-4, -9);
+    ctx.moveTo(-4, 2.6);
+    ctx.bezierCurveTo(-16, 0.2, -22, -10, -21, -20);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,235,0.5)';
+    ctx.strokeStyle = 'rgba(108,171,22,0.85)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(-7, -8, 2.6, 1.2, -0.7, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-    // 右大叶
-    ctx.save();
-    ctx.translate(1, -22);
-    ctx.rotate(leafRRot);
-    ctx.beginPath();
-    ctx.moveTo(0, 2);
-    ctx.bezierCurveTo(8, 2, 16, -4, 15, -13);
-    ctx.bezierCurveTo(8, -13, 2, -7, 0, 2);
-    ctx.closePath();
-    const leafR = ctx.createLinearGradient(0, -13, 12, 2);
-    leafR.addColorStop(0, '#d8fa96');
-    leafR.addColorStop(0.45, '#8adf46');
-    leafR.addColorStop(1, '#52b62c');
-    ctx.fillStyle = leafR;
-    ctx.fill();
-    ctx.strokeStyle = '#2f6b1c';
-    ctx.lineWidth = 2.6;
+    ctx.moveTo(-0.5, 2);
+    ctx.quadraticCurveTo(-9, -3, -17, -14);
+    ctx.moveTo(-8, -2);
+    ctx.quadraticCurveTo(-13, -3, -18, -4);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(47,107,28,0.6)';
-    ctx.lineWidth = 1.2;
+    ctx.fillStyle = 'rgba(255,255,235,0.6)';
     ctx.beginPath();
-    ctx.moveTo(1, 0);
-    ctx.quadraticCurveTo(7, -5, 12, -10);
-    ctx.moveTo(6, -4);
-    ctx.lineTo(5, -9);
-    ctx.moveTo(9, -7);
-    ctx.lineTo(11, -5);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,235,0.55)';
-    ctx.beginPath();
-    ctx.ellipse(8, -8, 3.2, 1.4, -0.6, 0, TAU);
+    ctx.ellipse(-12, -9, 4.2, 1.8, -0.75, 0, TAU);
     ctx.fill();
     ctx.restore();
     ctx.restore();
 
-    // 两只大白眼：在嘴巴上方并排
+    // 两只大的奶油白圆眼：占脸部大比例，深棕大圆瞳看向玩家
     const blink = buddyBlinkClosed(time) || pose.eyeClose > 0.5;
     let lookDx: number;
     let lookDy: number;
@@ -5127,55 +5147,47 @@ export class CanvasRenderer {
       lookDy = Math.sin(time * 0.6) * 0.08 * (1 - pose.idle) + pose.gazeY;
     }
     const eyeScale = (sad ? 0.97 : near > 0.02 ? 1 + near * 0.05 : 1) + pose.eyeWiden * 0.055;
-    const erx = 19 * eyeScale;
-    const ery = 19.8 * eyeScale * (1 - pose.eyeSquint * 0.16);
-    const eyeX = 21.5;
+    const erx = 18.5 * eyeScale;
+    const ery = 17.5 * eyeScale * (1 - pose.eyeSquint * 0.16);
+    const eyeX = 30.5;
     ctx.lineCap = 'round';
 
     if (happy) {
       ctx.strokeStyle = BUDDY_OUTLINE;
-      ctx.lineWidth = 4.8;
+      ctx.lineWidth = 5;
       for (const side of SIDES) {
         const ex = mx + side * eyeX;
         ctx.beginPath();
-        ctx.moveTo(ex - 13, eyeY + 5);
-        ctx.quadraticCurveTo(ex, eyeY - 14, ex + 13, eyeY + 5);
+        ctx.moveTo(ex - 15, eyeY + 5);
+        ctx.quadraticCurveTo(ex, eyeY - 15, ex + 15, eyeY + 5);
         ctx.stroke();
         ctx.strokeStyle = 'rgba(255,255,255,0.24)';
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(ex - 8, eyeY + 1.5);
-        ctx.quadraticCurveTo(ex, eyeY - 9.5, ex + 8, eyeY + 1.5);
+        ctx.moveTo(ex - 9, eyeY + 1.5);
+        ctx.quadraticCurveTo(ex, eyeY - 10, ex + 9, eyeY + 1.5);
         ctx.stroke();
         ctx.strokeStyle = BUDDY_OUTLINE;
-        ctx.lineWidth = 4.8;
+        ctx.lineWidth = 5;
       }
     } else {
       for (const side of SIDES) {
         const ex = mx + side * eyeX + lean * 0.65;
         if (sad) {
-          ctx.fillStyle = '#fffdf5';
+          ctx.fillStyle = BUDDY_EYE_WHITE;
           ctx.beginPath();
           ctx.ellipse(ex, eyeY, erx, ery, 0, 0, TAU);
           ctx.fill();
-          ctx.strokeStyle = BUDDY_LINE;
-          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(63,39,20,0.35)';
+          ctx.lineWidth = 1.4;
           ctx.stroke();
-          ctx.fillStyle = '#5a341c';
+          ctx.fillStyle = BUDDY_PUPIL;
           ctx.beginPath();
-          ctx.arc(ex + lookDx * 1.6, eyeY + 5, 6.2, 0, TAU);
-          ctx.fill();
-          ctx.fillStyle = '#24140e';
-          ctx.beginPath();
-          ctx.arc(ex + lookDx * 1.6, eyeY + 5, 5.1, 0, TAU);
+          ctx.arc(ex + lookDx * 2 - side * 3, eyeY + 5, 7.2, 0, TAU);
           ctx.fill();
           ctx.fillStyle = 'rgba(255,255,255,0.9)';
           ctx.beginPath();
-          ctx.arc(ex + lookDx * 1.6 - 1.7, eyeY + 3.4, 1.7, 0, TAU);
-          ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,0.6)';
-          ctx.beginPath();
-          ctx.arc(ex + lookDx * 1.6 + 1.5, eyeY + 6.4, 0.85, 0, TAU);
+          ctx.arc(ex + lookDx * 2 - side * 3 - 2, eyeY + 3, 2, 0, TAU);
           ctx.fill();
           // 上眼睑下垂
           ctx.save();
@@ -5184,22 +5196,22 @@ export class CanvasRenderer {
           ctx.clip();
           const lidY = eyeY - 2.4;
           const lid = ctx.createLinearGradient(0, eyeY - 24, 0, lidY + 4);
-          lid.addColorStop(0, '#6fce38');
-          lid.addColorStop(1, '#8edc4a');
+          lid.addColorStop(0, BUDDY_GREEN_DARK);
+          lid.addColorStop(1, BUDDY_GREEN_LIGHT);
           ctx.fillStyle = lid;
           ctx.beginPath();
-          ctx.moveTo(ex - 24, eyeY - 28);
-          ctx.lineTo(ex + 24, eyeY - 28);
-          ctx.lineTo(ex + 24, lidY + side * 2.6);
-          ctx.lineTo(ex - 24, lidY - side * 2.6);
+          ctx.moveTo(ex - 25, eyeY - 28);
+          ctx.lineTo(ex + 25, eyeY - 28);
+          ctx.lineTo(ex + 25, lidY + side * 2.6);
+          ctx.lineTo(ex - 25, lidY - side * 2.6);
           ctx.closePath();
           ctx.fill();
           ctx.restore();
           ctx.strokeStyle = BUDDY_OUTLINE;
-          ctx.lineWidth = 2.8;
+          ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.moveTo(ex - 14, lidY - side * 2.2 * 0.6);
-          ctx.lineTo(ex + 14, lidY + side * 2.2 * 0.6);
+          ctx.moveTo(ex - 15, lidY - side * 2.2 * 0.6);
+          ctx.lineTo(ex + 15, lidY + side * 2.2 * 0.6);
           ctx.stroke();
           // 八字眉
           ctx.strokeStyle = BUDDY_OUTLINE;
@@ -5209,92 +5221,78 @@ export class CanvasRenderer {
           ctx.quadraticCurveTo(ex, eyeY - 27, ex + side * 11, eyeY - 20);
           ctx.stroke();
         } else if (blink) {
-          // 闭合眼睑鼓包 + 睫毛弧线：盖住鼓出头顶的眼位（与睁眼位置一致），不再是头顶上方的漂浮弧线。
-          const lidRx = erx * 0.94;
-          const lidRy = Math.max(9.5, ery * 0.62);
+          // 闭合眼睑鼓包 + 睫毛弧线：盖住大眼眼位，与参考图绿色眼球轮廓一致
+          const lidRx = erx * 0.96;
+          const lidRy = Math.max(10, ery * 0.62);
           const lidCy = eyeY - 1.5 + 0.8 + pose.eyeSquint * 0.6;
-          // 鼓包下方柔和投影，与身体区分
-          ctx.fillStyle = 'rgba(44,100,26,0.22)';
+          ctx.fillStyle = 'rgba(116,172,25,0.22)';
           ctx.beginPath();
           ctx.ellipse(ex, lidCy + lidRy * 0.56, lidRx * 0.9, lidRy * 0.55, 0, 0, TAU);
           ctx.fill();
-          // 闭合眼睑鼓包：上亮下深绿色渐变 + 深棕描边
           const lidGrad = ctx.createLinearGradient(0, lidCy - lidRy, 0, lidCy + lidRy);
-          lidGrad.addColorStop(0, '#c2f476');
-          lidGrad.addColorStop(0.55, '#7ed843');
-          lidGrad.addColorStop(1, '#57b82d');
+          lidGrad.addColorStop(0, BUDDY_GREEN_LIGHT);
+          lidGrad.addColorStop(0.55, BUDDY_GREEN);
+          lidGrad.addColorStop(1, BUDDY_GREEN_DARK);
           ctx.fillStyle = lidGrad;
           ctx.beginPath();
           ctx.ellipse(ex, lidCy, lidRx, lidRy, 0, 0, TAU);
           ctx.fill();
           ctx.strokeStyle = BUDDY_OUTLINE;
-          ctx.lineWidth = 3.8;
+          ctx.lineWidth = 3.4;
           ctx.stroke();
-          // 上部柔和奶油高光小弧
-          ctx.strokeStyle = 'rgba(255,252,230,0.72)';
+          ctx.strokeStyle = 'rgba(255,252,230,0.7)';
           ctx.lineWidth = 2.2;
           ctx.beginPath();
           ctx.ellipse(ex, lidCy, lidRx * 0.62, lidRy * 0.62, 0, Math.PI * 1.08, Math.PI * 1.62);
           ctx.stroke();
-          // 下眼睑细褶
-          ctx.strokeStyle = 'rgba(44,100,26,0.55)';
-          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = 'rgba(116,172,25,0.5)';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.moveTo(ex - lidRx * 0.48, lidCy + lidRy * 0.64);
           ctx.quadraticCurveTo(ex, lidCy + lidRy * 0.8, ex + lidRx * 0.48, lidCy + lidRy * 0.64);
           ctx.stroke();
-          // 闭合睫毛弧线（鼓包中下部）
           ctx.strokeStyle = BUDDY_OUTLINE;
-          ctx.lineWidth = 4.2;
+          ctx.lineWidth = 4;
           ctx.beginPath();
           ctx.moveTo(ex - lidRx * 0.62, eyeY + lidRy * 0.05);
           ctx.quadraticCurveTo(ex, eyeY + lidRy * 0.55, ex + lidRx * 0.62, eyeY + lidRy * 0.05);
           ctx.stroke();
         } else {
           const white = ctx.createRadialGradient(ex - 5, eyeY - 6, 1, ex, eyeY, ery * 1.15);
-          white.addColorStop(0, '#fffef8');
-          white.addColorStop(0.68, '#fcf5e6');
-          white.addColorStop(1, '#f1e8d4');
+          white.addColorStop(0, '#fffdf5');
+          white.addColorStop(0.68, BUDDY_EYE_WHITE);
+          white.addColorStop(1, '#f0e7d3');
           ctx.fillStyle = white;
           ctx.beginPath();
           ctx.ellipse(ex, eyeY, erx, ery, 0, 0, TAU);
           ctx.fill();
-          ctx.strokeStyle = BUDDY_LINE;
-          ctx.lineWidth = 3;
+          // 极细深棕眼缘（参考图无粗黑边）
+          ctx.strokeStyle = 'rgba(63,39,20,0.32)';
+          ctx.lineWidth = 1.5;
           ctx.stroke();
           // 眼底柔和内阴影
-          ctx.fillStyle = 'rgba(178,148,108,0.16)';
+          ctx.fillStyle = 'rgba(178,148,108,0.12)';
           ctx.beginPath();
-          ctx.ellipse(ex, eyeY + ery * 0.56, erx * 0.74, ery * 0.24, 0, 0, TAU);
+          ctx.ellipse(ex, eyeY + ery * 0.56, erx * 0.74, ery * 0.22, 0, 0, TAU);
           ctx.fill();
 
-          const px = ex + lookDx * 5.0;
-          const py = eyeY + lookDy * 4.3;
-          const pr = 5.4 + near * 0.5;
-          // 深棕虹膜外环 + 深棕大瞳孔 + 双高光
-          ctx.fillStyle = '#5a341c';
-          ctx.beginPath();
-          ctx.arc(px, py, pr + 1.15, 0, TAU);
-          ctx.fill();
-          ctx.fillStyle = '#24140e';
+          // 深棕大圆瞳，静息略向内侧下方（贴近参考图注视），保留 R14 目光偏移
+          const inward = -side * 5.2 * (1 - Math.abs(lookDx) * 0.75);
+          const px = ex + inward + lookDx * 7.2;
+          const py = eyeY + 4.2 + lookDy * 5.2;
+          const pr = 7.2 + near * 0.5;
+          ctx.fillStyle = BUDDY_PUPIL;
           ctx.beginPath();
           ctx.arc(px, py, pr, 0, TAU);
           ctx.fill();
           ctx.fillStyle = 'rgba(255,255,255,0.96)';
           ctx.beginPath();
-          ctx.arc(px - 2.0, py - 2.3, 2.05, 0, TAU);
+          ctx.arc(px - 2.4, py - 2.6, 2.3, 0, TAU);
           ctx.fill();
           ctx.fillStyle = 'rgba(255,255,255,0.76)';
           ctx.beginPath();
-          ctx.arc(px + 1.9, py + 1.8, 1.0, 0, TAU);
+          ctx.arc(px + 2.2, py + 2.1, 1.1, 0, TAU);
           ctx.fill();
-
-          // 上眼睑 / 小眉线
-          ctx.strokeStyle = 'rgba(63,39,20,0.45)';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.ellipse(ex, eyeY, erx + 1.2, ery + 1.2, 0, Math.PI * 1.12, Math.PI * 1.88);
-          ctx.stroke();
 
           // idle 眯眼：上眼睑压下来一点（打哈欠/拍肚子/挠头时）
           if (pose.eyeSquint > 0.02) {
@@ -5304,8 +5302,8 @@ export class CanvasRenderer {
             ctx.ellipse(ex, eyeY, erx, ery, 0, 0, TAU);
             ctx.clip();
             const lid = ctx.createLinearGradient(0, eyeY - 24, 0, lidY + 4);
-            lid.addColorStop(0, '#6fce38');
-            lid.addColorStop(1, '#8edc4a');
+            lid.addColorStop(0, BUDDY_GREEN_DARK);
+            lid.addColorStop(1, BUDDY_GREEN_LIGHT);
             ctx.fillStyle = lid;
             ctx.fillRect(ex - erx - 2, eyeY - ery - 2, erx * 2 + 4, lidY - (eyeY - ery) + 3);
             ctx.restore();
@@ -5331,8 +5329,8 @@ export class CanvasRenderer {
         }
       }
       if (sad) {
-        const tearX = mx + 38;
-        const tearY = eyeY + 17 + Math.sin(time * 2.4) * 1.2;
+        const tearX = mx + 44;
+        const tearY = eyeY + 16 + Math.sin(time * 2.4) * 1.2;
         ctx.fillStyle = 'rgba(156,220,255,0.94)';
         ctx.beginPath();
         ctx.moveTo(tearX, tearY - 8.5);
@@ -5350,11 +5348,11 @@ export class CanvasRenderer {
       }
     }
 
-    // 开心时的小星星
+    // 开心时的小星星（避开金色判据，保持在旧 R14 包围盒内）
     if (happy) {
       const a = 0.5 + 0.5 * Math.sin(time * 6);
       drawSparkle(ctx, mx - 80, my - 44 + upperBob, 5.5 + a * 2, 'rgba(255,248,214,0.95)');
-      drawSparkle(ctx, mx + 82, my - 28 + upperBob, 4.5 + a * 2, 'rgba(255,224,120,0.95)');
+      drawSparkle(ctx, mx + 82, my - 28 + upperBob, 4.5 + a * 2, 'rgba(240,240,150,0.95)');
     }
 
     ctx.restore();
