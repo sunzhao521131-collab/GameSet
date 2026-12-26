@@ -158,6 +158,7 @@ export interface DrawState {
   handArmed: boolean;
   handGrabbing: boolean;
   hintLeft: number;
+  hintElapsed: number;
   hintStep: HintGuideStep | null;
   hintStepIndex: number;
   hintStepTotal: number;
@@ -2710,6 +2711,10 @@ export class CanvasRenderer {
   private readonly ry = new Float64Array(9);
   private readonly hx = new Float64Array(9);
   private readonly hy = new Float64Array(9);
+  private hintPx = 0;
+  private hintPy = 0;
+  private hintTx = 1;
+  private hintTy = 0;
   private dpr = 1;
   private bgKey = '';
 
@@ -5413,7 +5418,12 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  /** R18 提示道具：单步锁定引导（沿绳柔和金光 / 糖泡轻脉冲轮廓），清爽不遮挡玩法 */
+  /** R18b 提示道具：可重复点击的单步手势演示（原创卡通指示手 + 循环动作） */
+  private hintEase(t: number): number {
+    const x = clamp(t, 0, 1);
+    return x * x * (3 - 2 * x);
+  }
+
   private drawHintGuide(ctx: CanvasRenderingContext2D, state: DrawState): void {
     if (state.phase !== 'playing' || state.hintLeft <= 0) return;
     const step = state.hintStep;
@@ -5422,14 +5432,15 @@ export class CanvasRenderer {
     if (fade <= 0.002) return;
     // 横屏舞台缩放较小，适度放大线宽但不臃肿
     const k = clamp(0.46 / Math.max(0.05, this.layout.scale), 1, 1.6);
+    const age = Math.max(0, state.hintElapsed);
     ctx.save();
     ctx.globalAlpha *= fade;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     if (step.kind === 'cut') {
-      this.drawHintCut(ctx, state, step, state.time, k);
+      this.drawHintCut(ctx, state, step, age, k);
     } else {
-      this.drawHintPop(ctx, state, step, state.time, k);
+      this.drawHintPop(ctx, state, step, age, k);
     }
     ctx.restore();
   }
@@ -5438,18 +5449,16 @@ export class CanvasRenderer {
     ctx: CanvasRenderingContext2D,
     state: DrawState,
     step: Extract<HintGuideStep, { kind: 'cut' }>,
-    time: number,
+    age: number,
     k: number,
   ): void {
-    // 优先沿真正要切的未断绳实际路径高亮，而不是两端画圆环
+    // 沿真正要切的未断绳实际路径画柔和金色高亮（指示「切哪根绳」）
     const targets = step.ropes.map((index) => state.ropes[index]).filter((rope) => rope && !rope.cut);
-    if (targets.length > 0) {
-      for (const rope of targets) {
-        sampleRope(rope.ax, rope.ay, state.candyX, state.candyY, rope.l0, this.rx, this.ry);
-        this.strokeHintRope(ctx, time, k);
-      }
-      return;
+    for (const rope of targets) {
+      sampleRope(rope.ax, rope.ay, state.candyX, state.candyY, rope.l0, this.rx, this.ry);
+      this.strokeHintRope(ctx, age, k);
     }
+    // 手势轨迹是指南给出的划断线段 (x1,y1)→(x2,y2)，与绳高亮解耦，指尖沿划动方向滑过绳子
     const dx = step.x2 - step.x1;
     const dy = step.y2 - step.y1;
     if (Math.hypot(dx, dy) < 1) return;
@@ -5458,81 +5467,193 @@ export class CanvasRenderer {
       this.rx[i] = step.x1 + dx * t;
       this.ry[i] = step.y1 + dy * t;
     }
-    this.strokeHintRope(ctx, time, k);
+    this.sampleHintPath(0);
+
+    // 手指从起点沿绳滑到终点，短暂停顿后循环；短线段收窄手势避免堆叠
+    const pathLen = this.hintPathLength();
+    if (pathLen < 8) return;
+    const sizeMul = pathLen < 80 ? clamp(pathLen / 80, 0.75, 0.88) : 1;
+    const CUT_CYCLE = 1.25;
+    const SLIDE = 0.52; // 约 0.65s 滑过
+    const phase = (age % CUT_CYCLE) / CUT_CYCLE;
+    const u = phase < SLIDE ? this.hintEase(phase / SLIDE) : 1;
+    const handAlpha = clamp(phase / 0.06, 0, 1) * clamp((0.82 - phase) / 0.14, 0, 1);
+    if (handAlpha <= 0.01) return;
+
+    const baseAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = baseAlpha * handAlpha;
+    // 指尖身后 3 段渐隐流光
+    const segFrac = pathLen < 80 ? 0.12 : 0.1;
+    for (let j = 2; j >= 0; j--) {
+      const a = Math.max(0, u - (j + 1) * segFrac);
+      const b = u - j * segFrac;
+      if (b <= a) continue;
+      this.sampleHintPath(a);
+      const ax = this.hintPx, ay = this.hintPy;
+      this.sampleHintPath(b);
+      ctx.globalAlpha = baseAlpha * handAlpha * (0.85 - j * 0.24);
+      ctx.strokeStyle = j === 0 ? '#fff6c8' : '#ffd23f';
+      ctx.lineWidth = (4.6 - j * 0.8) * k * sizeMul;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(this.hintPx, this.hintPy);
+      ctx.stroke();
+    }
+    const sparkCount = pathLen < 80 ? 2 : 3;
+    for (let i = 0; i < sparkCount; i++) {
+      const t = clamp(u - segFrac * (0.5 + i * 0.9), 0, 1);
+      this.sampleHintPath(t);
+      const side = i % 2 === 0 ? -1 : 1;
+      drawSparkle(
+        ctx,
+        this.hintPx - this.hintTy * side * (8 + i * 2) * k * sizeMul,
+        this.hintPy + this.hintTx * side * (8 + i * 2) * k * sizeMul,
+        (3.2 + (i % 2)) * k * sizeMul,
+        i === 1 ? '#ffd23f' : '#fff6c8',
+      );
+    }
+    this.sampleHintPath(u);
+    this.drawHintHand(
+      ctx,
+      this.hintPx,
+      this.hintPy,
+      Math.atan2(this.hintTy, this.hintTx),
+      phase < SLIDE ? 0.55 : 0,
+      k,
+      sizeMul,
+    );
+    ctx.globalAlpha = baseAlpha;
   }
 
-  /** 沿采样折线画柔和金光 + 亮金核心 + 流动虚线 + 单枚光点/小方向尖角 */
-  private strokeHintRope(ctx: CanvasRenderingContext2D, time: number, k: number): void {
-    let pathLen = 0;
-    for (let i = 1; i < 9; i++) {
-      pathLen += Math.hypot(this.rx[i] - this.rx[i - 1], this.ry[i] - this.ry[i - 1]);
-    }
+  /** 沿采样折线画柔和金光 + 亮金核心 + 流动奶黄虚线（高亮目标绳，不遮挡手势） */
+  private strokeHintRope(ctx: CanvasRenderingContext2D, age: number, k: number): void {
+    const pathLen = this.hintPathLength();
     if (pathLen < 1) return;
     const baseAlpha = ctx.globalAlpha;
-    const pulse = 0.5 + 0.5 * Math.sin(time * 3.2);
+    const pulse = 0.5 + 0.5 * Math.sin(age * 3.2);
 
-    // 1 层柔和金色外发光（半透明，绳体仍清晰可见）
     ctx.globalAlpha = baseAlpha * (0.22 + pulse * 0.1);
     this.strokeRope(ctx, this.rx, this.ry, (13 + pulse * 3) * k, '#ffb21f');
 
-    // 1 层亮金核心高光（细于绳体，不用不透明深棕粗线遮挡）
     ctx.globalAlpha = baseAlpha * (0.82 + pulse * 0.13);
     this.strokeRope(ctx, this.rx, this.ry, 5 * k, '#ffd23f');
 
-    // 沿绳流动的奶黄虚线，柔和指示划断方向
     ctx.setLineDash([Math.min(9 * k, pathLen * 0.14), Math.min(20 * k, pathLen * 0.28)]);
-    ctx.lineDashOffset = -time * 44 * k;
+    ctx.lineDashOffset = -age * 44 * k;
     ctx.globalAlpha = baseAlpha * 0.9;
     this.strokeRope(ctx, this.rx, this.ry, 2.1 * k, '#fff6c8');
     ctx.setLineDash([]);
     ctx.lineDashOffset = 0;
-
-    // 单枚沿绳循环移动的柔和光点
-    const s = ((time * 0.52) % 1) * 8;
-    const seg = Math.min(7, Math.floor(s));
-    const f = s - seg;
-    const px = this.rx[seg] + (this.rx[seg + 1] - this.rx[seg]) * f;
-    const py = this.ry[seg] + (this.ry[seg + 1] - this.ry[seg]) * f;
-    const tx = this.rx[seg + 1] - this.rx[seg];
-    const ty = this.ry[seg + 1] - this.ry[seg];
-    const tl = Math.hypot(tx, ty) || 1;
-    const ux = tx / tl;
-    const uy = ty / tl;
-    ctx.globalAlpha = baseAlpha * (0.45 + pulse * 0.25);
-    ctx.fillStyle = 'rgba(255,196,80,0.55)';
-    ctx.beginPath();
-    ctx.arc(px, py, 7.5 * k, 0, TAU);
-    ctx.fill();
     ctx.globalAlpha = baseAlpha;
-    ctx.fillStyle = '#fff6c8';
-    ctx.beginPath();
-    ctx.arc(px, py, (pathLen > 80 ? 3.4 : 2.6) * k, 0, TAU);
-    ctx.fill();
+  }
 
-    // 长线段才加一枚小方向尖角；短线段收窄/省略，避免元素挤压重叠
-    const head = Math.min(13 * k, pathLen * 0.2);
-    if (pathLen > 80 && head >= 5 * k) {
-      const nx = -uy;
-      const ny = ux;
-      const tipX = px + ux * head * 0.5;
-      const tipY = py + uy * head * 0.5;
-      const backX = tipX - ux * head;
-      const backY = tipY - uy * head;
-      ctx.strokeStyle = '#ffd23f';
-      ctx.lineWidth = 2.4 * k;
-      ctx.beginPath();
-      ctx.moveTo(backX + nx * head * 0.42, backY + ny * head * 0.42);
-      ctx.lineTo(tipX, tipY);
-      ctx.lineTo(backX - nx * head * 0.42, backY - ny * head * 0.42);
-      ctx.stroke();
+  /** 按弧长比例 t∈[0,1] 采样当前提示绳路径 */
+  private hintPathLength(): number {
+    let len = 0;
+    for (let i = 1; i < 9; i++) {
+      len += Math.hypot(this.rx[i] - this.rx[i - 1], this.ry[i] - this.ry[i - 1]);
     }
+    return len;
+  }
+
+  private sampleHintPath(t: number): void {
+    const total = this.hintPathLength();
+    if (total < 1) {
+      this.hintPx = this.rx[0];
+      this.hintPy = this.ry[0];
+      this.hintTx = 1;
+      this.hintTy = 0;
+      return;
+    }
+    let remain = clamp(t, 0, 1) * total;
+    for (let i = 1; i < 9; i++) {
+      const dx = this.rx[i] - this.rx[i - 1];
+      const dy = this.ry[i] - this.ry[i - 1];
+      const seg = Math.hypot(dx, dy);
+      if (remain <= seg || i === 8) {
+        const f = seg > 0 ? clamp(remain / seg, 0, 1) : 0;
+        this.hintPx = this.rx[i - 1] + dx * f;
+        this.hintPy = this.ry[i - 1] + dy * f;
+        this.hintTx = seg > 0 ? dx / seg : 1;
+        this.hintTy = seg > 0 ? dy / seg : 0;
+        return;
+      }
+      remain -= seg;
+    }
+  }
+
+  /** 原创卡通指示手轮廓：指尖在局部原点、指向 +x */
+  private traceHintHandShape(ctx: CanvasRenderingContext2D): void {
+    ctx.beginPath();
+    ctx.moveTo(-4, -5.2);
+    ctx.quadraticCurveTo(2.6, -5.2, 2.6, 0);
+    ctx.quadraticCurveTo(2.6, 5.2, -4, 5.2);
+    ctx.lineTo(-16, 5.6);
+    ctx.quadraticCurveTo(-22, 6.2, -25, 12.4);
+    ctx.quadraticCurveTo(-29, 19.5, -39, 17.6);
+    ctx.quadraticCurveTo(-47, 16, -47.5, 8);
+    ctx.lineTo(-47.5, -8);
+    ctx.quadraticCurveTo(-47, -16.5, -38, -15.5);
+    ctx.quadraticCurveTo(-31, -14.5, -29, -8.6);
+    ctx.quadraticCurveTo(-27, -5.4, -22, -5.4);
+    ctx.closePath();
+  }
+
+  /** 奶油手掌 + 食指 + 深可可描边 + 小袖口 + 偏移影（无 shadowBlur / filter） */
+  private drawHintHand(
+    ctx: CanvasRenderingContext2D,
+    tipX: number,
+    tipY: number,
+    angle: number,
+    press: number,
+    k: number,
+    size: number,
+  ): void {
+    const s = k * size * 1.05;
+    ctx.save();
+    ctx.translate(tipX, tipY);
+    ctx.rotate(angle);
+    ctx.scale(s, s);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.save();
+    ctx.translate(2.4, 3.2);
+    this.traceHintHandShape(ctx);
+    ctx.fillStyle = 'rgba(74,44,23,0.22)';
+    ctx.fill();
+    ctx.restore();
+    ctx.translate(-press * 1.2, press * 2.4);
+    this.traceHintHandShape(ctx);
+    ctx.fillStyle = '#ffe3bd';
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c17';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(74,44,23,0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-18, -4.4); ctx.lineTo(-18, 4.4);
+    ctx.moveTo(-30, -8.2); ctx.quadraticCurveTo(-33, -3, -30, 3);
+    ctx.stroke();
+    roundRectPath(ctx, -50, -10.6, 9.5, 21.2, 3.6);
+    ctx.fillStyle = '#ffb347';
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c17';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-47.5, -7); ctx.lineTo(-47.5, 7);
+    ctx.strokeStyle = '#ffd98a';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawHintPop(
     ctx: CanvasRenderingContext2D,
     state: DrawState,
     step: Extract<HintGuideStep, { kind: 'pop' }>,
-    time: number,
+    age: number,
     k: number,
   ): void {
     const baseAlpha = ctx.globalAlpha;
@@ -5566,10 +5687,10 @@ export class CanvasRenderer {
       }
     }
 
-    const pulse = 0.5 + 0.5 * Math.sin(time * 3.6);
+    const pulse = 0.5 + 0.5 * Math.sin(age * 3.6);
     const r = 50 + pulse * 3 + (k - 1) * 2;
 
-    // 1 圈贴合糖泡尺寸的暖金脉冲轮廓 + 柔光，中心图案完全留空
+    // 暖金脉冲轮廓 + 柔光，糖泡中心完全留空
     ctx.globalAlpha = baseAlpha * (0.72 + pulse * 0.12);
     ctx.strokeStyle = 'rgba(255,196,80,0.28)';
     ctx.lineWidth = 9 * k;
@@ -5584,28 +5705,58 @@ export class CanvasRenderer {
     ctx.arc(tx, ty, r, 0, TAU);
     ctx.stroke();
 
-    // 2 层细扩散涟漪（低透明，替代旧的厚重双层环与旋转闪点）
-    for (let i = 0; i < 2; i++) {
-      const phase = (time * 0.55 + i * 0.5) % 1;
-      ctx.globalAlpha = baseAlpha * (1 - phase) * 0.42;
-      ctx.strokeStyle = i === 0 ? '#ffb21f' : '#fff6c8';
-      ctx.lineWidth = 2.2 * k;
+    const POP_CYCLE = 1.35;
+    const APPROACH = 0.28;
+    const TAP1 = 0.31;
+    const TAP2 = 0.54;
+    const TAP_LEN = 0.17;
+    const phase = (age % POP_CYCLE) / POP_CYCLE;
+    // 两次点按各发出一圈暖金细涟漪
+    for (const start of [TAP1, TAP2]) {
+      if (phase < start || phase > start + 0.34) continue;
+      const rp = (phase - start) / 0.34;
+      ctx.globalAlpha = baseAlpha * (1 - rp) * 0.62;
+      ctx.strokeStyle = rp < 0.5 ? '#ffd23f' : '#fff6c8';
+      ctx.lineWidth = 2.4 * k;
       ctx.beginPath();
-      ctx.arc(tx, ty, r + 5 + phase * 20 * k, 0, TAU);
+      ctx.arc(tx, ty, r + 3 + rp * 22 * k, 0, TAU);
       ctx.stroke();
     }
 
-    // 单个向下轻点指示（位于糖泡上方，不遮糖心）
-    const tapY = ty - r - (8 + pulse * 3) * k;
-    const tapSize = 8 * k;
-    ctx.globalAlpha = baseAlpha * (0.85 + pulse * 0.12);
-    ctx.strokeStyle = '#ffd23f';
-    ctx.lineWidth = 2.8 * k;
-    ctx.beginPath();
-    ctx.moveTo(tx - tapSize * 0.6, tapY - tapSize * 0.45);
-    ctx.lineTo(tx, tapY + tapSize * 0.45);
-    ctx.lineTo(tx + tapSize * 0.6, tapY - tapSize * 0.45);
-    ctx.stroke();
+    const handAlpha = clamp(phase / 0.06, 0, 1) * clamp((0.86 - phase) / 0.14, 0, 1);
+    if (handAlpha > 0.01) {
+      ctx.globalAlpha = baseAlpha * handAlpha;
+      const approachU = this.hintEase(phase / APPROACH);
+      const startX = tx + 54 * k;
+      const startY = ty - 76 * k;
+      const endX = tx + 12 * k;
+      const endY = ty - 43 * k;
+      let fx = startX + (endX - startX) * approachU;
+      let fy = startY + (endY - startY) * approachU;
+      let press = 0;
+      for (const start of [TAP1, TAP2]) {
+        const tt = (phase - start) / TAP_LEN;
+        if (tt > 0 && tt < 1) press = Math.max(press, Math.sin(Math.PI * tt));
+      }
+      const dist = Math.hypot(tx - endX, ty - endY) || 1;
+      const dirX = (tx - endX) / dist;
+      const dirY = (ty - endY) / dist;
+      fx += dirX * press * 5 * k;
+      fy += dirY * press * 5 * k;
+      // 指尖旁两条短动作线 + 一枚小星光，增强点按语义
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineWidth = 2.2 * k;
+      for (const side of [-1, 1]) {
+        const ox = -dirY * side * 9 * k;
+        const oy = dirX * side * 9 * k;
+        ctx.beginPath();
+        ctx.moveTo(fx - dirX * (6 + press * 2) * k + ox * 0.65, fy - dirY * (6 + press * 2) * k + oy * 0.65);
+        ctx.lineTo(fx - dirX * 14 * k + ox, fy - dirY * 14 * k + oy);
+        ctx.stroke();
+      }
+      drawSparkle(ctx, fx - dirX * 20 * k, fy - dirY * 20 * k, (3.2 + press * 1.5) * k, '#fff6c8');
+      this.drawHintHand(ctx, fx, fy, Math.atan2(dirY, dirX), press, k, 0.95);
+    }
     ctx.globalAlpha = baseAlpha;
   }
 
