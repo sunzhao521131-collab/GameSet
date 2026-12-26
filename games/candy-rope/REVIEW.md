@@ -3,7 +3,7 @@
 > 这个文件**提交进仓库**，只放文字，不放原版截图。
 > 原始截图放 `games/candy-rope/analysis/playtest/`（不提交），这里用文件名索引。
 > 目的：让用户/另一个会话不用重新玩原版，也能复核我们的判断。
-> **当前轮次：R18（2026-12-26「提示道具单步锁定 + 金色高亮视觉重做」，commit `c5caa5d`，已推 `origin/main`，Pages run `51940180917` success）**；复核与验证见文末「2026-12-26 R18 复核与验证记录」，R17 及更早小节原文保留为历史。
+> **当前轮次：R18b（2026-12-26「提示可重复点击 + 卡通指示手手势演示」，commit `97a0985`，已推 `origin/main`，Pages run `51948274276` success）**；复核与验证见文末「2026-12-26 R18b 复核与验证记录」，R18（单步锁定 + 金色高亮视觉重做，`c5caa5d`）、R17 及更早小节原文保留为历史。
 
 ## 原版链接
 
@@ -879,3 +879,64 @@
 ### 未验证项（R18）
 
 - 真机触控/多指/性能/音频策略；Safari/Firefox 容器查询与 `cqh`/`clamp`（R15 遗留，仅 Chromium headless CDP）；>2560 超大屏观感；线上完整 30 场景未全量复跑（本地全量 + 线上 49 项提示回归 + 线上 JS/CSS 同哈希）；提示视觉为静态截图 + 本地/线上自动化验证，未做真人主观手感评估。
+
+## 2026-12-26 R18b 复核与验证记录（提示可重复点击 + 卡通指示手手势演示）
+
+> 用户反馈：「提示现在用过一次就不能在点击了，但我希望能够重复点击提示，另外现在的提示也不直观，做成原版游戏那种」。**commit `97a0985`（`feat(candy-rope): R18b 提示可重复点击+手势演示动画`，仅 `CandyRope.ts` + `render.ts`，+260/−93）已推 `origin/main`，Pages run `51948274276` success**；线上 JS `assets/games/candy-rope-CG7gMjIQ.js` sha256 `f6ea32d6e380c645fd49f8251af9f63d155bd9ea9720f6aa8bfa40f45f9a0e09` 与本地干净提交构建一致，线上直连 `test-r11-hint` 49/49 ERRORS=0。R18 及更早小节原文保留为历史；R18b 保留了 R18 单步语义（完成锁定步立即结束、不自动跳下一步），仅把一次性限制升级为可重复点击并改手势演示，详细行号与像素指标见本地草稿 `analysis/HINT-REPLAY.md`（不提交）。
+
+### 改造点核对
+
+| 项 | R18b 实现 |
+| --- | --- |
+| 可重复点击状态机 | 删除 `hintUsed`；新增 `hintElapsed` / `hintClickSeq` / `lastHintClickText` / `lastHintPhaseText`，`HINT_DURATION=6.0` 不变；`onHintBtnClick()` 每次点击按当下 `computeHintStep()` 重新锁定当前首个未完成步骤，重置 `hintLeft=6.0`、`hintElapsed=0`、`hintClickSeq++`；进行中再点 = 重播/更新到当前步，不叠加不报错；完成锁定步立即结束本次提示、绝不自动跳下一步；下一步再点自然提示下一步（如 scene19 cut → pop）；全部完成走兜底文案 `提示 · 让糖果飞进团仔嘴里` 且不画手势；切场景/重试/下一关/失败/重开/暂停/选关等重置路径继续清空 |
+| 按钮与文案/dataset | `hintBtn.disabled = !playing`，仅 `.is-active`/`aria-pressed` 表示演示中、**永不加 `.is-used`**，`aria-label` 改「提示：显示当前一步操作指引（可重复点击）」；`hand`/`freeze` 每场景一次性与禁用逻辑不变；`syncHintTip()` 文案 `提示 · 跟着手势划断高亮的绳子` / `提示 · 跟着手势点破高亮的糖泡`（无分数），保留 `dataset.hintStep/hintLeft`、新增 `dataset.hintClick/hintPhase` |
+| cut 手势演示 | `drawHintCut()`：`strokeHintRope()` 沿真正未断绳路径画柔和金光 + 亮金核心 + 流动奶黄虚线（切哪根绳），手势轨迹解耦到指南划断线段 `(x1,y1)→(x2,y2)` 横向划过（怎么划）；`CUT_CYCLE=1.25s`、`SLIDE=0.52`（约 0.65s ease-in-out），指尖贴线滑动 + 身后 3 段渐隐流光 + 2–3 枚星光，到达后停顿淡出再循环；短线段（<80 逻辑 px，如 scene01/30 的 56px）`sizeMul` 收窄至 0.75–0.88、星光减 2 枚避免重叠 |
+| pop 手势演示 | `drawHintPop()`：保留选泡逻辑（泡中糖心优先，否则最近未用糖泡）与暖金脉冲轮廓；`POP_CYCLE=1.35s`，0–0.28 从侧上方移近，0.31/0.54 两次轻快点按（下压回弹 + 各一圈暖金细涟漪），配 2 条短动作线 + 星光，不遮糖心 |
+| 原创手型与约束 | `traceHintHandShape()` + `drawHintHand()`：奶油手掌 `#ffe3bd` + 食指 + 深可可 `#4a2c17` 粗描边 + 橘色 `#ffb347` 袖口 + 偏移半透明影，指尖在局部原点、指向 +x 随切线旋转，约 44 逻辑 px × `k*sizeMul*1.05`；`age = state.hintElapsed`、`fade` 进出保留、`k=clamp(0.46/scale,1,1.6)`；无 `shadowBlur`/`filter`/`lighter`/`Math.random`，无外部图片/字体/新依赖；删除 R18 移动光点与方向尖角 |
+
+### 截图清单（`analysis/visual-hint/`，13 张，不提交）
+
+`shot-hint-replay.mjs`：`ERRORS=0 SHOTS=13`，日志 `.zcode/tmp/shot-hint-replay.log`。
+
+| 文件 | 视口 / 场景 | 相位 / 目检 |
+| --- | --- | --- |
+| `01-desktop-cut-t015.png` | 1280×720 scene01 | cut 起点附近（+0.15s） |
+| `02-desktop-cut-t045.png` | 同上 | cut 滑过中段（+0.45s） |
+| `03-desktop-cut-t080.png` | 同上 | cut 终点/停顿（+0.80s） |
+| `04-desktop-cut-t130.png` | 同上 | 第二循环起点（+1.30s，证明循环） |
+| `05-desktop-pop-approach.png` | 1280×720 scene19 | 切完第 1 步后再次点击 → pop 移近 |
+| `06-desktop-pop-press.png` | 同上 | 重播 → 第一次点按下压（+0.44s） |
+| `07-desktop-pop-ripple.png` | 同上 | 重播 → 涟漪/第二次点按（+0.76s） |
+| `08-desktop-fallback.png` | 1280×720 scene19 | 全部步骤完成后点击 → 兜底文案、无手势 |
+| `09-shortest-cut-full.png` | 1280×720 最短 cut（scene01，56 逻辑 px） | 全景 |
+| `10-shortest-cut-2x.png` | 同上 | 2x clip 特写，手指/流光/高亮收窄清晰 |
+| `11-portrait-cut.png` | 390×844 scene01 | cut 滑动 |
+| `12-portrait-pop.png` | 390×844 scene19 | pop 点按 |
+| `13-landscape-cut.png` | 844×390 scene01 | cut（`k=1.6`） |
+
+目检结论：桌面/竖屏/横屏可见奶油指示手 + 橘色袖口，cut 指尖沿划断线滑过高亮绳并留流光，1.25s 后回起点循环（CDP 追踪 `fill` 变换 e: 267→296，p=0.21→0.85）；pop 指尖在糖泡上点按 + 涟漪；短线段 2x 特写无重叠；金色密度基线 `densC0=0`、cut `BOX_STEP1≈195.8`、pop `BOX_POP≈560.8`（均远超 `>22 && >densC0+10` 阈值），到期/完成后引导消失、密度回落；提示条右下不压道具；R17 4:5 框与道具底部一排保持正常；scene19 桌面糖泡靠近顶部 HUD 属该场景既有构图，非提示改动。另 `shot-r17-frame.mjs` 18/18 ERRORS=0 SHOTS=16。
+
+### 测试 PASS/FAIL 与日志
+
+本地 harness 同步：`.zcode/tmp/test-r11-hint.mjs`（49 项，A/B2/B3/B4/C1/C1b/C2/D/F2/G1/G2 同步新文案、可重复点击与 `hintClick/hintLeft/hintPhase` 重播断言，B3 等待 0.8s 后重播断言 `hintClick+1`、`hintLeft` 回升、`hintPhase=0`，C1b 改为先切第 1 步后再次点击推进 pop，全部金色密度阈值保持）；`.zcode/tmp/test-g7.mjs` 仅 A1 hint aria 旧「每场景一次」改为「可重复点击」；`test-g3/g6/g8/test-r10` 无冲突未改，`hand`/`freeze` 一次性断言未动；新建 `.zcode/tmp/shot-hint-replay.mjs`。
+
+| 命令 | PASS/FAIL 结果 | 日志 |
+| --- | --- | --- |
+| `npm run typecheck` | EXIT=0 全仓 0 错 | `.zcode/tmp/typecheck-hint-replay.log` |
+| `npm run check:game -- candy-rope` | G0–G4 全过 | `.zcode/tmp/check-game-hint-replay.log` |
+| `test-r11-hint.mjs` | 本地 **49/49**、线上 **49/49**，ERRORS=0 | `.zcode/tmp/test-r11-hint-replay.log` |
+| `test-r10.mjs` 桌面 / `MOBILE=1` | **31/31** / **31/31**，ERRORS=0 | `.zcode/tmp/test-r10-hint-replay.log`、`.zcode/tmp/test-r10-mobile-hint-replay.log` |
+| `test-g3.mjs` / `test-g7.mjs` / `test-g8.mjs` / `test-g6.mjs` | **13/13** / **22/22** / **24/24** / **22/22** | `.zcode/tmp/test-g3-hint-replay.log`、`.zcode/tmp/test-g7-hint-replay.log`、`.zcode/tmp/test-g8-hint-replay.log`、`.zcode/tmp/test-g6-hint-replay.log` |
+| `shot-r17-frame.mjs` / `shot-hint-replay.mjs` | **18/18** ERRORS=0 SHOTS=16 / **ERRORS=0 SHOTS=13** | `.zcode/tmp/shot-r17-frame-hint-replay.log`、`.zcode/tmp/shot-hint-replay.log` |
+| ZCode 独立抽验（干净提交 worktree） | typecheck、check:game、r11 本地 49/49；`build`、`smoke --build` 三视口、`check:game --gate G5 --local`、`check:dist`、线上直连 r11 49/49 全过 | 发布轮日志 |
+
+回归中 `test-r10` 曾出现 2 次 `writeAndReload` 时序抖动（`reloaded:false` / `vals:[]`，0 console/page error），重跑后桌面与手机均 31/31；未修改关卡或 solutions。
+
+### 净室说明与发布复验
+
+- 净室：指示手与 cut/pop 引导均为纯 Canvas2D 原创手型/路径/渐变/虚线/透明度绘制，确定性相位无 `Math.random`、无 `shadowBlur`/`filter`/`lighter`，无外部图片/字体/音频/新依赖；未复制原版代码、美术、音频、文案、Logo、角色或关卡数据，原版截图只留 `analysis/playtest/` 作复核索引。
+- 发布：`97a0985`（仅 `CandyRope.ts` + `render.ts`，+260/−93）已推 `origin/main`，Pages run `51948274276` success；线上 JS `assets/games/candy-rope-CG7gMjIQ.js` sha256 `f6ea32d6e380c645fd49f8251af9f63d155bd9ea9720f6aa8bfa40f45f9a0e09` 与本地干净提交构建一致，线上直连 `test-r11-hint` 49/49 ERRORS=0。仅精确替换 `render.ts` 提示区，保留并行 R20 会话对团仔/背景/风区的改动。
+
+### 未验证项（R18b）
+
+- 真机触控/多指/性能/音频策略；Safari/Firefox；>2560 超大屏观感；线上完整 30 场景未全量复跑（本地全量 + 线上 49 项提示回归 + 线上 JS 同哈希）；手势为静态多相位截图 + 本地/线上自动化验证，未做真人主观手感评估。
