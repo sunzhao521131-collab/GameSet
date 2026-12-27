@@ -193,6 +193,8 @@ export interface Banner {
 
 export interface DrawState {
   level: LevelDef;
+  /** 纵向滚动关卡的镜头 Y 偏移（舞台像素，0=显示世界顶部） */
+  cameraY: number;
   candyX: number;
   candyY: number;
   candyRot: number;
@@ -2874,6 +2876,10 @@ export class CanvasRenderer {
       ctx.translate((Math.random() - 0.5) * 2 * amount, (Math.random() - 0.5) * 2 * amount);
     }
 
+    const worldHeight = state.level.worldHeight ?? STAGE_HEIGHT;
+    const camY = clamp(state.cameraY, 0, Math.max(0, worldHeight - STAGE_HEIGHT));
+    ctx.save();
+    ctx.translate(0, -camY);
     this.drawTwinkles(ctx, state.time);
     this.drawReplicaTracks(ctx, state);
     this.drawHazards(ctx, state);
@@ -2901,6 +2907,7 @@ export class CanvasRenderer {
     this.drawParticles(ctx, state.particles);
     this.drawFloats(ctx, state.floats);
     this.drawTrail(ctx, state);
+    ctx.restore();
     if (state.freezeLeft > 0) this.drawFreeze(ctx, state);
     this.drawReplicaTutorial(ctx, state);
     this.drawHintGuide(ctx, state);
@@ -4069,7 +4076,7 @@ export class CanvasRenderer {
         ctx.arc(rx + 0.6, ry + 0.8, 1.1, 0, TAU);
         ctx.fill();
       }
-      const count = Math.max(2, Math.floor(len / 26));
+      const count = Math.max(2, Math.round(len / 42) + 1);
       const spikeFill = ctx.createLinearGradient(0, 0, 0, 20);
       spikeFill.addColorStop(0, '#ffffff');
       spikeFill.addColorStop(0.55, '#e3e8ec');

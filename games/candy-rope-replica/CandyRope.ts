@@ -97,11 +97,11 @@ const SUPERPOWER_GRAVITY_SCALE = 0.35;
 
 // 第 4 章机关（糖泡 / 星门 / 顶部出界）
 const TAU = Math.PI * 2;
-const BUBBLE_CATCH_RADIUS = 62;
+const BUBBLE_CATCH_RADIUS = 76;
 const BUBBLE_POP_RADIUS = 90;
 const BUBBLE_LIFT = 2550;
 const BUBBLE_DRAG_Y = 2.0;
-const BUBBLE_DRAG_X = 0.8;
+const BUBBLE_DRAG_X = 4.0;
 const BUBBLE_HOVER_Y = 96;
 const PORTAL_TRIGGER_RADIUS = 34;
 const PORTAL_COOLDOWN = 0.35;
@@ -129,7 +129,7 @@ const PROGRESS_KEY = 'gameset:candy-rope:replica-progress';
 const CONFETTI_COLORS = [0, 1, 2, 3, 5] as const;
 
 // 复刻选关弹层：3 章 × 25 关（中性章节名）
-const CHAPTER_TITLES = ['第 1 章', '第 2 章', '第 3 章'] as const;
+const CHAPTER_TITLES = ['纸板盒'] as const;
 const GRID_ICON_SVG =
   '<svg class="cr-levels-btn-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">' +
   '<rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor"/>' +
@@ -667,6 +667,8 @@ export class CandyRope implements GameModule {
   private levelIndex = 1;
   /** 当前关内场景序号 1..SCENES_PER_LEVEL（3） */
   private sceneIndex = 1;
+  /** 纵向滚动关卡的镜头 Y 偏移（0..worldHeight-STAGE_HEIGHT；普通关卡恒为 0） */
+  private cameraY = 0;
   private time = 0;
   private physicsStarted = false;
   private accumulator = 0;
@@ -758,6 +760,7 @@ export class CandyRope implements GameModule {
       candyX: 0,
       candyY: 0,
       candyRot: 0,
+      cameraY: 0,
       candyVx: 0,
       candyVisible: true,
       ropes: this.ropes,
@@ -898,9 +901,23 @@ export class CandyRope implements GameModule {
     }
 
     if (this.banner) this.banner.age += d;
+    this.updateCamera(d);
     this.updatePropsUi();
     this.syncView();
     this.renderer.draw(this.view);
+  }
+
+  private updateCamera(dt: number): void {
+    const worldHeight = this.level.worldHeight ?? STAGE_HEIGHT;
+    const maxY = Math.max(0, worldHeight - STAGE_HEIGHT);
+    if (maxY <= 0) {
+      this.cameraY = 0;
+      return;
+    }
+    const target = clamp(this.candy.y - STAGE_HEIGHT * 0.5, 0, maxY);
+    const diff = target - this.cameraY;
+    const step = 620 * dt;
+    this.cameraY += clamp(diff, -step, step);
   }
 
   onPause(): void {
@@ -1126,7 +1143,7 @@ export class CandyRope implements GameModule {
     const rect = this.ctx.canvas.getBoundingClientRect();
     const layout = this.renderer.layout;
     const x = (event.clientX - rect.left - layout.originX) / layout.scale;
-    const y = (event.clientY - rect.top - layout.originY) / layout.scale;
+    const y = (event.clientY - rect.top - layout.originY) / layout.scale + this.cameraY;
     this.candy.x = clamp(x, HAND_MIN_X, HAND_MAX_X);
     this.candy.y = clamp(y, HAND_MIN_Y, HAND_MAX_Y);
     this.candy.vx = 0;
@@ -1501,7 +1518,7 @@ export class CandyRope implements GameModule {
     const rect = this.ctx.canvas.getBoundingClientRect();
     const layout = this.renderer.layout;
     const x = (event.clientX - rect.left - layout.originX) / layout.scale;
-    const y = (event.clientY - rect.top - layout.originY) / layout.scale;
+    const y = (event.clientY - rect.top - layout.originY) / layout.scale + this.cameraY;
     // 魔法手已武装：点中糖果附近即抓取，不触发切绳/点泡
     if (this.phase === 'playing' && this.handArmed && !this.handUsed) {
       const hdx = x - this.candy.x;
@@ -1576,7 +1593,7 @@ export class CandyRope implements GameModule {
       const rect = this.ctx.canvas.getBoundingClientRect();
       const layout = this.renderer.layout;
       const x = (event.clientX - rect.left - layout.originX) / layout.scale;
-      const y = (event.clientY - rect.top - layout.originY) / layout.scale;
+      const y = (event.clientY - rect.top - layout.originY) / layout.scale + this.cameraY;
       this.updateHookDrag(x, y);
       if (event.cancelable) event.preventDefault();
       return;
@@ -1711,7 +1728,7 @@ export class CandyRope implements GameModule {
   ): void {
     if (this.handGrabbing) return;
     const x = (clientX - offsetX) / scale;
-    const y = (clientY - offsetY) / scale;
+    const y = (clientY - offsetY) / scale + this.cameraY;
     const dx = x - this.lastPointerX;
     const dy = y - this.lastPointerY;
     const minSwipe = Math.max(MIN_SWIPE, MIN_SWIPE_CSS / Math.max(scale, 1e-6));
@@ -1837,6 +1854,7 @@ export class CandyRope implements GameModule {
     this.sceneIndex = safeScene;
     this.requestedLevel = safeLevel;
     this.level = def;
+    this.cameraY = 0;
     this.candy.x = def.candy.x;
     this.candy.y = def.candy.y;
     this.candy.vx = 0;
@@ -1845,6 +1863,7 @@ export class CandyRope implements GameModule {
     this.candyInBubble = false;
     this.physicsTime = 0;
 
+    const ropeStretch = def.ropeStretch ?? 1;
     this.ropes = def.ropes.map((rope, index) => {
       const dx = def.candy.x - rope.ax;
       const dy = def.candy.y - rope.ay;
@@ -1853,7 +1872,7 @@ export class CandyRope implements GameModule {
         ax: rope.ax,
         ay: rope.ay,
         l0,
-        maxLen: l0 * MAX_STRETCH,
+        maxLen: l0 * MAX_STRETCH * ropeStretch,
         colorIndex: index,
         cut: false,
         cutX: 0,
@@ -2230,7 +2249,7 @@ export class CandyRope implements GameModule {
       !this.handGrabbing
     ) {
       const targetX = clamp(this.lastPointerX, 0, STAGE_WIDTH);
-      const targetY = clamp(this.lastPointerY, 0, STAGE_HEIGHT);
+      const targetY = clamp(this.lastPointerY, 0, this.level.worldHeight ?? STAGE_HEIGHT);
       const sdx = targetX - c.x;
       const sdy = targetY - c.y;
       const sd = Math.hypot(sdx, sdy);
@@ -2275,6 +2294,7 @@ export class CandyRope implements GameModule {
       }
     }
 
+    const ropeStiff = this.level.ropeStiffness ?? 1;
     for (const rope of this.ropes) {
       if (rope.cut) continue;
       const dx = c.x - rope.ax;
@@ -2283,11 +2303,11 @@ export class CandyRope implements GameModule {
       if (dist > rope.l0 && dist > 1e-6) {
         const nx = dx / dist;
         const ny = dy / dist;
-        const spring = ROPE_K * (dist - rope.l0);
+        const spring = ROPE_K * ropeStiff * (dist - rope.l0);
         ax -= nx * spring;
         ay -= ny * spring;
         const radial = c.vx * nx + c.vy * ny;
-        const damp = ROPE_C * radial;
+        const damp = ROPE_C * ropeStiff * radial;
         ax -= nx * damp;
         ay -= ny * damp;
       }
@@ -2395,7 +2415,7 @@ export class CandyRope implements GameModule {
         ax: ar.x,
         ay: ar.y,
         l0,
-        maxLen: l0 * MAX_STRETCH,
+        maxLen: l0 * MAX_STRETCH * (this.level.ropeStretch ?? 1),
         colorIndex: this.ropes.length,
         cut: false,
         cutX: 0,
@@ -2678,11 +2698,12 @@ export class CandyRope implements GameModule {
       }
     }
 
-    if (c.y + CANDY_RADIUS >= GROUND_Y) {
+    const worldBottom = this.level.worldHeight ? this.level.worldHeight : GROUND_Y;
+    if (c.y + CANDY_RADIUS >= worldBottom) {
       this.fail('ground');
       return;
     }
-    if (c.x < OUT_LEFT || c.x > OUT_RIGHT || c.y > STAGE_HEIGHT || c.y < OUT_TOP) {
+    if (c.x < OUT_LEFT || c.x > OUT_RIGHT || c.y > (this.level.worldHeight ?? STAGE_HEIGHT) || c.y < OUT_TOP) {
       this.fail('out');
     }
   }
@@ -3065,6 +3086,7 @@ export class CandyRope implements GameModule {
   private syncView(): void {
     const v = this.view;
     v.level = this.level;
+    v.cameraY = this.cameraY;
     v.candyX = this.candy.x;
     v.candyY = this.candy.y;
     v.candyRot = this.candy.rot;
@@ -3093,7 +3115,7 @@ export class CandyRope implements GameModule {
       !this.handGrabbing;
     v.superpowerActive = superpowerActive;
     v.superpowerX = clamp(this.lastPointerX, 0, STAGE_WIDTH);
-    v.superpowerY = clamp(this.lastPointerY, 0, STAGE_HEIGHT);
+    v.superpowerY = clamp(this.lastPointerY, 0, this.level.worldHeight ?? STAGE_HEIGHT);
     v.freezeLeft = this.freezeLeft;
     v.handArmed = this.handArmed;
     v.handGrabbing = this.handGrabbing;
