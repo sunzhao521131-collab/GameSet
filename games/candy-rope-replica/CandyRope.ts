@@ -2004,7 +2004,13 @@ export class CandyRope implements GameModule {
     for (const particle of this.particles) particle.active = false;
     for (const float of this.floats) float.active = false;
 
-    this.physicsStarted = def.ropes.length === 0;
+    // 复刻：糖果开局就在糖泡内（2-20 / 3-23）时糖泡会立即托起糖果，物理必须从开局就启动
+    const startsInBubble = (def.bubbles ?? []).some(
+      (b) =>
+        (def.candy.x - b.x) * (def.candy.x - b.x) + (def.candy.y - b.y) * (def.candy.y - b.y) <=
+        BUBBLE_CATCH_RADIUS * BUBBLE_CATCH_RADIUS,
+    );
+    this.physicsStarted = def.ropes.length === 0 || startsInBubble;
     this.accumulator = 0;
     this.sceneCollected = 0;
     if (!options.keepRun) {
@@ -2359,6 +2365,8 @@ export class CandyRope implements GameModule {
         if (bdx * bdx + bdy * bdy <= BUBBLE_CATCH_RADIUS * BUBBLE_CATCH_RADIUS) {
           bubble.used = true;
           this.candyInBubble = true;
+          // 复刻：糖泡接住高速下落的糖果时先吸收大部分下坠速度（浮力托住），避免直接穿透落地
+          if (c.vy > 300) c.vy = 300;
           this.spawnBubbleBurst(bubble.x, bubble.y, false);
           this.sfx.play('bubble', 0);
           break;
@@ -2650,7 +2658,10 @@ export class CandyRope implements GameModule {
     }
 
     const bdx = c.x - mx;
-    const bdy = c.y - (my + BODY_OFFSET_Y);
+    // 复刻：团仔位于画面上半部（嘴心 y<640）时为倒挂/俯视布局，身体在嘴部上方；
+    // 否则沿用原判定的身体在嘴部下方（+56）。避免顶部团仔身体圆挡住下方气泡上浮入嘴。
+    const bodyOffsetY = my < 640 ? -BODY_OFFSET_Y : BODY_OFFSET_Y;
+    const bdy = c.y - (my + bodyOffsetY);
     const faceRadius = BODY_RADIUS + CANDY_RADIUS;
     if (bdx * bdx + bdy * bdy <= faceRadius * faceRadius) {
       this.fail('face');

@@ -1407,8 +1407,8 @@ export const LEVELS: readonly LevelDef[] = [
     "name": "复刻 1-23",
     "hint": "糖泡会托起糖果，点破的时机很关键。",
     "candy": {
-      "x": 288,
-      "y": 604
+      "x": 358.875,
+      "y": 529
     },
     "ropes": [
       {
@@ -1489,8 +1489,8 @@ export const LEVELS: readonly LevelDef[] = [
     "name": "复刻 1-24",
     "hint": "切断绳子，让糖果收齐糖星落进团仔嘴里。",
     "candy": {
-      "x": 545.625,
-      "y": 832
+      "x": 510.75,
+      "y": 821
     },
     "ropes": [
       {
@@ -1505,7 +1505,7 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         "ax": 583.875,
-        "ay": 1011,
+        "ay": 1010,
         "slack": 1
       }
     ],
@@ -1811,8 +1811,8 @@ export const LEVELS: readonly LevelDef[] = [
     "name": "复刻 2-4",
     "hint": "靠近虚线圆圈会出现新的绳锚。点击蓝色气垫，把糖果吹向目标。",
     "candy": {
-      "x": 121.5,
-      "y": 549
+      "x": 261,
+      "y": 532
     },
     "ropes": [
       {
@@ -2676,7 +2676,7 @@ export const LEVELS: readonly LevelDef[] = [
     "chapter": 2,
     "index": 16,
     "name": "复刻 2-16",
-    "hint": "点击蓝色气垫，把糖果吹向目标。糖泡会托起糖果，点破的时机很关键。",
+    "hint": "别让蜘蛛追上糖果，及时切断它爬的绳子。点击蓝色气垫，把糖果吹向目标。",
     "candy": {
       "x": 483.75,
       "y": 908
@@ -2725,6 +2725,14 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "x": 175.5,
         "y": 903
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 183.375,
+        "y": 628,
+        "r": 117,
+        "kind": "spider"
       }
     ],
     "cushions": [
@@ -3016,8 +3024,8 @@ export const LEVELS: readonly LevelDef[] = [
     "name": "复刻 2-21",
     "hint": "靠近虚线圆圈会出现新的绳锚。糖泡会托起糖果，点破的时机很关键。",
     "candy": {
-      "x": 564.75,
-      "y": 1087
+      "x": 392.625,
+      "y": 546
     },
     "ropes": [
       {
@@ -3289,10 +3297,16 @@ export const LEVELS: readonly LevelDef[] = [
     "name": "复刻 2-25",
     "hint": "点击蓝色气垫，把糖果吹向目标。",
     "candy": {
-      "x": 475.875,
-      "y": 423
+      "x": 360,
+      "y": 408
     },
-    "ropes": [],
+    "ropes": [
+      {
+        "ax": 371.25,
+        "ay": 675,
+        "slack": 1
+      }
+    ],
     "stars": [
       {
         "x": 264.375,
@@ -3332,8 +3346,8 @@ export const LEVELS: readonly LevelDef[] = [
     "name": "复刻 3-1",
     "hint": "拖动滑轨上的绳钩，调整绳子的悬挂点。",
     "candy": {
-      "x": 217.125,
-      "y": 839
+      "x": 149.625,
+      "y": 909
     },
     "ropes": [],
     "stars": [
@@ -3361,8 +3375,8 @@ export const LEVELS: readonly LevelDef[] = [
         "x2": 623.25,
         "y2": 639,
         "hook": {
-          "x": 385.875,
-          "y": 641
+          "x": 144,
+          "y": 639
         },
         "rope": true
       }
@@ -3513,8 +3527,8 @@ export const LEVELS: readonly LevelDef[] = [
     "name": "复刻 3-4",
     "hint": "靠近虚线圆圈会出现新的绳锚。拖动滑轨上的绳钩，调整绳子的悬挂点。",
     "candy": {
-      "x": 230.625,
-      "y": 950
+      "x": 122.625,
+      "y": 1005
     },
     "ropes": [],
     "stars": [
@@ -3564,8 +3578,8 @@ export const LEVELS: readonly LevelDef[] = [
         "x2": 630,
         "y2": 741,
         "hook": {
-          "x": 380.25,
-          "y": 750
+          "x": 99,
+          "y": 741
         },
         "rope": true
       }
@@ -3625,9 +3639,9 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     "rails": [
       {
-        "x1": 234,
+        "x1": 232.875,
         "y1": 298,
-        "x2": 388.125,
+        "x2": 491.625,
         "y2": 298,
         "hook": {
           "x": 444.375,
@@ -3751,7 +3765,7 @@ export const LEVELS: readonly LevelDef[] = [
     "chapter": 3,
     "index": 7,
     "name": "复刻 3-7",
-    "hint": "靠近虚线圆圈会出现新的绳锚。",
+    "hint": "别让蜘蛛追上糖果，及时切断它爬的绳子。糖泡会托起糖果，点破的时机很关键。",
     "candy": {
       "x": 364.5,
       "y": 950
@@ -3795,18 +3809,24 @@ export const LEVELS: readonly LevelDef[] = [
         "y2": 536
       }
     ],
+    "bubbles": [
+      {
+        "x": 362.25,
+        "y": 1097
+      }
+    ],
     "autoRopes": [
       {
         "x": 221.625,
         "y": 798,
         "r": 135,
-        "kind": "rope"
+        "kind": "spider"
       },
       {
         "x": 443.25,
         "y": 321,
         "r": 135,
-        "kind": "rope"
+        "kind": "spider"
       }
     ]
   },
@@ -3816,18 +3836,12 @@ export const LEVELS: readonly LevelDef[] = [
     "chapter": 3,
     "index": 8,
     "name": "复刻 3-8",
-    "hint": "切断绳子，让糖果收齐糖星落进团仔嘴里。",
+    "hint": "拖动滑轨上的绳钩，调整绳子的悬挂点。",
     "candy": {
       "x": 308.25,
       "y": 467
     },
-    "ropes": [
-      {
-        "ax": 366.75,
-        "ay": 702,
-        "slack": 1
-      }
-    ],
+    "ropes": [],
     "stars": [
       {
         "x": 374.625,
@@ -3870,6 +3884,19 @@ export const LEVELS: readonly LevelDef[] = [
         "y1": 741,
         "x2": 424.125,
         "y2": 919
+      }
+    ],
+    "rails": [
+      {
+        "x1": 288,
+        "y1": 260,
+        "x2": 480.375,
+        "y2": 260,
+        "hook": {
+          "x": 433.125,
+          "y": 260
+        },
+        "rope": true
       }
     ]
   },
@@ -3947,8 +3974,8 @@ export const LEVELS: readonly LevelDef[] = [
     "name": "复刻 3-10",
     "hint": "拖动滑轨上的绳钩，调整绳子的悬挂点。",
     "candy": {
-      "x": 367.875,
-      "y": 852
+      "x": 369,
+      "y": 769
     },
     "ropes": [
       {
@@ -3996,19 +4023,19 @@ export const LEVELS: readonly LevelDef[] = [
         "x2": 693,
         "y2": 305,
         "hook": {
-          "x": 149.625,
+          "x": 112.5,
           "y": 304
         },
         "rope": true
       },
       {
         "x1": 367.875,
-        "y1": 891,
+        "y1": 886,
         "x2": 367.875,
         "y2": 1113,
         "hook": {
           "x": 367.875,
-          "y": 1025
+          "y": 886
         },
         "rope": true
       }
@@ -4346,6 +4373,12 @@ export const LEVELS: readonly LevelDef[] = [
       "x": 564.75,
       "y": 1046
     },
+    "bubbles": [
+      {
+        "x": 288,
+        "y": 1029
+      }
+    ],
     "autoRopes": [
       {
         "x": 583.875,
@@ -4797,7 +4830,13 @@ export const LEVELS: readonly LevelDef[] = [
       "x": 243,
       "y": 848
     },
-    "ropes": [],
+    "ropes": [
+      {
+        "ax": 252,
+        "ay": 684,
+        "slack": 1
+      }
+    ],
     "stars": [
       {
         "x": 689.625,
@@ -4900,18 +4939,7 @@ export const LEVELS: readonly LevelDef[] = [
       "x": 235.125,
       "y": 454
     },
-    "ropes": [
-      {
-        "ax": 318.375,
-        "ay": 291,
-        "slack": 1
-      },
-      {
-        "ax": 312.75,
-        "ay": 609,
-        "slack": 1
-      }
-    ],
+    "ropes": [],
     "stars": [
       {
         "x": 311.625,
@@ -4946,21 +4974,21 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     "rails": [
       {
-        "x1": 72,
+        "x1": 69.75,
         "y1": 292,
-        "x2": 195.75,
+        "x2": 335.25,
         "y2": 292,
         "hook": {
-          "x": 245.25,
+          "x": 246.375,
           "y": 296
         },
         "rope": true
       },
       {
-        "x1": 74.25,
-        "y1": 611,
-        "x2": 182.25,
-        "y2": 611,
+        "x1": 72,
+        "y1": 610,
+        "x2": 331.875,
+        "y2": 610,
         "hook": {
           "x": 232.875,
           "y": 604
@@ -5021,6 +5049,12 @@ export const LEVELS: readonly LevelDef[] = [
       "x": 549,
       "y": 311
     },
+    "bubbles": [
+      {
+        "x": 353.25,
+        "y": 925
+      }
+    ],
     "autoRopes": [
       {
         "x": 357.75,
@@ -5106,8 +5140,8 @@ export const LEVELS: readonly LevelDef[] = [
     "name": "复刻 3-24",
     "hint": "靠近虚线圆圈会出现新的绳锚。糖泡会托起糖果，点破的时机很关键。",
     "candy": {
-      "x": 100.125,
-      "y": 419
+      "x": 153,
+      "y": 415
     },
     "ropes": [
       {
