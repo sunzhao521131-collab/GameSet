@@ -6,6 +6,7 @@
  * 全部程序化绘制，无外部图片/字体。
  */
 import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type HintGuideStep, type LevelDef, type MoveDef } from './levels';
+import { REPLICA_TUTORIALS, type ReplicaTutorial } from './tutorials';
 
 export type Phase = 'ready' | 'intro' | 'playing' | 'winOverlay' | 'failOverlay' | 'ended';
 export type LevelStatus = 'playing' | 'won' | 'failed';
@@ -2901,6 +2902,7 @@ export class CanvasRenderer {
     this.drawFloats(ctx, state.floats);
     this.drawTrail(ctx, state);
     if (state.freezeLeft > 0) this.drawFreeze(ctx, state);
+    this.drawReplicaTutorial(ctx, state);
     this.drawHintGuide(ctx, state);
 
     if (state.flash > 0 && state.flashKind !== 'none') {
@@ -6893,6 +6895,254 @@ export class CanvasRenderer {
     }
 
     ctx.restore();
+    ctx.restore();
+  }
+
+  // ---------- 复刻测试路由：新机制文字教学引导（原创简笔图标 + 自写文案） ----------
+
+  private drawReplicaTutorial(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    if (state.phase !== 'playing') return;
+    const tutorial = REPLICA_TUTORIALS[state.level.code];
+    if (!tutorial) return;
+    const size = tutorial.size ?? 26;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    if (tutorial.box === 'cloud') this.drawTutorialCloud(ctx, tutorial.x, tutorial.y, 520, 160);
+    this.drawTutorialLines(ctx, tutorial.lines, tutorial.x, tutorial.y, size);
+    if (tutorial.icon) {
+      this.drawTutorialIcon(
+        ctx,
+        tutorial.icon,
+        tutorial.iconX ?? tutorial.x - 70,
+        tutorial.iconY ?? tutorial.y,
+      );
+    }
+    if (tutorial.extra) {
+      this.drawTutorialLines(ctx, tutorial.extra.lines, tutorial.extra.x, tutorial.extra.y, size);
+    }
+    ctx.restore();
+  }
+
+  private drawTutorialLines(
+    ctx: CanvasRenderingContext2D,
+    lines: readonly string[],
+    x: number,
+    y: number,
+    size: number,
+  ): void {
+    const lineHeight = size * 1.42;
+    const firstY = y - ((lines.length - 1) * lineHeight) / 2;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 ${size}px ${FONT_STACK}`;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < lines.length; i++) {
+      const ly = firstY + i * lineHeight;
+      ctx.fillStyle = 'rgba(74,44,23,0.16)';
+      ctx.fillText(lines[i], x + 2, ly + 3);
+      ctx.strokeStyle = 'rgba(255,244,222,0.88)';
+      ctx.lineWidth = 5.5;
+      ctx.strokeText(lines[i], x, ly);
+      ctx.fillStyle = '#2f1d10';
+      ctx.fillText(lines[i], x, ly);
+    }
+    ctx.restore();
+  }
+
+  private drawTutorialCloud(ctx: CanvasRenderingContext2D, cx: number, cy: number, w: number, h: number): void {
+    const l = cx - w / 2;
+    const t = cy - h / 2;
+    const trace = (): void => {
+      const q = (cfx: number, cfy: number, fx: number, fy: number): void => {
+        ctx.quadraticCurveTo(l + w * cfx, t + h * cfy, l + w * fx, t + h * fy);
+      };
+      ctx.beginPath();
+      ctx.moveTo(l + w * 0.06, t + h * 0.14);
+      q(0.12, -0.12, 0.20, 0.08);
+      q(0.28, -0.16, 0.36, 0.06);
+      q(0.45, -0.14, 0.54, 0.07);
+      q(0.63, -0.15, 0.72, 0.07);
+      q(0.82, -0.12, 0.91, 0.12);
+      q(1.04, 0.14, 0.97, 0.36);
+      q(1.05, 0.52, 0.96, 0.68);
+      q(1.03, 0.88, 0.90, 0.92);
+      q(0.82, 1.10, 0.72, 0.94);
+      q(0.62, 1.12, 0.52, 0.94);
+      q(0.42, 1.12, 0.33, 0.94);
+      q(0.22, 1.10, 0.13, 0.92);
+      q(-0.03, 0.88, 0.04, 0.66);
+      q(-0.04, 0.46, 0.04, 0.30);
+      q(-0.03, 0.16, 0.06, 0.14);
+      ctx.closePath();
+    };
+    ctx.save();
+    ctx.translate(4, 6);
+    trace();
+    ctx.fillStyle = 'rgba(74,44,23,0.18)';
+    ctx.fill();
+    ctx.restore();
+    trace();
+    ctx.fillStyle = '#fffaf0';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(74,44,23,0.65)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  private drawTutorialIcon(
+    ctx: CanvasRenderingContext2D,
+    kind: NonNullable<ReplicaTutorial['icon']>,
+    x: number,
+    y: number,
+  ): void {
+    if (kind === 'bulb') {
+      this.drawTutorialBulb(ctx, x, y);
+    } else if (kind === 'warn') {
+      this.drawTutorialWarn(ctx, x, y);
+    } else {
+      this.drawTutorialHand(ctx, x, y);
+    }
+  }
+
+  private drawTutorialBulb(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#ffbf3f';
+    ctx.lineWidth = 3.2;
+    for (let i = 0; i < 7; i++) {
+      const a = -Math.PI * 0.92 + (i / 6) * Math.PI * 0.84;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 23, -8 + Math.sin(a) * 23);
+      ctx.lineTo(Math.cos(a) * 30, -8 + Math.sin(a) * 30);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, -8, 16, Math.PI * 0.82, Math.PI * 2.18);
+    ctx.lineTo(9, 13);
+    ctx.lineTo(-9, 13);
+    ctx.closePath();
+    ctx.fillStyle = '#ffd94d';
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c17';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(-6, -14, 4.2, Math.PI * 0.9, Math.PI * 1.6);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-5, 9);
+    ctx.lineTo(0, 2);
+    ctx.lineTo(5, 9);
+    ctx.strokeStyle = '#b8762c';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    roundRectPath(ctx, -10, 13, 20, 9, 3);
+    ctx.fillStyle = '#c98b4b';
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c17';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-6, 17.5);
+    ctx.lineTo(6, 17.5);
+    ctx.strokeStyle = 'rgba(74,44,23,0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawTutorialWarn(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    const trace = (): void => {
+      ctx.beginPath();
+      ctx.moveTo(0, -28);
+      ctx.lineTo(27, 21);
+      ctx.quadraticCurveTo(30, 27, 23, 27);
+      ctx.lineTo(-23, 27);
+      ctx.quadraticCurveTo(-30, 27, -27, 21);
+      ctx.closePath();
+    };
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.save();
+    ctx.translate(2, 3);
+    trace();
+    ctx.fillStyle = 'rgba(74,44,23,0.2)';
+    ctx.fill();
+    ctx.restore();
+    trace();
+    ctx.fillStyle = '#ffc94d';
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c17';
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(0, 7);
+    ctx.strokeStyle = '#4a2c17';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 17, 2.8, 0, TAU);
+    ctx.fillStyle = '#4a2c17';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawTutorialHand(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    const trace = (): void => {
+      ctx.beginPath();
+      ctx.moveTo(-7, -25);
+      ctx.quadraticCurveTo(-3, -32, 3, -26);
+      ctx.lineTo(3, -4);
+      ctx.quadraticCurveTo(15, -8, 19, 2);
+      ctx.lineTo(21, 16);
+      ctx.quadraticCurveTo(21, 25, 11, 25);
+      ctx.lineTo(-10, 25);
+      ctx.quadraticCurveTo(-19, 25, -19, 16);
+      ctx.lineTo(-17, -2);
+      ctx.quadraticCurveTo(-16, -8, -11, -6);
+      ctx.lineTo(-7, -3);
+      ctx.closePath();
+    };
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-0.2);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.save();
+    ctx.translate(2.5, 3);
+    trace();
+    ctx.fillStyle = 'rgba(74,44,23,0.2)';
+    ctx.fill();
+    ctx.restore();
+    trace();
+    ctx.fillStyle = '#ffe3bd';
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c17';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-17, 4);
+    ctx.lineTo(-10, 5);
+    ctx.moveTo(-17, 12);
+    ctx.lineTo(-10, 12);
+    ctx.strokeStyle = 'rgba(74,44,23,0.5)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    roundRectPath(ctx, -20, 23, 41, 9, 3);
+    ctx.fillStyle = '#ffb347';
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c17';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
     ctx.restore();
   }
 }
