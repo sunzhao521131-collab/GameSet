@@ -3665,7 +3665,7 @@ export const LEVELS: readonly LevelDef[] = [
     "chapter": 3,
     "index": 6,
     "name": "复刻 3-6",
-    "hint": "靠近虚线圆圈会出现新的绳锚。拖动滑轨上的绳钩，调整绳子的悬挂点。",
+    "hint": "拖动滑轨上的绳钩，调整绳子的悬挂点。",
     "candy": {
       "x": 487.125,
       "y": 437
@@ -3707,14 +3707,6 @@ export const LEVELS: readonly LevelDef[] = [
         "y1": 505,
         "x2": 460.125,
         "y2": 505
-      }
-    ],
-    "autoRopes": [
-      {
-        "x": 337.5,
-        "y": 419,
-        "r": 128.25,
-        "kind": "rope"
       }
     ],
     "rails": [

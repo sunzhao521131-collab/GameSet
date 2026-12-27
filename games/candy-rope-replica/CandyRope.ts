@@ -814,6 +814,10 @@ export class CandyRope implements GameModule {
     ctx.canvas.addEventListener('touchmove', this.onTouchMove, { passive: false });
     this.unsubscribeResize = ctx.on('resize', this.handleResize);
     this.resize();
+    // 本地复刻测试钩子（仅 dev 生效，供逐关自动化实测读取/驱动状态；生产构建不含）
+    if (import.meta.env.DEV) {
+      (globalThis as unknown as { __candyReplica?: CandyRope }).__candyReplica = this;
+    }
   }
 
   onStart(): void {
@@ -2208,7 +2212,7 @@ export class CandyRope implements GameModule {
       if (cushion.cooldown > 0) cushion.cooldown = Math.max(0, cushion.cooldown - h);
       if (cushion.blow > 0) cushion.blow = Math.max(0, cushion.blow - h);
     }
-    // 复刻：糖果中心进入自动绳触发圈 → 生成一根新绳（蜘蛛开始爬行）
+    // 复刻：糖果边缘碰到虚线感应圈 → 生成一根新绳（蜘蛛开始爬行）
     this.triggerAutoRopes();
     // 复刻 1-14 superpower 近似：按住指针时减弱重力并施加强吸引力，使糖果跟随手指上升/移动
     let superActive = false;
@@ -2366,14 +2370,17 @@ export class CandyRope implements GameModule {
     this.checkStarsAndOutcome();
   }
 
-  /** 复刻：未触发的自动绳在糖果中心进入触发圈时生成新绳（只触发一次） */
+  /** 复刻：未触发的自动绳在糖果边缘碰到虚线感应圈时生成新绳（只触发一次） */
   private triggerAutoRopes(): void {
     const c = this.candy;
+    // 原版糖果边缘碰到虚线感应圈即触发（1-10 验证）：中心距 ≤ ar.r + CANDY_RADIUS
+    const AUTO_ROPE_EDGE_PAD = CANDY_RADIUS;
     for (const ar of this.autoRopes) {
       if (ar.triggered) continue;
       const dx = c.x - ar.x;
       const dy = c.y - ar.y;
-      if (dx * dx + dy * dy > ar.r * ar.r) continue;
+      const triggerR = ar.r + AUTO_ROPE_EDGE_PAD;
+      if (dx * dx + dy * dy > triggerR * triggerR) continue;
       ar.triggered = true;
       const l0 = Math.max(1, Math.hypot(dx, dy));
       this.ropes.push({
