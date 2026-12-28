@@ -193,14 +193,16 @@ body,
   pointer-events: none;
 }
 
-/* ---------- HUD 道具栏：舞台内左下角竖排（窄屏/横屏自动紧凑） ---------- */
+/* ---------- HUD 道具栏：舞台下方底部居中横排（布局底部已预留道具区，不遮挡关卡玩法） ---------- */
 
 .cr-props {
   position: fixed;
-  left: calc(16px + env(safe-area-inset-left, 0px));
-  bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: flex-end;
   gap: 8px;
   pointer-events: none;
 }
@@ -373,7 +375,7 @@ body,
 .cr-hint-tip {
   position: fixed;
   left: 50%;
-  bottom: calc(42px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   box-sizing: border-box;
   max-width: min(360px, calc(100cqw - 24px));
@@ -1130,8 +1132,7 @@ body,
   }
 
   .cr-props {
-    left: calc(10px + env(safe-area-inset-left, 0px));
-    bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     gap: 6px;
   }
 
@@ -1146,9 +1147,9 @@ body,
     font-size: 9.5px;
   }
 
-  /* 手机竖屏：提示条贴底部居中，位于道具栏下方，不压道具按钮 */
+  /* 手机竖屏：底部道具栏下方为舞台预留区，提示条贴道具栏上方居中 */
   .cr-hint-tip {
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
     max-width: calc(100cqw - 20px);
     padding: 5px 10px 6px;
     font-size: 11.5px;
@@ -1282,10 +1283,11 @@ body,
     font-size: 9px;
   }
 
-  /* 横屏手机：道具栏改横排，贴舞台左下角，不挡中间玩法 */
+  /* 横屏手机：道具栏改横排，贴舞台左侧留白，不挡中间玩法 */
   .cr-props {
     left: calc(12px + env(safe-area-inset-left, 0px));
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    transform: none;
     flex-direction: row;
     gap: 6px;
   }
@@ -1482,10 +1484,11 @@ body,
   }
 }
 
-/* ---------- R17 桌面 4:5 竖屏框：道具改底部一排、提示条右下避开、按钮随框高自适应 ---------- */
+/* ---------- R17 桌面 4:5 竖屏框：道具底部居中一排（布局底部已预留），提示条在其上方居中 ---------- */
 @media (orientation: landscape) and (min-width: 900px) and (min-height: 480px) {
   #app .cr-props {
-    left: calc(10px + env(safe-area-inset-left, 0px));
+    left: 50%;
+    transform: translateX(-50%);
     bottom: calc(clamp(8px, calc(100cqh * 0.011), 14px) + env(safe-area-inset-bottom, 0px));
     flex-direction: row;
     align-items: flex-end;
@@ -1510,13 +1513,13 @@ body,
   }
 
   #app .cr-hint-tip {
-    left: auto;
-    right: calc(12px + env(safe-area-inset-right, 0px));
-    bottom: calc(clamp(8px, calc(100cqh * 0.011), 14px) + env(safe-area-inset-bottom, 0px));
-    transform: none;
-    max-width: min(320px, calc(100cqw - 200px));
+    left: 50%;
+    right: auto;
+    bottom: calc(clamp(84px, calc(100cqh * 0.105), 128px) + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    max-width: min(420px, calc(100cqw - 40px));
     font-size: clamp(11.5px, calc(100cqh * 0.016), 20px);
-    text-align: right;
+    text-align: center;
   }
 }
 

@@ -422,25 +422,31 @@ export function computeLayout(width: number, height: number): StageLayout {
   let topInset: number;
   let bottomInset: number;
   let sideInset: number;
-  if (!landscape && width / height > 0.5) {
-    // R17 桌面横屏的 4:5 竖屏框：HUD 浮在舞台顶部保留区（逻辑 y<110），舞台几乎撑满框高
-    topInset = 44;
-    bottomInset = 8;
-    sideInset = 4;
-  } else if (!landscape) {
-    // 手机竖屏：HUD 下方铺满宽度，底部给拇指留出空间
-    topInset = 104;
-    bottomInset = 44;
-    sideInset = 4;
+  if (!landscape) {
+    // 竖屏 / 4:5 框：底部预留道具栏纸板留白区，三枚道具横排在舞台下方，不遮挡玩法区
+    // （与 style.css 底部 .cr-props 尺寸对应：4:5 框按钮随框高放大，其它竖屏用紧凑按钮）
+    const frameLike = width / height > 0.7;
+    const dockH = frameLike ? clamp(height * 0.085, 76, 112) : 76;
+    if (width / height > 0.5) {
+      // R17 桌面横屏的 4:5 竖屏框：HUD 浮在舞台顶部保留区（逻辑 y<110）
+      topInset = 44;
+      bottomInset = dockH;
+      sideInset = 4;
+    } else {
+      // 手机竖屏：HUD 下方铺满宽度，底部留给道具栏与拇指
+      topInset = 104;
+      bottomInset = Math.max(44, dockH);
+      sideInset = 4;
+    }
   } else if (height < 520) {
-    // 手机横屏：顶栏 + HUD 收窄后尽量给舞台留高度，左右留夜空
+    // 手机横屏：顶栏 + HUD 收窄后尽量给舞台留高度，左右留夜空；道具栏横排在舞台左侧留白
     topInset = 96;
     bottomInset = 6;
     sideInset = 12;
   } else {
-    // 桌面：舞台高度约 600–640，底部避开外壳键盘提示
+    // 桌面 / 宽横屏：底部预留道具栏高度，避开道具按钮
     topInset = 44;
-    bottomInset = 34;
+    bottomInset = 76;
     sideInset = 16;
   }
   const availW = Math.max(80, width - sideInset * 2);
