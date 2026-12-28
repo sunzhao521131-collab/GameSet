@@ -213,16 +213,6 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         "kind": "cut",
-        "x1": 349.6,
-        "y1": 474,
-        "x2": 299.2,
-        "y2": 378.5,
-        "ropes": [
-          2
-        ]
-      },
-      {
-        "kind": "cut",
         "x1": 257.6,
         "y1": 463.7,
         "x2": 179.6,
@@ -245,12 +235,12 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 367.8,
         "ay": 270.5,
-        "slack": 1
+        "slack": 1.2
       },
       {
         "ax": 619.8,
         "ay": 270.3,
-        "slack": 1
+        "slack": 1.32
       }
     ],
     "stars": [
