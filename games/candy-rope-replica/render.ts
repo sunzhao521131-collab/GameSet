@@ -6162,24 +6162,7 @@ export class CanvasRenderer {
     }
   }
 
-  /** 原创卡通指示手轮廓：指尖在局部原点、指向 +x */
-  private traceHintHandShape(ctx: CanvasRenderingContext2D): void {
-    ctx.beginPath();
-    ctx.moveTo(-4, -5.2);
-    ctx.quadraticCurveTo(2.6, -5.2, 2.6, 0);
-    ctx.quadraticCurveTo(2.6, 5.2, -4, 5.2);
-    ctx.lineTo(-16, 5.6);
-    ctx.quadraticCurveTo(-22, 6.2, -25, 12.4);
-    ctx.quadraticCurveTo(-29, 19.5, -39, 17.6);
-    ctx.quadraticCurveTo(-47, 16, -47.5, 8);
-    ctx.lineTo(-47.5, -8);
-    ctx.quadraticCurveTo(-47, -16.5, -38, -15.5);
-    ctx.quadraticCurveTo(-31, -14.5, -29, -8.6);
-    ctx.quadraticCurveTo(-27, -5.4, -22, -5.4);
-    ctx.closePath();
-  }
-
-  /** 奶油手掌 + 食指 + 深可可描边 + 小袖口 + 偏移影（无 shadowBlur / filter） */
+  /** 提示手势复用教程卡通手：指尖对齐 tipX/tipY，食指朝向 angle 方向 */
   private drawHintHand(
     ctx: CanvasRenderingContext2D,
     tipX: number,
@@ -6189,43 +6172,15 @@ export class CanvasRenderer {
     k: number,
     size: number,
   ): void {
-    const s = k * size * 1.05;
+    const s = k * size * 0.92 * (1 - press * 0.05);
     ctx.save();
     ctx.translate(tipX, tipY);
-    ctx.rotate(angle);
+    // 教程手食指朝 -y，旋转 angle + π/2 使其指向 angle 方向
+    ctx.rotate(angle + Math.PI / 2);
     ctx.scale(s, s);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.save();
-    ctx.translate(2.4, 3.2);
-    this.traceHintHandShape(ctx);
-    ctx.fillStyle = 'rgba(74,44,23,0.22)';
-    ctx.fill();
-    ctx.restore();
-    ctx.translate(-press * 1.2, press * 2.4);
-    this.traceHintHandShape(ctx);
-    ctx.fillStyle = '#ffe3bd';
-    ctx.fill();
-    ctx.strokeStyle = '#4a2c17';
-    ctx.lineWidth = 2.8;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(74,44,23,0.55)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(-18, -4.4); ctx.lineTo(-18, 4.4);
-    ctx.moveTo(-30, -8.2); ctx.quadraticCurveTo(-33, -3, -30, 3);
-    ctx.stroke();
-    roundRectPath(ctx, -50, -10.6, 9.5, 21.2, 3.6);
-    ctx.fillStyle = '#ffb347';
-    ctx.fill();
-    ctx.strokeStyle = '#4a2c17';
-    ctx.lineWidth = 2.4;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-47.5, -7); ctx.lineTo(-47.5, 7);
-    ctx.strokeStyle = '#ffd98a';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
+    // 将教程手食指尖 (0,-29) 对齐到传入指尖
+    ctx.translate(0, 29 - press * 3);
+    this.drawCartoonHand(ctx);
     ctx.restore();
   }
 
@@ -7136,6 +7091,55 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
+  /** 教学与提示共用的原创卡通手造型：食指尖约在 (0,-29)、朝 -y 方向 */
+  private drawCartoonHand(ctx: CanvasRenderingContext2D): void {
+    const trace = (): void => {
+      ctx.beginPath();
+      ctx.moveTo(-7, -25);
+      ctx.quadraticCurveTo(-3, -32, 3, -26);
+      ctx.lineTo(3, -4);
+      ctx.quadraticCurveTo(15, -8, 19, 2);
+      ctx.lineTo(21, 16);
+      ctx.quadraticCurveTo(21, 25, 11, 25);
+      ctx.lineTo(-10, 25);
+      ctx.quadraticCurveTo(-19, 25, -19, 16);
+      ctx.lineTo(-17, -2);
+      ctx.quadraticCurveTo(-16, -8, -11, -6);
+      ctx.lineTo(-7, -3);
+      ctx.closePath();
+    };
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.save();
+    ctx.translate(2.5, 3);
+    trace();
+    ctx.fillStyle = 'rgba(74,44,23,0.2)';
+    ctx.fill();
+    ctx.restore();
+    trace();
+    ctx.fillStyle = '#ffe3bd';
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c17';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-17, 4);
+    ctx.lineTo(-10, 5);
+    ctx.moveTo(-17, 12);
+    ctx.lineTo(-10, 12);
+    ctx.strokeStyle = 'rgba(74,44,23,0.5)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    roundRectPath(ctx, -20, 23, 41, 9, 3);
+    ctx.fillStyle = '#ffb347';
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c17';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawTutorialHand(ctx: CanvasRenderingContext2D, x: number, y: number, time: number): void {
     // 在要割断的绳子上左右来回滑动，示意沿绳划过即可割断
     const period = 1.9;
@@ -7170,49 +7174,9 @@ export class CanvasRenderer {
     }
     ctx.globalAlpha = 1;
 
-    const trace = (): void => {
-      ctx.beginPath();
-      ctx.moveTo(-7, -25);
-      ctx.quadraticCurveTo(-3, -32, 3, -26);
-      ctx.lineTo(3, -4);
-      ctx.quadraticCurveTo(15, -8, 19, 2);
-      ctx.lineTo(21, 16);
-      ctx.quadraticCurveTo(21, 25, 11, 25);
-      ctx.lineTo(-10, 25);
-      ctx.quadraticCurveTo(-19, 25, -19, 16);
-      ctx.lineTo(-17, -2);
-      ctx.quadraticCurveTo(-16, -8, -11, -6);
-      ctx.lineTo(-7, -3);
-      ctx.closePath();
-    };
     ctx.translate(hx, y);
     ctx.rotate(-0.2 + swing * 0.26);
-    ctx.save();
-    ctx.translate(2.5, 3);
-    trace();
-    ctx.fillStyle = 'rgba(74,44,23,0.2)';
-    ctx.fill();
-    ctx.restore();
-    trace();
-    ctx.fillStyle = '#ffe3bd';
-    ctx.fill();
-    ctx.strokeStyle = '#4a2c17';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-17, 4);
-    ctx.lineTo(-10, 5);
-    ctx.moveTo(-17, 12);
-    ctx.lineTo(-10, 12);
-    ctx.strokeStyle = 'rgba(74,44,23,0.5)';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    roundRectPath(ctx, -20, 23, 41, 9, 3);
-    ctx.fillStyle = '#ffb347';
-    ctx.fill();
-    ctx.strokeStyle = '#4a2c17';
-    ctx.lineWidth = 2.6;
-    ctx.stroke();
+    this.drawCartoonHand(ctx);
     ctx.restore();
   }
 }
