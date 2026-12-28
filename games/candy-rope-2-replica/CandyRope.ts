@@ -1,0 +1,2924 @@
+import * as THREE from 'three';
+import { createStat } from '@/Overlay';
+import type { GameContext, GameModule } from '@/mountGame';
+import {
+  GROUND_Y,
+  LEVEL_COUNT,
+  LEVEL_NAMES,
+  LEVELS,
+  SCENES_PER_LEVEL,
+  STARS_PER_LEVEL,
+  STAGE_WIDTH,
+  findLevelIndex,
+  levelById,
+  levelIdOf,
+  type LevelDef,
+} from './levels';
+import {
+  CanvasRenderer,
+  TRAIL_LIFE,
+  sampleRope,
+  type BalloonRuntime,
+  type Banner,
+  type CoverRuntime,
+  type DrawState,
+  type FlashKind,
+  type FloatText,
+  type LevelStatus,
+  type Particle,
+  type Phase,
+  type PlankRuntime,
+  type Remnant,
+  type RopeRuntime,
+  type RotoRuntime,
+  type StarRuntime,
+  type TrailPoint,
+} from './render';
+
+// ---------- 物理与判定常量 ----------
+const FIXED_STEP = 1 / 120;
+const MAX_SUBSTEPS = 4;
+const GRAVITY = 1900;
+const ROPE_K = 180;
+const ROPE_C = 8;
+const MAX_STRETCH = 1.35;
+const CANDY_RADIUS = 27;
+const AIR_DAMPING = 0.08;
+const MAX_SPEED = 1600;
+const STAR_PICK_RADIUS = 46;
+const MOUTH_RADIUS = 54;
+
+// 气球（净升力加速度作用在 0.3 质量的气球上；绳为不可伸长距离约束）
+const BALLOON_MASS = 0.3;
+const BALLOON_MAX_SPEED = 1900;
+const ANCHOR_REST = 0.82;
+const ANCHOR_MIN_BOUNCE = 240;
+const BALLOON_COOLDOWN = 0.06;
+
+// 绳吊木板 / 托举木板：等效角加速度 = PLANK_ACCEL / L * cos(自由端角度)
+const PLANK_ACCEL = 240;
+const PLANK_DAMP = 0.9;
+const PLANK_MAX_ANGLE = 1.5;
+const PLANK_REST = 0.06;
+const PLANK_FRICTION = 1.5;
+
+// 叶片平台：胶囊碰撞
+const LEAF_REST = 0.05;
+const LEAF_FRICTION = 0.4;
+
+// 1-9 吊盖掉落动画
+const COVER_FALL_TIME = 1.15;
+
+// 切绳判定同时按 CSS 像素设下限，保证手机横屏 844×390 也能可靠划断
+const MIN_SWIPE = 8;
+const CUT_TOLERANCE = 14;
+const MIN_SWIPE_CSS = 6;
+const CUT_TOLERANCE_CSS = 12;
+const CUT_TAIL_TIME = 0.35;
+const MAX_PARTICLES = 120;
+const MAX_FLOATS = 6;
+const MAX_ATTEMPTS = 5;
+const INTRO_TIME = 1.0;
+const WIN_TIME = 2.8;
+const FAIL_TIME = 1.0;
+const EMPTY_TIME = 0.6;
+const SHAKE_TIME = 0.32;
+const FLASH_TIME = 0.32;
+const HINT_DURATION = 6.0;
+const OUT_LEFT = -60;
+const OUT_RIGHT = STAGE_WIDTH + 60;
+const OUT_TOP = -400;
+const PROGRESS_KEY = 'gameset:candy-rope-2-replica:progress';
+const CONFETTI_COLORS = [0, 1, 2, 3, 5] as const;
+const TAU = Math.PI * 2;
+
+// 选关弹层：第 1 章 × 10 关（中性章节名）
+const CHAPTER_TITLES = ['林间树屋'] as const;
+const GRID_ICON_SVG =
+  '<svg class="cr-levels-btn-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">' +
+  '<rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor"/>' +
+  '<rect x="9" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".72"/>' +
+  '<rect x="1.5" y="9" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity=".72"/>' +
+  '<rect x="9" y="9" width="5.5" height="5.5" rx="1.4" fill="currentColor"/>' +
+  '</svg>';
+const LOCK_ICON_SVG =
+  '<svg class="cr-level-lock-icon" viewBox="0 0 14 14" width="12" height="12" aria-hidden="true" focusable="false">' +
+  '<path d="M4.2 6V4.4a2.8 2.8 0 0 1 5.6 0V6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
+  '<rect x="2.4" y="6" width="9.2" height="6.2" rx="1.6" fill="currentColor"/>' +
+  '</svg>';
+const HINT_ICON_SVG =
+  '<svg class="cr-prop-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+  '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M12 3.2a6.1 6.1 0 0 0-3.6 11c.6.5.9 1.1 1 1.8h5.2c.1-.7.4-1.3 1-1.8A6.1 6.1 0 0 0 12 3.2z"/>' +
+  '<path d="M9.6 18.4h4.8M10.4 20.8h3.2"/>' +
+  '<path d="M12 12.6l1.8-1.9M12 12.6l-1.5-1.5"/>' +
+  '<path d="M12 1.2v1.1M4.9 3.6l.8.8M19.1 3.6l-.8.8"/>' +
+  '</g></svg>';
+const BALLOON_ICON_SVG =
+  '<svg class="cr-prop-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+  '<path d="M12 2.6c-3.8 0-6.6 3-6.6 6.7 0 2.8 1.7 5.2 3.8 6.3l.4 1.7h4.8l.4-1.7c2.1-1.1 3.8-3.5 3.8-6.3 0-3.7-2.8-6.7-6.6-6.7z" fill="currentColor"/>' +
+  '<path d="M9.6 19.2h4.8M10.4 21.6h3.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
+  '<path d="M9.4 8.4c.3-1.4 1.2-2.4 2.5-2.8" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.6" stroke-linecap="round"/>' +
+  '</svg>';
+
+type FailReason = 'ground' | 'out';
+
+interface Progress {
+  version: 2;
+  unlocked: number;
+  stars: Record<string, number>;
+}
+
+interface LeafSegment {
+  readonly ax: number;
+  readonly ay: number;
+  readonly bx: number;
+  readonly by: number;
+  readonly r: number;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function loadProgress(): Progress {
+  const fallback: Progress = { version: 2, unlocked: 1, stars: {} };
+  try {
+    const raw = localStorage.getItem(PROGRESS_KEY);
+    if (!raw) return fallback;
+    const data: unknown = JSON.parse(raw);
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) return fallback;
+    const obj = data as { unlocked?: unknown; stars?: unknown };
+    const unlockedRaw =
+      typeof obj.unlocked === 'number' && Number.isFinite(obj.unlocked) ? Math.floor(obj.unlocked) : 1;
+    const unlocked = clamp(unlockedRaw, 1, LEVEL_COUNT);
+    const rawStars =
+      typeof obj.stars === 'object' && obj.stars !== null && !Array.isArray(obj.stars)
+        ? (obj.stars as Record<string, unknown>)
+        : null;
+    const stars: Record<string, number> = {};
+    if (rawStars) {
+      for (const [key, value] of Object.entries(rawStars)) {
+        const id = Number(key);
+        if (!Number.isInteger(id) || id < 1 || id > LEVEL_COUNT) continue;
+        if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+        const count = clamp(Math.floor(value), 0, STARS_PER_LEVEL);
+        if (count > 0) stars[String(id)] = count;
+      }
+    }
+    return { version: 2, unlocked, stars };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveProgress(progress: Progress): void {
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+  } catch {
+    // 隐私模式下可能写不进去，忽略即可
+  }
+}
+
+/** 读取 URL 查询参数 ?level=1-3（兼容 hash 内 ?level=...）；返回顺序 id 或 null */
+function parseRequestedLevel(): number | null {
+  try {
+    let raw = new URLSearchParams(window.location.search).get('level');
+    if (!raw) {
+      const hash = window.location.hash;
+      const q = hash.indexOf('?');
+      if (q >= 0) raw = new URLSearchParams(hash.slice(q + 1)).get('level');
+    }
+    return raw ? findLevelIndex(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 两线段最近点；out 返回第一条线段（p1→q1）上最近点与距离平方 */
+function closestSegSeg(
+  p1x: number,
+  p1y: number,
+  q1x: number,
+  q1y: number,
+  p2x: number,
+  p2y: number,
+  q2x: number,
+  q2y: number,
+  out: { x: number; y: number; d2: number },
+): void {
+  const d1x = q1x - p1x;
+  const d1y = q1y - p1y;
+  const d2x = q2x - p2x;
+  const d2y = q2y - p2y;
+  const rx = p1x - p2x;
+  const ry = p1y - p2y;
+  const a = d1x * d1x + d1y * d1y;
+  const e = d2x * d2x + d2y * d2y;
+  const f = d2x * rx + d2y * ry;
+  const eps = 1e-9;
+  let s = 0;
+  let t = 0;
+  if (a <= eps && e <= eps) {
+    s = 0;
+    t = 0;
+  } else if (a <= eps) {
+    s = 0;
+    t = clamp(f / e, 0, 1);
+  } else {
+    const c = d1x * rx + d1y * ry;
+    if (e <= eps) {
+      t = 0;
+      s = clamp(-c / a, 0, 1);
+    } else {
+      const b = d1x * d2x + d1y * d2y;
+      const denom = a * e - b * b;
+      s = denom > eps ? clamp((b * f - c * e) / denom, 0, 1) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) {
+        t = 0;
+        s = clamp(-c / a, 0, 1);
+      } else if (t > 1) {
+        t = 1;
+        s = clamp((b - c) / a, 0, 1);
+      }
+    }
+  }
+  const c1x = p1x + d1x * s;
+  const c1y = p1y + d1y * s;
+  const c2x = p2x + d2x * t;
+  const c2y = p2y + d2y * t;
+  const dx = c1x - c2x;
+  const dy = c1y - c2y;
+  out.x = c1x;
+  out.y = c1y;
+  out.d2 = dx * dx + dy * dy;
+}
+
+type SoundName = 'cut' | 'star' | 'peg' | 'win' | 'fail' | 'ui' | 'pop' | 'bounce';
+
+/** WebAudio 程序化音效：无外部音频、无循环音；首次用户手势后创建 / 恢复 AudioContext */
+class RopeSfx {
+  private ctx: AudioContext | null = null;
+  private noise: AudioBuffer | null = null;
+  private readonly active = new Set<AudioScheduledSourceNode>();
+  private disposed = false;
+  private unavailable = false;
+
+  unlock(): void {
+    if (this.disposed || this.unavailable) return;
+    try {
+      if (!this.ctx) {
+        const audioWindow = window as unknown as {
+          AudioContext?: typeof AudioContext;
+          webkitAudioContext?: typeof AudioContext;
+        };
+        const Ctor = audioWindow.AudioContext ?? audioWindow.webkitAudioContext;
+        if (!Ctor) {
+          this.unavailable = true;
+          return;
+        }
+        const ctx = new Ctor();
+        this.ctx = ctx;
+        this.noise = this.makeNoise(ctx);
+      }
+      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
+    } catch {
+      this.unavailable = true;
+    }
+  }
+
+  play(name: SoundName, variant = 0): void {
+    const ctx = this.ctx;
+    const noise = this.noise;
+    if (this.disposed || this.unavailable || !ctx || !noise) return;
+    if (ctx.state !== 'running') {
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+      return;
+    }
+    try {
+      const t = ctx.currentTime;
+      switch (name) {
+        case 'cut':
+          this.noiseBurst(ctx, noise, t, 0.09, 0.28, 1300);
+          this.tone(ctx, 'sine', 820, 260, t, 0.09, 0.28);
+          break;
+        case 'star': {
+          const freq = variant <= 0 ? 660 : variant === 1 ? 784 : 988;
+          this.tone(ctx, 'sine', freq, freq, t, 0.16, 0.32);
+          this.tone(ctx, 'sine', freq * 1.5, freq * 1.5, t + 0.055, 0.12, 0.26);
+          this.tone(ctx, 'sine', freq * 2, freq * 2, t, 0.1, 0.08);
+          break;
+        }
+        case 'peg':
+          this.tone(ctx, 'triangle', 240, 430, t, 0.055, 0.34);
+          this.tone(ctx, 'triangle', 430, 240, t + 0.055, 0.07, 0.28);
+          break;
+        case 'win': {
+          const notes = [523.25, 659.25, 783.99];
+          for (let i = 0; i < notes.length; i++) {
+            const freq = notes[i];
+            this.tone(ctx, 'triangle', freq, freq, t + i * 0.1, 0.25, 0.3);
+            this.tone(ctx, 'sine', freq * 2, freq * 2, t + i * 0.1, 0.16, 0.1);
+          }
+          break;
+        }
+        case 'fail':
+          this.tone(ctx, 'sawtooth', 220, 130, t, 0.3, 0.22);
+          this.tone(ctx, 'sine', 196, 110, t, 0.3, 0.26);
+          this.noiseBurst(ctx, noise, t, 0.18, 0.12, 500);
+          break;
+        case 'ui':
+          this.tone(ctx, 'sine', 880, 880, t, 0.05, 0.2);
+          break;
+        case 'pop':
+          this.noiseBurst(ctx, noise, t, 0.06, 0.18, 900);
+          this.tone(ctx, 'sine', 720, 320, t, 0.09, 0.26);
+          break;
+        case 'bounce':
+          this.tone(ctx, 'sine', 340, 190, t, 0.2, 0.28);
+          this.tone(ctx, 'triangle', 680, 380, t, 0.16, 0.1);
+          break;
+      }
+    } catch {
+      // 音频节点创建失败时静默兜底，不影响玩法
+    }
+  }
+
+  suspend(): void {
+    this.stopActive();
+    const ctx = this.ctx;
+    if (ctx && ctx.state === 'running') void ctx.suspend().catch(() => undefined);
+  }
+
+  resume(): void {
+    const ctx = this.ctx;
+    if (ctx && !this.disposed && ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.stopActive();
+    const ctx = this.ctx;
+    this.ctx = null;
+    this.noise = null;
+    if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => undefined);
+  }
+
+  private stopActive(): void {
+    for (const source of this.active) {
+      try {
+        source.stop();
+      } catch {
+        // 已经停掉的节点忽略
+      }
+    }
+    this.active.clear();
+  }
+
+  private track(source: AudioScheduledSourceNode): void {
+    this.active.add(source);
+    source.addEventListener('ended', () => {
+      this.active.delete(source);
+    });
+  }
+
+  private makeNoise(ctx: AudioContext): AudioBuffer {
+    const length = Math.max(1, Math.floor(ctx.sampleRate * 0.25));
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+    return buffer;
+  }
+
+  private tone(
+    ctx: AudioContext,
+    type: OscillatorType,
+    f0: number,
+    f1: number,
+    start: number,
+    duration: number,
+    gain: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, f0), start);
+    if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), start + duration);
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.exponentialRampToValueAtTime(
+      Math.max(0.0002, gain),
+      start + Math.min(0.015, duration * 0.25),
+    );
+    env.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    osc.connect(env);
+    env.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.02);
+    this.track(osc);
+  }
+
+  private noiseBurst(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    start: number,
+    duration: number,
+    gain: number,
+    highpass: number,
+  ): void {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(highpass, start);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(gain, start);
+    env.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(ctx.destination);
+    src.start(start);
+    src.stop(start + duration + 0.01);
+    this.track(src);
+  }
+}
+
+/**
+ * 牵绳取糖2 · 复刻测试：割绳子2 miniplay 网页版第 1 章前 10 关（1-1..1-10）1:1 关卡布局复刻。
+ *
+ * 逻辑舞台 1280×900 横屏等比缩放居中；物理固定步长 1/120s（每帧最多 4 子步）。
+ * 机关：通用切绳、叶片平台（胶囊碰撞）、绳吊/托举木板、动态与锚定气球、备用气球、
+ * 1-9 木墩木板吊盖、1-10 Roto 轨道。外壳负责开始 / 暂停 / 结束面板与最高分。
+ */
+export class CandyRope implements GameModule {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -10, 10);
+  readonly outro = 0;
+
+  private readonly ctx: GameContext;
+  private readonly renderer = new CanvasRenderer();
+  private readonly sfx = new RopeSfx();
+  private readonly unsubscribeResize: () => void;
+
+  private readonly hudRow = document.createElement('div');
+  private readonly levelStat = createStat('关卡');
+  private readonly attemptStat = createStat('尝试糖');
+  private readonly starStat = createStat('糖星');
+  private readonly scoreStat = createStat('得分');
+  private readonly levelsBtn = document.createElement('button');
+  private readonly propsBar = document.createElement('div');
+  private readonly hintBtn = document.createElement('button');
+  private readonly spareBtn = document.createElement('button');
+  private readonly hintTip = document.createElement('div');
+  private readonly levelsRoot = document.createElement('div');
+  private readonly levelsTitle = document.createElement('h2');
+  private readonly levelsSummary = document.createElement('p');
+  private readonly levelsClose = document.createElement('button');
+  private readonly levelsBody = document.createElement('div');
+  private levelsLastFocus: HTMLElement | null = null;
+  private menuOpen = false;
+
+  private readonly candy = { x: 0, y: 0, vx: 0, vy: 0, rot: 0 };
+  private level: LevelDef = levelById(1);
+  private ropes: RopeRuntime[] = [];
+  private stars: StarRuntime[] = [];
+  private planks: PlankRuntime[] = [];
+  private balloons: BalloonRuntime[] = [];
+  private covers: CoverRuntime[] = [];
+  private roto: RotoRuntime | null = null;
+  private leafSegs: LeafSegment[] = [];
+  private balloonCooldowns: number[] = [];
+  private spareAvailable = false;
+  private spareUsed = false;
+  private requestedLevel: number | null = null;
+  private physicsTime = 0;
+
+  private readonly remnants: Remnant[] = [];
+  private readonly particles: Particle[] = [];
+  private readonly floats: FloatText[] = [];
+  private readonly trail: TrailPoint[] = [];
+  private readonly view: DrawState;
+  private readonly scratchX = new Float64Array(9);
+  private readonly scratchY = new Float64Array(9);
+  private readonly closest = { x: 0, y: 0, d2: 0 };
+
+  private phase: Phase = 'ready';
+  private levelStatus: LevelStatus = 'playing';
+  private banner: Banner | null = null;
+  private progress: Progress = { version: 2, unlocked: 1, stars: {} };
+  /** 本次运行内已计分的糖星（`关卡id:index`），重试同一星不重复加分 */
+  private readonly scoredStars = new Set<string>();
+  /** 本次运行内已加过关分的关卡 id，重试通关不重复加 +200 */
+  private readonly scoredClears = new Set<number>();
+  private attempts = MAX_ATTEMPTS;
+  private score = 0;
+  /** 当前关卡本次尝试已收集的糖星数（0..3） */
+  private sceneCollected = 0;
+  /** 当前关卡序号 1..LEVEL_COUNT（10） */
+  private levelIndex = 1;
+  private time = 0;
+  private accumulator = 0;
+  private introTimer = 0;
+  private winTimer = 0;
+  private failTimer = 0;
+  private shake = 0;
+  private flash = 0;
+  private flashKind: FlashKind = 'none';
+  private mouthEat = 0;
+  private activePointerId: number | null = null;
+  private paused = false;
+  private hintLeft = 0;
+  private lastHintTipText = '';
+  private lastPropsUiKey = '';
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+  private particleCursor = 0;
+  private lastLevelText = '';
+  private lastAttemptText = '';
+  private lastStarText = '';
+  private lastScoreText = '';
+
+  constructor(ctx: GameContext) {
+    this.ctx = ctx;
+    ctx.renderer.setClearColor(0x173d2b, 1);
+    this.renderer.attach(ctx.canvas);
+
+    this.hudRow.className = 'cr-hud';
+    for (const stat of [this.levelStat, this.attemptStat, this.starStat, this.scoreStat]) {
+      stat.root.classList.add('cr-stat');
+    }
+    this.levelStat.root.classList.add('cr-stat-level');
+    this.levelsBtn.type = 'button';
+    this.levelsBtn.className = 'cr-levels-btn';
+    this.levelsBtn.setAttribute('aria-label', '选择关卡');
+    this.levelsBtn.innerHTML = `${GRID_ICON_SVG}<span>选关</span>`;
+    this.levelsBtn.addEventListener('click', this.onLevelsBtnClick);
+    this.hudRow.append(
+      this.levelStat.root,
+      this.attemptStat.root,
+      this.starStat.root,
+      this.scoreStat.root,
+      this.levelsBtn,
+    );
+    ctx.hud.append(this.hudRow);
+    this.buildPropsUi();
+    this.buildLevelsUi();
+
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      this.particles.push({
+        active: false,
+        kind: 0,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        life: 0,
+        maxLife: 1,
+        size: 2,
+        rot: 0,
+        vr: 0,
+        color: 0,
+      });
+    }
+    for (let i = 0; i < MAX_FLOATS; i++) {
+      this.floats.push({ active: false, text: '', x: 0, y: 0, age: 0, life: 0.85 });
+    }
+
+    this.view = {
+      level: this.level,
+      candyX: 0,
+      candyY: 0,
+      candyRot: 0,
+      candyVx: 0,
+      candyVisible: true,
+      ropes: this.ropes,
+      stars: this.stars,
+      remnants: this.remnants,
+      particles: this.particles,
+      floats: this.floats,
+      trail: this.trail,
+      planks: this.planks,
+      balloons: this.balloons,
+      covers: this.covers,
+      roto: null,
+      spareAvailable: false,
+      spareUsed: false,
+      banner: null,
+      phase: 'ready',
+      levelStatus: 'playing',
+      levelStars: 0,
+      attempts: MAX_ATTEMPTS,
+      time: 0,
+      shake: 0,
+      flash: 0,
+      flashKind: 'none',
+      mouthEat: 0,
+      pointerActive: false,
+    };
+
+    this.progress = loadProgress();
+    this.requestedLevel = parseRequestedLevel();
+    this.loadLevel(this.requestedLevel ?? 1, 1, { showIntro: false, keepRun: false });
+    this.phase = 'ready';
+    this.banner = null;
+    this.updateHud(true);
+
+    ctx.canvas.addEventListener('pointerdown', this.onPointerDown);
+    ctx.canvas.addEventListener('pointermove', this.onPointerMove);
+    ctx.canvas.addEventListener('pointerup', this.onPointerUp);
+    ctx.canvas.addEventListener('pointercancel', this.onPointerUp);
+    ctx.canvas.addEventListener('touchmove', this.onTouchMove, { passive: false });
+    this.unsubscribeResize = ctx.on('resize', this.handleResize);
+    this.resize();
+    // 本地复刻测试钩子（dev 或 URL 带 ?test 时生效，供逐关自动化实测读取/驱动状态）
+    if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('test')) {
+      (globalThis as unknown as { __candyReplica?: CandyRope }).__candyReplica = this;
+    }
+  }
+
+  onStart(): void {
+    if (this.menuOpen) this.closeLevels(false);
+    this.sfx.unlock();
+    this.paused = false;
+    this.progress = loadProgress();
+    this.score = 0;
+    this.attempts = MAX_ATTEMPTS;
+    this.scoredStars.clear();
+    this.scoredClears.clear();
+    this.time = 0;
+    this.particleCursor = 0;
+    this.physicsTime = 0;
+    this.ctx.setScore(0);
+    this.cancelPointer();
+    const levelIndex = Math.min(LEVEL_COUNT, Math.max(1, Math.floor(this.requestedLevel ?? 1)));
+    this.loadLevel(levelIndex, 1, { showIntro: true, keepRun: false });
+    this.updateHud(true);
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  update(dt: number, _time: number): void {
+    if (this.menuOpen) return;
+    const d = Math.min(Math.max(dt, 0), 0.05);
+    this.time += d;
+    this.updateEffects(d);
+    if (this.roto) this.roto.propeller += d * 26;
+
+    if (this.phase === 'intro') {
+      this.introTimer -= d;
+      if (this.introTimer <= 0) {
+        this.introTimer = 0;
+        this.phase = 'playing';
+        this.banner = null;
+        this.accumulator = 0;
+        this.updatePropsUi();
+      }
+    } else if (this.phase === 'playing') {
+      if (this.hintLeft > 0) this.hintLeft = Math.max(0, this.hintLeft - d);
+      this.accumulator += d;
+      let steps = 0;
+      while (this.accumulator >= FIXED_STEP && steps < MAX_SUBSTEPS && this.phase === 'playing') {
+        this.stepPhysics(FIXED_STEP);
+        this.accumulator -= FIXED_STEP;
+        steps += 1;
+      }
+      if (steps === MAX_SUBSTEPS && this.accumulator >= FIXED_STEP) this.accumulator = 0;
+    } else if (this.phase === 'winOverlay') {
+      this.winTimer -= d;
+      if (this.winTimer <= 0) this.afterWin();
+    } else if (this.phase === 'failOverlay') {
+      this.failTimer -= d;
+      if (this.failTimer <= 0) this.afterFail();
+    }
+
+    if (this.banner) this.banner.age += d;
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  onPause(): void {
+    if (this.menuOpen) this.closeLevels(false);
+    this.paused = true;
+    this.sfx.suspend();
+    this.cancelPointer();
+    this.renderer.draw(this.view);
+  }
+
+  onResume(): void {
+    this.paused = false;
+    this.sfx.resume();
+    this.cancelPointer();
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  onEnd(): void {
+    if (this.menuOpen) this.closeLevels(false);
+    this.sfx.suspend();
+    this.cancelPointer();
+    this.phase = 'ended';
+    this.banner = null;
+    this.accumulator = 0;
+    this.introTimer = 0;
+    this.winTimer = 0;
+    this.failTimer = 0;
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  dispose(): void {
+    const canvas = this.ctx.canvas;
+    canvas.removeEventListener('pointerdown', this.onPointerDown);
+    canvas.removeEventListener('pointermove', this.onPointerMove);
+    canvas.removeEventListener('pointerup', this.onPointerUp);
+    canvas.removeEventListener('pointercancel', this.onPointerUp);
+    canvas.removeEventListener('touchmove', this.onTouchMove);
+    this.unsubscribeResize();
+    this.cancelPointer();
+    this.hintBtn.removeEventListener('click', this.onHintBtnClick);
+    this.spareBtn.removeEventListener('click', this.onSpareBtnClick);
+    this.propsBar.replaceChildren();
+    this.propsBar.remove();
+    this.hintTip.remove();
+    this.levelsBtn.removeEventListener('click', this.onLevelsBtnClick);
+    this.levelsClose.removeEventListener('click', this.onLevelsCloseClick);
+    this.levelsRoot.removeEventListener('click', this.onLevelsBackdropClick);
+    this.levelsBody.removeEventListener('click', this.onLevelsBodyClick);
+    window.removeEventListener('keydown', this.onLevelsKeyDown, true);
+    if (this.menuOpen) {
+      this.menuOpen = false;
+      this.levelsRoot.classList.remove('is-open');
+      this.levelsRoot.hidden = true;
+    }
+    this.levelsBody.replaceChildren();
+    this.levelsRoot.remove();
+    this.levelsLastFocus = null;
+    this.renderer.removeDom();
+    this.sfx.dispose();
+    this.hudRow.remove();
+    this.ropes.length = 0;
+    this.stars.length = 0;
+    this.planks.length = 0;
+    this.balloons.length = 0;
+    this.covers.length = 0;
+    this.leafSegs.length = 0;
+    this.balloonCooldowns.length = 0;
+    this.roto = null;
+    this.remnants.length = 0;
+    this.particles.length = 0;
+    this.floats.length = 0;
+    this.trail.length = 0;
+  }
+
+  // ---------- HUD 道具（提示 / 1-7 备用气球） ----------
+
+  private buildPropsUi(): void {
+    this.propsBar.className = 'cr-props';
+    this.propsBar.setAttribute('role', 'group');
+    this.propsBar.setAttribute('aria-label', '道具');
+
+    this.hintBtn.type = 'button';
+    this.hintBtn.className = 'cr-prop-btn';
+    this.hintBtn.dataset.prop = 'hint';
+    this.hintBtn.setAttribute('aria-label', '提示：显示当前关卡的过关提示（可重复点击）');
+    this.hintBtn.setAttribute('aria-pressed', 'false');
+    this.hintBtn.innerHTML = `${HINT_ICON_SVG}<span class="cr-prop-label">提示</span>`;
+    this.hintBtn.addEventListener('click', this.onHintBtnClick);
+
+    this.spareBtn.type = 'button';
+    this.spareBtn.className = 'cr-prop-btn';
+    this.spareBtn.dataset.prop = 'balloon';
+    this.spareBtn.setAttribute('aria-label', '备用气球：每局 1 个，点按挂到糖果上');
+    this.spareBtn.setAttribute('aria-pressed', 'false');
+    this.spareBtn.innerHTML = `${BALLOON_ICON_SVG}<span class="cr-prop-label">备用气球</span>`;
+    this.spareBtn.hidden = true;
+    this.spareBtn.style.display = 'none';
+    this.spareBtn.addEventListener('click', this.onSpareBtnClick);
+
+    this.hintTip.className = 'cr-hint-tip';
+    this.hintTip.setAttribute('role', 'status');
+    this.hintTip.setAttribute('aria-live', 'polite');
+    this.hintTip.hidden = true;
+
+    this.propsBar.append(this.hintBtn, this.spareBtn);
+    this.ctx.hud.append(this.propsBar, this.hintTip);
+    this.updatePropsUi();
+  }
+
+  private updatePropsUi(): void {
+    const playing = this.phase === 'playing' && !this.menuOpen && !this.paused;
+    const hintActive = playing && this.hintLeft > 0;
+    const spareShown = this.level.spareBalloon === true;
+    const spareDisabled = !playing || !this.spareAvailable || this.spareUsed;
+    const key = `${playing ? 1 : 0}|${hintActive ? 1 : 0}|${spareShown ? 1 : 0}|${
+      spareDisabled ? 1 : 0
+    }|${this.spareUsed ? 1 : 0}`;
+    if (key === this.lastPropsUiKey) return;
+    this.lastPropsUiKey = key;
+
+    this.hintBtn.disabled = !playing;
+    this.hintBtn.classList.toggle('is-active', hintActive);
+    this.hintBtn.setAttribute('aria-pressed', hintActive ? 'true' : 'false');
+
+    this.spareBtn.hidden = !spareShown;
+    this.spareBtn.style.display = spareShown ? '' : 'none';
+    this.spareBtn.disabled = spareDisabled;
+    this.spareBtn.classList.toggle('is-used', this.spareUsed);
+    this.spareBtn.setAttribute('aria-pressed', 'false');
+  }
+
+  private readonly onHintBtnClick = (): void => {
+    if (this.menuOpen || this.paused || this.phase !== 'playing') return;
+    this.sfx.unlock();
+    this.hintLeft = HINT_DURATION;
+    this.sfx.play('ui');
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+  };
+
+  private readonly onSpareBtnClick = (): void => {
+    if (this.menuOpen || this.paused || this.phase !== 'playing') return;
+    this.sfx.unlock();
+    this.useSpare();
+  };
+
+  // ---------- 选关弹层 ----------
+
+  private buildLevelsUi(): void {
+    this.levelsRoot.className = 'cr-levels';
+    this.levelsRoot.setAttribute('role', 'dialog');
+    this.levelsRoot.setAttribute('aria-modal', 'true');
+    this.levelsRoot.setAttribute('aria-label', '选择关卡');
+    this.levelsRoot.hidden = true;
+
+    const panel = document.createElement('div');
+    panel.className = 'cr-levels-panel';
+    if (SCENES_PER_LEVEL === 1) panel.classList.add('is-replica');
+
+    const head = document.createElement('div');
+    head.className = 'cr-levels-head';
+    const headText = document.createElement('div');
+    headText.className = 'cr-levels-head-text';
+    this.levelsTitle.className = 'cr-levels-title';
+    this.levelsTitle.textContent = '选择关卡';
+    this.levelsSummary.className = 'cr-levels-summary';
+    this.levelsSummary.textContent = `已收集糖星 0 / ${LEVEL_COUNT * STARS_PER_LEVEL}`;
+    headText.append(this.levelsTitle, this.levelsSummary);
+
+    this.levelsClose.type = 'button';
+    this.levelsClose.className = 'cr-levels-close';
+    this.levelsClose.setAttribute('aria-label', '关闭选关');
+    this.levelsClose.textContent = '✕';
+    head.append(headText, this.levelsClose);
+
+    this.levelsBody.className = 'cr-levels-body';
+
+    const foot = document.createElement('p');
+    foot.className = 'cr-levels-foot';
+    foot.textContent = '复刻关卡全部解锁 · 点选关卡直接开始 · Esc 关闭';
+
+    panel.append(head, this.levelsBody, foot);
+    this.levelsRoot.append(panel);
+    this.ctx.hud.append(this.levelsRoot);
+
+    this.levelsClose.addEventListener('click', this.onLevelsCloseClick);
+    this.levelsRoot.addEventListener('click', this.onLevelsBackdropClick);
+    this.levelsBody.addEventListener('click', this.onLevelsBodyClick);
+  }
+
+  private getUnlockedMax(): number {
+    return LEVEL_COUNT;
+  }
+
+  private starsForLevel(id: number): number {
+    const raw = this.progress.stars[String(id)];
+    const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+    return clamp(Math.floor(value), 0, STARS_PER_LEVEL);
+  }
+
+  private openLevels(): void {
+    if (this.menuOpen) return;
+    if (this.phase === 'ready' || this.phase === 'ended') return;
+    this.menuOpen = true;
+    this.cancelPointer();
+    this.renderer.draw(this.view);
+    this.updatePropsUi();
+    this.levelsLastFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.renderLevels();
+    this.levelsRoot.hidden = false;
+    this.levelsRoot.classList.add('is-open');
+    this.levelsBody.scrollTop = 0;
+    window.addEventListener('keydown', this.onLevelsKeyDown, true);
+    this.sfx.play('ui');
+    const current = this.levelsBody.querySelector<HTMLButtonElement>(
+      '.cr-level-card.is-current:not(:disabled)',
+    );
+    const firstUnlocked = this.levelsBody.querySelector<HTMLButtonElement>(
+      '.cr-level-card:not(:disabled)',
+    );
+    (current ?? firstUnlocked ?? this.levelsClose).focus({ preventScroll: true });
+  }
+
+  private closeLevels(restoreFocus = true): void {
+    if (!this.menuOpen) return;
+    this.menuOpen = false;
+    this.levelsRoot.classList.remove('is-open');
+    this.levelsRoot.hidden = true;
+    window.removeEventListener('keydown', this.onLevelsKeyDown, true);
+    this.levelsBody.replaceChildren();
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+    if (restoreFocus) {
+      const target = this.levelsBtn.isConnected ? this.levelsBtn : this.levelsLastFocus;
+      target?.focus({ preventScroll: true });
+    }
+    this.levelsLastFocus = null;
+  }
+
+  private renderLevels(): void {
+    const unlockedMax = this.getUnlockedMax();
+    let totalStars = 0;
+    for (let id = 1; id <= LEVEL_COUNT; id++) totalStars += this.starsForLevel(id);
+    this.levelsSummary.textContent = `已收集糖星 ${totalStars} / ${LEVEL_COUNT * STARS_PER_LEVEL}`;
+
+    const chapters = new Map<number, LevelDef[]>();
+    for (const def of LEVELS) {
+      const list = chapters.get(def.chapter);
+      if (list) list.push(def);
+      else chapters.set(def.chapter, [def]);
+    }
+    const chapterNos = [...chapters.keys()].sort((a, b) => a - b);
+    const fragment = document.createDocumentFragment();
+    for (const chapterNo of chapterNos) {
+      const defs = chapters.get(chapterNo) ?? [];
+      const section = document.createElement('section');
+      section.className = 'cr-chapter';
+      section.dataset.chapter = String(chapterNo);
+
+      const head = document.createElement('div');
+      head.className = 'cr-chapter-head';
+      const title = document.createElement('h3');
+      title.className = 'cr-chapter-title';
+      const chapterTitle = CHAPTER_TITLES[chapterNo - 1];
+      title.textContent = chapterTitle ? `第 ${chapterNo} 章 · ${chapterTitle}` : `第 ${chapterNo} 章`;
+      let chapterStars = 0;
+      for (const def of defs) chapterStars += this.starsForLevel(def.id);
+      const progressEl = document.createElement('span');
+      progressEl.className = 'cr-chapter-progress';
+      progressEl.textContent = `${chapterStars} / ${defs.length * STARS_PER_LEVEL}`;
+      head.append(title, progressEl);
+
+      const grid = document.createElement('div');
+      grid.className = 'cr-level-grid';
+      for (const def of defs) grid.append(this.createLevelCard(def.id, unlockedMax));
+      section.append(head, grid);
+      fragment.append(section);
+    }
+    this.levelsBody.replaceChildren(fragment);
+  }
+
+  private createLevelCard(id: number, unlockedMax: number): HTMLButtonElement {
+    const def = levelById(id);
+    const name = LEVEL_NAMES[id - 1] ?? def.name;
+    const unlocked = id <= unlockedMax;
+    const stars = this.starsForLevel(id);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'cr-level-card';
+    card.dataset.level = String(id);
+    if (id === this.levelIndex) card.classList.add('is-current');
+    if (!unlocked) {
+      card.classList.add('is-locked');
+      card.disabled = true;
+      card.setAttribute('aria-label', `关卡 ${def.code} ${name}，未解锁`);
+    } else {
+      if (stars > 0) card.classList.add('is-cleared');
+      card.setAttribute('aria-label', `关卡 ${def.code} ${name}，已获得 ${stars} 颗糖星`);
+    }
+
+    const num = document.createElement('span');
+    num.className = 'cr-level-num';
+    num.textContent = def.code;
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'cr-level-name';
+    nameEl.textContent = name;
+
+    const starRow = document.createElement('span');
+    starRow.className = 'cr-level-stars';
+    for (let i = 0; i < STARS_PER_LEVEL; i++) {
+      const star = document.createElement('span');
+      star.className = i < stars ? 'cr-star is-earned' : 'cr-star';
+      star.textContent = '★';
+      star.setAttribute('aria-hidden', 'true');
+      starRow.append(star);
+    }
+
+    card.append(num, nameEl, starRow);
+    if (!unlocked) {
+      const lock = document.createElement('span');
+      lock.className = 'cr-level-lock';
+      lock.innerHTML = LOCK_ICON_SVG;
+      lock.append('未解锁');
+      card.append(lock);
+    }
+    return card;
+  }
+
+  private startLevelFromMenu(id: number): void {
+    this.closeLevels(false);
+    this.requestedLevel = id;
+    this.score = 0;
+    this.attempts = MAX_ATTEMPTS;
+    this.scoredStars.clear();
+    this.scoredClears.clear();
+    this.time = 0;
+    this.particleCursor = 0;
+    this.physicsTime = 0;
+    this.ctx.setScore(0);
+    this.cancelPointer();
+    this.loadLevel(id, 1, { showIntro: true, keepRun: false });
+    this.sfx.play('ui');
+    this.updateHud(true);
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  private trapLevelsFocus(event: KeyboardEvent): void {
+    const focusables = Array.from(
+      this.levelsRoot.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+    );
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    const inside = active instanceof Node && this.levelsRoot.contains(active);
+    if (event.shiftKey) {
+      if (!inside || active === first) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!inside || active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  private readonly onLevelsBtnClick = (): void => {
+    if (this.menuOpen) return;
+    if (this.phase === 'ready' || this.phase === 'ended') return;
+    this.openLevels();
+  };
+
+  private readonly onLevelsCloseClick = (): void => {
+    this.closeLevels();
+  };
+
+  private readonly onLevelsBackdropClick = (event: MouseEvent): void => {
+    if (event.target === this.levelsRoot) this.closeLevels();
+  };
+
+  private readonly onLevelsBodyClick = (event: MouseEvent): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const card = target.closest('.cr-level-card');
+    if (!(card instanceof HTMLButtonElement)) return;
+    event.stopPropagation();
+    if (card.disabled) return;
+    const rawId = card.dataset.level;
+    const id = rawId ? Number(rawId) : Number.NaN;
+    if (!Number.isInteger(id) || id < 1 || id > LEVEL_COUNT) return;
+    if (id > this.getUnlockedMax()) return;
+    if (this.phase === 'ended') return;
+    this.startLevelFromMenu(id);
+  };
+
+  private readonly onLevelsKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'Escape' || event.code === 'KeyP') {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      this.closeLevels();
+      return;
+    }
+    if (event.code === 'Tab') this.trapLevelsFocus(event);
+  };
+
+  // ---------- 输入 ----------
+
+  private readonly handleResize = (): void => {
+    this.resize();
+  };
+
+  private readonly onTouchMove = (event: TouchEvent): void => {
+    if (event.cancelable) event.preventDefault();
+  };
+
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    if (this.menuOpen) return;
+    this.sfx.unlock();
+    if (this.paused) return;
+    if (this.phase === 'winOverlay') {
+      this.sfx.play('ui');
+      this.afterWin();
+      return;
+    }
+    if (this.phase === 'failOverlay') {
+      this.sfx.play('ui');
+      this.afterFail();
+      return;
+    }
+    if (this.phase !== 'intro' && this.phase !== 'playing') return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const rect = this.ctx.canvas.getBoundingClientRect();
+    const layout = this.renderer.layout;
+    const x = (event.clientX - rect.left - layout.originX) / layout.scale;
+    const y = (event.clientY - rect.top - layout.originY) / layout.scale;
+    if (this.handleTap(x, y)) {
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
+    if (this.activePointerId !== null) return;
+    this.activePointerId = event.pointerId;
+    try {
+      this.ctx.canvas.setPointerCapture(event.pointerId);
+    } catch {
+      // 个别环境不支持指针捕获，忽略即可
+    }
+    this.lastPointerX = x;
+    this.lastPointerY = y;
+    this.pushTrail(x, y);
+    if (event.cancelable) event.preventDefault();
+  };
+
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    if (this.menuOpen || this.paused) return;
+    if (event.pointerId !== this.activePointerId) return;
+    if (this.phase !== 'intro' && this.phase !== 'playing') return;
+    const rect = this.ctx.canvas.getBoundingClientRect();
+    const layout = this.renderer.layout;
+    const offsetX = rect.left + layout.originX;
+    const offsetY = rect.top + layout.originY;
+    const scale = layout.scale;
+    const maybeCoalesced = (event as unknown as { getCoalescedEvents?: () => PointerEvent[] })
+      .getCoalescedEvents;
+    const coalesced = typeof maybeCoalesced === 'function' ? maybeCoalesced.call(event) : null;
+    if (coalesced && coalesced.length > 0) {
+      for (const ev of coalesced) {
+        this.processPointerSample(ev.clientX, ev.clientY, offsetX, offsetY, scale);
+      }
+    } else {
+      this.processPointerSample(event.clientX, event.clientY, offsetX, offsetY, scale);
+    }
+    if (event.cancelable) event.preventDefault();
+  };
+
+  private readonly onPointerUp = (event: PointerEvent): void => {
+    if (event.pointerId !== this.activePointerId) return;
+    try {
+      this.ctx.canvas.releasePointerCapture(event.pointerId);
+    } catch {
+      // 已释放或环境不支持，忽略
+    }
+    this.activePointerId = null;
+  };
+
+  private cancelPointer(): void {
+    const id = this.activePointerId;
+    if (id !== null) {
+      try {
+        this.ctx.canvas.releasePointerCapture(id);
+      } catch {
+        // ignore
+      }
+      this.activePointerId = null;
+    }
+    this.trail.length = 0;
+  }
+
+  /** 点按命中：Roto/团仔 → 吊盖气球 → 红气球 → 1-7 糖果挂备用气球 */
+  private handleTap(x: number, y: number): boolean {
+    const roto = this.roto;
+    if (roto && roto.carrying && !roto.omFalling) {
+      const bx = roto.x;
+      const by = roto.y;
+      const ox = roto.x + roto.omNomDx;
+      const oy = roto.y + roto.omNomDy;
+      const hitBody = (x - bx) * (x - bx) + (y - by) * (y - by) <= 62 * 62;
+      const hitOm = (x - ox) * (x - ox) + (y - oy) * (y - oy) <= 84 * 84;
+      if (hitBody || hitOm) {
+        this.dropRoto();
+        return true;
+      }
+    }
+    for (const cover of this.covers) {
+      if (!cover.active || cover.falling) continue;
+      const dx = x - cover.balloon.x;
+      const dy = y - cover.balloon.y;
+      const r = cover.balloon.radius + 20;
+      if (dx * dx + dy * dy <= r * r) {
+        this.popCover(cover);
+        return true;
+      }
+    }
+    for (let i = this.balloons.length - 1; i >= 0; i--) {
+      const b = this.balloons[i];
+      if (!b.alive) continue;
+      const dx = x - b.x;
+      const dy = y - b.y;
+      const r = b.radius + 18;
+      if (dx * dx + dy * dy <= r * r) {
+        this.popBalloonAt(i);
+        return true;
+      }
+    }
+    if (this.level.spareBalloon && this.spareAvailable && !this.spareUsed) {
+      const dx = x - this.candy.x;
+      const dy = y - this.candy.y;
+      if (dx * dx + dy * dy <= 52 * 52) {
+        this.useSpare();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private processPointerSample(
+    clientX: number,
+    clientY: number,
+    offsetX: number,
+    offsetY: number,
+    scale: number,
+  ): void {
+    if (this.phase !== 'intro' && this.phase !== 'playing') return;
+    const x = (clientX - offsetX) / scale;
+    const y = (clientY - offsetY) / scale;
+    const dx = x - this.lastPointerX;
+    const dy = y - this.lastPointerY;
+    const minSwipe = Math.max(MIN_SWIPE, MIN_SWIPE_CSS / Math.max(scale, 1e-6));
+    if (dx * dx + dy * dy < minSwipe * minSwipe) return;
+    this.cutAlongSegment(this.lastPointerX, this.lastPointerY, x, y, scale);
+    this.lastPointerX = x;
+    this.lastPointerY = y;
+    this.pushTrail(x, y);
+  }
+
+  private pushTrail(x: number, y: number): void {
+    if (this.trail.length >= 32) this.trail.shift();
+    this.trail.push({ x, y, age: 0 });
+  }
+
+  private cutAlongSegment(x0: number, y0: number, x1: number, y1: number, scale: number): void {
+    const cutTolerance = Math.max(CUT_TOLERANCE, CUT_TOLERANCE_CSS / Math.max(scale, 1e-6));
+    const tolSq = cutTolerance * cutTolerance;
+    for (const rope of this.ropes) {
+      if (rope.cut) continue;
+      sampleRope(
+        rope.ax,
+        rope.ay,
+        this.candy.x,
+        this.candy.y,
+        rope.l0,
+        this.scratchX,
+        this.scratchY,
+      );
+      for (let i = 0; i < 8; i++) {
+        closestSegSeg(
+          this.scratchX[i],
+          this.scratchY[i],
+          this.scratchX[i + 1],
+          this.scratchY[i + 1],
+          x0,
+          y0,
+          x1,
+          y1,
+          this.closest,
+        );
+        if (this.closest.d2 <= tolSq) {
+          this.cutRope(rope, this.closest.x, this.closest.y);
+          break;
+        }
+      }
+    }
+    for (const plank of this.planks) {
+      if (plank.fixed || plank.falling) continue;
+      if (plank.leftPeg && !plank.leftCut) {
+        closestSegSeg(
+          plank.leftPeg.x,
+          plank.leftPeg.y,
+          plank.x1,
+          plank.y1,
+          x0,
+          y0,
+          x1,
+          y1,
+          this.closest,
+        );
+        if (this.closest.d2 <= tolSq) {
+          this.cutPlank(plank, 'left', this.closest.x, this.closest.y);
+        }
+      }
+      if (plank.rightPeg && !plank.rightCut) {
+        closestSegSeg(
+          plank.rightPeg.x,
+          plank.rightPeg.y,
+          plank.x2,
+          plank.y2,
+          x0,
+          y0,
+          x1,
+          y1,
+          this.closest,
+        );
+        if (this.closest.d2 <= tolSq) {
+          this.cutPlank(plank, 'right', this.closest.x, this.closest.y);
+        }
+      }
+    }
+  }
+
+  private cutRope(rope: RopeRuntime, cutX: number, cutY: number): void {
+    rope.cut = true;
+    rope.cutX = cutX;
+    rope.cutY = cutY;
+    rope.cutCandyX = this.candy.x;
+    rope.cutCandyY = this.candy.y;
+    this.remnants.push({
+      kind: 0,
+      ax: rope.ax,
+      ay: rope.ay,
+      cutX,
+      cutY,
+      candyX: this.candy.x,
+      candyY: this.candy.y,
+      colorIndex: rope.colorIndex,
+      age: 0,
+      maxAge: CUT_TAIL_TIME,
+    });
+    this.remnants.push({
+      kind: 1,
+      ax: rope.ax,
+      ay: rope.ay,
+      cutX,
+      cutY,
+      candyX: this.candy.x,
+      candyY: this.candy.y,
+      colorIndex: rope.colorIndex,
+      age: 0,
+      maxAge: CUT_TAIL_TIME,
+    });
+    this.spawnFiberBurst(cutX, cutY, rope.colorIndex);
+    this.sfx.play('cut');
+    this.endIntro();
+  }
+
+  private cutPlank(plank: PlankRuntime, side: 'left' | 'right', cutX: number, cutY: number): void {
+    if (plank.fixed || plank.falling) return;
+    if (side === 'left' && (plank.leftCut || !plank.leftPeg)) return;
+    if (side === 'right' && (plank.rightCut || !plank.rightPeg)) return;
+    const peg = side === 'left' ? plank.leftPeg : plank.rightPeg;
+    if (!peg) return;
+    if (side === 'left') plank.leftCut = true;
+    else plank.rightCut = true;
+    this.remnants.push({
+      kind: 0,
+      ax: peg.x,
+      ay: peg.y,
+      cutX,
+      cutY,
+      candyX: this.candy.x,
+      candyY: this.candy.y,
+      colorIndex: side === 'left' ? 0 : 1,
+      age: 0,
+      maxAge: CUT_TAIL_TIME,
+    });
+    this.spawnFiberBurst(cutX, cutY, side === 'left' ? 0 : 1);
+    this.sfx.play('cut');
+    this.endIntro();
+    const otherAttached =
+      side === 'left'
+        ? plank.rightPeg !== null && !plank.rightCut
+        : plank.leftPeg !== null && !plank.leftCut;
+    if (otherAttached) {
+      // 左绳断 → 绕右端转；右绳断 → 绕左端转
+      this.startPlankRotation(plank, side === 'left' ? 1 : -1);
+    } else {
+      this.dropPlank(plank);
+    }
+  }
+
+  private startPlankRotation(plank: PlankRuntime, pivotSide: -1 | 1): void {
+    if (plank.fixed || plank.falling || plank.rotating) return;
+    plank.rotating = true;
+    plank.pivotSide = pivotSide;
+    if (pivotSide === -1) {
+      plank.pivotX = plank.baseX1;
+      plank.pivotY = plank.baseY1;
+    } else {
+      plank.pivotX = plank.baseX2;
+      plank.pivotY = plank.baseY2;
+    }
+    plank.angle = 0;
+    plank.omega = 0;
+  }
+
+  private dropPlank(plank: PlankRuntime): void {
+    if (plank.fixed || plank.falling) return;
+    plank.rotating = false;
+    plank.pivotSide = 0;
+    plank.falling = true;
+    plank.fallVx = 0;
+    plank.fallVy = 60;
+    plank.omega = plank.omega !== 0 ? plank.omega : 0.8;
+  }
+
+  private popBalloonAt(index: number): void {
+    const b = this.balloons[index];
+    if (!b || !b.alive) return;
+    b.alive = false;
+    b.pop = 1;
+    this.spawnBalloonBurst(b.x, b.y);
+    this.sfx.play('pop');
+    for (const plank of this.planks) {
+      const sup = plank.supportBalloons;
+      if (!sup || plank.fixed || plank.falling) continue;
+      if (index !== sup[0] && index !== sup[1]) continue;
+      const otherIdx = index === sup[0] ? sup[1] : sup[0];
+      const other = this.balloons[otherIdx];
+      const otherAlive = other ? other.alive : false;
+      if (!otherAlive) {
+        this.dropPlank(plank);
+      } else if (!plank.rotating) {
+        if (otherIdx === sup[0]) {
+          // 左托举气球仍在 → 绕左端转
+          plank.rightCut = true;
+          this.startPlankRotation(plank, -1);
+        } else {
+          plank.leftCut = true;
+          this.startPlankRotation(plank, 1);
+        }
+      }
+    }
+    this.endIntro();
+    this.updatePropsUi();
+    this.syncView();
+  }
+
+  private popCover(cover: CoverRuntime): void {
+    if (!cover.active || cover.falling) return;
+    cover.falling = true;
+    cover.fallT = 0;
+    cover.pop = 1;
+    this.spawnBalloonBurst(cover.balloon.x, cover.balloon.y);
+    this.sfx.play('pop');
+    this.endIntro();
+    this.syncView();
+  }
+
+  private dropRoto(): void {
+    const roto = this.roto;
+    if (!roto || !roto.carrying || roto.omFalling) return;
+    roto.carrying = false;
+    roto.omFalling = true;
+    roto.omX = roto.x + roto.omNomDx;
+    roto.omY = roto.y + roto.omNomDy;
+    roto.omVx = 0;
+    roto.omVy = 0;
+    this.sfx.play('pop');
+    this.spawnPegBurst(roto.omX, roto.omY);
+    this.endIntro();
+    this.syncView();
+  }
+
+  private useSpare(): void {
+    if (!this.level.spareBalloon || !this.spareAvailable || this.spareUsed) return;
+    if (this.phase !== 'intro' && this.phase !== 'playing') return;
+    this.spareAvailable = false;
+    this.spareUsed = true;
+    this.endIntro();
+    const rope = 132;
+    const bx = this.candy.x;
+    const by = this.candy.y - rope;
+    const b: BalloonRuntime = {
+      index: this.balloons.length,
+      radius: 40,
+      attach: 'spare',
+      anchorX: 0,
+      anchorY: 0,
+      rope,
+      baseX: bx,
+      baseY: by,
+      x: bx,
+      y: by,
+      vx: 0,
+      vy: 0,
+      alive: true,
+      pop: 0,
+      phase: this.balloons.length * 1.3,
+    };
+    this.balloons.push(b);
+    this.balloonCooldowns.push(0);
+    this.sfx.play('bounce');
+    this.spawnPegBurst(bx, by + 20);
+    this.updatePropsUi();
+    this.syncView();
+  }
+
+  private endIntro(): void {
+    if (this.phase === 'intro') {
+      this.phase = 'playing';
+      this.introTimer = 0;
+      this.banner = null;
+      this.accumulator = 0;
+    }
+  }
+
+  // ---------- 关卡与状态机 ----------
+
+  private loadLevel(
+    levelIndex: number,
+    sceneIndex: number,
+    options: { showIntro: boolean; keepRun: boolean; resetLevel?: boolean },
+  ): void {
+    this.cancelPointer();
+    const safeLevel = clamp(Math.floor(levelIndex), 1, LEVEL_COUNT);
+    const safeScene = clamp(Math.floor(sceneIndex), 1, SCENES_PER_LEVEL);
+    const def = levelById(levelIdOf(safeLevel, safeScene));
+    this.levelIndex = safeLevel;
+    this.requestedLevel = safeLevel;
+    this.level = def;
+    this.candy.x = def.candy.x;
+    this.candy.y = def.candy.y;
+    this.candy.vx = 0;
+    this.candy.vy = 0;
+    this.candy.rot = 0;
+    this.physicsTime = 0;
+
+    const ropeStretch = def.ropeStretch ?? 1;
+    this.ropes = def.ropes.map((rope, index) => {
+      const dx = def.candy.x - rope.ax;
+      const dy = def.candy.y - rope.ay;
+      const l0 = Math.hypot(dx, dy) * (rope.slack ?? 1);
+      return {
+        ax: rope.ax,
+        ay: rope.ay,
+        l0,
+        maxLen: l0 * MAX_STRETCH * ropeStretch,
+        colorIndex: index,
+        cut: false,
+        cutX: 0,
+        cutY: 0,
+        cutCandyX: def.candy.x,
+        cutCandyY: def.candy.y,
+      };
+    });
+    this.stars = def.stars.map((star, index) => ({
+      x: star.x,
+      y: star.y,
+      collected: false,
+      phase: index * 1.7,
+    }));
+
+    this.planks = (def.planks ?? []).map((p, index) => ({
+      index,
+      thickness: p.thickness ?? 28,
+      color: p.color ?? 'wood',
+      fixed: p.fixed === true,
+      leftPeg: p.leftPeg ?? null,
+      rightPeg: p.rightPeg ?? null,
+      supportBalloons: p.supportBalloons ?? null,
+      baseX1: p.x1,
+      baseY1: p.y1,
+      baseX2: p.x2,
+      baseY2: p.y2,
+      x1: p.x1,
+      y1: p.y1,
+      x2: p.x2,
+      y2: p.y2,
+      leftCut: false,
+      rightCut: false,
+      rotating: false,
+      pivotSide: 0,
+      pivotX: 0,
+      pivotY: 0,
+      angle: 0,
+      omega: 0,
+      falling: false,
+      fallVx: 0,
+      fallVy: 0,
+    }));
+
+    this.balloons = (def.balloons ?? []).map((b, index) => {
+      const attach: 'candy' | 'anchor' = b.attach === 'anchor' ? 'anchor' : 'candy';
+      const initialRope =
+        b.rope ?? (attach === 'candy' ? Math.hypot(def.candy.x - b.x, def.candy.y - b.y) : 0);
+      return {
+        index,
+        radius: b.radius ?? 40,
+        attach,
+        anchorX: b.anchor?.x ?? 0,
+        anchorY: b.anchor?.y ?? 0,
+        rope: initialRope,
+        baseX: b.x,
+        baseY: b.y,
+        x: b.x,
+        y: b.y,
+        vx: 0,
+        vy: 0,
+        alive: true,
+        pop: 0,
+        phase: index * 1.3,
+      };
+    });
+    this.balloonCooldowns = this.balloons.map(() => 0);
+
+    this.covers = (def.covers ?? []).map((cv, index) => ({
+      index,
+      board: cv.board,
+      log: cv.log,
+      balloon: { x: cv.balloon.x, y: cv.balloon.y, radius: cv.balloon.radius ?? 40 },
+      rope: cv.rope,
+      touchRadius: cv.touchRadius ?? 78,
+      active: true,
+      falling: false,
+      fallT: 0,
+      pop: 0,
+      phase: index * 1.7,
+      boardDx: 0,
+      boardDy: 0,
+      boardRot: 0,
+      logDx: 0,
+      logDy: 0,
+      logRot: 0,
+    }));
+
+    const rd = def.roto ?? null;
+    this.roto = rd
+      ? {
+          x: rd.startX,
+          y: rd.trackY + rd.bodyOffsetY,
+          dir: rd.startDir,
+          speed: rd.speed,
+          trackX1: rd.trackX1,
+          trackX2: rd.trackX2,
+          trackY: rd.trackY,
+          bodyOffsetY: rd.bodyOffsetY,
+          omNomDx: rd.omNomDx,
+          omNomDy: rd.omNomDy,
+          carrying: true,
+          leaving: false,
+          omFalling: false,
+          omX: rd.startX + rd.omNomDx,
+          omY: rd.trackY + rd.bodyOffsetY + rd.omNomDy,
+          omVx: 0,
+          omVy: 0,
+          propeller: 0,
+          dropRadius: rd.dropRadius ?? 48,
+          candyX: rd.candy.x,
+          candyY: rd.candy.y,
+        }
+      : null;
+
+    const segs: LeafSegment[] = [];
+    for (const leaf of def.leaves ?? []) {
+      if (leaf.collide === false) continue;
+      const pts = leaf.points;
+      if (pts.length < 2) continue;
+      const th = leaf.thickness ?? 26;
+      const kind = leaf.kind ?? 'leaf';
+      const side = leaf.side ?? 1;
+      const r = th / 2;
+      for (let i = 0; i < pts.length - 1; i++) {
+        let ax = pts[i].x;
+        let ay = pts[i].y;
+        let bx = pts[i + 1].x;
+        let by = pts[i + 1].y;
+        if (kind === 'wall') {
+          ax += side * r;
+          bx += side * r;
+        } else {
+          ay += r;
+          by += r;
+        }
+        segs.push({ ax, ay, bx, by, r });
+      }
+    }
+    this.leafSegs = segs;
+
+    this.spareAvailable = def.spareBalloon === true;
+    this.spareUsed = false;
+
+    this.remnants.length = 0;
+    this.trail.length = 0;
+    for (const particle of this.particles) particle.active = false;
+    for (const float of this.floats) float.active = false;
+
+    this.sceneCollected = 0;
+    if (!options.keepRun) {
+      this.score = 0;
+      this.attempts = MAX_ATTEMPTS;
+      this.scoredStars.clear();
+      this.scoredClears.clear();
+    } else if (options.resetLevel) {
+      this.attempts = MAX_ATTEMPTS;
+    }
+    this.levelStatus = 'playing';
+    this.shake = 0;
+    this.flash = 0;
+    this.flashKind = 'none';
+    this.mouthEat = 0;
+    this.winTimer = 0;
+    this.failTimer = 0;
+    this.introTimer = 0;
+    this.accumulator = 0;
+    this.lastPointerX = 0;
+    this.lastPointerY = 0;
+
+    if (options.showIntro) {
+      this.phase = 'intro';
+      this.introTimer = INTRO_TIME;
+      this.banner = {
+        kind: 'intro',
+        title: def.name,
+        sub: def.hint,
+        stars: 0,
+        age: 0,
+        duration: INTRO_TIME,
+      };
+    } else {
+      this.phase = 'playing';
+      this.banner = null;
+    }
+    this.updateHud(true);
+    this.updatePropsUi();
+  }
+
+  private afterWin(): void {
+    if (this.phase !== 'winOverlay') return;
+    if (this.levelIndex >= LEVEL_COUNT) {
+      this.finishRun();
+      return;
+    }
+    this.loadLevel(this.levelIndex + 1, 1, {
+      showIntro: true,
+      keepRun: true,
+      resetLevel: true,
+    });
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  private afterFail(): void {
+    if (this.phase !== 'failOverlay') return;
+    if (this.attempts <= 0) {
+      this.finishRun();
+      return;
+    }
+    this.loadLevel(this.levelIndex, 1, { showIntro: false, keepRun: true });
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  private finishRun(): void {
+    if (this.phase === 'ended') return;
+    this.phase = 'ended';
+    this.banner = null;
+    this.cancelPointer();
+    this.updatePropsUi();
+    this.ctx.end();
+  }
+
+  private win(): void {
+    if (this.phase !== 'playing') return;
+    this.phase = 'winOverlay';
+    this.levelStatus = 'won';
+    this.winTimer = WIN_TIME;
+    const sceneId = this.level.id;
+    let gainedClear = false;
+    if (!this.scoredClears.has(sceneId)) {
+      this.scoredClears.add(sceneId);
+      this.score += 200;
+      this.ctx.setScore(this.score);
+      gainedClear = true;
+    }
+    this.mouthEat = 1;
+    this.flash = 1;
+    this.flashKind = 'win';
+    this.shake = 0.25;
+    const mx = this.level.mouth.x;
+    const my = this.level.mouth.y;
+    this.spawnWinBurst(mx, my);
+    if (gainedClear) this.spawnFloatText('+200', mx, my - 72);
+    this.sfx.play('win');
+
+    const key = String(this.levelIndex);
+    const prevRaw = this.progress.stars[key];
+    const prev = typeof prevRaw === 'number' && Number.isFinite(prevRaw) ? prevRaw : 0;
+    this.progress.stars[key] = clamp(Math.max(prev, this.sceneCollected), 0, STARS_PER_LEVEL);
+    this.progress.unlocked = Math.min(
+      LEVEL_COUNT,
+      Math.max(this.progress.unlocked, this.levelIndex + 1),
+    );
+    saveProgress(this.progress);
+
+    const rewardText = gainedClear ? '+200 分 · ' : '';
+    const lastLevel = this.levelIndex >= LEVEL_COUNT;
+    this.banner = {
+      kind: 'win',
+      title: '关卡通过！',
+      sub: `${this.sceneCollected} / ${STARS_PER_LEVEL} 糖星 · ${rewardText}${
+        lastLevel ? '点按查看结算' : '点按继续下一关'
+      }`,
+      stars: this.sceneCollected,
+      age: 0,
+      duration: WIN_TIME,
+    };
+    this.cancelPointer();
+    this.updateHud();
+    this.updatePropsUi();
+  }
+
+  private collectorPos(): { x: number; y: number } {
+    const roto = this.roto;
+    if (roto && roto.omFalling) return { x: roto.omX, y: roto.omY };
+    return { x: this.candy.x, y: this.candy.y };
+  }
+
+  private fail(reason: FailReason): void {
+    if (this.phase !== 'playing') return;
+    this.phase = 'failOverlay';
+    this.levelStatus = 'failed';
+    this.attempts = Math.max(0, this.attempts - 1);
+    this.failTimer = this.attempts <= 0 ? EMPTY_TIME : FAIL_TIME;
+    this.shake = 1;
+    this.flash = 1;
+    this.flashKind = 'fail';
+    const pos = this.collectorPos();
+    this.spawnFailBurst(pos.x, pos.y);
+    this.sfx.play('fail');
+
+    const title =
+      this.attempts <= 0 ? '糖罐空啦…' : reason === 'out' ? '糖果飞走了…' : '糖掉了…';
+    const sub = this.attempts <= 0 ? '本局结束' : `点按重试 · 剩余尝试糖 ×${this.attempts}`;
+    this.banner = {
+      kind: 'fail',
+      title,
+      sub,
+      stars: 0,
+      age: 0,
+      duration: this.failTimer,
+    };
+    this.cancelPointer();
+    this.updateHud();
+    this.updatePropsUi();
+  }
+
+  // ---------- 物理 ----------
+
+  private stepPhysics(h: number): void {
+    const c = this.candy;
+    this.physicsTime += h;
+    for (let i = 0; i < this.balloonCooldowns.length; i++) {
+      if (this.balloonCooldowns[i] > 0) {
+        this.balloonCooldowns[i] = Math.max(0, this.balloonCooldowns[i] - h);
+      }
+    }
+    this.updatePlanks(h);
+    this.updateCovers(h);
+    if (this.roto) this.updateRoto(h);
+
+    // 1. 糖果受力：重力 + 绳弹簧
+    let ax = 0;
+    let ay = GRAVITY;
+    const stiff = this.level.ropeStiffness ?? 1;
+    for (const rope of this.ropes) {
+      if (rope.cut) continue;
+      const dx = c.x - rope.ax;
+      const dy = c.y - rope.ay;
+      const dist = Math.hypot(dx, dy);
+      if (dist > rope.l0 && dist > 1e-6) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const spring = ROPE_K * stiff * (dist - rope.l0);
+        ax -= nx * spring;
+        ay -= ny * spring;
+        const radial = c.vx * nx + c.vy * ny;
+        const damp = ROPE_C * stiff * radial;
+        ax -= nx * damp;
+        ay -= ny * damp;
+      }
+    }
+    c.vx += ax * h;
+    c.vy += ay * h;
+    const air = Math.exp(-(this.level.airDamping ?? AIR_DAMPING) * h);
+    c.vx *= air;
+    c.vy *= air;
+    this.clampCandySpeed();
+    c.x += c.vx * h;
+    c.y += c.vy * h;
+
+    // 2. 动态气球积分（净升力向上）
+    const lift = this.level.balloonLift ?? 7600;
+    const balloonAir = Math.exp(-0.12 * h);
+    for (const b of this.balloons) {
+      if (!b.alive || b.attach === 'anchor') continue;
+      b.vy -= lift * h;
+      b.vx *= balloonAir;
+      b.vy *= balloonAir;
+      const bs2 = b.vx * b.vx + b.vy * b.vy;
+      if (bs2 > BALLOON_MAX_SPEED * BALLOON_MAX_SPEED) {
+        const inv = BALLOON_MAX_SPEED / Math.sqrt(bs2);
+        b.vx *= inv;
+        b.vy *= inv;
+      }
+      b.x += b.vx * h;
+      b.y += b.vy * h;
+    }
+
+    // 3. 气球绳约束（不可伸长）+ 固定绳最大拉伸钳位
+    for (let iter = 0; iter < 3; iter++) {
+      for (const b of this.balloons) {
+        if (!b.alive || b.attach === 'anchor') continue;
+        this.solveBalloonRope(b);
+      }
+      this.clampFixedRopes();
+    }
+
+    // 4. 碰撞
+    this.collideAnchorBalloons();
+    this.collideLeaves(h);
+    this.collidePlanks(h);
+    this.collideCovers(h);
+    if (this.level.balloonCollideLeaves !== false) {
+      for (const b of this.balloons) {
+        if (!b.alive || b.attach === 'anchor') continue;
+        this.collideBalloonGeometry(b);
+      }
+    }
+    this.checkCoverTouch();
+
+    // 5. 糖星与胜负判定
+    this.checkStarsAndOutcome();
+  }
+
+  private clampCandySpeed(): void {
+    const c = this.candy;
+    const speedSq = c.vx * c.vx + c.vy * c.vy;
+    if (speedSq > MAX_SPEED * MAX_SPEED) {
+      const inv = MAX_SPEED / Math.sqrt(speedSq);
+      c.vx *= inv;
+      c.vy *= inv;
+    }
+  }
+
+  private solveBalloonRope(b: BalloonRuntime): void {
+    const c = this.candy;
+    const dx = b.x - c.x;
+    const dy = b.y - c.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= b.rope || dist < 1e-6) return;
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const invC = 1;
+    const invB = 1 / (this.level.balloonMass ?? BALLOON_MASS);
+    const invSum = invC + invB;
+    const corr = (dist - b.rope) / invSum;
+    c.x += nx * corr * invC;
+    c.y += ny * corr * invC;
+    b.x -= nx * corr * invB;
+    b.y -= ny * corr * invB;
+    const rvx = b.vx - c.vx;
+    const rvy = b.vy - c.vy;
+    const vn = rvx * nx + rvy * ny;
+    if (vn > 0) {
+      const j = vn / invSum;
+      c.vx += nx * j * invC;
+      c.vy += ny * j * invC;
+      b.vx -= nx * j * invB;
+      b.vy -= ny * j * invB;
+    }
+  }
+
+  private clampFixedRopes(): void {
+    const c = this.candy;
+    for (let iter = 0; iter < 2; iter++) {
+      for (const rope of this.ropes) {
+        if (rope.cut) continue;
+        const dx = c.x - rope.ax;
+        const dy = c.y - rope.ay;
+        const dist = Math.hypot(dx, dy);
+        if (dist > rope.maxLen && dist > 1e-6) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          c.x = rope.ax + nx * rope.maxLen;
+          c.y = rope.ay + ny * rope.maxLen;
+          const radial = c.vx * nx + c.vy * ny;
+          if (radial > 0) {
+            c.vx -= nx * radial;
+            c.vy -= ny * radial;
+          }
+        }
+      }
+    }
+  }
+
+  private updatePlanks(h: number): void {
+    for (const p of this.planks) {
+      if (p.fixed) continue;
+      const L = Math.hypot(p.baseX2 - p.baseX1, p.baseY2 - p.baseY1);
+      if (L < 1) continue;
+      if (p.falling) {
+        p.fallVy += GRAVITY * h;
+        p.x1 += p.fallVx * h;
+        p.y1 += p.fallVy * h;
+        p.x2 += p.fallVx * h;
+        p.y2 += p.fallVy * h;
+        p.angle += p.omega * h;
+        continue;
+      }
+      if (!p.rotating || p.pivotSide === 0) continue;
+      const baseAng =
+        p.pivotSide === -1
+          ? Math.atan2(p.baseY2 - p.baseY1, p.baseX2 - p.baseX1)
+          : Math.atan2(p.baseY1 - p.baseY2, p.baseX1 - p.baseX2);
+      const alpha = (PLANK_ACCEL / L) * Math.cos(baseAng + p.angle);
+      p.omega += alpha * h;
+      p.omega *= Math.exp(-PLANK_DAMP * h);
+      p.angle += p.omega * h;
+      if (p.angle > PLANK_MAX_ANGLE) {
+        p.angle = PLANK_MAX_ANGLE;
+        p.omega = 0;
+      } else if (p.angle < -PLANK_MAX_ANGLE) {
+        p.angle = -PLANK_MAX_ANGLE;
+        p.omega = 0;
+      }
+      const a = baseAng + p.angle;
+      const fx = p.pivotX + L * Math.cos(a);
+      const fy = p.pivotY + L * Math.sin(a);
+      if (p.pivotSide === -1) {
+        p.x1 = p.pivotX;
+        p.y1 = p.pivotY;
+        p.x2 = fx;
+        p.y2 = fy;
+      } else {
+        p.x2 = p.pivotX;
+        p.y2 = p.pivotY;
+        p.x1 = fx;
+        p.y1 = fy;
+      }
+    }
+  }
+
+  private updateCovers(h: number): void {
+    for (const cover of this.covers) {
+      if (!cover.falling) continue;
+      cover.fallT += h;
+      const t = cover.fallT;
+      cover.boardDy = 0.5 * 2200 * t * t;
+      cover.boardDx = 18 * t * t;
+      cover.boardRot = 0.9 * t * t;
+      cover.logDy = 0.5 * 2500 * t * t;
+      cover.logDx = 70 * t * t;
+      cover.logRot = 1.4 * t * t;
+      if (t > COVER_FALL_TIME) {
+        cover.falling = false;
+        cover.active = false;
+        cover.pop = 0;
+      }
+    }
+  }
+
+  private updateRoto(h: number): void {
+    const roto = this.roto;
+    if (!roto) return;
+    roto.x += roto.dir * roto.speed * h;
+    if (roto.x >= roto.trackX2) {
+      roto.x = roto.trackX2;
+      roto.dir = -1;
+    } else if (roto.x <= roto.trackX1) {
+      roto.x = roto.trackX1;
+      roto.dir = 1;
+    }
+    roto.y = roto.trackY + roto.bodyOffsetY;
+    if (roto.omFalling) {
+      roto.omVy += GRAVITY * h;
+      roto.omX += roto.omVx * h;
+      roto.omY += roto.omVy * h;
+    }
+  }
+
+  private collideAnchorBalloons(): void {
+    const c = this.candy;
+    for (let i = 0; i < this.balloons.length; i++) {
+      const b = this.balloons[i];
+      if (!b.alive || b.attach !== 'anchor') continue;
+      const dx = c.x - b.x;
+      const dy = c.y - b.y;
+      const minD = b.radius + CANDY_RADIUS;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= minD * minD) continue;
+      const d = Math.sqrt(d2);
+      let nx = 0;
+      let ny = -1;
+      if (d > 1e-6) {
+        nx = dx / d;
+        ny = dy / d;
+      }
+      c.x = b.x + nx * minD;
+      c.y = b.y + ny * minD;
+      const vn = c.vx * nx + c.vy * ny;
+      const cd = this.balloonCooldowns[i] ?? 0;
+      if (cd > 0) {
+        if (vn < 0) {
+          c.vx -= nx * vn;
+          c.vy -= ny * vn;
+        }
+      } else if (vn < 0) {
+        const rest = this.level.balloons?.[i]?.rest ?? this.level.anchorRest ?? ANCHOR_REST;
+        const bounce = Math.max(-vn * rest, ANCHOR_MIN_BOUNCE);
+        c.vx += nx * (bounce - vn);
+        c.vy += ny * (bounce - vn);
+        this.balloonCooldowns[i] = BALLOON_COOLDOWN;
+        this.spawnPegBurst(b.x + nx * b.radius, b.y + ny * b.radius);
+        this.sfx.play('bounce');
+      }
+    }
+  }
+
+  private collideLeaves(h: number): void {
+    const c = this.candy;
+    for (const s of this.leafSegs) {
+      const dx = s.bx - s.ax;
+      const dy = s.by - s.ay;
+      const lenSq = dx * dx + dy * dy;
+      let t = 0;
+      if (lenSq > 1e-9) {
+        t = clamp(((c.x - s.ax) * dx + (c.y - s.ay) * dy) / lenSq, 0, 1);
+      }
+      const qx = s.ax + dx * t;
+      const qy = s.ay + dy * t;
+      const ex = c.x - qx;
+      const ey = c.y - qy;
+      const minD = CANDY_RADIUS + s.r;
+      const d2 = ex * ex + ey * ey;
+      if (d2 >= minD * minD) continue;
+      const d = Math.sqrt(d2);
+      let nx = 0;
+      let ny = -1;
+      if (d > 1e-6) {
+        nx = ex / d;
+        ny = ey / d;
+      }
+      c.x = qx + nx * minD;
+      c.y = qy + ny * minD;
+      const vn = c.vx * nx + c.vy * ny;
+      if (vn < 0) {
+        c.vx -= nx * vn * (1 + LEAF_REST);
+        c.vy -= ny * vn * (1 + LEAF_REST);
+      }
+      const tx = -ny;
+      const ty = nx;
+      const vt = c.vx * tx + c.vy * ty;
+      const k = 1 - Math.exp(-(this.level.leafFriction ?? LEAF_FRICTION) * h);
+      c.vx -= tx * vt * k;
+      c.vy -= ty * vt * k;
+    }
+  }
+
+  private collidePlanks(h: number): void {
+    for (const p of this.planks) {
+      const dx = p.x2 - p.x1;
+      const dy = p.y2 - p.y1;
+      const L = Math.hypot(dx, dy);
+      if (L < 1) continue;
+      const ux = dx / L;
+      const uy = dy / L;
+      const cx = (p.x1 + p.x2) / 2;
+      const cy = (p.y1 + p.y2) / 2;
+      const omega = p.rotating && p.pivotSide !== 0 ? p.omega : 0;
+      this.collideCandyOBB(
+        cx,
+        cy,
+        ux,
+        uy,
+        L / 2,
+        p.thickness / 2,
+        omega,
+        p.pivotX,
+        p.pivotY,
+        PLANK_REST,
+        PLANK_FRICTION,
+        h,
+      );
+    }
+  }
+
+  /** 糖果 vs 有向矩形（木板 / 吊盖木板），omega 非 0 时按绕 pivot 旋转的表面速度耦合 */
+  private collideCandyOBB(
+    cx: number,
+    cy: number,
+    ux: number,
+    uy: number,
+    halfL: number,
+    halfT: number,
+    omega: number,
+    pivotX: number,
+    pivotY: number,
+    restitution: number,
+    friction: number,
+    h: number,
+  ): void {
+    const c = this.candy;
+    const nx = -uy;
+    const ny = ux;
+    const rx = c.x - cx;
+    const ry = c.y - cy;
+    const along = rx * ux + ry * uy;
+    const perp = rx * nx + ry * ny;
+    const qa = clamp(along, -halfL, halfL);
+    const qb = clamp(perp, -halfT, halfT);
+    const da = along - qa;
+    const db = perp - qb;
+    const distSq = da * da + db * db;
+    if (distSq >= CANDY_RADIUS * CANDY_RADIUS) return;
+    let push: number;
+    let na = 0;
+    let nb = 0;
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      na = da / dist;
+      nb = db / dist;
+      push = CANDY_RADIUS - dist;
+    } else {
+      const penTop = perp + halfT;
+      const penBottom = halfT - perp;
+      const penLeft = along + halfL;
+      const penRight = halfL - along;
+      const minPen = Math.min(penTop, penBottom, penLeft, penRight);
+      if (minPen === penTop) {
+        na = 0;
+        nb = -1;
+        push = penTop + CANDY_RADIUS;
+      } else if (minPen === penBottom) {
+        na = 0;
+        nb = 1;
+        push = penBottom + CANDY_RADIUS;
+      } else if (minPen === penLeft) {
+        na = -1;
+        nb = 0;
+        push = penLeft + CANDY_RADIUS;
+      } else {
+        na = 1;
+        nb = 0;
+        push = penRight + CANDY_RADIUS;
+      }
+    }
+    const wx = ux * na + nx * nb;
+    const wy = uy * na + ny * nb;
+    c.x += wx * push;
+    c.y += wy * push;
+
+    const qx = cx + ux * qa + nx * qb;
+    const qy = cy + uy * qa + ny * qb;
+    const vpx = omega !== 0 ? -omega * (qy - pivotY) : 0;
+    const vpy = omega !== 0 ? omega * (qx - pivotX) : 0;
+
+    let rvx = c.vx - vpx;
+    let rvy = c.vy - vpy;
+    const vn = rvx * wx + rvy * wy;
+    if (vn < 0) {
+      const j = -(1 + restitution) * vn;
+      c.vx += wx * j;
+      c.vy += wy * j;
+    }
+    const tx = -wy;
+    const ty = wx;
+    rvx = c.vx - vpx;
+    rvy = c.vy - vpy;
+    const vt = rvx * tx + rvy * ty;
+    const k = 1 - Math.exp(-friction * h);
+    c.vx -= tx * vt * k;
+    c.vy -= ty * vt * k;
+  }
+
+  private collideCandyStaticCircle(x: number, y: number, r: number, restitution: number): void {
+    const c = this.candy;
+    const dx = c.x - x;
+    const dy = c.y - y;
+    const minD = r + CANDY_RADIUS;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= minD * minD) return;
+    const d = Math.sqrt(d2);
+    let nx = 0;
+    let ny = -1;
+    if (d > 1e-6) {
+      nx = dx / d;
+      ny = dy / d;
+    }
+    c.x = x + nx * minD;
+    c.y = y + ny * minD;
+    const vn = c.vx * nx + c.vy * ny;
+    if (vn < 0) {
+      c.vx -= nx * vn * (1 + restitution);
+      c.vy -= ny * vn * (1 + restitution);
+    }
+  }
+
+  private collideCovers(h: number): void {
+    for (const cover of this.covers) {
+      if (!cover.active || cover.falling) continue;
+      const b = cover.board;
+      this.collideCandyOBB(
+        (b.x1 + b.x2) / 2,
+        b.y1,
+        1,
+        0,
+        (b.x2 - b.x1) / 2,
+        b.thickness / 2,
+        0,
+        0,
+        0,
+        0.05,
+        0.8,
+        h,
+      );
+      this.collideCandyStaticCircle(cover.log.x, cover.log.y, cover.log.r, 0.05);
+    }
+  }
+
+  /** 动态气球被叶片 / 木板 / 吊盖板挡住（1-6 / 1-7 关闭） */
+  private collideBalloonGeometry(b: BalloonRuntime): void {
+    let x = b.x;
+    let y = b.y;
+    for (const s of this.leafSegs) {
+      const dx = s.bx - s.ax;
+      const dy = s.by - s.ay;
+      const lenSq = dx * dx + dy * dy;
+      let t = 0;
+      if (lenSq > 1e-9) {
+        t = clamp(((x - s.ax) * dx + (y - s.ay) * dy) / lenSq, 0, 1);
+      }
+      const qx = s.ax + dx * t;
+      const qy = s.ay + dy * t;
+      const ex = x - qx;
+      const ey = y - qy;
+      const minD = b.radius + s.r;
+      const d2 = ex * ex + ey * ey;
+      if (d2 >= minD * minD) continue;
+      const d = Math.sqrt(d2);
+      let nx = 0;
+      let ny = -1;
+      if (d > 1e-6) {
+        nx = ex / d;
+        ny = ey / d;
+      }
+      x = qx + nx * minD;
+      y = qy + ny * minD;
+      const vn = b.vx * nx + b.vy * ny;
+      if (vn < 0) {
+        b.vx -= nx * vn;
+        b.vy -= ny * vn;
+      }
+    }
+    for (const p of this.planks) {
+      const dx = p.x2 - p.x1;
+      const dy = p.y2 - p.y1;
+      const L = Math.hypot(dx, dy);
+      if (L < 1) continue;
+      const ux = dx / L;
+      const uy = dy / L;
+      const nx = -uy;
+      const ny = ux;
+      const cx = (p.x1 + p.x2) / 2;
+      const cy = (p.y1 + p.y2) / 2;
+      const rx = x - cx;
+      const ry = y - cy;
+      const along = rx * ux + ry * uy;
+      const perp = rx * nx + ry * ny;
+      const halfL = L / 2;
+      const halfT = p.thickness / 2;
+      const qa = clamp(along, -halfL, halfL);
+      const qb = clamp(perp, -halfT, halfT);
+      const da = along - qa;
+      const db = perp - qb;
+      const d2 = da * da + db * db;
+      if (d2 >= b.radius * b.radius) continue;
+      let push: number;
+      let na = 0;
+      let nb = 0;
+      if (d2 > 1e-8) {
+        const d = Math.sqrt(d2);
+        na = da / d;
+        nb = db / d;
+        push = b.radius - d;
+      } else {
+        const penTop = perp + halfT;
+        const penBottom = halfT - perp;
+        const penLeft = along + halfL;
+        const penRight = halfL - along;
+        const minPen = Math.min(penTop, penBottom, penLeft, penRight);
+        if (minPen === penTop) {
+          na = 0;
+          nb = -1;
+          push = penTop + b.radius;
+        } else if (minPen === penBottom) {
+          na = 0;
+          nb = 1;
+          push = penBottom + b.radius;
+        } else if (minPen === penLeft) {
+          na = -1;
+          nb = 0;
+          push = penLeft + b.radius;
+        } else {
+          na = 1;
+          nb = 0;
+          push = penRight + b.radius;
+        }
+      }
+      const wx = ux * na + nx * nb;
+      const wy = uy * na + ny * nb;
+      x += wx * push;
+      y += wy * push;
+      const vn = b.vx * wx + b.vy * wy;
+      if (vn < 0) {
+        b.vx -= wx * vn;
+        b.vy -= wy * vn;
+      }
+    }
+    for (const cover of this.covers) {
+      if (!cover.active || cover.falling) continue;
+      const bd = cover.board;
+      const minX = bd.x1;
+      const maxX = bd.x2;
+      const minY = bd.y1 - bd.thickness / 2;
+      const maxY = bd.y1 + bd.thickness / 2;
+      const qx = clamp(x, minX, maxX);
+      const qy = clamp(y, minY, maxY);
+      const ex = x - qx;
+      const ey = y - qy;
+      const d2 = ex * ex + ey * ey;
+      if (d2 >= b.radius * b.radius) continue;
+      const d = Math.sqrt(d2);
+      let nx = 0;
+      let ny = -1;
+      if (d > 1e-6) {
+        nx = ex / d;
+        ny = ey / d;
+      }
+      const push = b.radius - d;
+      x += nx * push;
+      y += ny * push;
+      const vn = b.vx * nx + b.vy * ny;
+      if (vn < 0) {
+        b.vx -= nx * vn;
+        b.vy -= ny * vn;
+      }
+    }
+    b.x = x;
+    b.y = y;
+  }
+
+  private checkCoverTouch(): void {
+    for (const cover of this.covers) {
+      if (!cover.active || cover.falling) continue;
+      const dx = this.candy.x - cover.balloon.x;
+      const dy = this.candy.y - cover.balloon.y;
+      if (dx * dx + dy * dy <= cover.touchRadius * cover.touchRadius) {
+        this.popCover(cover);
+        break;
+      }
+    }
+  }
+
+  private collectStars(x: number, y: number): void {
+    const pickR = this.level.starRadius ?? STAR_PICK_RADIUS;
+    const pickSq = pickR * pickR;
+    for (let i = 0; i < this.stars.length; i++) {
+      const star = this.stars[i];
+      if (star.collected) continue;
+      const dx = x - star.x;
+      const dy = y - star.y;
+      if (dx * dx + dy * dy > pickSq) continue;
+      star.collected = true;
+      this.sceneCollected += 1;
+      const key = `${this.level.id}:${i}`;
+      let gained = false;
+      if (!this.scoredStars.has(key)) {
+        this.scoredStars.add(key);
+        this.score += 100;
+        this.ctx.setScore(this.score);
+        gained = true;
+      }
+      this.spawnStarBurst(star.x, star.y);
+      if (gained) this.spawnFloatText('+100', star.x, star.y - 16);
+      this.sfx.play('star', Math.min(2, this.sceneCollected - 1));
+      this.updateHud();
+    }
+  }
+
+  private checkStarsAndOutcome(): void {
+    const roto = this.roto;
+    if (roto) {
+      // 1-10：由团仔（下落中的 Om Nom 实体）收星与落到碗叶糖果处过关
+      if (!roto.omFalling) return;
+      const ox = roto.omX;
+      const oy = roto.omY;
+      this.collectStars(ox, oy);
+      const cdx = ox - roto.candyX;
+      const cdy = oy - roto.candyY;
+      if (cdx * cdx + cdy * cdy <= roto.dropRadius * roto.dropRadius) {
+        roto.omX = roto.candyX;
+        roto.omY = roto.candyY;
+        roto.omFalling = false;
+        roto.leaving = true;
+        this.win();
+        return;
+      }
+      if (oy > 815 || ox < OUT_LEFT || ox > OUT_RIGHT) {
+        this.fail('ground');
+      }
+      return;
+    }
+
+    const c = this.candy;
+    this.collectStars(c.x, c.y);
+
+    const mouthR = this.level.mouthRadius ?? MOUTH_RADIUS;
+    const mdx = c.x - this.level.mouth.x;
+    const mdy = c.y - this.level.mouth.y;
+    if (mdx * mdx + mdy * mdy <= mouthR * mouthR) {
+      this.win();
+      return;
+    }
+    if (c.y + CANDY_RADIUS >= GROUND_Y) {
+      this.fail('ground');
+      return;
+    }
+    if (c.x < OUT_LEFT || c.x > OUT_RIGHT || c.y < OUT_TOP) {
+      this.fail('out');
+    }
+  }
+
+  // ---------- 特效 / 视图 ----------
+
+  private updateEffects(dt: number): void {
+    for (const p of this.particles) {
+      if (!p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        continue;
+      }
+      const gravity = p.kind === 2 ? 760 : p.kind === 1 ? 420 : 260;
+      p.vy += gravity * dt;
+      p.vx *= 1 - 0.8 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vr * dt;
+    }
+
+    for (const f of this.floats) {
+      if (!f.active) continue;
+      f.age += dt;
+      if (f.age >= f.life) {
+        f.active = false;
+        continue;
+      }
+      f.y -= 38 * dt;
+    }
+
+    for (let i = this.remnants.length - 1; i >= 0; i--) {
+      const r = this.remnants[i];
+      r.age += dt;
+      if (r.age >= r.maxAge) this.remnants.splice(i, 1);
+    }
+
+    for (let i = this.trail.length - 1; i >= 0; i--) {
+      const point = this.trail[i];
+      point.age += dt;
+      if (point.age >= TRAIL_LIFE) this.trail.splice(i, 1);
+    }
+
+    for (const b of this.balloons) {
+      if (b.pop > 0) b.pop = Math.max(0, b.pop - dt / 0.3);
+    }
+    for (const cover of this.covers) {
+      if (cover.pop > 0) cover.pop = Math.max(0, cover.pop - dt / 0.3);
+    }
+
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt / SHAKE_TIME);
+    if (this.flash > 0) {
+      this.flash = Math.max(0, this.flash - dt / FLASH_TIME);
+      if (this.flash === 0) this.flashKind = 'none';
+    }
+    if (this.mouthEat > 0) this.mouthEat = Math.max(0, this.mouthEat - dt / 0.65);
+
+    const targetRot = clamp(this.candy.vx / 1400, -1, 1) * 0.35;
+    this.candy.rot += (targetRot - this.candy.rot) * Math.min(1, dt * 10);
+  }
+
+  private spawnParticle(
+    kind: 0 | 1 | 2,
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    life: number,
+    size: number,
+    color: number,
+  ): void {
+    let index = this.particleCursor % this.particles.length;
+    for (let i = 0; i < this.particles.length; i++) {
+      const candidate = (this.particleCursor + i) % this.particles.length;
+      if (!this.particles[candidate].active) {
+        index = candidate;
+        break;
+      }
+    }
+    const p = this.particles[index];
+    this.particleCursor = (index + 1) % this.particles.length;
+    p.active = true;
+    p.kind = kind;
+    p.x = x;
+    p.y = y;
+    p.vx = vx;
+    p.vy = vy;
+    p.life = life;
+    p.maxLife = life;
+    p.size = size;
+    p.rot = Math.random() * Math.PI * 2;
+    p.vr = (Math.random() - 0.5) * 12;
+    p.color = color;
+  }
+
+  private spawnFloatText(text: string, x: number, y: number): void {
+    let target = this.floats[0];
+    for (const f of this.floats) {
+      if (!f.active) {
+        target = f;
+        break;
+      }
+      if (f.age / f.life > target.age / target.life) target = f;
+    }
+    target.active = true;
+    target.text = text;
+    target.x = x;
+    target.y = y;
+    target.age = 0;
+    target.life = 0.85;
+  }
+
+  private spawnFiberBurst(x: number, y: number, colorIndex: number): void {
+    for (let i = 0; i < 12; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 90 + Math.random() * 220;
+      const color =
+        i % 4 === 0 ? 2 : i % 4 === 1 ? 1 : i % 4 === 2 ? 3 : colorIndex % 2 === 0 ? 3 : 1;
+      this.spawnParticle(
+        1,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 40,
+        0.32 + Math.random() * 0.25,
+        2 + Math.random() * 2,
+        color,
+      );
+    }
+    for (let i = 0; i < 6; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 70 + Math.random() * 180;
+      this.spawnParticle(
+        0,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 30,
+        0.3 + Math.random() * 0.25,
+        2 + Math.random() * 1.8,
+        0,
+      );
+    }
+  }
+
+  private spawnStarBurst(x: number, y: number): void {
+    for (let i = 0; i < 16; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 80 + Math.random() * 200;
+      this.spawnParticle(
+        0,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 40,
+        0.36 + Math.random() * 0.3,
+        2 + Math.random() * 2.2,
+        i % 5 === 0 ? 2 : 0,
+      );
+    }
+    for (let i = 0; i < 5; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 60 + Math.random() * 120;
+      this.spawnParticle(
+        2,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 50,
+        0.45 + Math.random() * 0.3,
+        3 + Math.random() * 2,
+        i % 2 === 0 ? 0 : 3,
+      );
+    }
+  }
+
+  private spawnWinBurst(x: number, y: number): void {
+    for (let i = 0; i < 28; i++) {
+      const angle = -Math.PI * (0.1 + Math.random() * 0.8);
+      const speed = 150 + Math.random() * 260;
+      this.spawnParticle(
+        2,
+        x,
+        y - 10,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 60,
+        0.6 + Math.random() * 0.45,
+        3 + Math.random() * 2.5,
+        CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+      );
+    }
+    for (let i = 0; i < 14; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 100 + Math.random() * 220;
+      this.spawnParticle(
+        0,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 50,
+        0.4 + Math.random() * 0.35,
+        2.2 + Math.random() * 2,
+        i % 3 === 0 ? 2 : 0,
+      );
+    }
+  }
+
+  private spawnFailBurst(x: number, y: number): void {
+    for (let i = 0; i < 14; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 80 + Math.random() * 200;
+      this.spawnParticle(
+        0,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 30,
+        0.34 + Math.random() * 0.28,
+        2 + Math.random() * 2,
+        i % 3 === 0 ? 5 : 4,
+      );
+    }
+    for (let i = 0; i < 6; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 70 + Math.random() * 160;
+      this.spawnParticle(
+        1,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed,
+        0.3 + Math.random() * 0.25,
+        2 + Math.random() * 1.6,
+        3,
+      );
+    }
+  }
+
+  private spawnPegBurst(x: number, y: number): void {
+    for (let i = 0; i < 8; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 70 + Math.random() * 140;
+      this.spawnParticle(
+        0,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 20,
+        0.28 + Math.random() * 0.22,
+        1.8 + Math.random() * 1.5,
+        i % 2 === 0 ? 1 : 2,
+      );
+    }
+  }
+
+  private spawnBalloonBurst(x: number, y: number): void {
+    for (let i = 0; i < 14; i++) {
+      const angle = (i / 14) * TAU + Math.random() * 0.3;
+      const speed = 110 + Math.random() * 170;
+      const color = i % 3 === 0 ? 2 : i % 3 === 1 ? 3 : 1;
+      this.spawnParticle(
+        i % 4 === 0 ? 1 : 0,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 30,
+        0.3 + Math.random() * 0.24,
+        2 + Math.random() * 2,
+        color,
+      );
+    }
+    for (let i = 0; i < 5; i++) {
+      const angle = Math.random() * TAU;
+      const speed = 80 + Math.random() * 140;
+      this.spawnParticle(
+        0,
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 40,
+        0.26 + Math.random() * 0.2,
+        2 + Math.random() * 1.5,
+        3,
+      );
+    }
+  }
+
+  private syncView(): void {
+    const v = this.view;
+    v.level = this.level;
+    v.candyX = this.candy.x;
+    v.candyY = this.candy.y;
+    v.candyRot = this.candy.rot;
+    v.candyVx = this.candy.vx;
+    v.candyVisible = this.phase !== 'winOverlay' && this.phase !== 'ended';
+    v.ropes = this.ropes;
+    v.stars = this.stars;
+    v.remnants = this.remnants;
+    v.particles = this.particles;
+    v.floats = this.floats;
+    v.trail = this.trail;
+    v.planks = this.planks;
+    v.balloons = this.balloons;
+    v.covers = this.covers;
+    v.roto = this.roto;
+    v.spareAvailable = this.level.spareBalloon === true && this.spareAvailable;
+    v.spareUsed = this.spareUsed;
+    v.banner = this.banner;
+    v.phase = this.phase;
+    v.levelStatus = this.levelStatus;
+    v.levelStars = this.sceneCollected;
+    v.attempts = this.attempts;
+    v.time = this.time;
+    v.shake = this.shake;
+    v.flash = this.flash;
+    v.flashKind = this.flashKind;
+    v.mouthEat = this.mouthEat;
+    v.pointerActive = this.activePointerId !== null;
+
+    const hintActive =
+      this.phase === 'playing' && !this.menuOpen && !this.paused && this.hintLeft > 0;
+    const tipText = hintActive ? `提示 · ${this.level.hint}` : '';
+    if (tipText !== this.lastHintTipText) {
+      this.lastHintTipText = tipText;
+      this.hintTip.textContent = tipText;
+    }
+    this.hintTip.hidden = !hintActive;
+  }
+
+  private updateHud(force = false): void {
+    const levelText = `第 ${this.level.chapter} 章 ${this.level.code}`;
+    if (force || levelText !== this.lastLevelText) {
+      this.lastLevelText = levelText;
+      this.levelStat.set(levelText);
+    }
+    const attemptText = `×${this.attempts}`;
+    if (force || attemptText !== this.lastAttemptText) {
+      this.lastAttemptText = attemptText;
+      this.attemptStat.set(attemptText);
+    }
+    const starText = `${Math.min(STARS_PER_LEVEL, this.sceneCollected)} / ${STARS_PER_LEVEL}`;
+    if (force || starText !== this.lastStarText) {
+      this.lastStarText = starText;
+      this.starStat.set(starText);
+    }
+    const scoreText = String(this.score);
+    if (force || scoreText !== this.lastScoreText) {
+      this.lastScoreText = scoreText;
+      this.scoreStat.set(scoreText);
+    }
+  }
+
+  private resize(): void {
+    const { width, height } = this.ctx.size;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.resize(Math.max(1, width), Math.max(1, height), dpr);
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+}
