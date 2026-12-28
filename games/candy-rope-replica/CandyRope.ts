@@ -53,6 +53,8 @@ const CANDY_RADIUS = 27;
 const AIR_DAMPING = 0.08;
 const MAX_SPEED = 1600;
 const STAR_PICK_RADIUS = 38;
+/** 每关最多可收集（结算界面展示）的糖星数 */
+const MAX_STARS = 3;
 // 容纳弹性绳拉伸后的摆动落点偏差，实机/仿真第 2/5/6/8/11/12 关最近 42.8–46.1px
 const MOUTH_RADIUS = 54;
 const BODY_OFFSET_Y = 56;
@@ -166,9 +168,9 @@ type FailReason = 'ground' | 'face' | 'spike' | 'out';
 
 interface ProgressV2 {
   version: 2;
-  /** 最高可进关卡，1..LEVEL_COUNT（10） */
+  /** 最高可进关卡，1..LEVEL_COUNT */
   unlocked: number;
-  /** stars[关卡 id 1..10] = 已通过场景数 0..3 */
+  /** stars[关卡 id] = 该关已收集糖星数 0..3 */
   stars: Record<string, number>;
 }
 
@@ -198,7 +200,7 @@ function loadProgress(): ProgressV2 {
           const id = Number(key);
           if (!Number.isInteger(id) || id < 1 || id > LEVEL_COUNT) continue;
           if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-          const count = clamp(Math.floor(value), 0, SCENES_PER_LEVEL);
+          const count = clamp(Math.floor(value), 0, MAX_STARS);
           if (count > 0) stars[String(id)] = count;
         }
       }
@@ -1255,7 +1257,7 @@ export class CandyRope implements GameModule {
   private starsForLevel(id: number): number {
     const raw = this.progress.stars[String(id)];
     const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
-    return Math.max(0, Math.min(SCENES_PER_LEVEL, Math.floor(value)));
+    return Math.max(0, Math.min(MAX_STARS, Math.floor(value)));
   }
 
   private openLevels(): void {
@@ -1304,7 +1306,7 @@ export class CandyRope implements GameModule {
     const unlockedMax = this.getUnlockedMax();
     let totalStars = 0;
     for (let id = 1; id <= LEVEL_COUNT; id++) totalStars += this.starsForLevel(id);
-    this.levelsSummary.textContent = `已收集糖星 ${totalStars} / ${LEVEL_COUNT * SCENES_PER_LEVEL}`;
+    this.levelsSummary.textContent = `已收集糖星 ${totalStars} / ${LEVEL_COUNT * MAX_STARS}`;
 
     // 按关卡数据的 chapter 分组（复刻为 3 章 × 25 关；mock 数据也可正常分组）
     const chapters = new Map<number, LevelDef[]>();
@@ -1333,7 +1335,7 @@ export class CandyRope implements GameModule {
       for (const def of defs) chapterStars += this.starsForLevel(def.id);
       const progressEl = document.createElement('span');
       progressEl.className = 'cr-chapter-progress';
-      progressEl.textContent = `${chapterStars} / ${defs.length * SCENES_PER_LEVEL}`;
+      progressEl.textContent = `${chapterStars} / ${defs.length * MAX_STARS}`;
       head.append(title, progressEl);
 
       const grid = document.createElement('div');
@@ -1376,7 +1378,7 @@ export class CandyRope implements GameModule {
 
     const starRow = document.createElement('span');
     starRow.className = 'cr-level-stars';
-    for (let i = 0; i < SCENES_PER_LEVEL; i++) {
+    for (let i = 0; i < MAX_STARS; i++) {
       const star = document.createElement('span');
       star.className = i < stars ? 'cr-star is-earned' : 'cr-star';
       star.textContent = '★';
@@ -2035,7 +2037,7 @@ export class CandyRope implements GameModule {
     if (!options.keepRun) {
       this.score = 0;
       this.attempts = MAX_ATTEMPTS;
-      this.levelStars = Math.max(0, Math.min(SCENES_PER_LEVEL, options.initialStars ?? 0));
+      this.levelStars = Math.max(0, Math.min(MAX_STARS, options.initialStars ?? 0));
       this.scoredStars.clear();
       this.scoredClears.clear();
     } else if (options.resetLevel) {
@@ -2138,15 +2140,13 @@ export class CandyRope implements GameModule {
     if (gainedClear) this.spawnFloatText('+200', this.level.mouth.x, this.level.mouth.y - 72);
     this.sfx.play('win');
 
-    // 关卡星 = 当前关卡已通过场景数（只增不减）
-    this.levelStars = Math.max(this.levelStars, this.sceneIndex);
+    // 关卡星 = 本关已收集糖星数（0..3，只增不减）
+    const collectedStars = Math.min(MAX_STARS, this.sceneCollected);
+    this.levelStars = Math.max(this.levelStars, collectedStars);
     const key = String(this.levelIndex);
     const prevRaw = this.progress.stars[key];
     const prev = typeof prevRaw === 'number' && Number.isFinite(prevRaw) ? prevRaw : 0;
-    this.progress.stars[key] = Math.min(
-      SCENES_PER_LEVEL,
-      Math.max(0, Math.max(prev, this.sceneIndex)),
-    );
+    this.progress.stars[key] = Math.min(MAX_STARS, Math.max(0, Math.max(prev, collectedStars)));
     if (this.sceneIndex === SCENES_PER_LEVEL) {
       this.progress.unlocked = Math.min(
         LEVEL_COUNT,
@@ -2162,10 +2162,10 @@ export class CandyRope implements GameModule {
       ? {
           kind: 'win',
           title: '关卡通过！',
-          sub: `${Math.min(3, this.sceneCollected)} / 3 糖星 · ${rewardText}${
+          sub: `${collectedStars} / 3 糖星 · ${rewardText}${
             lastLevel ? '点按查看结算' : '点按继续下一关'
           }`,
-          stars: SCENES_PER_LEVEL,
+          stars: collectedStars,
           age: 0,
           duration: WIN_TIME,
         }
