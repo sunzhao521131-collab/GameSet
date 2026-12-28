@@ -5982,10 +5982,13 @@ export class CanvasRenderer {
     // 横屏舞台缩放较小，适度放大线宽但不臃肿
     const k = clamp(0.46 / Math.max(0.05, this.layout.scale), 1, 1.6);
     const age = Math.max(0, state.hintElapsed);
+    const worldHeight = state.level.worldHeight ?? STAGE_HEIGHT;
+    const camY = clamp(state.cameraY, 0, Math.max(0, worldHeight - STAGE_HEIGHT));
     ctx.save();
     ctx.globalAlpha *= fade;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    if (camY > 0.01) ctx.translate(0, -camY);
     if (step.kind === 'cut') {
       this.drawHintCut(ctx, state, step, age, k);
     } else {
@@ -6007,14 +6010,42 @@ export class CanvasRenderer {
       sampleRope(rope.ax, rope.ay, state.candyX, state.candyY, rope.l0, this.rx, this.ry);
       this.strokeHintRope(ctx, age, k);
     }
-    // 手势轨迹是指南给出的划断线段 (x1,y1)→(x2,y2)，与绳高亮解耦，指尖沿划动方向滑过绳子
-    const dx = step.x2 - step.x1;
-    const dy = step.y2 - step.y1;
+    // 手势轨迹默认用指南给定的划断线段 (x1,y1)→(x2,y2)；
+    // 单根目标绳时改为按绳当前实际位置取中点垂线（自动绳 / 摆动中的绳也能划准）
+    let gx1 = step.x1;
+    let gy1 = step.y1;
+    let gx2 = step.x2;
+    let gy2 = step.y2;
+    if (targets.length === 1) {
+      const rope = targets[0];
+      sampleRope(rope.ax, rope.ay, state.candyX, state.candyY, rope.l0, this.rx, this.ry);
+      const mx = (this.rx[3] + this.rx[5]) * 0.5;
+      const my = (this.ry[3] + this.ry[5]) * 0.5;
+      const tx = this.rx[5] - this.rx[3];
+      const ty = this.ry[5] - this.ry[3];
+      const tl = Math.hypot(tx, ty);
+      if (tl > 0.5) {
+        let nx = -ty / tl;
+        let ny = tx / tl;
+        // 保持指南给定的划动方向（与给定线段同向）
+        if ((step.x2 - step.x1) * nx + (step.y2 - step.y1) * ny < 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+        const half = clamp(tl * 0.32, 38, 64);
+        gx1 = mx - nx * half;
+        gy1 = my - ny * half;
+        gx2 = mx + nx * half;
+        gy2 = my + ny * half;
+      }
+    }
+    const dx = gx2 - gx1;
+    const dy = gy2 - gy1;
     if (Math.hypot(dx, dy) < 1) return;
     for (let i = 0; i <= 8; i++) {
       const t = i / 8;
-      this.rx[i] = step.x1 + dx * t;
-      this.ry[i] = step.y1 + dy * t;
+      this.rx[i] = gx1 + dx * t;
+      this.ry[i] = gy1 + dy * t;
     }
     this.sampleHintPath(0);
 
@@ -6922,6 +6953,7 @@ export class CanvasRenderer {
         tutorial.icon,
         tutorial.iconX ?? tutorial.x - 70,
         tutorial.iconY ?? tutorial.y,
+        state.time,
       );
     }
     if (tutorial.extra) {
@@ -7003,13 +7035,14 @@ export class CanvasRenderer {
     kind: NonNullable<ReplicaTutorial['icon']>,
     x: number,
     y: number,
+    time: number,
   ): void {
     if (kind === 'bulb') {
       this.drawTutorialBulb(ctx, x, y);
     } else if (kind === 'warn') {
       this.drawTutorialWarn(ctx, x, y);
     } else {
-      this.drawTutorialHand(ctx, x, y);
+      this.drawTutorialHand(ctx, x, y, time);
     }
   }
 
@@ -7103,7 +7136,58 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  private drawTutorialHand(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  private drawTutorialHand(ctx: CanvasRenderingContext2D, x: number, y: number, time: number): void {
+    // 左右来回滑动，示意沿绳子划过即可割断：手指划过的小段绳子在中央裂开并迸出星光
+    const period = 1.9;
+    const phase = (((time % period) + period) % period) / period;
+    const swing = Math.sin(phase * Math.PI * 2);
+    const slide = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2); // 0→1→0 往复
+    const hx = x + (slide - 0.5) * 78;
+    const ropeY = y - 17;
+    const ropeL = x - 48;
+    const ropeR = x + 48;
+    const nearCut = clamp(1 - Math.abs(hx - x) / 24, 0, 1);
+    const gap = nearCut * 10;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // 被划过的小段横绳（滑过中央时断开成两截）
+    const ropeSeg = (offX: number, offY: number): void => {
+      ctx.beginPath();
+      ctx.moveTo(ropeL + offX, ropeY + offY);
+      ctx.lineTo(Math.max(ropeL + 4, x - gap - 2 + offX), ropeY + offY);
+      ctx.moveTo(Math.min(ropeR - 4, x + gap + 2 + offX), ropeY + offY);
+      ctx.lineTo(ropeR + offX, ropeY + offY);
+    };
+    ctx.strokeStyle = 'rgba(74,44,23,0.2)';
+    ctx.lineWidth = 7;
+    ropeSeg(2, 3);
+    ctx.stroke();
+    ctx.strokeStyle = '#7d4e26';
+    ctx.lineWidth = 6.5;
+    ropeSeg(0, 0);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,222,170,0.78)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 6]);
+    ropeSeg(0, -1.6);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // 指尖后的滑动流光星屑
+    for (let i = 1; i <= 3; i++) {
+      const tp = (((phase - i * 0.05) % 1) + 1) % 1;
+      const ts = 0.5 - 0.5 * Math.cos(tp * Math.PI * 2);
+      const tx = x + (ts - 0.5) * 78;
+      ctx.globalAlpha = clamp(1 - i * 0.28, 0, 1) * 0.9;
+      drawSparkle(ctx, tx, ropeY - 2 - i * 1.5, 7.5 - i * 1.5, i === 1 ? '#fff6c8' : '#ffd23f');
+    }
+    if (nearCut > 0.3) {
+      ctx.globalAlpha = 1;
+      drawSparkle(ctx, x, ropeY, 4 + nearCut * 7, '#fff6c8');
+    }
+    ctx.globalAlpha = 1;
+
     const trace = (): void => {
       ctx.beginPath();
       ctx.moveTo(-7, -25);
@@ -7119,11 +7203,8 @@ export class CanvasRenderer {
       ctx.lineTo(-7, -3);
       ctx.closePath();
     };
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(-0.2);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    ctx.translate(hx, y);
+    ctx.rotate(-0.2 + swing * 0.24);
     ctx.save();
     ctx.translate(2.5, 3);
     trace();

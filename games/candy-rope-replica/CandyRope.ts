@@ -3052,6 +3052,8 @@ export class CandyRope implements GameModule {
       text = `提示 · ${this.level.hint}`;
     } else if (!step) {
       text = '提示 · 让糖果飞进团仔嘴里';
+    } else if (step.tip) {
+      text = `提示 · ${step.tip}`;
     } else if (step.kind === 'cut') {
       text = '提示 · 跟着手势划断高亮的绳子';
     } else {
