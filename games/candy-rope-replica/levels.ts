@@ -33,6 +33,14 @@ export interface RopeDef {
   readonly ax: number;
   readonly ay: number;
   readonly slack: number;
+  /** 可选：单绳双向弹簧（预紧/弹射，默认跟随关卡 ropeElastic） */
+  readonly elastic?: boolean;
+  /** 可选：单绳刚度倍率（默认跟随关卡 ropeStiffness） */
+  readonly stiffness?: number;
+  /** 可选：单绳阻尼倍率（默认跟随关卡 ropeDamping） */
+  readonly damping?: number;
+  /** 可选：单绳最大拉伸倍率（默认跟随关卡 ropeStretch） */
+  readonly stretch?: number;
 }
 
 export interface SpikeDef {
@@ -100,10 +108,21 @@ export type HintGuideStep =
       readonly x2: number;
       readonly y2: number;
       readonly ropes: readonly number[];
+      /** 可选：物理开始后至少经过该秒数才显示此步手势（等待类自动绳） */
+      readonly minTime?: number;
       /** 可选的单步提示文案（覆盖默认「划断高亮的绳子」） */
       readonly tip?: string;
     }
-  | { readonly kind: 'pop'; readonly x?: number; readonly y?: number; readonly tip?: string };
+  | {
+      readonly kind: 'pop';
+      readonly x?: number;
+      readonly y?: number;
+      /** 可选：第几次点破糖泡（多段泡泡链按 1/2/3 计数） */
+      readonly popIndex?: number;
+      /** 可选：物理开始后至少经过该秒数才显示点破手势 */
+      readonly minTime?: number;
+      readonly tip?: string;
+    };
 
 export interface LevelDef {
   /** 顺序 id（1..LEVELS.length） */
@@ -136,6 +155,18 @@ export interface LevelDef {
   readonly ropeStretch?: number;
   /** 绳索弹簧/阻尼刚度倍率（默认 1；1-19 按录屏软绳调低） */
   readonly ropeStiffness?: number;
+  /** 绳索双向弹簧（压缩时也有预紧力，仅在显式启用的复刻关使用） */
+  readonly ropeElastic?: boolean;
+  /** 绳索径向阻尼倍率（默认 1） */
+  readonly ropeDamping?: number;
+  /** 糖泡内水平牵引系数（仅复刻 1-13 三段泡泡链启用，默认 0） */
+  readonly bubbleDrift?: number;
+  /** 无剩余糖泡时是否牵引向嘴部 */
+  readonly bubbleDriftMouth?: boolean;
+  /** 糖泡内额外拾星半径（仅复刻 1-13 启用，默认 0） */
+  readonly bubbleStarBonus?: number;
+  /** 糖泡内水平阻尼（默认 BUBBLE_DRAG_X=4） */
+  readonly bubbleDragX?: number;
   readonly par?: string;
 }
 
@@ -272,22 +303,22 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cut",
-        "x1": 490.7,
-        "y1": 378.7,
-        "x2": 422.1,
-        "y2": 462,
-        "ropes": [
-          0
-        ]
-      },
-      {
-        "kind": "cut",
         "x1": 617.6,
         "y1": 443.9,
         "x2": 518.8,
         "y2": 400.3,
         "ropes": [
           1
+        ]
+      },
+      {
+        "kind": "cut",
+        "x1": 490.7,
+        "y1": 378.7,
+        "x2": 422.1,
+        "y2": 462,
+        "ropes": [
+          0
         ]
       },
       {
@@ -309,7 +340,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 342.3,
         "ay": 326.4,
-        "slack": 1
+        "slack": 1.08
       },
       {
         "ax": 608.6,
@@ -351,26 +382,6 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cut",
-        "x1": 307,
-        "y1": 643.5,
-        "x2": 415,
-        "y2": 642.6,
-        "ropes": [
-          3
-        ]
-      },
-      {
-        "kind": "cut",
-        "x1": 240.5,
-        "y1": 472,
-        "x2": 238.5,
-        "y2": 580,
-        "ropes": [
-          1
-        ]
-      },
-      {
-        "kind": "cut",
         "x1": 416.9,
         "y1": 410.5,
         "x2": 309,
@@ -388,6 +399,16 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           2
         ]
+      },
+      {
+        "kind": "cut",
+        "x1": 240.5,
+        "y1": 472,
+        "x2": 238.5,
+        "y2": 580,
+        "ropes": [
+          1
+        ]
       }
     ],
     "candy": {
@@ -403,12 +424,12 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 73.1,
         "ay": 522.9,
-        "slack": 1
+        "slack": 1.05
       },
       {
         "ax": 652.4,
         "ay": 522.5,
-        "slack": 1
+        "slack": 1.08
       },
       {
         "ax": 362.3,
@@ -480,7 +501,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 495.8,
         "ay": 664.3,
-        "slack": 1
+        "slack": 1.25
       }
     ],
     "stars": [
@@ -561,8 +582,8 @@ export const LEVELS: readonly LevelDef[] = [
     },
     "bubbles": [
       {
-        "x": 361.9,
-        "y": 753.5
+        "x": 356.5,
+        "y": 745.6
       }
     ]
   },
@@ -612,7 +633,8 @@ export const LEVELS: readonly LevelDef[] = [
         "y2": 373.3,
         "ropes": [
           2
-        ]
+        ],
+        "minTime": 0.75
       },
       {
         "kind": "cut",
@@ -622,17 +644,8 @@ export const LEVELS: readonly LevelDef[] = [
         "y2": 498.3,
         "ropes": [
           3
-        ]
-      },
-      {
-        "kind": "cut",
-        "x1": 316.1,
-        "y1": 599.3,
-        "x2": 424.1,
-        "y2": 598.7,
-        "ropes": [
-          5
-        ]
+        ],
+        "minTime": 1.0
       }
     ],
     "candy": {
@@ -653,22 +666,23 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 601.3,
         "ay": 303.2,
-        "slack": 1
+        "slack": 0.8
       },
       {
         "ax": 606.9,
         "ay": 616.4,
-        "slack": 1
+        "slack": 1.2
       },
       {
         "ax": 152.2,
         "ay": 621.5,
-        "slack": 1
+        "slack": 1.17
       },
       {
         "ax": 370.9,
         "ay": 741.7,
-        "slack": 1
+        "slack": 1.07,
+        "stiffness": 0.15
       }
     ],
     "stars": [
@@ -700,16 +714,6 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cut",
-        "x1": 231,
-        "y1": 660.7,
-        "x2": 281.3,
-        "y2": 565.1,
-        "ropes": [
-          1
-        ]
-      },
-      {
-        "kind": "cut",
         "x1": 300.9,
         "y1": 494.1,
         "x2": 208.1,
@@ -719,13 +723,28 @@ export const LEVELS: readonly LevelDef[] = [
         ]
       },
       {
-        "kind": "pop"
+        "kind": "cut",
+        "x1": 231,
+        "y1": 660.7,
+        "x2": 281.3,
+        "y2": 565.1,
+        "ropes": [
+          1
+        ],
+        "minTime": 2.95
+      },
+      {
+        "kind": "pop",
+        "minTime": 4.3,
+        "tip": "等糖果绕着绳子升到高处再点破糖泡"
       }
     ],
     "candy": {
       "x": 188.6,
       "y": 577.4
     },
+    "ropeElastic": true,
+    "ropeStiffness": 0.45,
     "ropes": [
       {
         "ax": 345.5,
@@ -735,7 +754,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 349.5,
         "ay": 662,
-        "slack": 1
+        "slack": 1.3
       }
     ],
     "stars": [
@@ -783,22 +802,22 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         "kind": "cut",
-        "x1": 470.4,
-        "y1": 872.1,
-        "x2": 405.1,
-        "y2": 786.1,
-        "ropes": [
-          1
-        ]
-      },
-      {
-        "kind": "cut",
         "x1": 259.7,
         "y1": 882.5,
         "x2": 312.2,
         "y2": 976.9,
         "ropes": [
           2
+        ]
+      },
+      {
+        "kind": "cut",
+        "x1": 470.4,
+        "y1": 872.1,
+        "x2": 405.1,
+        "y2": 786.1,
+        "ropes": [
+          1
         ]
       }
     ],
@@ -815,7 +834,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 547.8,
         "ay": 745.5,
-        "slack": 1
+        "slack": 1.39
       },
       {
         "ax": 186.3,
@@ -973,48 +992,85 @@ export const LEVELS: readonly LevelDef[] = [
         "y2": 370.3,
         "ropes": [
           2
-        ]
+        ],
+        "minTime": 0.12
       },
       {
         "kind": "cut",
-        "x1": 346.3,
-        "y1": 371.2,
-        "x2": 258.5,
-        "y2": 434.2,
+        "x1": 167.2,
+        "y1": 417.9,
+        "x2": 130.3,
+        "y2": 393.9,
         "ropes": [
           1
-        ]
+        ],
+        "minTime": 1.55
       },
       {
         "kind": "cut",
-        "x1": 258.5,
-        "y1": 549.6,
-        "x2": 351.7,
-        "y2": 604.1,
+        "x1": 104.8,
+        "y1": 458.4,
+        "x2": 60.8,
+        "y2": 458.7,
         "ropes": [
           3
-        ]
+        ],
+        "minTime": 2.02
+      },
+      {
+        "kind": "cut",
+        "x1": 218.5,
+        "y1": 794.7,
+        "x2": 177.5,
+        "y2": 778.7,
+        "ropes": [
+          4
+        ],
+        "minTime": 3.78
+      },
+      {
+        "kind": "cut",
+        "x1": 470.5,
+        "y1": 771.3,
+        "x2": 429.5,
+        "y2": 754.5,
+        "ropes": [
+          5
+        ],
+        "minTime": 5.25
       }
     ],
     "candy": {
       "x": 360,
       "y": 483
     },
+    "ropeStretch": 1.3,
+    "ropeStiffness": 0.35,
+    "ropeDamping": 0.4,
     "ropes": [
       {
         "ax": 365.1,
         "ay": 195.4,
-        "slack": 1
+        "slack": 1,
+        "stiffness": 1,
+        "damping": 1,
+        "stretch": 1
       },
       {
         "ax": 222.9,
         "ay": 291.8,
-        "slack": 1
+        "slack": 1.12,
+        "stiffness": 1,
+        "damping": 1,
+        "stretch": 1
       },
       {
         "ax": 509.3,
         "ay": 294.5,
-        "slack": 1
+        "slack": 1.14,
+        "stiffness": 1,
+        "damping": 1,
+        "stretch": 1
       }
     ],
     "stars": [
@@ -1082,38 +1138,54 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         "kind": "cut",
+        "x1": 360.9,
+        "y1": 813.9,
+        "x2": 336.5,
+        "y2": 777.3,
+        "ropes": [
+          2
+        ],
+        "minTime": 0.45
+      },
+      {
+        "kind": "cut",
         "x1": 261.8,
         "y1": 713.1,
         "x2": 163,
         "y2": 669.6,
         "ropes": [
           0
-        ]
+        ],
+        "minTime": 0.7
       },
       {
         "kind": "cut",
-        "x1": 284.6,
-        "y1": 832.9,
-        "x2": 260.1,
-        "y2": 727.8,
+        "x1": 517.3,
+        "y1": 745,
+        "x2": 507,
+        "y2": 788,
         "ropes": [
-          2
-        ]
+          3
+        ],
+        "minTime": 1.45
       }
     ],
     "candy": {
       "x": 161.9,
       "y": 806.1
     },
+    "ropeStretch": 1.1,
+    "ropeStiffness": 2.5,
+    "ropeDamping": 0.2,
     "ropes": [
       {
         "ax": 282.1,
         "ay": 532.9,
-        "slack": 1
+        "slack": 0.7
       },
       {
-        "ax": 112.6,
-        "ay": 980.4,
+        "ax": 112.5,
+        "ay": 943.5,
         "slack": 1
       }
     ],
@@ -1179,18 +1251,33 @@ export const LEVELS: readonly LevelDef[] = [
         ]
       },
       {
-        "kind": "pop"
+        "kind": "pop",
+        "x": 470,
+        "y": 750,
+        "minTime": 2.0,
+        "tip": "等糖泡托着糖果升到上方糖星附近再点破"
+      },
+      {
+        "kind": "pop",
+        "x": 323,
+        "y": 513,
+        "popIndex": 2,
+        "minTime": 5.2,
+        "tip": "第二个糖泡升到高处时再点破，让第三段糖泡托糖进嘴"
       }
     ],
     "candy": {
       "x": 510.5,
       "y": 924.1
     },
+    "bubbleDrift": 1.3,
+    "bubbleDriftMouth": true,
+    "bubbleStarBonus": 65,
     "ropes": [
       {
         "ax": 164.2,
         "ay": 404.2,
-        "slack": 1
+        "slack": 1.12
       },
       {
         "ax": 403.4,
@@ -1248,6 +1335,23 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ]
+      },
+      {
+        "kind": "pop",
+        "x": 145,
+        "y": 528,
+        "minTime": 2.70
+      },
+      {
+        "kind": "cut",
+        "x1": 237.7,
+        "y1": 508.1,
+        "x2": 230.5,
+        "y2": 464.7,
+        "ropes": [
+          1
+        ],
+        "minTime": 3.74
       }
     ],
     "candy": {
@@ -1447,42 +1551,32 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cut",
-        "x1": 251.9,
-        "y1": 508.9,
-        "x2": 268.8,
-        "y2": 402.2,
-        "ropes": [
-          2
-        ]
-      },
-      {
-        "kind": "cut",
-        "x1": 296.4,
-        "y1": 409,
-        "x2": 222.6,
-        "y2": 330.2,
-        "ropes": [
-          1
-        ]
-      },
-      {
-        "kind": "cut",
-        "x1": 220.5,
-        "y1": 359.7,
-        "x2": 114.3,
-        "y2": 379.4,
+        "x1": 186.4,
+        "y1": 351.6,
+        "x2": 143.2,
+        "y2": 359.6,
         "ropes": [
           0
         ]
       },
       {
         "kind": "cut",
-        "x1": 216.1,
-        "y1": 575.9,
-        "x2": 301.3,
-        "y2": 509.5,
+        "x1": 485.1,
+        "y1": 361.5,
+        "x2": 452.9,
+        "y2": 391.5,
         "ropes": [
-          3
+          1
+        ]
+      },
+      {
+        "kind": "cut",
+        "x1": 351.4,
+        "y1": 604.3,
+        "x2": 309.4,
+        "y2": 591,
+        "ropes": [
+          2
         ]
       }
     ],
@@ -1499,17 +1593,17 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 367.8,
         "ay": 268.2,
-        "slack": 1
+        "slack": 1.13
       },
       {
         "ax": 369.9,
         "ay": 472.8,
-        "slack": 1
+        "slack": 1.26
       },
       {
         "ax": 365.9,
         "ay": 680.3,
-        "slack": 1
+        "slack": 1.17
       }
     ],
     "stars": [
@@ -1555,26 +1649,6 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cut",
-        "x1": 230.8,
-        "y1": 391.7,
-        "x2": 178.5,
-        "y2": 297.2,
-        "ropes": [
-          1
-        ]
-      },
-      {
-        "kind": "cut",
-        "x1": 77.5,
-        "y1": 502.5,
-        "x2": 170.5,
-        "y2": 447.6,
-        "ropes": [
-          3
-        ]
-      },
-      {
-        "kind": "cut",
         "x1": 136.5,
         "y1": 341.9,
         "x2": 28.7,
@@ -1585,13 +1659,36 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         "kind": "cut",
-        "x1": 310.6,
-        "y1": 395,
-        "x2": 277.6,
-        "y2": 292.2,
+        "x1": 200,
+        "y1": 530,
+        "x2": 200,
+        "y2": 620,
+        "ropes": [
+          3
+        ],
+        "minTime": 1.02
+      },
+      {
+        "kind": "cut",
+        "x1": 472,
+        "y1": 519,
+        "x2": 445.5,
+        "y2": 527.8,
+        "ropes": [
+          1
+        ],
+        "minTime": 1.48
+      },
+      {
+        "kind": "cut",
+        "x1": 426,
+        "y1": 851.4,
+        "x2": 399.1,
+        "y2": 843.8,
         "ropes": [
           2
-        ]
+        ],
+        "minTime": 2.25
       }
     ],
     "candy": {
@@ -1612,12 +1709,14 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 581.9,
         "ay": 251.5,
-        "slack": 1
+        "slack": 1.35
       },
       {
         "ax": 176.8,
         "ay": 564.5,
-        "slack": 1
+        "slack": 1.45,
+        "stiffness": 0.2,
+        "damping": 2.5
       }
     ],
     "stars": [
@@ -1663,36 +1762,6 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cut",
-        "x1": 238.3,
-        "y1": 468.2,
-        "x2": 309.3,
-        "y2": 549.6,
-        "ropes": [
-          3
-        ]
-      },
-      {
-        "kind": "cut",
-        "x1": 494,
-        "y1": 382.1,
-        "x2": 420.1,
-        "y2": 303.4,
-        "ropes": [
-          1
-        ]
-      },
-      {
-        "kind": "cut",
-        "x1": 452.4,
-        "y1": 490.4,
-        "x2": 457.5,
-        "y2": 382.6,
-        "ropes": [
-          2
-        ]
-      },
-      {
-        "kind": "cut",
         "x1": 311.2,
         "y1": 305.4,
         "x2": 235,
@@ -1703,12 +1772,32 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         "kind": "cut",
-        "x1": 421.7,
-        "y1": 551.5,
-        "x2": 490.5,
-        "y2": 468.3,
+        "x1": 338.1,
+        "y1": 557.3,
+        "x2": 346.3,
+        "y2": 600.5,
         "ropes": [
-          4
+          3
+        ]
+      },
+      {
+        "kind": "cut",
+        "x1": 686.2,
+        "y1": 347.5,
+        "x2": 647.9,
+        "y2": 369.2,
+        "ropes": [
+          1
+        ]
+      },
+      {
+        "kind": "cut",
+        "x1": 656.9,
+        "y1": 604.5,
+        "x2": 614.8,
+        "y2": 617.6,
+        "ropes": [
+          2
         ]
       }
     ],
@@ -1730,17 +1819,17 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 583.4,
         "ay": 442.6,
-        "slack": 1
+        "slack": 1.42
       },
       {
         "ax": 152.2,
         "ay": 614.9,
-        "slack": 1
+        "slack": 1.32
       },
       {
         "ax": 586.1,
         "ay": 617.3,
-        "slack": 1
+        "slack": 1.36
       }
     ],
     "stars": [
@@ -1786,10 +1875,10 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cut",
-        "x1": 540,
-        "y1": 565.9,
-        "x2": 641.6,
-        "y2": 602.6,
+        "x1": 473.9,
+        "y1": 896.9,
+        "x2": 437.6,
+        "y2": 872.1,
         "ropes": [
           0
         ],
@@ -1904,7 +1993,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 554.7,
         "ay": 223.3,
-        "slack": 1
+        "slack": 1.04
       }
     ],
     "stars": [

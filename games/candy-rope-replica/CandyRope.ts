@@ -625,6 +625,8 @@ export class CandyRope implements GameModule {
 
   private readonly candy = { x: 0, y: 0, vx: 0, vy: 0, rot: 0 };
   private level: LevelDef = levelById(1);
+  /** 与 ropes 平行的复刻绳物理参数（渲染层 RopeRuntime 不含这些字段） */
+  private ropePhysics: { elastic: boolean; stiff: number; damping: number; stretch: number }[] = [];
   private ropes: RopeRuntime[] = [];
   private stars: StarRuntime[] = [];
   private pegs: PegRuntime[] = [];
@@ -642,6 +644,7 @@ export class CandyRope implements GameModule {
   private requestedLevel: number | null = null;
   private candyInBubble = false;
   private physicsTime = 0;
+  private popCount = 0;
   private readonly remnants: Remnant[] = [];
   private readonly particles: Particle[] = [];
   private readonly floats: FloatText[] = [];
@@ -1837,6 +1840,7 @@ export class CandyRope implements GameModule {
   private popBubble(): void {
     if (!this.candyInBubble) return;
     this.candyInBubble = false;
+    this.popCount += 1;
     this.spawnBubbleBurst(this.candy.x, this.candy.y, true);
     this.sfx.play('bubble', 1);
   }
@@ -1864,17 +1868,26 @@ export class CandyRope implements GameModule {
     this.candy.rot = 0;
     this.candyInBubble = false;
     this.physicsTime = 0;
+    this.popCount = 0;
 
     const ropeStretch = def.ropeStretch ?? 1;
+    this.ropePhysics = [];
     this.ropes = def.ropes.map((rope, index) => {
       const dx = def.candy.x - rope.ax;
       const dy = def.candy.y - rope.ay;
       const l0 = Math.hypot(dx, dy) * rope.slack;
+      const stretch = rope.stretch ?? ropeStretch;
+      this.ropePhysics.push({
+        elastic: rope.elastic ?? def.ropeElastic ?? false,
+        stiff: rope.stiffness ?? def.ropeStiffness ?? 1,
+        damping: rope.damping ?? def.ropeDamping ?? 1,
+        stretch,
+      });
       return {
         ax: rope.ax,
         ay: rope.ay,
         l0,
-        maxLen: l0 * MAX_STRETCH * ropeStretch,
+        maxLen: l0 * MAX_STRETCH * stretch,
         colorIndex: index,
         cut: false,
         cutX: 0,
@@ -1977,6 +1990,12 @@ export class CandyRope implements GameModule {
       if (!rail.rope) continue;
       const l0 = Math.max(1, Math.hypot(def.candy.x - rail.hookX, def.candy.y - rail.hookY));
       rail.ropeIndex = this.ropes.length;
+      this.ropePhysics.push({
+        elastic: this.level.ropeElastic ?? false,
+        stiff: this.level.ropeStiffness ?? 1,
+        damping: this.level.ropeDamping ?? 1,
+        stretch: this.level.ropeStretch ?? 1,
+      });
       this.ropes.push({
         ax: rail.hookX,
         ay: rail.hookY,
@@ -2294,23 +2313,43 @@ export class CandyRope implements GameModule {
       }
     }
 
-    const ropeStiff = this.level.ropeStiffness ?? 1;
-    for (const rope of this.ropes) {
+    // 复刻：elastic 绳为双向弹簧（压缩时也有预紧力），可还原原版拉紧/弹射轨迹；默认关闭不影响其它关卡
+    for (let ri = 0; ri < this.ropes.length; ri++) {
+      const rope = this.ropes[ri];
       if (rope.cut) continue;
+      const ph = this.ropePhysics[ri] ?? {
+        elastic: this.level.ropeElastic ?? false,
+        stiff: this.level.ropeStiffness ?? 1,
+        damping: this.level.ropeDamping ?? 1,
+        stretch: this.level.ropeStretch ?? 1,
+      };
       const dx = c.x - rope.ax;
       const dy = c.y - rope.ay;
       const dist = Math.hypot(dx, dy);
-      if (dist > rope.l0 && dist > 1e-6) {
+      if ((ph.elastic ? dist > 1e-6 : dist > rope.l0 && dist > 1e-6)) {
         const nx = dx / dist;
         const ny = dy / dist;
-        const spring = ROPE_K * ropeStiff * (dist - rope.l0);
+        const spring = ROPE_K * ph.stiff * (dist - rope.l0);
         ax -= nx * spring;
         ay -= ny * spring;
         const radial = c.vx * nx + c.vy * ny;
-        const damp = ROPE_C * ropeStiff * radial;
+        const damp = ROPE_C * ph.stiff * ph.damping * radial;
         ax -= nx * damp;
         ay -= ny * damp;
       }
+    }
+    // 复刻：三段泡泡链的水平牵引（仅 1-13 启用，默认关闭）
+    const bubbleDrift = this.level.bubbleDrift ?? 0;
+    if (this.candyInBubble && bubbleDrift > 0) {
+      let best: BubbleRuntime | null = null;
+      let bestD2 = Infinity;
+      for (const b of this.bubbles) {
+        if (b.used) continue;
+        const d2 = (b.x - c.x) ** 2 + (b.y - c.y) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; best = b; }
+      }
+      if (best) ax += (best.x - c.x) * bubbleDrift;
+      else if (this.level.bubbleDriftMouth) ax += (this.level.mouth.x - c.x) * bubbleDrift;
     }
 
     c.vx += ax * h;
@@ -2319,7 +2358,7 @@ export class CandyRope implements GameModule {
     c.vx *= air;
     c.vy *= air;
     if (this.candyInBubble) {
-      c.vx *= Math.exp(-BUBBLE_DRAG_X * h);
+      c.vx *= Math.exp(-(this.level.bubbleDragX ?? BUBBLE_DRAG_X) * h);
       c.vy *= Math.exp(-BUBBLE_DRAG_Y * h);
     }
     const maxSpeed = superActive ? SUPERPOWER_MAX_SPEED : MAX_SPEED;
@@ -2411,11 +2450,18 @@ export class CandyRope implements GameModule {
       if (dx * dx + dy * dy > triggerR * triggerR) continue;
       ar.triggered = true;
       const l0 = Math.max(1, Math.hypot(dx, dy));
+      const stretch = this.level.ropeStretch ?? 1;
+      this.ropePhysics.push({
+        elastic: this.level.ropeElastic ?? false,
+        stiff: this.level.ropeStiffness ?? 1,
+        damping: this.level.ropeDamping ?? 1,
+        stretch,
+      });
       this.ropes.push({
         ax: ar.x,
         ay: ar.y,
         l0,
-        maxLen: l0 * MAX_STRETCH * (this.level.ropeStretch ?? 1),
+        maxLen: l0 * MAX_STRETCH * stretch,
         colorIndex: this.ropes.length,
         cut: false,
         cutX: 0,
@@ -2649,7 +2695,9 @@ export class CandyRope implements GameModule {
       if (star.collected) continue;
       const dx = c.x - star.x;
       const dy = c.y - star.y;
-      if (dx * dx + dy * dy <= STAR_PICK_RADIUS * STAR_PICK_RADIUS) {
+      // 糖泡本身也能碰到糖星（仅 1-13 启用额外拾取半径，默认 0）
+      const pickR = STAR_PICK_RADIUS + (this.candyInBubble ? (this.level.bubbleStarBonus ?? 0) : 0);
+      if (dx * dx + dy * dy <= pickR * pickR) {
         star.collected = true;
         this.sceneCollected += 1;
         const key = `${this.level.id}:${i}`;
@@ -2683,7 +2731,16 @@ export class CandyRope implements GameModule {
     const bodyOffsetY = my < 640 ? -BODY_OFFSET_Y : BODY_OFFSET_Y;
     const bdy = c.y - (my + bodyOffsetY);
     const faceRadius = BODY_RADIUS + CANDY_RADIUS;
-    if (bdx * bdx + bdy * bdy <= faceRadius * faceRadius) {
+    // 嘴部开口区域属于口腔而非身体：从下方/斜下方进嘴的糖果不应被身体圆挡住（1-4 原版同轨迹正常进嘴）
+    const nearMouth = mdx * mdx + mdy * mdy <= (MOUTH_RADIUS + CANDY_RADIUS) ** 2;
+    // 仅豁免贴近嘴部且明确正对嘴飞入的糖果，避免远处任意朝嘴运动都免于身体判定
+    const mdist = Math.hypot(mdx, mdy);
+    const speed = Math.hypot(c.vx, c.vy);
+    const mouthApproach =
+      mdist <= 140 &&
+      speed > 1e-6 &&
+      (-mdx) * c.vx + (-mdy) * c.vy > 0.7 * mdist * speed;
+    if (bdx * bdx + bdy * bdy <= faceRadius * faceRadius && !(nearMouth || mouthApproach)) {
       this.fail('face');
       return;
     }
@@ -3017,12 +3074,16 @@ export class CandyRope implements GameModule {
     }
   }
 
-  /** 按 hintGuide 顺序找第一个未完成步骤（切绳全部已切 / 糖泡已接住并点破） */
+  /** 按 hintGuide 顺序找第一个未完成步骤（切绳全部已切 / 糖泡已点破指定次数） */
   private computeHintStep(): { step: HintGuideStep | null; index: number; total: number } {
     const guide = this.level.hintGuide;
     if (!guide || guide.length === 0) return { step: null, index: 0, total: 0 };
     for (let i = 0; i < guide.length; i++) {
       const step = guide[i];
+      if (step.minTime != null && this.physicsTime < step.minTime) {
+        // 等待时机：此步尚无手势，避免过早切绳/点破（移动自动绳、三段泡泡链）
+        return { step: null, index: i, total: guide.length };
+      }
       if (!this.isHintStepDone(step)) return { step, index: i, total: guide.length };
     }
     return { step: null, index: guide.length, total: guide.length };
@@ -3032,7 +3093,7 @@ export class CandyRope implements GameModule {
     if (step.kind === 'cut') {
       return step.ropes.every((ropeIndex) => this.ropes[ropeIndex]?.cut === true);
     }
-    return !this.candyInBubble && this.bubbles.some((bubble) => bubble.used);
+    return this.popCount >= (step.popIndex ?? 1);
   }
 
   /** 结束本次提示并清空锁定；按钮保持可重复点击 */
@@ -3051,7 +3112,8 @@ export class CandyRope implements GameModule {
     } else if (total === 0) {
       text = `提示 · ${this.level.hint}`;
     } else if (!step) {
-      text = '提示 · 让糖果飞进团仔嘴里';
+      const waitTip = this.level.hintGuide?.[index]?.tip;
+      text = waitTip ? `提示 · ${waitTip}` : '提示 · 让糖果飞进团仔嘴里';
     } else if (step.tip) {
       text = `提示 · ${step.tip}`;
     } else if (step.kind === 'cut') {
