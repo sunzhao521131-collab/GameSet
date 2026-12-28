@@ -32,8 +32,8 @@ export const REPLICA_TUTORIALS: Record<string, ReplicaTutorial> = {
     y: 185,
     size: 24,
     icon: 'hand',
-    iconX: 105,
-    iconY: 365,
+    iconX: 358.5,
+    iconY: 350,
     extra: { lines: ['把糖果送到团仔嘴边'], x: 560, y: 615 },
   },
   '1-2': {
