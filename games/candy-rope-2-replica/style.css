@@ -19,36 +19,29 @@ body,
   contain: layout paint;
 }
 
-/* ---------- R17 桌面横屏：整个游戏收进居中的 4:5 竖屏框（贴合视口高度，画面更大） ---------- */
+/* ---------- 桌面横屏：铺满视口，让 1280×900 逻辑舞台按渲染层顶带 68px / 底带 18px 尽量放大 ---------- */
 @media (orientation: landscape) and (min-width: 900px) and (min-height: 480px) {
   html,
   body {
-    background-color: #5c3c20;
-    background-image:
-      radial-gradient(ellipse at 50% 38%, rgba(255, 228, 180, 0.2) 0%, rgba(255, 228, 180, 0) 62%),
-      repeating-linear-gradient(90deg, rgba(40, 22, 10, 0.12) 0 2px, rgba(40, 22, 10, 0) 2px 118px),
-      repeating-linear-gradient(0deg, rgba(255, 230, 186, 0.035) 0 1px, rgba(255, 230, 186, 0) 1px 4px),
-      linear-gradient(180deg, #7c5633 0%, #684324 50%, #54331a 100%);
+    background: #123224;
   }
 
   #app {
-    --cr-frame-h: calc(100vh - 16px);
     inset: 0;
-    margin: auto;
-    width: calc(var(--cr-frame-h) * 4 / 5);
-    height: var(--cr-frame-h);
+    width: 100%;
+    height: 100%;
     overflow: hidden;
-    border-radius: 28px;
-    background: #c99a63;
-    box-shadow:
-      0 0 0 2px #2c1a0c,
-      0 0 0 4px #7a4d2a,
-      0 0 0 6px #3f2714,
-      0 18px 48px rgba(24, 11, 4, 0.55),
-      0 6px 16px rgba(24, 11, 4, 0.42);
+    border-radius: 0;
+    background: #123224;
+    box-shadow: none;
   }
 
-  /* 外壳面板默认 content-box，宽框（>360px）下会因 padding 溢出手机框；框模式统一 border-box */
+  /* 标题在开始面板中已展示，顶带隐藏以免与 HUD 重叠 */
+  #app .gs-title {
+    display: none;
+  }
+
+  /* 外壳面板默认 content-box，宽框下统一 border-box 避免 padding 溢出 */
   #app .gs-panel {
     box-sizing: border-box;
   }
@@ -1491,40 +1484,52 @@ body,
   }
 }
 
-/* ---------- R17 桌面 4:5 竖屏框：道具改底部一排、提示条右下避开、按钮随框高自适应 ---------- */
+/* ---------- 桌面横屏：顶栏/HUD 同处 68px 顶带，底部两角紧凑道具/提示，不挡玩法主体 ---------- */
 @media (orientation: landscape) and (min-width: 900px) and (min-height: 480px) {
+  #app .gs-topbar {
+    padding-top: calc(6px + env(safe-area-inset-top, 0px));
+    padding-left: calc(12px + env(safe-area-inset-left, 0px));
+    padding-right: calc(12px + env(safe-area-inset-right, 0px));
+  }
+
+  #app .gs-hud {
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    left: calc(200px + env(safe-area-inset-left, 0px));
+    right: calc(200px + env(safe-area-inset-right, 0px));
+  }
+
   #app .cr-props {
-    left: calc(10px + env(safe-area-inset-left, 0px));
-    bottom: calc(clamp(8px, calc(100cqh * 0.011), 14px) + env(safe-area-inset-bottom, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     flex-direction: row;
     align-items: flex-end;
-    gap: clamp(6px, calc(100cqh * 0.009), 12px);
+    gap: 8px;
   }
 
   #app .cr-prop-btn {
-    min-width: clamp(46px, calc(100cqh * 0.068), 96px);
-    min-height: clamp(46px, calc(100cqh * 0.064), 92px);
-    padding: clamp(4px, calc(100cqh * 0.006), 8px) clamp(4px, calc(100cqh * 0.006), 10px) clamp(3px, calc(100cqh * 0.005), 7px);
-    border-radius: clamp(12px, calc(100cqh * 0.02), 24px);
-    gap: clamp(2px, calc(100cqh * 0.003), 4px);
+    min-width: 58px;
+    min-height: 50px;
+    padding: 4px 6px 3px;
+    border-radius: 13px;
+    gap: 2px;
   }
 
   #app .cr-prop-icon {
-    width: clamp(20px, calc(100cqh * 0.028), 38px);
-    height: clamp(20px, calc(100cqh * 0.028), 38px);
+    width: 19px;
+    height: 19px;
   }
 
   #app .cr-prop-label {
-    font-size: clamp(9.5px, calc(100cqh * 0.0135), 18px);
+    font-size: 10px;
   }
 
   #app .cr-hint-tip {
     left: auto;
     right: calc(12px + env(safe-area-inset-right, 0px));
-    bottom: calc(clamp(8px, calc(100cqh * 0.011), 14px) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     transform: none;
-    max-width: min(320px, calc(100cqw - 200px));
-    font-size: clamp(11.5px, calc(100cqh * 0.016), 20px);
+    max-width: min(320px, calc(100cqw - 300px));
+    font-size: 12.5px;
     text-align: right;
   }
 }
