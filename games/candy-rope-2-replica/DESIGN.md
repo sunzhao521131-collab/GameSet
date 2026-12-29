@@ -45,6 +45,7 @@
 | 星半径 / 收集半径 | 视觉约 15 px（新素材 64×64）；基础拾取 46 px，按关 46–105 px | 1-6 `starRadius=105`、1-9 `76`、1-5 `80`、1-4 `86`（第 5 轮由 72 上调，覆盖摆弧上 535,428 约 79px）、1-3 `68` 等，保证 3 星稳定拾取 |
 | 1-4 木板撞倒 / 下绳刚性 / 刚性绳阻尼 | 木板几何 `x1/x2=536, y1=481, y2=739, thickness=32`（按原版截图实测）；`knockdown: { minSpeed: 180, maxAngle: 1.69(≈96.8°), pivotEnd: 2, kick: 1.1 }`；下绳 `rigid: true`；撞倒停稳后刚性绳摩擦阻尼 3.5 | 第 5 轮取代第 3 轮 fix14 抛投捷径；糖果绕 (613,403) 沿刚性圆弧摆下撞倒木板，木板绕底端 (536,739) 顺时针倾倒至自由端约 (792,770) 搭右叶成桥，切下绳后糖果沿木板滚进团仔嘴；第 3 轮 `releaseAim`/`rightLeafAssist`/`gravityScale`/`airDamping` 已全部移除 |
 | 提示视觉引导（第 5 轮） | 显示 6s；`hintStepIndex` 按 `LEVEL_SOLUTIONS` 与实时状态逐帧推进；`wait`/`waitFor` 呼吸高亮，就绪后转主动引导 | 仅视觉覆盖不介入切绳/碰撞判定；暂停/菜单/结束/6s 到期隐藏；目标缺失或索引越界安全退回文字提示 |
+| 演示按钮（第 8 轮） | 待机「演示」→ 演示中「停止演示」；`aria-pressed` 同步；`demoStepIndex` 按 `LEVEL_SOLUTIONS` 逐帧执行；动作后留白 0.05s，动作后引导残影 0.38s | 复用真实 `PointerEvent` 经 `onPointerDown/onPointerMove` 与 HUD 按钮点击执行；无独立定时器；暂停/菜单/重开/切关/结算/失焦/visibilitychange 明确停止 |
 | 钉点半径 | 10 px（蓝色标记约 19×19px） | `features.json` blue 连通域 |
 | 气球半径 / 升力 | 40 px / `balloonLift=7600`（1-7 为 8500，向上） | 实机连通域约 78×79px；气球质量 0.3、上限 1900 px/s |
 | 切绳判定 | 按住拖动轨迹与绳段相交，容差 14 px，最小划动 8 px（CSS ≥6 px） | 需划过绳身，不能只点端点；拖尾 0.18s |
@@ -59,7 +60,8 @@
 - 鼠标：按住左键拖动划过绳身切断（可连续切多根）；点击气球戳破；1-7 点 HUD 备用气球按钮或点糖果挂上关内自带备用气球（每局 1 个）；1-10 点击轨道载具/团仔投放；顶栏按钮重开、暂停、选关。
 - 手机触屏：手指滑动划过绳子切断，点按气球、备用气球按钮与轨道载具；与鼠标等价；无「按 P / Esc」等键盘提示出现在触屏界面。
 - 提示按钮（第 5 轮）：点按后除自写文字 `hintTip` 外，在正确目标上显示 6s 原创视觉划线引导——按 `LEVEL_SOLUTIONS` 与实时状态逐帧计算 `hintStepIndex`，跳过已完成动作（cut 绳已切 / cutPlank 该侧已切转倒 / balloon 已破 / cover 已破 / spare 已用 / spare 气球已破 / roto 已投放）；`wait`/`waitFor` 用计时器 + 安全求值固定 cond 表达式显示柔和呼吸高亮（不误导立刻操作），就绪后转主动引导；覆盖 `cut`、`cutPlank`、`popBalloon`、`popCover`、`useSpare`、`popSpare`、`dropRoto`；切绳类用暖金发光绳描边 + 流动虚线 + 横切脉冲环 + 约 1.4s 来回划绳的原创白色卡通手指指针（带亮光拖尾），点按类用同心脉冲 + 点按手指动画；仅视觉覆盖不介入游戏判定，暂停/菜单/结束/6s 到期隐藏。
-- 触控目标尺寸（≥ 44×44 CSS px）：顶栏与选关/重开/暂停/备用气球按钮 ≥ 44×44 CSS px；气球与轨道载具命中半径按舞台缩放后在手机竖屏下 ≥ 44 CSS px（不足时扩大点按热区，仅放大判定不影响绘制）。
+- 演示按钮（第 8 轮，左下道具栏「提示」下方，桌面鼠标与手机触控均可点，68×50 / 68×52 / 68×46 CSS px，带 `aria-label` / `aria-pressed`）：按当前关卡 `LEVEL_SOLUTIONS` 自动回放全部通关动作，供玩家直观看到过关方式与调试难度；与提示按钮互斥（演示开始清除提示计时，演示结束提示按钮照常可用），备用气球按钮演示期间禁用。状态机：`playing` 且有解法 → 待机「演示」（`aria-pressed=false`）→ 点击 → 演示中「停止演示」（`aria-pressed=true`，`hintTip` 切换为可点击的青绿色「演示中 · 点击「停止演示」可随时取消」）→ 再次点击按钮 / 点击状态条 → 立即停止并恢复手动操作；`ready`/`intro`/`paused`/菜单/结算阶段按钮隐藏，无 `LEVEL_SOLUTIONS` 或空步骤时禁用并给 `title`/`aria-label` 说明。覆盖动作类型与提示引导一致：`cut`、`cutPlank`、`popBalloon`、`popCover`、`useSpare`、`popSpare`、`dropRoto`，以及 `wait`/`waitFor` 条件等待（`new Function('s', ...)` 仅求值 `levels.ts` 固定表达式，带 `maxMs` 超时）；`dropRoto` 另等 `atX`。所有操作经真实指针事件（划绳按候选间隙评分避开其它绳/板与可点对象；点按按 `handleTap` 优先级预判落点，避免误戳相邻气球）或 HUD「备用气球」按钮点击进入正常输入/动作路径，严禁瞬移糖果、直接改状态或绕过物理/星级判定；无特判关卡列表，后续新增关卡有 `LEVEL_SOLUTIONS` 即自动生效。引导复用 `drawHintGuide`：切绳亮线 + 原创白色卡通手指划动，点按同心脉冲 + 点按手指，等待态柔和呼吸高亮，并在每个动作后保留 0.38s 引导残影便于观察；暂停策略为「暂停即明确停止，恢复后不自动继续」。停止时仅清演示状态与合成指针，`onStart`/重开/切关/结算/页面失焦/`visibilitychange` 均安全取消；演示通关按正常 `win()` 规则记星、加分、解锁与存档（不额外减免难度或改动判定）。
+- 触控目标尺寸（≥ 44×44 CSS px）：顶栏与选关/重开/暂停/备用气球/演示按钮 ≥ 44×44 CSS px；气球与轨道载具命中半径按舞台缩放后在手机竖屏下 ≥ 44 CSS px（不足时扩大点按热区，仅放大判定不影响绘制）。
 - 手机 HUD / 按钮布局：复用外壳 HUD 容器（`ctx.hud` + `createStat()`），顶部一行显示关卡、星数、尝试、分数与重开/暂停/选关，1-7 额外显示备用气球按钮；HUD 不遮挡 1280×900 舞台的核心机关区，可点击元素设 `pointer-events: auto`。
 - 竖屏 / 横屏：逻辑舞台 1280×900 等比缩放居中，四周留背景填充；验收视口 390×844 竖屏与 844×390 横屏均可完成全部 10 关，横屏不破版、竖屏不裁切绳钉与团仔。
 - 安全区（`env(safe-area-inset-*)`）：外壳 CSS 已处理；自定义 HUD 行补 `padding` 避开刘海与底部手势区。
@@ -171,6 +173,7 @@
 11. 第 5 轮绳子统一单色与提示视觉划线引导：`ROPE_COLORS`/纤维/粒子收敛棕色、锚点按钮蓝色；`hintStepIndex` 分步判定 + `drawHintGuide` 发光绳描边/流动虚线/横切脉冲环/原创白色卡通手指，wait 呼吸高亮、6s 到期与暂停/菜单/结束隐藏；17 张三视口截图、10 关回归与线上 `?level=1-4` 复验 PASS（完成，随 `743a15c` 发布）。
 12. 第 5 轮团仔表情与动作丰富化：以自有 idle 为参考图生成 4 张表情并接入 6 态状态机 + 0.09s 插值与阈值/时长动效，保留 idle/happy/程序化 fallback；15 张三视口截图与 fallback、10 关回归 10/10 全 3 星、typecheck/build/smoke/G4/check:dist PASS（完成，待 G5 发布后线上复验动画）。
 13. 第 7 轮角色吃糖色调一致化：用 `analysis/art-wb-char2/regrade-happy.py` 对第 1 轮旧 happy 做确定性 LAB 色彩迁移对齐 idle 并替换 `assets/mascot-happy.png`（alpha/帧/尺寸/`MOOD_RATIO.happy=0.548` 不变，无新增 AI/Credits）；8 张色差/视觉/手机截图与真实吃糖流程、桌面 10/10 全 3 星回归、typecheck/build/smoke/G4/G1/G2/check:docs/check:dist PASS（完成，待发布后线上复验）。
+14. 第 8 轮「演示」按钮：左下道具栏新增演示按钮与青绿色可点击状态条，`CandyRope.ts` 增 `startDemo/stopDemo/updateDemo/performDemoAction` 与候选划绳/点按落点预判，复用真实指针输入与 `drawHintGuide`，无独立定时器；1-2 `LEVEL_SOLUTIONS` 等待从 2.2s 校准为已实测稳定的 2.3s（未改任何关卡几何/物理/判定）；逐关演示 10/10 全 3 星，13 项中断/恢复/手机状态检查全 PASS（完成，待发布后线上复验）。
 
 ## 11. 验收标准
 
@@ -184,7 +187,8 @@
 - [x] 1:1 布局对比完成：40 张并排/叠加/边缘图与 `COMPARISON.md`，修正后可精确测量对象偏差 ≤8px；第 3 轮新角色美术三视口截图见 `analysis/verify/art/`（`art-desktop-1-1.png`、`art-desktop-1-1-win.png`、`art-desktop-1-10.png`、`art-desktop-1-6.png`、`art-desktop-1-9.png`、`art-mobile-390x844-1-1.png`、`art-mobile-390x844-1-10.png`、`art-mobile-844x390-1-1.png`、`art-mobile-844x390-1-10.png`、`art-fallback-1-1.png`、`art-fallback-1-10.png`）。第 4 轮关卡背景三视口与 fallback 截图见 `analysis/verify/bg/`（`bg-desktop-1-1.png`..`bg-desktop-1-10.png`、`bg-fallback-1-1.png`、`bg-mobile-390x844-1-1.png`/`-1-10.png`、`bg-mobile-844x390-1-1.png`/`-1-10.png`），背景铺满无变形、10 关前景对比度中位数 1.23–2.10、桌面 10/10 全 3 星、手机 4/4 PASS。第 5 轮 1-4 撞木板过程/提示视觉引导/表情动画三视口截图见 `analysis/verify/plank14/`、`analysis/verify/hint/`（17 张 + `report.json`）、`analysis/verify/anim/`（15 张 + `results.json`），绳子单色对照见 `analysis/verify/hint/ropes-1-4.png`、`ropes-1-7.png`、`ropes-1-8.png`。
 - [x] 最高分刷新后仍保留；连续重开 3 次不残留对象；1-4 撞倒后 HUD 再来一局恢复木板 `knocked:false`/`angle:0`。
 - [x] 没有复制原版代码、美术、音频、文案、Logo；`REVIEW.md` 同风格原创美术复核与关卡数据与节奏复核通过。
-- 回归备注：1-2 标准 2.2s 解在无头 Chrome 负载下偶发卡碗底，回归脚本用 2.3s 覆盖回放，未改 1-2 数据；第 5 轮 1-9 回归一次脚本 `waitFor` 时序抖动重跑通过（与动画改动无关）。
+- [x] 第 8 轮「演示」按钮：1-1..1-10 逐关点击「演示」均 3 星通关（`analysis/verify/demo/demo-results.json`）；桌面 1280×720 待机/划绳引导/点按引导/通关与手机 390×844、844×390 待机/演示中截图 15 张无溢出无遮挡；重复演示、中途停止、状态条停止、演示中重开/暂停恢复/切关取消/失焦取消、连续重开 3 次无残留、演示后手动真实输入 3 星、13/13 检查 PASS，console/page error/404 全 0；typecheck/build/smoke/G4/G1/G2/check:docs/check:dist/G5 全 PASS。
+- 回归备注：1-2 时序窗口对无头 Chrome 负载敏感（2.2s 偶发卡碗底），已把 `LEVEL_SOLUTIONS['1-2']` 等待校准为实测稳定的 2.3s，关卡数据未改；第 8 轮全量手动回归一次 1-2 在高负载下瞬时超时，单关 3/3 与全量重跑 10/10 PASS。
 - 线上复验：`743a15c` 发布后复验 1-4 撞木板+提示视觉划线引导（`.zcode/tmp/online-check-v5/playing-1-4-hint.png`，点提示按钮 `aria-pressed=true` 显示顶部绳索金色引导 + 白色手指 + 新提示文案）；第 5 轮表情动画与第 7 轮吃糖色调一致化待发布后线上复验。
 - 发布环节另跑 `npm run check:game -- candy-rope-2-replica --gate G5 --local`（本轮文档同步不运行 build / dev / preview / smoke，避免构建与预览锁冲突；上轮 `build`、`smoke --build`、`check:dist` 已 PASS）。
 
@@ -193,6 +197,7 @@
 - 真机风险：无头 Chrome 触摸模拟已通过，未跑真机触控、iOS/Android 音频解锁与低端机性能，需发布后在实体设备复验。
 - 新角色美术风险：过关瞬间被胜利弹层遮挡，开心图嘴部对齐按像素比例（0.52/0.548）校准（第 7 轮调色仅改 RGB，`MOOD_RATIO.happy=0.548` 与旧帧一致，无嘴部偏移）；1-10 被背团仔头顶嫩芽与飞虫脚部约 5~8px 轻微交叠（团仔在前）；第 5 轮 4 张表情以自有 idle 为参考图生成并保持原画框对齐，new 图加载失败回退 idle/happy/程序化绘制（fallback 截图 `anim-fallback-1-1.png` 无破图）。
 - 提示视觉引导风险：`wait`/`waitFor` 的等待计时从点击提示起算，实际就绪早于计时结束时可能多停 1–2s 才切换为主动引导；仅视觉覆盖不介入判定，6s 到期/暂停/菜单/结束自动隐藏。
+- 演示按钮风险：按解法时序执行，遇低帧率/CPU 高负载时窄时机窗（如 1-2、1-9）可能偏差；`waitFor` 有 `maxMs` 超时、演示看门狗 30s 与动作重试上限，失败自动停止并恢复手动操作，不产生软锁；暂停即明确停止（恢复后不自动继续）；演示期间禁用提示与备用气球按钮，停止后恢复；未跑真机触控，待发布后线上复验。
 - 表情 `sad` 风险：`fail()` 的 `sadTimer=1.4s` 跨自动重开延续，纯视觉表现，不改变 FAIL_TIME、判定与物理；可能出现重开后短暂残留委屈表情。
 - 1-2 回归备注：标准 2.2s 解在无头 Chrome 负载下偶发卡碗底，回归脚本用 2.3s 覆盖回放，未改 1-2 关卡数据。
 - 关卡背景验证：无头 Chrome 与像素/对比度量化检查已通过，未跑真机触控与人工肉眼审图；线上复验待 G5 发布后由 ZCode 做。

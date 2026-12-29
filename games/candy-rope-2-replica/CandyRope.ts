@@ -9,6 +9,7 @@ import {
   SCENES_PER_LEVEL,
   STARS_PER_LEVEL,
   LEVEL_SOLUTIONS,
+  STAGE_HEIGHT,
   STAGE_WIDTH,
   findLevelIndex,
   levelById,
@@ -88,6 +89,13 @@ const EMPTY_TIME = 0.6;
 const SHAKE_TIME = 0.32;
 const FLASH_TIME = 0.32;
 const HINT_DURATION = 6.0;
+/** 演示：动作后的引导残影演示时长（首步零预展，保证与已验证解法时序一致） */
+const DEMO_LEAD_IN = 0;
+/** 动作后的短暂留白（对齐原 CDP 回归脚本每步后的 45ms 采样间隔） */
+const DEMO_ACTION_GAP = 0.05;
+const DEMO_GHOST_TIME = 0.38;
+const DEMO_MAX_IDLE = 30;
+const DEMO_POINTER_ID = 98765;
 const OUT_LEFT = -60;
 const OUT_RIGHT = STAGE_WIDTH + 60;
 const OUT_TOP = -400;
@@ -122,6 +130,16 @@ const BALLOON_ICON_SVG =
   '<path d="M12 2.6c-3.8 0-6.6 3-6.6 6.7 0 2.8 1.7 5.2 3.8 6.3l.4 1.7h4.8l.4-1.7c2.1-1.1 3.8-3.5 3.8-6.3 0-3.7-2.8-6.7-6.6-6.7z" fill="currentColor"/>' +
   '<path d="M9.6 19.2h4.8M10.4 21.6h3.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
   '<path d="M9.4 8.4c.3-1.4 1.2-2.4 2.5-2.8" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.6" stroke-linecap="round"/>' +
+  '</svg>';
+const DEMO_ICON_SVG =
+  '<svg class="cr-prop-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+  '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.9"/>' +
+  '<path d="M9.6 7.8l7 4.2-7 4.2z" fill="currentColor"/>' +
+  '</svg>';
+const STOP_ICON_SVG =
+  '<svg class="cr-prop-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+  '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.9"/>' +
+  '<rect x="9" y="9" width="6" height="6" rx="1.4" fill="currentColor"/>' +
   '</svg>';
 
 type FailReason = 'ground' | 'out';
@@ -506,6 +524,7 @@ export class CandyRope implements GameModule {
   private readonly propsBar = document.createElement('div');
   private readonly hintBtn = document.createElement('button');
   private readonly spareBtn = document.createElement('button');
+  private readonly demoBtn = document.createElement('button');
   private readonly hintTip = document.createElement('div');
   private readonly levelsRoot = document.createElement('div');
   private readonly levelsTitle = document.createElement('h2');
@@ -570,6 +589,25 @@ export class CandyRope implements GameModule {
   private hintStepIndex = 0;
   private hintWaitUntil = 0;
   private hintWaitActive = false;
+  /** 自动演示状态：全部计时基于 physicsTime / time，不创建独立定时器 */
+  private demoActive = false;
+  private demoStepIndex = 0;
+  private demoStepsExecuted = 0;
+  private demoLeadUntil = 0;
+  private demoActionGapUntil = 0;
+  private demoRetries = 0;
+  private demoWaitUntil = 0;
+  private demoWaitActive = false;
+  private demoWaitForStart: number | null = null;
+  private demoGuide: HintGuide | null = null;
+  private demoAfterGuide: { guide: HintGuide; until: number } | null = null;
+  private demoWatchdog = 0;
+  /** 最近一次演示结束原因（供本地自动化复核） */
+  demoStopReason = '';
+  /** 本局演示累计执行动作数 / 动作日志（停止后保留，供本地自动化复核） */
+  demoTotalSteps = 0;
+  demoActionLog: string[] = [];
+  private demoLastLabel = '';
   private readonly hintCondCache = new Map<string, (s: HintSnapshot) => boolean>();
   private lastHintTipText = '';
   private lastPropsUiKey = '';
@@ -668,6 +706,7 @@ export class CandyRope implements GameModule {
     this.phase = 'ready';
     this.banner = null;
     this.updateHud(true);
+    this.updatePropsUi();
 
     ctx.canvas.addEventListener('pointerdown', this.onPointerDown);
     ctx.canvas.addEventListener('pointermove', this.onPointerMove);
@@ -675,6 +714,8 @@ export class CandyRope implements GameModule {
     ctx.canvas.addEventListener('pointercancel', this.onPointerUp);
     ctx.canvas.addEventListener('touchmove', this.onTouchMove, { passive: false });
     this.unsubscribeResize = ctx.on('resize', this.handleResize);
+    window.addEventListener('blur', this.onGameBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.resize();
     // 本地复刻测试钩子（dev 或 URL 带 ?test 时生效，供逐关自动化实测读取/驱动状态）
     if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('test')) {
@@ -684,6 +725,7 @@ export class CandyRope implements GameModule {
 
   onStart(): void {
     if (this.menuOpen) this.closeLevels(false);
+    this.stopDemo('start');
     this.sfx.unlock();
     this.paused = false;
     this.progress = loadProgress();
@@ -739,6 +781,9 @@ export class CandyRope implements GameModule {
       if (this.failTimer <= 0) this.afterFail();
     }
 
+    if (this.phase !== 'playing') this.stopDemo('phase');
+    else this.updateDemo();
+
     if (this.banner) this.banner.age += d;
     this.updatePropsUi();
     this.syncView();
@@ -747,6 +792,8 @@ export class CandyRope implements GameModule {
 
   onPause(): void {
     if (this.menuOpen) this.closeLevels(false);
+    // 策略：暂停即明确停止演示，恢复后不自动继续
+    this.stopDemo('pause');
     this.paused = true;
     this.sfx.suspend();
     this.cancelPointer();
@@ -765,6 +812,7 @@ export class CandyRope implements GameModule {
 
   onEnd(): void {
     if (this.menuOpen) this.closeLevels(false);
+    this.stopDemo('end');
     this.sfx.suspend();
     this.cancelPointer();
     this.phase = 'ended';
@@ -786,9 +834,14 @@ export class CandyRope implements GameModule {
     canvas.removeEventListener('pointercancel', this.onPointerUp);
     canvas.removeEventListener('touchmove', this.onTouchMove);
     this.unsubscribeResize();
+    window.removeEventListener('blur', this.onGameBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.stopDemo('dispose');
     this.cancelPointer();
     this.hintBtn.removeEventListener('click', this.onHintBtnClick);
     this.spareBtn.removeEventListener('click', this.onSpareBtnClick);
+    this.demoBtn.removeEventListener('click', this.onDemoBtnClick);
+    this.hintTip.removeEventListener('click', this.onDemoTipClick);
     this.propsBar.replaceChildren();
     this.propsBar.remove();
     this.hintTip.remove();
@@ -847,30 +900,64 @@ export class CandyRope implements GameModule {
     this.spareBtn.style.display = 'none';
     this.spareBtn.addEventListener('click', this.onSpareBtnClick);
 
+    this.demoBtn.type = 'button';
+    this.demoBtn.className = 'cr-prop-btn';
+    this.demoBtn.dataset.prop = 'demo';
+    this.demoBtn.setAttribute('aria-label', '演示：自动播放当前关卡的全部通关动作');
+    this.demoBtn.setAttribute('aria-pressed', 'false');
+    this.demoBtn.innerHTML = `${DEMO_ICON_SVG}<span class="cr-prop-label">演示</span>`;
+    this.demoBtn.addEventListener('click', this.onDemoBtnClick);
+
     this.hintTip.className = 'cr-hint-tip';
     this.hintTip.setAttribute('role', 'status');
     this.hintTip.setAttribute('aria-live', 'polite');
     this.hintTip.hidden = true;
+    this.hintTip.addEventListener('click', this.onDemoTipClick);
 
-    this.propsBar.append(this.hintBtn, this.spareBtn);
+    this.propsBar.append(this.hintBtn, this.demoBtn, this.spareBtn);
     this.ctx.hud.append(this.propsBar, this.hintTip);
     this.updatePropsUi();
   }
 
   private updatePropsUi(): void {
     const playing = this.phase === 'playing' && !this.menuOpen && !this.paused;
-    const hintActive = playing && this.hintLeft > 0;
+    const hintActive = playing && !this.demoActive && this.hintLeft > 0;
+    const solution = LEVEL_SOLUTIONS[this.level.code];
+    const demoAvailable = Array.isArray(solution?.steps) && solution.steps.length > 0;
     const spareShown = this.level.spareBalloon === true;
-    const spareDisabled = !playing || !this.spareAvailable || this.spareUsed;
+    const spareDisabled = !playing || this.demoActive || !this.spareAvailable || this.spareUsed;
     const key = `${playing ? 1 : 0}|${hintActive ? 1 : 0}|${spareShown ? 1 : 0}|${
       spareDisabled ? 1 : 0
-    }|${this.spareUsed ? 1 : 0}`;
+    }|${this.spareUsed ? 1 : 0}|${this.demoActive ? 1 : 0}|${demoAvailable ? 1 : 0}`;
     if (key === this.lastPropsUiKey) return;
     this.lastPropsUiKey = key;
 
-    this.hintBtn.disabled = !playing;
+    this.hintBtn.disabled = !playing || this.demoActive;
     this.hintBtn.classList.toggle('is-active', hintActive);
     this.hintBtn.setAttribute('aria-pressed', hintActive ? 'true' : 'false');
+
+    this.demoBtn.hidden = !playing;
+    this.demoBtn.disabled = !playing || (!this.demoActive && !demoAvailable);
+    this.demoBtn.classList.toggle('is-active', this.demoActive);
+    this.demoBtn.setAttribute('aria-pressed', this.demoActive ? 'true' : 'false');
+    const demoLabel = this.demoActive ? '停止演示' : '演示';
+    if (demoLabel !== this.demoLastLabel) {
+      this.demoLastLabel = demoLabel;
+      this.demoBtn.innerHTML = `${this.demoActive ? STOP_ICON_SVG : DEMO_ICON_SVG}<span class="cr-prop-label">${demoLabel}</span>`;
+    }
+    this.demoBtn.title = this.demoActive
+      ? '停止自动演示，恢复手动操作'
+      : demoAvailable
+        ? `自动播放「${this.level.code}」的全部通关动作`
+        : '本关暂无可自动演示的解法步骤';
+    this.demoBtn.setAttribute(
+      'aria-label',
+      this.demoActive
+        ? '停止演示：立即取消自动演示并恢复手动操作'
+        : demoAvailable
+          ? `演示：自动播放 ${this.level.code} 的全部通关动作`
+          : '演示：本关暂无可用演示步骤',
+    );
 
     this.spareBtn.hidden = !spareShown;
     this.spareBtn.style.display = spareShown ? '' : 'none';
@@ -895,6 +982,28 @@ export class CandyRope implements GameModule {
     if (this.menuOpen || this.paused || this.phase !== 'playing') return;
     this.sfx.unlock();
     this.useSpare();
+  };
+
+  private readonly onDemoBtnClick = (): void => {
+    if (this.menuOpen || this.paused || this.phase !== 'playing') return;
+    this.sfx.unlock();
+    if (this.demoActive) {
+      this.stopDemo('user');
+      return;
+    }
+    this.startDemo();
+  };
+
+  private readonly onDemoTipClick = (): void => {
+    if (this.demoActive) this.stopDemo('tip');
+  };
+
+  private readonly onGameBlur = (): void => {
+    if (this.demoActive) this.stopDemo('blur');
+  };
+
+  private readonly onVisibilityChange = (): void => {
+    if (document.hidden && this.demoActive) this.stopDemo('visibility');
   };
 
   // ---------- 选关弹层 ----------
@@ -954,6 +1063,7 @@ export class CandyRope implements GameModule {
   private openLevels(): void {
     if (this.menuOpen) return;
     if (this.phase === 'ready' || this.phase === 'ended') return;
+    this.stopDemo('menu');
     this.menuOpen = true;
     this.cancelPointer();
     this.view.hintGuide = null;
@@ -1624,6 +1734,7 @@ export class CandyRope implements GameModule {
     sceneIndex: number,
     options: { showIntro: boolean; keepRun: boolean; resetLevel?: boolean },
   ): void {
+    this.stopDemo('loadLevel');
     this.cancelPointer();
     const safeLevel = clamp(Math.floor(levelIndex), 1, LEVEL_COUNT);
     const safeScene = clamp(Math.floor(sceneIndex), 1, SCENES_PER_LEVEL);
@@ -3205,6 +3316,506 @@ export class CandyRope implements GameModule {
     return -1;
   }
 
+  // ---------- 自动演示：按 LEVEL_SOLUTIONS 经真实指针输入回放通关 ----------
+
+  private startDemo(): void {
+    const steps = LEVEL_SOLUTIONS[this.level.code]?.steps ?? [];
+    if (this.phase !== 'playing' || this.menuOpen || this.paused || steps.length === 0) return;
+    this.stopDemo('restart');
+    // 与手动提示引导互斥；演示结束后提示按钮照常可用
+    this.hintLeft = 0;
+    this.hintWaitActive = false;
+    this.demoActive = true;
+    this.demoStepIndex = 0;
+    this.demoStepsExecuted = 0;
+    this.demoTotalSteps = 0;
+    this.demoActionLog = [];
+    this.demoWaitActive = false;
+    this.demoWaitForStart = null;
+    this.demoGuide = null;
+    this.demoAfterGuide = null;
+    this.demoWatchdog = this.time + DEMO_LEAD_IN + DEMO_MAX_IDLE;
+    this.demoLeadUntil = this.time + DEMO_LEAD_IN;
+    this.demoActionGapUntil = 0;
+    this.demoRetries = 0;
+    this.sfx.play('ui');
+    this.updatePropsUi();
+    this.updateDemo();
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  private stopDemo(reason: string): void {
+    if (!this.demoActive) return;
+    this.demoActive = false;
+    this.demoStopReason = reason;
+    this.demoGuide = null;
+    this.demoAfterGuide = null;
+    this.demoStepIndex = 0;
+    this.demoStepsExecuted = 0;
+    this.demoWaitActive = false;
+    this.demoWaitForStart = null;
+    this.demoLeadUntil = 0;
+    this.demoActionGapUntil = 0;
+    this.demoRetries = 0;
+    this.cancelPointer();
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  private updateDemo(): void {
+    if (!this.demoActive) return;
+    if (this.phase !== 'playing' || this.menuOpen || this.paused) {
+      this.stopDemo('phase');
+      return;
+    }
+    if (this.time > this.demoWatchdog) {
+      this.stopDemo('watchdog');
+      return;
+    }
+    const steps = LEVEL_SOLUTIONS[this.level.code]?.steps ?? [];
+    if (steps.length === 0) {
+      this.stopDemo('no-solution');
+      return;
+    }
+    if (this.time < this.demoLeadUntil) {
+      this.demoGuide = this.demoGuideForPreview(steps, 0);
+      return;
+    }
+    if (this.time < this.demoActionGapUntil) {
+      this.demoGuide = this.demoGuideForPreview(steps, this.demoStepIndex);
+      return;
+    }
+    if (this.demoStepIndex >= steps.length) {
+      this.demoGuide = null;
+      return;
+    }
+    const step = steps[this.demoStepIndex];
+    if (step.kind === 'wait') {
+      if (!this.demoWaitActive) {
+        this.demoWaitUntil = this.physicsTime + Math.max(0, step.sec);
+        this.demoWaitActive = true;
+        this.demoActionGapUntil = 0;
+      }
+      if (this.physicsTime < this.demoWaitUntil) {
+        this.demoGuide = this.demoGuideForPreview(steps, this.demoStepIndex + 1);
+        return;
+      }
+      this.demoWaitActive = false;
+      this.demoStepIndex += 1;
+      this.demoWatchdog = this.time + DEMO_MAX_IDLE;
+      return;
+    }
+    if (step.kind === 'waitFor') {
+      if (this.demoWaitForStart === null) {
+        this.demoWaitForStart = this.physicsTime;
+        this.demoActionGapUntil = 0;
+      }
+      if (!this.evalHintCond(step.cond)) {
+        if (step.maxMs !== undefined && this.physicsTime - this.demoWaitForStart >= step.maxMs / 1000) {
+          this.stopDemo('condition-timeout');
+          return;
+        }
+        this.demoGuide = this.demoGuideForPreview(steps, this.demoStepIndex + 1);
+        return;
+      }
+      this.demoWaitForStart = null;
+      this.demoStepIndex += 1;
+      this.demoWatchdog = this.time + DEMO_MAX_IDLE;
+      return;
+    }
+    if (
+      step.kind === 'dropRoto' &&
+      step.atX !== undefined &&
+      this.roto &&
+      this.roto.carrying &&
+      !this.roto.omFalling &&
+      this.roto.x < step.atX
+    ) {
+      this.demoGuide = {
+        kind: 'tap',
+        ready: false,
+        x: this.roto.x + this.roto.omNomDx,
+        y: this.roto.y + this.roto.omNomDy,
+        radius: 60,
+      };
+      return;
+    }
+    const guide = this.guideForHintAction(step, true);
+    this.demoGuide = guide;
+    if (this.isHintActionDone(step)) {
+      this.demoStepIndex += 1;
+      this.demoWatchdog = this.time + DEMO_MAX_IDLE;
+      return;
+    }
+    if (!this.performDemoAction(step)) {
+      // 气球等动态目标可能短暂被相邻目标遮挡，下一帧重试（仍走真实指针输入）
+      const tapLike =
+        step.kind === 'popBalloon' ||
+        step.kind === 'popSpare' ||
+        step.kind === 'popCover' ||
+        step.kind === 'dropRoto' ||
+        step.kind === 'useSpare';
+      this.demoRetries += 1;
+      if (!tapLike || this.demoRetries > 4) {
+        this.stopDemo('action-failed');
+        return;
+      }
+      return;
+    }
+    this.demoRetries = 0;
+    this.demoStepsExecuted += 1;
+    this.demoTotalSteps += 1;
+    this.demoActionLog.push(
+      step.kind === 'cut'
+        ? `cut:${step.rope}`
+        : step.kind === 'cutPlank'
+          ? `cutPlank:${step.plank}.${step.side}`
+          : step.kind === 'popBalloon'
+            ? `popBalloon:${step.balloon}`
+            : step.kind === 'popCover'
+              ? `popCover:${step.cover}`
+              : step.kind,
+    );
+    this.demoWaitActive = false;
+    this.demoWaitForStart = null;
+    this.demoStepIndex += 1;
+    this.demoWatchdog = this.time + DEMO_MAX_IDLE;
+    if (guide) this.demoAfterGuide = { guide, until: this.time + DEMO_GHOST_TIME };
+    this.demoActionGapUntil = this.time + DEMO_ACTION_GAP;
+  }
+
+  private demoGuideForPreview(steps: readonly SolutionAction[], from: number): HintGuide | null {
+    const idx = this.findNextHintTarget(steps, from);
+    if (idx < 0) return null;
+    return this.guideForHintAction(steps[idx], false);
+  }
+
+  private performDemoAction(action: SolutionAction): boolean {
+    switch (action.kind) {
+      case 'cut': {
+        for (const c of this.demoCutCandidates(action).slice(0, 6)) {
+          this.demoDispatchSwipe(c.x0, c.y0, c.x1, c.y1);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return false;
+      }
+      case 'cutPlank': {
+        for (const c of this.demoCutPlankCandidates(action).slice(0, 6)) {
+          this.demoDispatchSwipe(c.x0, c.y0, c.x1, c.y1);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return false;
+      }
+      case 'popBalloon': {
+        const b = this.balloons[action.balloon];
+        if (!b || !b.alive) return true;
+        const p = this.demoTapPoint(b.x, b.y, b.radius + 18, `balloon:${action.balloon}`);
+        this.demoDispatchTap(p.x, p.y);
+        return this.isHintActionDone(action);
+      }
+      case 'popSpare': {
+        const b = this.balloons.find((it) => it.attach === 'spare' && it.alive);
+        if (!b) return true;
+        const p = this.demoTapPoint(b.x, b.y, b.radius + 18, 'spare');
+        this.demoDispatchTap(p.x, p.y);
+        return this.isHintActionDone(action);
+      }
+      case 'popCover': {
+        const cv = this.covers[action.cover];
+        if (!cv || !cv.active || cv.falling) return true;
+        const p = this.demoTapPoint(
+          cv.balloon.x,
+          cv.balloon.y,
+          cv.balloon.radius + 20,
+          `cover:${action.cover}`,
+        );
+        this.demoDispatchTap(p.x, p.y);
+        return this.isHintActionDone(action);
+      }
+      case 'dropRoto': {
+        const roto = this.roto;
+        if (!roto || !roto.carrying || roto.omFalling) return true;
+        const p = this.demoTapPoint(roto.x + roto.omNomDx, roto.y + roto.omNomDy, 84, 'roto');
+        this.demoDispatchTap(p.x, p.y);
+        return this.isHintActionDone(action);
+      }
+      case 'useSpare': {
+        if (this.isHintActionDone(action)) return true;
+        const p = this.demoTapPoint(this.candy.x, this.candy.y, 52, 'useSpare');
+        this.demoDispatchTap(p.x, p.y);
+        if (this.isHintActionDone(action)) return true;
+        // 与玩家点击左下角「备用气球」按钮等价的 DOM 动作路径
+        if (!this.spareBtn.disabled) this.spareBtn.click();
+        return this.isHintActionDone(action);
+      }
+      case 'wait':
+      case 'waitFor':
+        return true;
+    }
+  }
+
+  private demoInside(x: number, y: number): boolean {
+    return x > 8 && x < STAGE_WIDTH - 8 && y > 8 && y < STAGE_HEIGHT - 8;
+  }
+
+  private demoClearance(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    targetRope: number,
+    targetPlank: number,
+    targetSide: 'left' | 'right' | null,
+  ): number {
+    const out = { x: 0, y: 0, d2: 0 };
+    const sx = new Float64Array(9);
+    const sy = new Float64Array(9);
+    let min2 = Infinity;
+    for (let i = 0; i < this.ropes.length; i++) {
+      if (i === targetRope || this.ropes[i].cut) continue;
+      const r = this.ropes[i];
+      sampleRope(r.ax, r.ay, this.candy.x, this.candy.y, r.l0, sx, sy);
+      for (let k = 0; k < 8; k++) {
+        closestSegSeg(x0, y0, x1, y1, sx[k], sy[k], sx[k + 1], sy[k + 1], out);
+        if (out.d2 < min2) min2 = out.d2;
+      }
+    }
+    for (let i = 0; i < this.planks.length; i++) {
+      const p = this.planks[i];
+      if (p.fixed || p.falling) continue;
+      for (const side of ['left', 'right'] as const) {
+        if (i === targetPlank && side === targetSide) continue;
+        const peg = side === 'left' ? p.leftPeg : p.rightPeg;
+        if (!peg || (side === 'left' ? p.leftCut : p.rightCut)) continue;
+        const ex = side === 'left' ? p.x1 : p.x2;
+        const ey = side === 'left' ? p.y1 : p.y2;
+        closestSegSeg(x0, y0, x1, y1, peg.x, peg.y, ex, ey, out);
+        if (out.d2 < min2) min2 = out.d2;
+      }
+    }
+    return Math.sqrt(min2);
+  }
+
+  private demoCutCandidates(
+    action: Extract<SolutionAction, { kind: 'cut' }>,
+  ): { x0: number; y0: number; x1: number; y1: number }[] {
+    const r = this.ropes[action.rope];
+    if (!r || r.cut) return [];
+    const sx = new Float64Array(9);
+    const sy = new Float64Array(9);
+    sampleRope(r.ax, r.ay, this.candy.x, this.candy.y, r.l0, sx, sy);
+    const out: { x0: number; y0: number; x1: number; y1: number; score: number }[] = [];
+    for (let k = 2; k <= 6; k++) {
+      const px = (sx[k] + sx[k + 1]) / 2;
+      const py = (sy[k] + sy[k + 1]) / 2;
+      const tx = sx[k + 1] - sx[k];
+      const ty = sy[k + 1] - sy[k];
+      const len = Math.hypot(tx, ty) || 1;
+      const nx = -ty / len;
+      const ny = tx / len;
+      for (const sign of [1, -1]) {
+        for (const half of [30, 22, 40]) {
+          const x0 = px + nx * sign * half;
+          const y0 = py + ny * sign * half;
+          const x1 = px - nx * sign * half;
+          const y1 = py - ny * sign * half;
+          if (!this.demoInside(x0, y0) || !this.demoInside(x1, y1)) continue;
+          if (this.demoTapHit(x0, y0) || this.demoTapHit(x1, y1)) continue;
+          out.push({
+            x0,
+            y0,
+            x1,
+            y1,
+            score: this.demoClearance(x0, y0, x1, y1, action.rope, -1, null),
+          });
+        }
+      }
+    }
+    out.sort((a, b) => b.score - a.score);
+    return out;
+  }
+
+  private demoCutPlankCandidates(
+    action: Extract<SolutionAction, { kind: 'cutPlank' }>,
+  ): { x0: number; y0: number; x1: number; y1: number }[] {
+    const p = this.planks[action.plank];
+    const peg = action.side === 'left' ? p?.leftPeg : p?.rightPeg;
+    if (!p || !peg) return [];
+    const ex = action.side === 'left' ? p.x1 : p.x2;
+    const ey = action.side === 'left' ? p.y1 : p.y2;
+    const tx = ex - peg.x;
+    const ty = ey - peg.y;
+    const len = Math.hypot(tx, ty) || 1;
+    const nx = -ty / len;
+    const ny = tx / len;
+    const out: { x0: number; y0: number; x1: number; y1: number; score: number }[] = [];
+    for (const t of [0.5, 0.38, 0.62]) {
+      const px = peg.x + tx * t;
+      const py = peg.y + ty * t;
+      for (const sign of [1, -1]) {
+        for (const half of [30, 22, 40]) {
+          const x0 = px + nx * sign * half;
+          const y0 = py + ny * sign * half;
+          const x1 = px - nx * sign * half;
+          const y1 = py - ny * sign * half;
+          if (!this.demoInside(x0, y0) || !this.demoInside(x1, y1)) continue;
+          if (this.demoTapHit(x0, y0) || this.demoTapHit(x1, y1)) continue;
+          out.push({
+            x0,
+            y0,
+            x1,
+            y1,
+            score: this.demoClearance(x0, y0, x1, y1, -1, action.plank, action.side),
+          });
+        }
+      }
+    }
+    out.sort((a, b) => b.score - a.score);
+    return out;
+  }
+
+  /** 划绳起止点不得落在可点对象上（pointerdown 会先走 handleTap 命中判定） */
+  private demoTapHit(x: number, y: number): boolean {
+    for (const b of this.balloons) {
+      if (!b.alive) continue;
+      if (Math.hypot(x - b.x, y - b.y) <= b.radius + 18) return true;
+    }
+    for (const cv of this.covers) {
+      if (!cv.active || cv.falling) continue;
+      if (Math.hypot(x - cv.balloon.x, y - cv.balloon.y) <= cv.balloon.radius + 20) return true;
+    }
+    const roto = this.roto;
+    if (roto && roto.carrying && !roto.omFalling) {
+      if (Math.hypot(x - roto.x, y - roto.y) <= 62) return true;
+      if (
+        Math.hypot(x - (roto.x + roto.omNomDx), y - (roto.y + roto.omNomDy)) <= 84
+      ) {
+        return true;
+      }
+    }
+    if (this.level.spareBalloon && this.spareAvailable && !this.spareUsed) {
+      if (Math.hypot(x - this.candy.x, y - this.candy.y) <= 52) return true;
+    }
+    return false;
+  }
+
+  /** 与 handleTap 完全一致的命中优先级预判，确保演示点按命中预期目标 */
+  private demoTapWouldHit(x: number, y: number, target: string): boolean {
+    const roto = this.roto;
+    if (roto && roto.carrying && !roto.omFalling) {
+      const ox = roto.x + roto.omNomDx;
+      const oy = roto.y + roto.omNomDy;
+      if (Math.hypot(x - roto.x, y - roto.y) <= 62 || Math.hypot(x - ox, y - oy) <= 84) {
+        return target === 'roto';
+      }
+    }
+    for (let i = this.covers.length - 1; i >= 0; i--) {
+      const cv = this.covers[i];
+      if (!cv.active || cv.falling) continue;
+      if (Math.hypot(x - cv.balloon.x, y - cv.balloon.y) <= cv.balloon.radius + 20) {
+        return target === `cover:${i}`;
+      }
+    }
+    for (let i = this.balloons.length - 1; i >= 0; i--) {
+      const b = this.balloons[i];
+      if (!b.alive) continue;
+      if (Math.hypot(x - b.x, y - b.y) <= b.radius + 18) {
+        return target === `balloon:${i}` || (target === 'spare' && b.attach === 'spare');
+      }
+    }
+    if (this.level.spareBalloon && this.spareAvailable && !this.spareUsed) {
+      if (Math.hypot(x - this.candy.x, y - this.candy.y) <= 52) return target === 'useSpare';
+    }
+    return false;
+  }
+
+  /** 在目标命中圆内找能按 handleTap 优先级命中目标的落点 */
+  private demoTapPoint(tx: number, ty: number, hitR: number, target: string): { x: number; y: number } {
+    const rivals: { x: number; y: number; r: number }[] = [];
+    for (const b of this.balloons) {
+      if (b.alive) rivals.push({ x: b.x, y: b.y, r: b.radius + 18 });
+    }
+    for (const cv of this.covers) {
+      if (cv.active && !cv.falling) {
+        rivals.push({ x: cv.balloon.x, y: cv.balloon.y, r: cv.balloon.radius + 20 });
+      }
+    }
+    let best = { x: tx, y: ty, score: -Infinity };
+    for (let a = 0; a < 36; a++) {
+      for (const rr of [0, 10, 20, 30, 40, 50, 56]) {
+        if (rr > hitR - 2) continue;
+        const x = tx + Math.cos((a / 36) * TAU) * rr;
+        const y = ty + Math.sin((a / 36) * TAU) * rr;
+        if (!this.demoInside(x, y)) continue;
+        let minD = Infinity;
+        for (const rv of rivals) minD = Math.min(minD, Math.hypot(x - rv.x, y - rv.y) - rv.r);
+        const score =
+          (this.demoTapWouldHit(x, y, target) ? 1e6 : 0) + Math.min(minD, 120) - rr * 0.2;
+        if (score > best.score) best = { x, y, score };
+      }
+    }
+    return { x: best.x, y: best.y };
+  }
+
+  private demoStageToClient(x: number, y: number): { x: number; y: number } {
+    const rect = this.ctx.canvas.getBoundingClientRect();
+    const layout = this.renderer.layout;
+    return {
+      x: rect.left + layout.originX + x * layout.scale,
+      y: rect.top + layout.originY + y * layout.scale,
+    };
+  }
+
+  private demoDispatchTap(x: number, y: number): void {
+    const p = this.demoStageToClient(x, y);
+    const base = {
+      pointerId: DEMO_POINTER_ID,
+      pointerType: 'mouse' as const,
+      isPrimary: true,
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: p.x,
+      clientY: p.y,
+    };
+    const canvas = this.ctx.canvas;
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { ...base, buttons: 1 }));
+    canvas.dispatchEvent(new PointerEvent('pointerup', { ...base, buttons: 0 }));
+  }
+
+  private demoDispatchSwipe(x0: number, y0: number, x1: number, y1: number): void {
+    const a = this.demoStageToClient(x0, y0);
+    const b = this.demoStageToClient(x1, y1);
+    const base = {
+      pointerId: DEMO_POINTER_ID,
+      pointerType: 'mouse' as const,
+      isPrimary: true,
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    };
+    const canvas = this.ctx.canvas;
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', { ...base, buttons: 1, clientX: a.x, clientY: a.y }),
+    );
+    for (let i = 1; i <= 6; i++) {
+      const t = i / 6;
+      canvas.dispatchEvent(
+        new PointerEvent('pointermove', {
+          ...base,
+          buttons: 1,
+          clientX: a.x + (b.x - a.x) * t,
+          clientY: a.y + (b.y - a.y) * t,
+        }),
+      );
+    }
+    canvas.dispatchEvent(
+      new PointerEvent('pointerup', { ...base, buttons: 0, clientX: b.x, clientY: b.y }),
+    );
+  }
+
   private syncView(): void {
     const v = this.view;
     v.level = this.level;
@@ -3241,13 +3852,26 @@ export class CandyRope implements GameModule {
 
     const hintActive =
       this.phase === 'playing' && !this.menuOpen && !this.paused && this.hintLeft > 0;
-    v.hintGuide = hintActive ? this.resolveHintGuide() : null;
-    const tipText = hintActive ? `提示 · ${this.level.hint}` : '';
+    if (this.demoActive) {
+      const ghost =
+        this.demoAfterGuide && this.time < this.demoAfterGuide.until
+          ? this.demoAfterGuide.guide
+          : null;
+      v.hintGuide = this.demoGuide ?? ghost;
+    } else {
+      v.hintGuide = hintActive ? this.resolveHintGuide() : null;
+    }
+    const tipText = this.demoActive
+      ? `演示中 · 点击「停止演示」可随时取消`
+      : hintActive
+        ? `提示 · ${this.level.hint}`
+        : '';
     if (tipText !== this.lastHintTipText) {
       this.lastHintTipText = tipText;
       this.hintTip.textContent = tipText;
     }
-    this.hintTip.hidden = !hintActive;
+    this.hintTip.hidden = !this.demoActive && !hintActive;
+    this.hintTip.classList.toggle('is-demo', this.demoActive);
   }
 
   private updateHud(force = false): void {

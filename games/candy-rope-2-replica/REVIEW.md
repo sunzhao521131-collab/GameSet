@@ -21,7 +21,7 @@
 | 编号 | 本地文件 | 画面 / 状态 | 对应结论 |
 | --- | --- | --- | --- |
 | 01 | `analysis/reference/final/L01.png` | 1-1 初始状态（1280×900）：单绳直落+3 星纵向 | 切顶绳直落吃糖、3 星路径 |
-| 02 | `analysis/reference/final/L02.png` | 1-2 初始状态：双绳+斜叶+底部碗叶+3 星 | 切左绳→等 2.2s→切右绳滚入嘴 |
+| 02 | `analysis/reference/final/L02.png` | 1-2 初始状态：双绳+斜叶+底部碗叶+3 星 | 切左绳→等约 2.3s→切右绳滚入嘴（第 8 轮已把 `LEVEL_SOLUTIONS` 从 2.2s 校准为 2.3s） |
 | 03 | `analysis/reference/final/L03.png` | 1-3 初始状态：绳吊顶板与底板×2+中大叶 | 切顶板右绳→等 1.2s（窗口 1.0–1.4s）→切底板左绳 |
 | 04 | `analysis/reference/final/L04.png` | 1-4 初始状态：三绳+木桩+可撞倒木板+左右叶 | 原版机制：糖果绕下绳摆下撞倒木板搭桥，切下绳后沿木板滚进团仔嘴；第 3 轮 fix14 抛投捷径已被第 5 轮取代，现窗口与验证见「关卡数据与节奏复核」 |
 | 05 | `analysis/reference/final/L05.png` | 1-5 初始状态：红气球吊糖+纵向 3 星（含手指教学） | 点破气球直落穿星 |
@@ -45,8 +45,9 @@
 | 23 | `analysis/verify/anim/` 15 张截图 + `results.json`（`anim-1-1-idle.png`、`anim-1-1-blink.png`、`anim-1-1-look-right.png`、`anim-1-1-look-left.png`、`anim-1-1-excited.png`、`anim-1-1-eating.png`、`anim-sad.png`、`anim-1-10-roto.png`、`anim-1-4-look.png`、`anim-1-4-excited.png`、`anim-mobile-390x844-1-1.png`/`1-10.png`、`anim-mobile-844x390-1-1.png`/`1-10.png`、`anim-fallback-1-1.png`；本地分析，不提交） | 第 5 轮 6 态团仔表情/动作桌面与手机双视口截图及图片阻断 fallback | 4 张新 PNG 均 200、六态与 idle 构图对齐；fallback 无破图；桌面 10/10 回归全 3 星、手机 4/4 PASS |
 | 24 | `.zcode/tmp/online-check-v5/playing-1-4-hint.png`、`.zcode/tmp/char2-processed/sheet-states-green.png`（本地分析，不提交） | `743a15c` 发布后线上 `?level=1-4` 点提示按钮截图；第 5 轮 4 张新表情与 2 张原表情的六态总览 | 线上提示按钮 `aria-pressed=true` 显示顶部绳索金色引导 + 白色手指 + 新提示文案；六态原画风/造型/描边一致 |
 | 25 | `analysis/verify/color/happy-before-after.png`、`happy-before.png`、`color-1-1-idle.png`、`color-1-1-happy.png`、`color-1-1-eating.png`、`color-1-1-win.png`、`color-sad.png`、`color-mobile-390x844-1-1.png`、`color-mobile-844x390-1-1.png`、`analysis/art-wb-char2/regrade-happy.py`、`mascot-happy-regraded.png`、`happy-regrade-preview.png`（本地分析，不提交） | 第 7 轮吃糖色调一致化：idle/旧 happy/调色后 happy 对照、真实切绳吃糖/过关/失败对照与手机双视口截图 | happy lum 160.5→183.4 vs idle 183.9（差 0.5 <3），alpha/bbox 不变；吃糖仅表情动作变化不变深/偏青，无闪烁/跳位/破图/嘴部偏移；新 hash PNG 200、console/page error/404 全 0；桌面 10/10 全 3 星 |
+| 26 | `analysis/verify/demo/demo-results.json`、`desktop-1280x720-idle-1-1.png`、`desktop-1280x720-demo-cut-1-1.png`、`desktop-1280x720-demo-cut-1-4.png`、`desktop-1280x720-demo-tap-1-7.png`、`desktop-1280x720-demo-tap-1-10.png`、`desktop-1280x720-demo-win-1-1.png`、`desktop-1280x720-demo-stop-1-4.png`、`desktop-1280x720-demo-paused-1-4.png`、`mobile-390x844-idle-1-1.png`、`mobile-390x844-demo-cut-1-1.png`、`mobile-844x390-idle-1-1.png`、`mobile-844x390-demo-cut-1-1.png`、`mobile-844x390-demo-tap-1-10.png`（本地分析，不提交） | 第 8 轮「演示」按钮三视口待机/划绳引导/点按引导/通关/停止/暂停截图与逐关结果 JSON | 1-1..1-10 演示 10/10 全 3 星，按钮 ≥44×44 CSS px、无溢出无遮挡、可点；13/13 中断与恢复检查 PASS；console/page error/404 全 0 |
 
-覆盖说明：开始/章节入口见 11、12；核心循环见 01–10；失败自动重开与过关结算面板由逐关实机试玩确认并记录在 `analysis/LEVELS-NOTES.md`；商店/道具栏仅记录出现时机与形式，广告与内购画面不进核心证据；原版网页窄窗 500×749 会重排竖屏（原版实机观察，我方以桌面 1280×900 为 1:1 基准），我方三视口由最终验证记录见编号 16 与 21–25。核心证据片段不含广告画面。
+覆盖说明：开始/章节入口见 11、12；核心循环见 01–10；失败自动重开与过关结算面板由逐关实机试玩确认并记录在 `analysis/LEVELS-NOTES.md`；商店/道具栏仅记录出现时机与形式，广告与内购画面不进核心证据；原版网页窄窗 500×749 会重排竖屏（原版实机观察，我方以桌面 1280×900 为 1:1 基准），我方三视口由最终验证记录见编号 16 与 21–26。核心证据片段不含广告画面。
 
 ## 关键结论
 
@@ -130,7 +131,7 @@
   - 偏差结论：修正后所有可精确测量的逻辑对象偏差均 ≤8px；叶片碰撞顶面 vs `darkLeaf` 暗部质心差 20–70px 属原创美术顶面高光/厚度差异（轮廓/数量/朝向一致）；1-1/1-2/1-3/1-6 糖果红漩涡被白纹/教程手指/红绳切分，按红色像素加权聚类核对误差 ≤6px。
 - 原版通关方式与复刻复验（桌面 1280×720，CDP 真实输入，10/10 PASS、10/10 三星）：
   1. 1-1：切顶绳；
-  2. 1-2：切左绳→等 2.2s→切右绳（第 3 轮 10 关回归备注：标准 2.2s 解在无头 Chrome 负载下偶发卡碗底，回归脚本用 2.3s 覆盖回放，未改 1-2 数据）；
+  2. 1-2：切左绳→等约 2.3s→切右绳（第 3 轮备注：2.2s 解在无头 Chrome 负载下偶发卡碗底；第 8 轮已将 `LEVEL_SOLUTIONS` 校准为 2.3s，关卡数据未改）；
   3. 1-3：切顶板右绳→等 1.2s（窗口 1.0–1.4s）→切下板左绳；
   4. 1-4：切上绳和左绳→糖果绕下绳刚性圆弧摆下撞倒木板→等木板倒稳搭桥→切下绳，糖果沿木板滚进团仔嘴，3 星（第 5 轮撞木板机制，撞倒后延迟切下绳 t=0.0..2.0s 连续 11/11 全 3 星，详见下节）；
   5. 1-5：戳气球；
@@ -167,6 +168,14 @@
 - 绳子单色：`ROPE_COLORS` 收敛为单元素原版棕色，`FIBER_COLORS` 与 `CandyRope.ts` `spawnFiberBurst` 同步棕色，锚点按钮统一蓝色；手绳/木板吊绳/气球绳/断绳残影/纤维粒子全部无绿色，grep 确认无绿色调色板引用（截图索引 22 的 `ropes-1-4.png`/`ropes-1-7.png`/`ropes-1-8.png`）。
 - 线上复验：`743a15c` 发布后线上 `?level=1-4` 点提示按钮（`aria-pressed=true`）显示顶部绳索金色引导 + 白色手指 + 新提示文案（`.zcode/tmp/online-check-v5/playing-1-4-hint.png`）。
 
+## 交互复核（第 8 轮：演示按钮自动通关）
+
+- 用户原话：「为我添加一个演示按钮，点击后会自动播放当前关卡如何实现消除全部星星的所有动作，这样我就可以直接看到这个关卡具体要怎么通关并调试难度」。
+- UI 与状态：左下道具栏「提示」下方新增青绿色「演示」按钮（桌面 68×50、390×844 68×52、844×390 68×46 CSS px，`aria-label`/`aria-pressed`/`title` 齐全）；点击后变「停止演示」且 `aria-pressed=true`，`hintTip` 变为可点击的「演示中 · 点击「停止演示」可随时取消」；`ready`/`intro`/暂停/选关菜单/结算隐藏，无 `LEVEL_SOLUTIONS` 或空步骤时禁用并给说明文案。
+- 动作路径：按 `LEVEL_SOLUTIONS` 与实时状态逐帧推进 `demoStepIndex`，`wait`/`waitFor` 使用 `physicsTime` 与安全求值 cond（含 `maxMs`），`dropRoto` 等 `atX`；`cut`/`cutPlank` 用真实 `PointerEvent` 滑动（候选按与其它绳/板间隙评分、避开可点对象），其余点按按 `handleTap` 优先级预判落点或点击 HUD「备用气球」按钮；不瞬移糖果、不改物理/星级判定、不硬编码关卡列表。动作后 0.05s 留白与 0.38s `drawHintGuide` 引导残影，便于看清划绳/点按动作。
+- 中断与清理：暂停策略为「暂停即明确停止，恢复后不自动继续」；按钮/状态条点击、重开、`onStart`、切关、结算、页面 `blur` / `visibilitychange` 均调用 `stopDemo` 清理合成指针与临时状态；无独立定时器，不产生重复回调或泄漏；演示通关按正常 `win()` 记星、加分、解锁与存档。
+- 解法数据小修正：仅把 `LEVEL_SOLUTIONS['1-2']` 的 `wait.sec` 从 2.2 校准为已实测稳定的 2.3，未改任何关卡布局/坐标/物理/判定数值；详见 `analysis/verify/demo/demo-results.json` 与截图索引 26；**待发布后线上复验**。
+
 ## 和原版的差异（原创性）
 
 - 保留的机制：划过绳身切断、摆荡抛投（含 1-4 刚性下绳摆荡撞倒木板搭桥）、气球升力与戳破、木板/斜叶滚动、C 形碗叶与吊床承接、轨道载具点按投放、每关 3 星与失败自动重开。
@@ -180,7 +189,7 @@
 - 手机视口：390×844 竖屏与 844×390 横屏均 10/10 关加载 OK；1-1、1-5 真实触摸操作 PASS 3/3 星（见 `results-final-mobile390.json` / `results-final-mobile844.json`）。
 - 运行时健康：桌面与手机回放 console error 0、page exception 0、HTTP ≥400 0。
 - 1:1 对比产物：`analysis/verify/compare/` 共 40 PNG + `COMPARISON.md` + `feature-diff.json` + `capture-meta.json`。
-- 第 3 轮 1-4 手感修复验证（历史记录，fix14 抛投方案已被第 5 轮撞木板搭桥取代，非当前实现）：时序扫描 t=1.4–2.6s 连续 7/7 全 3 星（含 1.8~2.0s）；先切上绳再切下绳同窗口可过；先切左绳不卡死可重开；桌面 1280×720 真鼠标 3 星、手机 390×844 与 844×390 真触摸 3 星；10 关回归全 3 星（1-2 标准 2.2s 解在无头 Chrome 负载下偶发卡碗底，脚本用 2.3s 覆盖回放，未改 1-2 数据）；`npm run typecheck` 0 错、`--gate G4` PASS。
+- 第 3 轮 1-4 手感修复验证（历史记录，fix14 抛投方案已被第 5 轮撞木板搭桥取代，非当前实现）：时序扫描 t=1.4–2.6s 连续 7/7 全 3 星（含 1.8~2.0s）；先切上绳再切下绳同窗口可过；先切左绳不卡死可重开；桌面 1280×720 真鼠标 3 星、手机 390×844 与 844×390 真触摸 3 星；10 关回归全 3 星（1-2 标准 2.2s 解在无头 Chrome 负载下偶发卡碗底，脚本用 2.3s 覆盖回放（第 8 轮已将 `LEVEL_SOLUTIONS` 校准为 2.3s），未改 1-2 关卡数据）；`npm run typecheck` 0 错、`--gate G4` PASS。
 - 第 3 轮新角色美术接入验证（仅 `render.ts` 改动 + 5 张 PNG）：桌面 CDP 回归 10/10 PASS（全 3 星）、手机 4/4 PASS、移动两视口 20/20 加载 OK；5 张 hash PNG 均 200，无 console/page error；`npm run typecheck` 0 错、`SITE_REPO=GameSet npm run build` PASS、`npm run smoke -- candy-rope-2-replica --build` 三视口 PASS、`--gate G4` PASS、`SITE_REPO=GameSet npm run check:dist` PASS（dist 含 5 张新 png）；阻断图片请求时程序化 fallback 截图正常。三视口与 fallback 截图见截图索引 17。
 - 第 3 轮文档同步只读检查：`npm run check:game -- candy-rope-2-replica --gate G1 --local`、`--gate G2`、`npm run check:docs` 全部 PASS（未运行 build / dev / preview / smoke）。
 - 第 4 轮关卡背景接入验证（仅 `render.ts` +11 行 + `assets/bg-slope.jpg` 232 KB；截图索引 19、20）：桌面 1280×720 `bg-desktop-1-1.png`..`bg-desktop-1-10.png` 背景铺满舞台、比例一致无变形，Network `assets/bg-slope-DpPHjhh6.jpg` 200，无 console error/page error/404；CDP 拦截 `*bg-slope*` 请求截 `bg-fallback-1-1.png`，自动回退程序化背景、画面正常可玩；手机 390×844 与 844×390 `bg-mobile-390x844-1-1.png`/`bg-mobile-390x844-1-10.png`/`bg-mobile-844x390-1-1.png`/`bg-mobile-844x390-1-10.png` 正常铺满舞台、无溢出/变形/破图；回归桌面 CDP 10/10 PASS（全 3 星）、手机 4/4 PASS、problems=0；`npm run typecheck` 0 错误、`SITE_REPO=GameSet npm run build` PASS、`npm run smoke -- candy-rope-2-replica --build` 三视口 PASS、`npm run check:game -- candy-rope-2-replica --gate G4` PASS、`SITE_REPO=GameSet npm run check:dist` PASS（dist 含 `assets/bg-slope-DpPHjhh6.jpg` 232 KB，无超限告警）。
@@ -190,6 +199,7 @@
 - 第 5 轮表情动画验证（截图索引 23，15 张 + `results.json`）：6 态桌面与手机双视口截图、4 张新 PNG 加载均 200、六态与 idle 构图对齐；阻断图片请求时 fallback 截图 `anim-fallback-1-1.png` 无破图；桌面 10 关回归 10/10 PASS 全 3 星、手机 4/4 PASS（1-9 回归一次脚本 `waitFor` 时序抖动重跑通过，与动画无关）；typecheck 0、build、smoke --build、G4、check:dist 通过（dist 含 4 张新 png）；**待发布后线上复验动画**。
 - 第 7 轮吃糖色调一致化验证（截图索引 25，9 张截图 + 对照图）：6 张表情 PIL 统计不透明像素 avgRGB/lum/alpha bbox（happy lum 160.5→183.4，与 idle 183.9 差 0.5，其余 180.8~185.2），alpha 与 bbox 与旧 happy 完全一致；`SITE_REPO=GameSet npm run build` → 独立端口 4191 `vite preview` + headless Chrome/CDP 桌面 1280×720 真实切绳吃糖/过关与手机 390×844、844×390 截图（`color-1-1-idle/happy/eating/win.png`、`color-sad.png`、双手机图、`happy-before-after.png`），画布 idle vs happy 表情区平均亮度 177.3 vs 175.9、无变深/偏青/闪烁/跳位/破图/嘴部偏移、无溢出；`assets/mascot-happy-BfYPssAB.png` 200/304、console/page error 0、404 0；桌面 10 关 CDP 回归 10/10 PASS 全 3 星（`.zcode/tmp/color-regress-results.json`）；`npm run typecheck` 0 错、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口通过、`npm run check:game -- candy-rope-2-replica --gate G4` / `--gate G1 --local` / `--gate G2`、`npm run check:docs`、`SITE_REPO=GameSet npm run check:dist` 全通过（dist 含新 hash `assets/mascot-happy-BfYPssAB.png`）；**待发布后线上复验**。
 - 第 5 轮文档同步只读检查：`npm run check:game -- candy-rope-2-replica --gate G1 --local`、`--gate G2`、`npm run check:docs` 全部 PASS（本轮未运行 build / dev / preview / smoke）。
+- 第 8 轮「演示」按钮验证（截图索引 26，14 张 PNG + `demo-results.json`）：独立端口 4192 `vite preview` + 独立无头 Chrome/CDP 9333，DOM/鼠标点击「演示」逐关回放 1-1..1-10 **10/10 PASS、10/10 全 3 星**（`1-1` 9.2s/1 步、`1-2` 10.4s/2 步、`1-3` 10.1s/2 步、`1-4` 10.1s/3 步、`1-5` 4.0s/1 步、`1-6` 11.0s/4 步、`1-7` 21.5s/5 步、`1-8` 11.6s/2 步、`1-9` 6.9s/4 步、`1-10` 4.9s/1 步；耗时含进关与胜利弹层等待）；13/13 状态检查 PASS（演示后手动真实 CDP 切绳 3 星、重复演示、1-4 中途停止与状态条停止、演示中重开、暂停/恢复明确停止、选关切关取消、连续重开 3 次无残留、`blur` 取消、待机隐藏、手机 390×844 与 844×390 按钮尺寸/无溢出/可点/点按引导）；console/page error/404 全 0；手动真实输入回归 10/10 PASS 全 3 星、手机 4/4 PASS；`npm run typecheck` 0 错、`SITE_REPO=GameSet npm run build` PASS、`npm run smoke -- candy-rope-2-replica --build` 三视口 PASS、`npm run check:game -- candy-rope-2-replica --gate G4` / `--gate G1 --local` / `--gate G2` / `--gate G5 --local`、`npm run check:docs`、`SITE_REPO=GameSet npm run check:dist` 全 PASS；**待发布后线上复验**。
 
 ## 关卡美术素材候选评估状态（第 3 轮第 1 批未选中；第 4 轮第 2 批选定并接入）
 
@@ -216,6 +226,7 @@
 - 第 5 轮提示视觉引导：`wait`/`waitFor` 的等待计时从点击提示起算，实际就绪早于计时结束时可能多停 1–2s 才切换为主动引导；仅视觉覆盖不影响判定，6s 到期/暂停/菜单/结束自动隐藏。
 - 第 5 轮表情动画：`fail()` 的 `sadTimer=1.4s` 跨自动重开延续、纯视觉，不改 FAIL_TIME/判定/物理，重开后可能短暂残留委屈表情；线上复验待本轮 G5 发布后由 ZCode 做。
 - 即梦账号 0 积分仍阻塞后续生成；第 1 批 4 张候选与第 2 批未选中的 3 张仅留作参考，不接入游戏/构建。
+- 第 8 轮演示按钮：仅无头 Chrome/CDP 验证，未跑真机触控与音频；窄时机窗（1-2、1-9）在高 CPU 负载下可能偏差，已设 `waitFor` `maxMs`、30s 看门狗与动作重试上限，失败自动停止不软锁；一次全量手动回归 1-2 负载超时，单关 3/3 与全量重跑 10/10 PASS；**待发布后线上复验**。
 
 ## 备注
 

@@ -254,6 +254,16 @@ body,
   color: #5e1714;
 }
 
+.cr-prop-btn[data-prop="demo"] {
+  min-width: 68px;
+  background: linear-gradient(180deg, #dcf5e6, #a9dfc2);
+  color: #1f563b;
+}
+
+.cr-prop-btn[hidden] {
+  display: none !important;
+}
+
 .cr-prop-btn:hover:not(:disabled) {
   background: linear-gradient(180deg, #fff0c8, #f2d49e);
   border-color: #3f2714;
@@ -274,6 +284,10 @@ body,
 
 .cr-prop-btn[data-prop="balloon"]:hover:not(:disabled) {
   background: linear-gradient(180deg, #ffe3d3, #ff9d80);
+}
+
+.cr-prop-btn[data-prop="demo"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ebfaef, #bde9d2);
 }
 
 .cr-prop-btn:active:not(:disabled) {
@@ -360,6 +374,24 @@ body,
   border-color: #b45309;
 }
 
+/* 自动演示进行中：深青绿高亮，与提示暖金区分；再次点击即停止 */
+.cr-prop-btn[data-prop="demo"].is-active {
+  background: linear-gradient(180deg, #e6fff0, #68c99b);
+  border-color: #166548;
+  color: #10432f;
+  transform: translateY(-1px);
+  box-shadow:
+    0 3px 0 #145b41,
+    0 0 0 3px rgba(104, 201, 155, 0.55),
+    0 0 16px rgba(72, 184, 132, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.cr-prop-btn[data-prop="demo"].is-active:hover:not(:disabled) {
+  background: linear-gradient(180deg, #f0fff6, #87dbb2);
+  border-color: #166548;
+}
+
 /* 已用完 / 非游玩阶段：低饱和暗纸色，不可点 */
 .cr-prop-btn.is-used:not(.is-active):not(.is-grabbing),
 .cr-prop-btn:disabled:not(.is-active):not(.is-grabbing) {
@@ -400,6 +432,20 @@ body,
 
 .cr-hint-tip[hidden] {
   display: none !important;
+}
+
+/* 演示状态条：可点击立即停止；纯 DOM 覆盖，不参与游戏判定 */
+.cr-hint-tip.is-demo {
+  background: linear-gradient(180deg, #e7fff1, #c4edd7);
+  border-color: #166548;
+  color: #10432f;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cr-hint-tip.is-demo:hover {
+  background: linear-gradient(180deg, #f2fff8, #d2f4e2);
 }
 
 /* ---------- HUD「选关」按钮：亮面橙红糖果按钮 ---------- */
@@ -1521,6 +1567,10 @@ body,
 
   #app .cr-prop-label {
     font-size: 10px;
+  }
+
+  #app .cr-prop-btn[data-prop="demo"] {
+    min-width: 68px;
   }
 
   #app .cr-hint-tip {
