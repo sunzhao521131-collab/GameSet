@@ -3327,6 +3327,12 @@ export class CandyRope implements GameModule {
     v.freezeLeft = this.freezeLeft;
     v.handArmed = this.handArmed;
     v.handGrabbing = this.handGrabbing;
+    // 等待类步骤（minTime/holdY 未满足时锁定为 step:null）：条件达成后自动补上该步手势，
+    // 避免玩家提前点提示后一直只看到等待文案、错过最佳切绳时机
+    if (this.hintLocked && !this.hintLocked.step) {
+      const next = this.computeHintStep();
+      if (next.step || next.index !== this.hintLocked.index) this.hintLocked = next;
+    }
     // 锁定的单步被玩家完成时立即结束本次提示，绝不推进到下一步
     if (this.hintLocked?.step && this.isHintStepDone(this.hintLocked.step)) {
       this.clearHint();

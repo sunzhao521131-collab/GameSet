@@ -43,7 +43,7 @@ export interface RopeDef {
   readonly slack: number;
   /** 可选：蜘蛛附在这根初始绳上，从锚点沿绳爬向糖果（2-12 / 2-15） */
   readonly spider?: boolean;
-  /** 可选：单绳双向弹簧（预紧/弹射，默认跟随关卡 ropeElastic） */
+  /** 可选：单绳双向弹簧（预紧/弹射，默认跟随关卡 ropeElastic；1-7 的 r5 用它还原原版绕锚点5 的高能量摆荡） */
   readonly elastic?: boolean;
   /** 可选：单绳刚度倍率（默认跟随关卡 ropeStiffness） */
   readonly stiffness?: number;
@@ -679,31 +679,33 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         "kind": "cut",
-        "x1": 501.4,
-        "y1": 456.4,
-        "x2": 432.4,
-        "y2": 373.3,
+        "x1": 595.8,
+        "y1": 436.9,
+        "x2": 669.5,
+        "y2": 418.3,
         "ropes": [
           2
         ],
-        "minTime": 0.75
+        "minTime": 0.39
       },
       {
         "kind": "cut",
-        "x1": 444.7,
-        "y1": 594.5,
-        "x2": 493.7,
-        "y2": 498.3,
+        "x1": 575.2,
+        "y1": 738.1,
+        "x2": 645.7,
+        "y2": 709.6,
         "ropes": [
           3
         ],
-        "minTime": 1
+        "minTime": 2.63
       }
     ],
     "candy": {
       "x": 369.5,
       "y": 495.7
     },
+    "ropeStiffness": 2.04,
+    "ropeDamping": 1.26,
     "ropes": [
       {
         "ax": 371.2,
@@ -718,7 +720,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 601.3,
         "ay": 303.2,
-        "slack": 0.8
+        "slack": 1
       },
       {
         "ax": 606.9,
@@ -734,7 +736,10 @@ export const LEVELS: readonly LevelDef[] = [
         "ax": 370.9,
         "ay": 741.7,
         "slack": 1.07,
-        "stiffness": 0.15
+        "elastic": true,
+        "stiffness": 0.27,
+        "damping": 0.136,
+        "stretch": 1.24
       }
     ],
     "stars": [
