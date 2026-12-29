@@ -44,8 +44,9 @@
 | 22 | `analysis/verify/hint/` 17 张截图 + `report.json`（`hint-1-1-a/b/c.png`、`hint-1-3-step1.png`、`hint-1-3-step2-waiting.png`、`hint-1-3-step2.png`、`hint-1-4.png`、`hint-1-5.png`、`hint-1-7.png`、`hint-1-7-popSpare.png`、`hint-1-10.png`、`hint-mobile-390x844-1-1.png`、`hint-mobile-844x390-1-1.png`、`hint-mobile-390x844-expired.png`、`ropes-1-4.png`、`ropes-1-7.png`、`ropes-1-8.png` 等；本地分析，不提交） | 第 5 轮提示视觉划线引导三相位、等待态、点按类、手机双视口与 6s 到期截图，以及绳子统一单色对照 | 绳索暖金发光描边+流动虚线+白色手指指针动画在动；wait 呼吸高亮；6s 后 `hintGuide=null`；console/page error/404 全 0；三关绳索/纤维/残影均无绿色 |
 | 23 | `analysis/verify/anim/` 15 张截图 + `results.json`（`anim-1-1-idle.png`、`anim-1-1-blink.png`、`anim-1-1-look-right.png`、`anim-1-1-look-left.png`、`anim-1-1-excited.png`、`anim-1-1-eating.png`、`anim-sad.png`、`anim-1-10-roto.png`、`anim-1-4-look.png`、`anim-1-4-excited.png`、`anim-mobile-390x844-1-1.png`/`1-10.png`、`anim-mobile-844x390-1-1.png`/`1-10.png`、`anim-fallback-1-1.png`；本地分析，不提交） | 第 5 轮 6 态团仔表情/动作桌面与手机双视口截图及图片阻断 fallback | 4 张新 PNG 均 200、六态与 idle 构图对齐；fallback 无破图；桌面 10/10 回归全 3 星、手机 4/4 PASS |
 | 24 | `.zcode/tmp/online-check-v5/playing-1-4-hint.png`、`.zcode/tmp/char2-processed/sheet-states-green.png`（本地分析，不提交） | `743a15c` 发布后线上 `?level=1-4` 点提示按钮截图；第 5 轮 4 张新表情与 2 张原表情的六态总览 | 线上提示按钮 `aria-pressed=true` 显示顶部绳索金色引导 + 白色手指 + 新提示文案；六态原画风/造型/描边一致 |
+| 25 | `analysis/verify/color/happy-before-after.png`、`happy-before.png`、`color-1-1-idle.png`、`color-1-1-happy.png`、`color-1-1-eating.png`、`color-1-1-win.png`、`color-sad.png`、`color-mobile-390x844-1-1.png`、`color-mobile-844x390-1-1.png`、`analysis/art-wb-char2/regrade-happy.py`、`mascot-happy-regraded.png`、`happy-regrade-preview.png`（本地分析，不提交） | 第 7 轮吃糖色调一致化：idle/旧 happy/调色后 happy 对照、真实切绳吃糖/过关/失败对照与手机双视口截图 | happy lum 160.5→183.4 vs idle 183.9（差 0.5 <3），alpha/bbox 不变；吃糖仅表情动作变化不变深/偏青，无闪烁/跳位/破图/嘴部偏移；新 hash PNG 200、console/page error/404 全 0；桌面 10/10 全 3 星 |
 
-覆盖说明：开始/章节入口见 11、12；核心循环见 01–10；失败自动重开与过关结算面板由逐关实机试玩确认并记录在 `analysis/LEVELS-NOTES.md`；商店/道具栏仅记录出现时机与形式，广告与内购画面不进核心证据；原版网页窄窗 500×749 会重排竖屏（原版实机观察，我方以桌面 1280×900 为 1:1 基准），我方三视口由最终验证记录见编号 16 与 21–23。核心证据片段不含广告画面。
+覆盖说明：开始/章节入口见 11、12；核心循环见 01–10；失败自动重开与过关结算面板由逐关实机试玩确认并记录在 `analysis/LEVELS-NOTES.md`；商店/道具栏仅记录出现时机与形式，广告与内购画面不进核心证据；原版网页窄窗 500×749 会重排竖屏（原版实机观察，我方以桌面 1280×900 为 1:1 基准），我方三视口由最终验证记录见编号 16 与 21–25。核心证据片段不含广告画面。
 
 ## 关键结论
 
@@ -72,7 +73,7 @@
 | 资产 | 候选文件 | taskId | credit | 处理后接入文件 |
 | --- | --- | --- | --- | --- |
 | 团仔·等投喂 | `mascot-idle-try1.png` | `mmt_01MAZRMMV74MHY9HM7XZNPGSVW` | 6.1 | `assets/mascot-idle.png`（512×512，约 172 KB） |
-| 团仔·开心吃饱 | `mascot-happy-try1.png` | `mmt_01MAZRPQ112GA3TCN3ZW4VMCXY` | 6.1 | `assets/mascot-happy.png`（512×512，约 158 KB） |
+| 团仔·开心吃饱 | `mascot-happy-try1.png`（第 7 轮经 `analysis/art-wb-char2/regrade-happy.py` LAB 色调迁移） | `mmt_01MAZRPQ112GA3TCN3ZW4VMCXY` | 6.1（第 7 轮本地调色无新增 Credits） | `assets/mascot-happy.png`（512×512，155,623 字节，约 152 KB；色调对齐 idle） |
 | 轨道载具（木质螺旋桨小飞虫） | `bug-try1.png` | `mmt_01MAZRQR25HH957B7ME8C4K30P` | 4.06 | `assets/track-bug.png`（512×512，约 247 KB） |
 | 蜜橙漩涡糖 | `candy-try1.png` | `mmt_01MAZRRZQQ9NW01HCJ76XCSNZ1` | 4.06 | `assets/candy.png`（256×256，约 84 KB） |
 | 金黄五角星 | `star-try1.png` | `mmt_01MAZRSRM4V1HC9TEVD9T7WE7R` | 4.06 | `assets/star.png`（256×256，约 52 KB） |
@@ -106,10 +107,11 @@
 - 第 3 轮新素材并排复核（截图索引 17，桌面 1280×720 与手机 390×844 / 844×390）：PASS。5 张新素材与原版角色/糖果/星/载具在轮廓、造型与配色分区上明显区分，仍为原创非原版资产；glow、旋转、倾斜、摆动、开心星光等动效与逻辑嘴位对齐保持；5 张 hash PNG 均 200，无 console/page error，阻断图片请求时程序化 fallback 正常。
 - 第 4 轮关卡背景并排复核与对比度量化（截图索引 19、20）：PASS。`bg-slope.jpg` 为原创明亮草坡（开阔草坡+左右树屋树+浅青天空+暖白光束+垂藤大叶+简化草叶前景），与原版树屋/森林背景在造型、构图与植被细节上明显不同，非原版素材；背景铺满 1280×900 舞台且三视口比例一致无变形，未压暗/描边（10 关前景对比度中位数 1.23–2.10，接近原程序化背景 1.46–1.87；加 ≤0.10 暗层反而降至 1.467）；CDP 拦截 `*bg-slope*` 时自动回退程序化背景、画面正常可玩；Network `assets/bg-slope-DpPHjhh6.jpg` 200，无 console/page error/404。
 - 第 5 轮团仔表情与绳子单色并排复核（截图索引 22、23、24）：PASS。4 张新表情仅以自有 `mascot-idle.png` 为参考图生成，与原画风/造型/描边一致、六态总览一致、无文字/水印/版权形象，与原版角色明显区分；6 态切换及动作在桌面 1280×720 与手机 390×844 / 844×390 均正常，新图均 200、阻断图片请求时回退 idle/happy/程序化绘制无破图（`anim-fallback-1-1.png`）。`ROPE_COLORS` 收敛为单元素棕色，`FIBER_COLORS` 与 `spawnFiberBurst` 同步棕色，锚点按钮统一蓝色；`ropes-1-4.png`/`ropes-1-7.png`/`ropes-1-8.png` 与 grep 确认手绳/木板吊绳/气球绳/断绳残影/纤维粒子全部无绿色。
+- 第 7 轮素材色调一致性复核（用户反馈「吃糖后角色颜色整体变深、不符合原来的角色色调，希望前后一致，只有改动表情和动作」；截图索引 25）：PASS。根因为第 1 轮早期生成的 `mascot-happy.png` 偏深偏青绿（不透明像素 avgRGB (125.6, 189.8, 100.9)、lum 160.5，与 idle avgRGB (174.2, 202.8, 111.9)、lum 183.9 差 23.4），其余 4 张表情 lum 180.8~185.2 与 idle 一致。AI 重生成连续 `IMAGE_DOWNLOAD_FAILED` 超时，改为确定性 LAB 色彩迁移（`analysis/art-wb-char2/regrade-happy.py`，按身体绿像素 LAB 均值/标准差对齐 idle，仅改 RGB），输出 `analysis/art-wb-char2/mascot-happy-regraded.png` 替换 `assets/mascot-happy.png`；无新增 AI 生成 / Credits，未引入新依赖。调色后 avgRGB (176.5, 201.5, 108.1)、lum 183.4，与 idle 差 0.5（<3）；6 态 lum 180.8~185.2 全部一致，alpha 通道与 bbox (12,39)-(498,472) 与旧 happy 完全一致（512×512 RGBA，optimize PNG 155,623 字节），开心闭眼弧线/张嘴/腮红/深棕描边/果冻高光与旧帧姿势保留，`MOOD_RATIO.happy=0.548` 与 `render.ts` 未改。视觉对照 `happy-before-after.png`（idle/旧 happy/调色后 happy）身体由深青绿回到 idle 明亮黄绿，真实切绳吃糖/待机/过关截图与手机双视口无变深、偏青、闪烁、跳位、破图或嘴部偏移；渲染画布 idle vs happy 表情区平均亮度 177.3 vs 175.9（差 1.4），`assets/mascot-happy-BfYPssAB.png` 200、console/page error/404 = 0，桌面 10 关回归 10/10 全 3 星。仍与原版角色明显不同，无描摹/抠图/复用，待发布后线上复验。
 - 修改记录：并排检查角色轮廓、UI 与文案与原版明显区分；未出现「越看越像」资产；无描摹、抠图、自动矢量化、把原版截图当图生图底图，也没有原版截图/录屏帧/素材进入项目。
 - [x] 气质与可读性相近，但不会被误认成原版、同 IP 或同款标题
 - [x] 角色 / 敌人 / 道具轮廓、UI、图标、配色结构、文案与原版明显不同
-- [x] 没有描摹、抠图、自动矢量化、用原版截图做图生图，也没有原版截图 / 录屏帧 / 素材进项目；9 张接入 AI 精灵（第 3 轮 5 张纯原创文字 prompt + 第 5 轮 4 张仅以自有 idle 为参考图）与 1 张接入背景均来自原创 brief，候选仅留 `analysis/art-wb/`、`analysis/art-wb-char2/` 与 `analysis/art-wb-levels/`
+- [x] 没有描摹、抠图、自动矢量化、用原版截图做图生图，也没有原版截图 / 录屏帧 / 素材进项目；9 张接入角色/道具精灵（第 3 轮 5 张纯原创文字 prompt + 第 5 轮 4 张仅以自有 idle 为参考图；第 7 轮 `mascot-happy.png` 由第 1 轮自有 AI 图本地 LAB 色调迁移对齐 idle，无新增 AI/Credits）与 1 张接入背景均来自原创 brief，候选仅留 `analysis/art-wb/`、`analysis/art-wb-char2/` 与 `analysis/art-wb-levels/`
 
 ## 关卡数据与节奏复核
 
@@ -185,7 +187,8 @@
 - 第 4 轮文档同步只读检查：`npm run check:game -- candy-rope-2-replica --gate G1 --local`、`--gate G2`、`npm run check:docs` 全部 PASS（本轮未运行 build / dev / preview / smoke）。
 - 第 5 轮 1-4 撞木板搭桥验证（截图索引 21）：撞倒瞬间时序扫描 t=0.0..2.0s 步长 0.2s 连续 11/11 PASS 全 3 星（`sweep-desktop-damp35.json`）；手机 390×844 t=0/0.6/1.2 与 844×390 t=0.6 PASS 3 星；桌面与手机两视口真输入 3 星；错误顺序不软锁（先切下绳可重开、先切左绳失败可重试、撞倒后 HUD 再来一局恢复木板 `knocked:false`/`angle:0`）；10 关 CDP 回归 10/10 PASS 全 3 星（1-3/1-8/1-9 木板不受影响）；typecheck 0、build、smoke --build、G4、check:dist 通过；已随 `743a15c` 发布上线。
 - 第 5 轮绳子单色与提示视觉引导验证（截图索引 22，17 张 + `report.json`）：1-1 三相位差异集中在绳索处（动画在动）；`wait`/`waitFor` 呼吸高亮转主动引导；6s 后 `hintGuide=null`（`hint-mobile-390x844-expired.png`）；桌面与手机 390×844 / 844×390 截图显示正确目标与单色棕色绳索；console/page error/404 = 0；10 关回归 10/10 全 3 星、手机 4/4 PASS + 20/20 加载；smoke/G4/check:dist 通过；随 `743a15c` 发布上线，线上 `?level=1-4` 点提示复验 PASS（`.zcode/tmp/online-check-v5/playing-1-4-hint.png`）。
-- 第 5 轮表情动画验证（截图索引 23，15 张 + `results.json`）：6 态桌面与手机双视口截图、4 张新 PNG 加载均 200、六态与 idle 构图对齐；阻断图片请求时 fallback 截图 `anim-fallback-1-1.png` 无破图；桌面 10 关回归 10/10 PASS 全 3 星、手机 4/4 PASS（1-9 回归一次脚本 `waitFor` 时序抖动重跑通过，与动画无关）；typecheck 0、build、smoke --build、G4、check:dist 通过（dist 含 4 张新 png）；**待本轮 G5 发布后线上复验动画**。
+- 第 5 轮表情动画验证（截图索引 23，15 张 + `results.json`）：6 态桌面与手机双视口截图、4 张新 PNG 加载均 200、六态与 idle 构图对齐；阻断图片请求时 fallback 截图 `anim-fallback-1-1.png` 无破图；桌面 10 关回归 10/10 PASS 全 3 星、手机 4/4 PASS（1-9 回归一次脚本 `waitFor` 时序抖动重跑通过，与动画无关）；typecheck 0、build、smoke --build、G4、check:dist 通过（dist 含 4 张新 png）；**待发布后线上复验动画**。
+- 第 7 轮吃糖色调一致化验证（截图索引 25，9 张截图 + 对照图）：6 张表情 PIL 统计不透明像素 avgRGB/lum/alpha bbox（happy lum 160.5→183.4，与 idle 183.9 差 0.5，其余 180.8~185.2），alpha 与 bbox 与旧 happy 完全一致；`SITE_REPO=GameSet npm run build` → 独立端口 4191 `vite preview` + headless Chrome/CDP 桌面 1280×720 真实切绳吃糖/过关与手机 390×844、844×390 截图（`color-1-1-idle/happy/eating/win.png`、`color-sad.png`、双手机图、`happy-before-after.png`），画布 idle vs happy 表情区平均亮度 177.3 vs 175.9、无变深/偏青/闪烁/跳位/破图/嘴部偏移、无溢出；`assets/mascot-happy-BfYPssAB.png` 200/304、console/page error 0、404 0；桌面 10 关 CDP 回归 10/10 PASS 全 3 星（`.zcode/tmp/color-regress-results.json`）；`npm run typecheck` 0 错、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口通过、`npm run check:game -- candy-rope-2-replica --gate G4` / `--gate G1 --local` / `--gate G2`、`npm run check:docs`、`SITE_REPO=GameSet npm run check:dist` 全通过（dist 含新 hash `assets/mascot-happy-BfYPssAB.png`）；**待发布后线上复验**。
 - 第 5 轮文档同步只读检查：`npm run check:game -- candy-rope-2-replica --gate G1 --local`、`--gate G2`、`npm run check:docs` 全部 PASS（本轮未运行 build / dev / preview / smoke）。
 
 ## 关卡美术素材候选评估状态（第 3 轮第 1 批未选中；第 4 轮第 2 批选定并接入）
