@@ -1,14 +1,22 @@
 /**
- * 牵绳取糖 · 复刻关卡表（测试核对用，按 B 站录屏 BV1nt411M7Lb《割绳子》全章节三星攻略 1-1..1-20 提取）
+ * 牵绳取糖 · 复刻关卡表（测试核对用，按 B 站录屏 BV1nt411M7Lb《割绳子》全章节三星攻略 1-1..2-25 提取）
  *
- * 来源：games/candy-rope/analysis/replica-ch1-3/replica-levels-old20.json（本地分析数据）
+ * 来源：games/candy-rope/analysis/replica-ch1-3/replica-levels-old20.json（1-1..1-20）
+ *       games/candy-rope/analysis/replica-ch1-3/replica-levels-old50-part2.json（1-21..1-25、2-1..2-25）
  * 坐标：录屏内容区 378×705 → 逻辑舞台 720×1280（X × 1.9048，Y × 1.8156）
- * 共 20 关（第 1 章 纸板盒 1-1..1-20），每关 1 个场景（SCENES_PER_LEVEL = 1）。
+ * 共 50 关（第 1 章 纸板盒 1-1..1-25，第 2 章 布艺盒 2-1..2-25），每关 1 个场景（SCENES_PER_LEVEL = 1）。
  */
 
 export interface Vec2 {
   readonly x: number;
   readonly y: number;
+}
+
+export interface BubbleDef {
+  readonly x: number;
+  readonly y: number;
+  /** 易破泡泡：碰到即破、不接糖果（2-6 泡泡阵 / 2-19 泡泡墙） */
+  readonly fragile?: boolean;
 }
 
 export interface MoveDef {
@@ -33,6 +41,8 @@ export interface RopeDef {
   readonly ax: number;
   readonly ay: number;
   readonly slack: number;
+  /** 可选：蜘蛛附在这根初始绳上，从锚点沿绳爬向糖果（2-12 / 2-15） */
+  readonly spider?: boolean;
   /** 可选：单绳双向弹簧（预紧/弹射，默认跟随关卡 ropeElastic） */
   readonly elastic?: boolean;
   /** 可选：单绳刚度倍率（默认跟随关卡 ropeStiffness） */
@@ -43,12 +53,26 @@ export interface RopeDef {
   readonly stretch?: number;
 }
 
+export interface SpikeSpinDef {
+  /** 旋转中心（舞台像素） */
+  readonly cx: number;
+  readonly cy: number;
+  /** 半长（舞台像素） */
+  readonly r: number;
+  /** 角速度（弧度/秒，屏幕坐标顺时针为正） */
+  readonly omega: number;
+  /** 初始角度（x1 端相对旋转中心，屏幕坐标） */
+  readonly phase: number;
+}
+
 export interface SpikeDef {
   readonly x1: number;
   readonly y1: number;
   readonly x2: number;
   readonly y2: number;
   readonly move?: MoveDef;
+  /** 复刻 2-8：绕中心旋转的刺条（优先于 move） */
+  readonly spin?: SpikeSpinDef;
 }
 
 export interface WindDef {
@@ -110,6 +134,8 @@ export type HintGuideStep =
       readonly ropes: readonly number[];
       /** 可选：物理开始后至少经过该秒数才显示此步手势（等待类自动绳） */
       readonly minTime?: number;
+      /** 可选：糖泡中糖果升到该高度（舞台 y ≤ holdY）才显示手势（1-22/1-23 等） */
+      readonly holdY?: number;
       /** 可选的单步提示文案（覆盖默认「划断高亮的绳子」） */
       readonly tip?: string;
     }
@@ -121,6 +147,20 @@ export type HintGuideStep =
       readonly popIndex?: number;
       /** 可选：物理开始后至少经过该秒数才显示点破手势 */
       readonly minTime?: number;
+      /** 可选：糖泡中糖果升到该高度（舞台 y ≤ holdY）才显示点破手势（1-21/1-22） */
+      readonly holdY?: number;
+      readonly tip?: string;
+    }
+  | {
+      readonly kind: 'cushion';
+      /** 气垫下标（对应关卡 cushions 序号） */
+      readonly c: number;
+      /** 本步需累计点按次数（默认 1） */
+      readonly taps?: number;
+      /** 可选：物理开始后至少经过该秒数才显示此步手势 */
+      readonly minTime?: number;
+      /** 可选：糖果位置条件（y ≤ holdY 才显示手势） */
+      readonly holdY?: number;
       readonly tip?: string;
     };
 
@@ -141,7 +181,7 @@ export interface LevelDef {
   readonly pegs?: readonly PegDef[];
   readonly spikes?: readonly SpikeDef[];
   readonly wind?: WindDef;
-  readonly bubbles?: readonly Vec2[];
+  readonly bubbles?: readonly BubbleDef[];
   readonly portals?: readonly PortalDef[];
   readonly bouncers?: readonly BouncerDef[];
   readonly autoRopes?: readonly AutoRopeDef[];
@@ -151,6 +191,8 @@ export interface LevelDef {
   readonly special?: ReplicaSpecial | null;
   /** 纵向滚动关卡的世界高度（舞台像素，默认 STAGE_HEIGHT） */
   readonly worldHeight?: number;
+  /** 横向滚动关卡的世界宽度（舞台像素，默认 STAGE_WIDTH；2-12） */
+  readonly worldWidth?: number;
   /** 绳索最大拉伸倍率（默认 1，实际上限 = MAX_STRETCH × ropeStretch） */
   readonly ropeStretch?: number;
   /** 绳索弹簧/阻尼刚度倍率（默认 1；1-19 按录屏软绳调低） */
@@ -167,6 +209,16 @@ export interface LevelDef {
   readonly bubbleStarBonus?: number;
   /** 糖泡内水平阻尼（默认 BUBBLE_DRAG_X=4） */
   readonly bubbleDragX?: number;
+  /** 糖泡接住糖果时保留的最大下坠速度（默认 300；1-21 按下坠冲量深潜取星） */
+  readonly bubbleMomentum?: number;
+  /** 左边界出界判定（默认 -40；复刻 1-23 等摆荡关放宽避免过早判负） */
+  readonly outLeft?: number;
+  /** 蜘蛛爬行速度（舞台像素/秒，默认 AUTO_SPIDER_SPEED） */
+  readonly spiderSpeed?: number;
+  /** 气垫吹气加速度倍率（默认 1；个别关卡调低便于控制） */
+  readonly cushionPower?: number;
+  /** 自动绳感应圈触发时糖心额外半径（默认糖心半径；糖泡中按泡半径 +50） */
+  readonly autoTriggerPad?: number;
   readonly par?: string;
 }
 
@@ -645,7 +697,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           3
         ],
-        "minTime": 1.0
+        "minTime": 1
       }
     ],
     "candy": {
@@ -1254,7 +1306,7 @@ export const LEVELS: readonly LevelDef[] = [
         "kind": "pop",
         "x": 470,
         "y": 750,
-        "minTime": 2.0,
+        "minTime": 2,
         "tip": "等糖泡托着糖果升到上方糖星附近再点破"
       },
       {
@@ -1340,7 +1392,7 @@ export const LEVELS: readonly LevelDef[] = [
         "kind": "pop",
         "x": 145,
         "y": 528,
-        "minTime": 2.70
+        "minTime": 2.7
       },
       {
         "kind": "cut",
@@ -2042,6 +2094,3879 @@ export const LEVELS: readonly LevelDef[] = [
         "kind": "rope"
       }
     ]
+  },
+  {
+    "id": 21,
+    "code": "1-21",
+    "chapter": 1,
+    "index": 21,
+    "name": "复刻 1-21",
+    "hint": "糖泡会托起糖果，注意时机与方向。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 281.2,
+        "y1": 788.8,
+        "x2": 212,
+        "y2": 705.8,
+        "ropes": [
+          2
+        ],
+        "minTime": 0.26
+      },
+      {
+        "kind": "cut",
+        "x1": 521.6,
+        "y1": 707.2,
+        "x2": 451.4,
+        "y2": 789.2,
+        "ropes": [
+          3
+        ],
+        "minTime": 1.06
+      },
+      {
+        "kind": "cut",
+        "x1": 252.7,
+        "y1": 714.7,
+        "x2": 239.7,
+        "y2": 607.5,
+        "ropes": [
+          1
+        ],
+        "minTime": 2.56
+      },
+      {
+        "kind": "cut",
+        "x1": 492.2,
+        "y1": 605.8,
+        "x2": 480.3,
+        "y2": 713.1,
+        "ropes": [
+          0
+        ],
+        "minTime": 2.66
+      },
+      {
+        "kind": "pop",
+        "holdY": 340
+      }
+    ],
+    "candy": {
+      "x": 367.619,
+      "y": 646.355
+    },
+    "ropes": [
+      {
+        "ax": 650.095,
+        "ay": 677.583,
+        "slack": 1
+      },
+      {
+        "ax": 78.476,
+        "ay": 681.396,
+        "slack": 1
+      },
+      {
+        "ax": 79.429,
+        "ay": 886.74,
+        "slack": 1
+      },
+      {
+        "ax": 650.667,
+        "ay": 888.919,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 360,
+        "y": 341.333
+      },
+      {
+        "x": 468.571,
+        "y": 521.078
+      },
+      {
+        "x": 360,
+        "y": 1054.865
+      }
+    ],
+    "mouth": {
+      "x": 356.952,
+      "y": 248.011
+    },
+    "bubbles": [
+      {
+        "x": 366.667,
+        "y": 651.257
+      },
+      {
+        "x": 359.81,
+        "y": 881.475
+      }
+    ],
+    "ropeStretch": 1.15,
+    "ropeStiffness": 0.035,
+    "ropeDamping": 6,
+    "bubbleMomentum": 1000,
+    "bubbleStarBonus": 45
+  },
+  {
+    "id": 22,
+    "code": "1-22",
+    "chapter": 1,
+    "index": 22,
+    "name": "复刻 1-22",
+    "hint": "糖泡会托起糖果，注意时机与方向。别让糖果碰到尖刺。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 233.9,
+        "y1": 442.3,
+        "x2": 258,
+        "y2": 337,
+        "ropes": [
+          1
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 476.8,
+        "y1": 335.4,
+        "x2": 502.4,
+        "y2": 440.3,
+        "ropes": [
+          0
+        ],
+        "minTime": 0.42
+      },
+      {
+        "kind": "pop",
+        "holdY": 928
+      },
+      {
+        "kind": "cut",
+        "x1": 422.2,
+        "y1": 514.3,
+        "x2": 314.2,
+        "y2": 514.9,
+        "ropes": [
+          2
+        ],
+        "minTime": 3.44
+      },
+      {
+        "kind": "pop",
+        "minTime": 4.08
+      }
+    ],
+    "candy": {
+      "x": 367.619,
+      "y": 417.589
+    },
+    "ropes": [
+      {
+        "ax": 658.095,
+        "ay": 346.78,
+        "slack": 1
+      },
+      {
+        "ax": 77.905,
+        "ay": 351.138,
+        "slack": 1
+      },
+      {
+        "ax": 368.952,
+        "ay": 648.533,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 366.667,
+        "y": 265.078
+      },
+      {
+        "x": 112.381,
+        "y": 671.773
+      },
+      {
+        "x": 615.238,
+        "y": 686.298
+      }
+    ],
+    "mouth": {
+      "x": 363.81,
+      "y": 1055.773
+    },
+    "spikes": [
+      {
+        "x1": 216,
+        "y1": 918.513,
+        "x2": 299.81,
+        "y2": 918.513
+      },
+      {
+        "x1": 417.714,
+        "y1": 918.513,
+        "x2": 501.524,
+        "y2": 918.695
+      }
+    ],
+    "bubbles": [
+      {
+        "x": 112.571,
+        "y": 683.938
+      },
+      {
+        "x": 614.476,
+        "y": 688.113
+      }
+    ],
+    "ropeStretch": 1.3,
+    "ropeStiffness": 2,
+    "ropeDamping": 3,
+    "bubbleMomentum": 1000,
+    "bubbleStarBonus": 45
+  },
+  {
+    "id": 23,
+    "code": "1-23",
+    "chapter": 1,
+    "index": 23,
+    "name": "复刻 1-23",
+    "hint": "糖泡会托起糖果，注意时机与方向。别让糖果碰到尖刺。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 487.4,
+        "y1": 469.5,
+        "x2": 483.9,
+        "y2": 577.4,
+        "ropes": [
+          3
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 444.8,
+        "y1": 397.8,
+        "x2": 503.4,
+        "y2": 488.5,
+        "ropes": [
+          0
+        ],
+        "minTime": 0.39
+      },
+      {
+        "kind": "cut",
+        "x1": 235.3,
+        "y1": 577.3,
+        "x2": 231.8,
+        "y2": 469.3,
+        "ropes": [
+          2
+        ],
+        "minTime": 0.52
+      },
+      {
+        "kind": "cut",
+        "x1": 511,
+        "y1": 548.3,
+        "x2": 455.8,
+        "y2": 641.2,
+        "ropes": [
+          5
+        ],
+        "minTime": 0.72
+      },
+      {
+        "kind": "cut",
+        "x1": 262.5,
+        "y1": 639.7,
+        "x2": 206.2,
+        "y2": 547.5,
+        "ropes": [
+          4
+        ],
+        "minTime": 1.66
+      },
+      {
+        "kind": "cut",
+        "x1": 209.3,
+        "y1": 497.2,
+        "x2": 263.1,
+        "y2": 403.5,
+        "ropes": [
+          1
+        ],
+        "minTime": 3.19
+      }
+    ],
+    "candy": {
+      "x": 356.19,
+      "y": 519.262
+    },
+    "ropes": [
+      {
+        "ax": 636.952,
+        "ay": 338.065,
+        "slack": 1
+      },
+      {
+        "ax": 70.476,
+        "ay": 355.132,
+        "slack": 1
+      },
+      {
+        "ax": 64.19,
+        "ay": 528.885,
+        "slack": 1,
+        "stiffness": 0.28
+      },
+      {
+        "ax": 664.381,
+        "ay": 529.248,
+        "slack": 1
+      },
+      {
+        "ax": 66.095,
+        "ay": 696.284,
+        "slack": 1,
+        "stiffness": 0.045
+      },
+      {
+        "ax": 659.048,
+        "ay": 699.007,
+        "slack": 1,
+        "stiffness": 0.045
+      }
+    ],
+    "stars": [
+      {
+        "x": 363.81,
+        "y": 664.511
+      },
+      {
+        "x": 135.238,
+        "y": 891.461
+      },
+      {
+        "x": 361.905,
+        "y": 1013.106
+      }
+    ],
+    "mouth": {
+      "x": 370.286,
+      "y": 259.087
+    },
+    "spikes": [
+      {
+        "x1": 204.381,
+        "y1": 376.556,
+        "x2": 204.381,
+        "y2": 701.73
+      },
+      {
+        "x1": 512.762,
+        "y1": 374.559,
+        "x2": 512.762,
+        "y2": 699.733
+      }
+    ],
+    "bubbles": [
+      {
+        "x": 364.19,
+        "y": 1027.813
+      }
+    ],
+    "ropeStretch": 2.5,
+    "ropeStiffness": 0.09,
+    "ropeDamping": 0.2,
+    "bubbleMomentum": 1000,
+    "bubbleStarBonus": 45,
+    "outLeft": -260
+  },
+  {
+    "id": 24,
+    "code": "1-24",
+    "chapter": 1,
+    "index": 24,
+    "name": "复刻 1-24",
+    "hint": "切断绳子，让糖果收齐糖星落进团仔嘴里。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 593.7,
+        "y1": 901.7,
+        "x2": 491.1,
+        "y2": 935.5,
+        "ropes": [
+          2
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 509.9,
+        "y1": 678,
+        "x2": 612.2,
+        "y2": 712.6,
+        "ropes": [
+          0
+        ],
+        "minTime": 0.18
+      },
+      {
+        "kind": "cut",
+        "x1": 361.9,
+        "y1": 794.3,
+        "x2": 423,
+        "y2": 705.3,
+        "ropes": [
+          1
+        ],
+        "minTime": 2.52
+      }
+    ],
+    "candy": {
+      "x": 514.286,
+      "y": 833.362
+    },
+    "ropes": [
+      {
+        "ax": 625.524,
+        "ay": 504.556,
+        "slack": 0.56
+      },
+      {
+        "ax": 224.19,
+        "ay": 634.372,
+        "slack": 0.56
+      },
+      {
+        "ax": 581.143,
+        "ay": 1036.346,
+        "slack": 0.56
+      }
+    ],
+    "stars": [
+      {
+        "x": 266.667,
+        "y": 314.099
+      },
+      {
+        "x": 385.714,
+        "y": 508.369
+      },
+      {
+        "x": 453.333,
+        "y": 708.085
+      }
+    ],
+    "mouth": {
+      "x": 145.714,
+      "y": 349.14
+    },
+    "ropeStretch": 1.6
+  },
+  {
+    "id": 25,
+    "code": "1-25",
+    "chapter": 1,
+    "index": 25,
+    "name": "复刻 1-25",
+    "hint": "糖泡会托起糖果，注意时机与方向。别让糖果碰到尖刺。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 424.8,
+        "y1": 260.4,
+        "x2": 486.1,
+        "y2": 349.4,
+        "ropes": [
+          1
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 321.1,
+        "y1": 484.8,
+        "x2": 246.1,
+        "y2": 407.1,
+        "ropes": [
+          2,
+          0
+        ],
+        "minTime": 1.71
+      },
+      {
+        "kind": "cut",
+        "x1": 483.5,
+        "y1": 403.9,
+        "x2": 409.2,
+        "y2": 482.3,
+        "ropes": [
+          3
+        ],
+        "minTime": 2.08
+      },
+      {
+        "kind": "pop",
+        "holdY": 250
+      },
+      {
+        "kind": "cut",
+        "x1": 367.8,
+        "y1": 548.1,
+        "x2": 264.3,
+        "y2": 517.1,
+        "ropes": [
+          4
+        ],
+        "minTime": 4.34
+      }
+    ],
+    "candy": {
+      "x": 365.714,
+      "y": 366.752
+    },
+    "ropes": [
+      {
+        "ax": 156.19,
+        "ay": 219.325,
+        "slack": 1
+      },
+      {
+        "ax": 579.429,
+        "ay": 219.506,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 360,
+        "y": 245.106
+      },
+      {
+        "x": 365.714,
+        "y": 539.234
+      },
+      {
+        "x": 360,
+        "y": 766.184
+      }
+    ],
+    "mouth": {
+      "x": 358.667,
+      "y": 1090.996
+    },
+    "spikes": [
+      {
+        "x1": 26.476,
+        "y1": 887.285,
+        "x2": 110.286,
+        "y2": 887.104
+      },
+      {
+        "x1": 604.571,
+        "y1": 885.288,
+        "x2": 688.571,
+        "y2": 885.288
+      }
+    ],
+    "bubbles": [
+      {
+        "x": 363.048,
+        "y": 545.589
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 170.286,
+        "y": 555.393,
+        "r": 179.048,
+        "kind": "rope"
+      },
+      {
+        "x": 557.714,
+        "y": 548.494,
+        "r": 180.952,
+        "kind": "rope"
+      },
+      {
+        "x": 247.429,
+        "y": 761.645,
+        "r": 110.476,
+        "kind": "rope"
+      },
+      {
+        "x": 492,
+        "y": 763.824,
+        "r": 112.381,
+        "kind": "rope"
+      }
+    ]
+  },
+  {
+    "id": 26,
+    "code": "2-1",
+    "chapter": 2,
+    "index": 1,
+    "name": "复刻 2-1",
+    "hint": "点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 3,
+        "minTime": 1.61
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 2.06
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 3.04
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 4,
+        "minTime": 3.37
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 2,
+        "minTime": 4.35
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 5,
+        "minTime": 5.02
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 3,
+        "minTime": 5.92
+      },
+      {
+        "kind": "cut",
+        "x1": 312.1,
+        "y1": 509.5,
+        "x2": 420.1,
+        "y2": 509.9,
+        "ropes": [
+          0
+        ],
+        "minTime": 6.03
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 6,
+        "minTime": 6.19
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 6.49
+      }
+    ],
+    "candy": {
+      "x": 365.714,
+      "y": 637.277
+    },
+    "ropes": [
+      {
+        "ax": 366.667,
+        "ay": 333.526,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 38.095,
+        "y": 334.071
+      },
+      {
+        "x": 358.095,
+        "y": 508.369
+      },
+      {
+        "x": 666.667,
+        "y": 332.255
+      }
+    ],
+    "mouth": {
+      "x": 572.952,
+      "y": 1055.591
+    },
+    "cushions": [
+      {
+        "x": 93.524,
+        "y": 659.064,
+        "angle": 0
+      },
+      {
+        "x": 624.19,
+        "y": 641.452,
+        "angle": 3.1416
+      },
+      {
+        "x": 367.048,
+        "y": 842.621,
+        "angle": 4.71
+      }
+    ]
+  },
+  {
+    "id": 27,
+    "code": "2-2",
+    "chapter": 2,
+    "index": 2,
+    "name": "复刻 2-2",
+    "hint": "糖泡会托起糖果，注意时机与方向。点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 312.4,
+        "y1": 768.4,
+        "x2": 420.4,
+        "y2": 766.8,
+        "ropes": [
+          0
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 0.83
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 1.23
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 2,
+        "minTime": 1.31
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 4,
+        "minTime": 2.24
+      }
+    ],
+    "candy": {
+      "x": 367.619,
+      "y": 849.702
+    },
+    "ropes": [
+      {
+        "ax": 364.762,
+        "ay": 654.162,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 215.238,
+        "y": 432.113
+      },
+      {
+        "x": 499.048,
+        "y": 615.489
+      },
+      {
+        "x": 361.905,
+        "y": 1022.184
+      }
+    ],
+    "mouth": {
+      "x": 218.095,
+      "y": 339.699
+    },
+    "bubbles": [
+      {
+        "x": 364.19,
+        "y": 1040.704
+      }
+    ],
+    "cushions": [
+      {
+        "x": 68.762,
+        "y": 745.305,
+        "angle": 0
+      },
+      {
+        "x": 651.238,
+        "y": 572.641,
+        "angle": 3.1416
+      }
+    ]
+  },
+  {
+    "id": 28,
+    "code": "2-3",
+    "chapter": 2,
+    "index": 3,
+    "name": "复刻 2-3",
+    "hint": "糖泡会托起糖果，注意时机与方向。点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 1.23
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 1.41
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 2,
+        "minTime": 1.51
+      },
+      {
+        "kind": "pop",
+        "minTime": 3.54
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 3,
+        "minTime": 3.69
+      },
+      {
+        "kind": "cut",
+        "x1": 440.9,
+        "y1": 448.2,
+        "x2": 548.8,
+        "y2": 451.6,
+        "ropes": [
+          0
+        ],
+        "minTime": 3.82
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 3,
+        "minTime": 4.41
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 4,
+        "minTime": 4.53
+      }
+    ],
+    "candy": {
+      "x": 491.429,
+      "y": 559.206
+    },
+    "ropes": [
+      {
+        "ax": 499.619,
+        "ay": 299.03,
+        "slack": 1
+      },
+      {
+        "ax": 227.81,
+        "ay": 572.641,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 215.238,
+        "y": 290.496
+      },
+      {
+        "x": 215.238,
+        "y": 666.326
+      },
+      {
+        "x": 215.238,
+        "y": 858.78
+      }
+    ],
+    "mouth": {
+      "x": 428,
+      "y": 854.241
+    },
+    "spikes": [
+      {
+        "x1": 40,
+        "y1": 674.678,
+        "x2": 124,
+        "y2": 674.678
+      },
+      {
+        "x1": 323.048,
+        "y1": 672.318,
+        "x2": 663.81,
+        "y2": 672.499
+      }
+    ],
+    "bubbles": [
+      {
+        "x": 218.286,
+        "y": 434.292
+      }
+    ],
+    "cushions": [
+      {
+        "x": 82.286,
+        "y": 865.498,
+        "angle": 0
+      },
+      {
+        "x": 640,
+        "y": 566.287,
+        "angle": 3.1416
+      }
+    ]
+  },
+  {
+    "id": 29,
+    "code": "2-4",
+    "chapter": 2,
+    "index": 4,
+    "name": "复刻 2-4",
+    "hint": "糖泡会托起糖果，注意时机与方向。点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 4,
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 271.4,
+        "y1": 388.3,
+        "x2": 374.1,
+        "y2": 421.7,
+        "ropes": [
+          1
+        ],
+        "minTime": 1.54
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 5,
+        "minTime": 1.81
+      },
+      {
+        "kind": "cut",
+        "x1": 184.7,
+        "y1": 429.6,
+        "x2": 281,
+        "y2": 380.7,
+        "ropes": [
+          0
+        ],
+        "minTime": 1.83
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 6,
+        "minTime": 2.96
+      },
+      {
+        "kind": "cut",
+        "x1": 271.9,
+        "y1": 614.5,
+        "x2": 189.8,
+        "y2": 544.3,
+        "ropes": [
+          2
+        ],
+        "minTime": 3.06
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 9,
+        "minTime": 4.28
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 10,
+        "minTime": 5.61
+      },
+      {
+        "kind": "cut",
+        "x1": 346.9,
+        "y1": 573,
+        "x2": 239.2,
+        "y2": 582,
+        "ropes": [
+          3
+        ],
+        "minTime": 5.93
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 12,
+        "minTime": 6.08
+      }
+    ],
+    "candy": {
+      "x": 287.619,
+      "y": 512.908
+    },
+    "ropes": [
+      {
+        "ax": 157.143,
+        "ay": 256.363,
+        "slack": 1
+      },
+      {
+        "ax": 371.238,
+        "ay": 256,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 70.476,
+        "y": 728.057
+      },
+      {
+        "x": 647.619,
+        "y": 729.872
+      },
+      {
+        "x": 525.714,
+        "y": 969.532
+      }
+    ],
+    "mouth": {
+      "x": 533.905,
+      "y": 370.928
+    },
+    "bubbles": [
+      {
+        "x": 528.571,
+        "y": 971.529
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 152.381,
+        "y": 671.228,
+        "r": 66.667,
+        "kind": "rope"
+      },
+      {
+        "x": 300.571,
+        "y": 666.689,
+        "r": 66.667,
+        "kind": "rope"
+      },
+      {
+        "x": 447.238,
+        "y": 668.505,
+        "r": 66.667,
+        "kind": "rope"
+      },
+      {
+        "x": 595.238,
+        "y": 664.511,
+        "r": 66.667,
+        "kind": "rope"
+      }
+    ],
+    "cushions": [
+      {
+        "x": 64,
+        "y": 844.074,
+        "angle": 0
+      }
+    ]
+  },
+  {
+    "id": 30,
+    "code": "2-5",
+    "chapter": 2,
+    "index": 5,
+    "name": "复刻 2-5",
+    "hint": "点按蓝色气垫，把糖果吹向团仔。别让糖果碰到尖刺。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 148,
+        "y1": 322.8,
+        "x2": 255.7,
+        "y2": 314,
+        "ropes": [
+          0
+        ],
+        "minTime": 0.04
+      },
+      {
+        "kind": "cut",
+        "x1": 236.2,
+        "y1": 280.2,
+        "x2": 314.4,
+        "y2": 354.6,
+        "ropes": [
+          1
+        ],
+        "minTime": 0.31
+      },
+      {
+        "kind": "cut",
+        "x1": 267.6,
+        "y1": 326.3,
+        "x2": 281.5,
+        "y2": 433.4,
+        "ropes": [
+          2
+        ],
+        "minTime": 0.51
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 1.3
+      },
+      {
+        "kind": "cut",
+        "x1": 312.6,
+        "y1": 410.2,
+        "x2": 240.4,
+        "y2": 490.6,
+        "ropes": [
+          3
+        ],
+        "minTime": 1.89
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 4,
+        "minTime": 2.06
+      }
+    ],
+    "candy": {
+      "x": 207.619,
+      "y": 388.539
+    },
+    "ropes": [
+      {
+        "ax": 193.905,
+        "ay": 221.504,
+        "slack": 1
+      },
+      {
+        "ax": 368.762,
+        "ay": 219.143,
+        "slack": 1
+      },
+      {
+        "ax": 367.048,
+        "ay": 367.841,
+        "slack": 0.65
+      },
+      {
+        "ax": 371.619,
+        "ay": 535.784,
+        "slack": 1.15
+      }
+    ],
+    "stars": [
+      {
+        "x": 419.048,
+        "y": 1009.475
+      },
+      {
+        "x": 580.952,
+        "y": 619.121
+      },
+      {
+        "x": 127.619,
+        "y": 724.426
+      }
+    ],
+    "mouth": {
+      "x": 126.667,
+      "y": 1051.052
+    },
+    "spikes": [
+      {
+        "x1": 48.571,
+        "y1": 612.221,
+        "x2": 389.333,
+        "y2": 612.403
+      },
+      {
+        "x1": 325.333,
+        "y1": 885.106,
+        "x2": 665.524,
+        "y2": 884.199
+      },
+      {
+        "x1": 683.619,
+        "y1": 905.078,
+        "x2": 683.429,
+        "y2": 1068.301
+      }
+    ],
+    "cushions": [
+      {
+        "x": 585.905,
+        "y": 1000.579,
+        "angle": 3.1416
+      }
+    ],
+    "ropeStretch": 1.9,
+    "ropeStiffness": 0.35,
+    "ropeDamping": 2
+  },
+  {
+    "id": 31,
+    "code": "2-6",
+    "chapter": 2,
+    "index": 6,
+    "name": "复刻 2-6",
+    "hint": "糖泡会托起糖果，注意时机与方向。点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cushion",
+        "c": 3,
+        "taps": 1,
+        "minTime": 0.18
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 1.09
+      },
+      {
+        "kind": "cushion",
+        "c": 3,
+        "taps": 2,
+        "minTime": 1.18
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 1.71
+      },
+      {
+        "kind": "cut",
+        "x1": 319,
+        "y1": 297.7,
+        "x2": 426.8,
+        "y2": 291.5,
+        "ropes": [
+          0
+        ],
+        "minTime": 1.89
+      },
+      {
+        "kind": "cushion",
+        "c": 3,
+        "taps": 3,
+        "minTime": 2.28
+      }
+    ],
+    "candy": {
+      "x": 377.143,
+      "y": 367.66
+    },
+    "ropes": [
+      {
+        "ax": 367.048,
+        "ay": 193.725,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 220.952,
+        "y": 357.674
+      },
+      {
+        "x": 491.429,
+        "y": 648.17
+      },
+      {
+        "x": 228.571,
+        "y": 927.773
+      }
+    ],
+    "mouth": {
+      "x": 492.571,
+      "y": 1093.356
+    },
+    "bubbles": [
+      {
+        "x": 83.238,
+        "y": 355.858,
+        "fragile": true
+      },
+      {
+        "x": 495.048,
+        "y": 360.216,
+        "fragile": true
+      },
+      {
+        "x": 630.095,
+        "y": 362.394,
+        "fragile": true
+      },
+      {
+        "x": 83.238,
+        "y": 510.366,
+        "fragile": true
+      },
+      {
+        "x": 224.952,
+        "y": 501.833,
+        "fragile": true
+      },
+      {
+        "x": 357.714,
+        "y": 506.009,
+        "fragile": true
+      },
+      {
+        "x": 490.476,
+        "y": 506.009,
+        "fragile": true
+      },
+      {
+        "x": 630.095,
+        "y": 506.009,
+        "fragile": true
+      },
+      {
+        "x": 224.952,
+        "y": 643.268,
+        "fragile": true
+      },
+      {
+        "x": 357.714,
+        "y": 647.626,
+        "fragile": true
+      },
+      {
+        "x": 89.905,
+        "y": 793.418,
+        "fragile": true
+      },
+      {
+        "x": 224.952,
+        "y": 784.885,
+        "fragile": true
+      },
+      {
+        "x": 357.714,
+        "y": 789.061,
+        "fragile": true
+      },
+      {
+        "x": 490.476,
+        "y": 789.061,
+        "fragile": true
+      },
+      {
+        "x": 623.238,
+        "y": 789.061,
+        "fragile": true
+      },
+      {
+        "x": 362.286,
+        "y": 928.499,
+        "fragile": true
+      },
+      {
+        "x": 495.048,
+        "y": 928.499,
+        "fragile": true
+      }
+    ],
+    "cushions": [
+      {
+        "x": 79.429,
+        "y": 659.064,
+        "angle": 5.89
+      },
+      {
+        "x": 81.714,
+        "y": 936.67,
+        "angle": 5.89
+      },
+      {
+        "x": 641.524,
+        "y": 646.173,
+        "angle": 3.53
+      },
+      {
+        "x": 641.714,
+        "y": 923.96,
+        "angle": 3.53
+      }
+    ]
+  },
+  {
+    "id": 32,
+    "code": "2-7",
+    "chapter": 2,
+    "index": 7,
+    "name": "复刻 2-7",
+    "hint": "点按蓝色气垫，把糖果吹向团仔。别让糖果碰到尖刺。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 0.13
+      },
+      {
+        "kind": "cut",
+        "x1": 305.4,
+        "y1": 503,
+        "x2": 413.3,
+        "y2": 507.4,
+        "ropes": [
+          1
+        ],
+        "minTime": 0.44
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 3,
+        "minTime": 0.81
+      },
+      {
+        "kind": "cut",
+        "x1": 304,
+        "y1": 552.3,
+        "x2": 411.9,
+        "y2": 557.7,
+        "ropes": [
+          2
+        ],
+        "minTime": 1.24
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 4,
+        "minTime": 1.66
+      },
+      {
+        "kind": "cut",
+        "x1": 304.5,
+        "y1": 458.7,
+        "x2": 412.5,
+        "y2": 461.4,
+        "ropes": [
+          0
+        ],
+        "minTime": 1.78
+      }
+    ],
+    "candy": {
+      "x": 354.286,
+      "y": 628.199
+    },
+    "ropes": [
+      {
+        "ax": 364.381,
+        "ay": 227.858,
+        "slack": 1
+      },
+      {
+        "ax": 366.286,
+        "ay": 335.342,
+        "slack": 1
+      },
+      {
+        "ax": 363.048,
+        "ay": 453.901,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 523.81,
+        "y": 466.61
+      },
+      {
+        "x": 356.19,
+        "y": 809.759
+      },
+      {
+        "x": 360,
+        "y": 991.319
+      }
+    ],
+    "mouth": {
+      "x": 572.952,
+      "y": 1048.148
+    },
+    "spikes": [
+      {
+        "x1": 318.857,
+        "y1": 874.757,
+        "x2": 402.667,
+        "y2": 874.576
+      }
+    ],
+    "cushions": [
+      {
+        "x": 124.952,
+        "y": 633.282,
+        "angle": 0
+      },
+      {
+        "x": 590.476,
+        "y": 800.681,
+        "angle": 3.1416
+      }
+    ],
+    "ropeStretch": 2.6,
+    "ropeStiffness": 0.25,
+    "ropeDamping": 0.5
+  },
+  {
+    "id": 33,
+    "code": "2-8",
+    "chapter": 2,
+    "index": 8,
+    "name": "复刻 2-8",
+    "hint": "糖泡会托起糖果，注意时机与方向。点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 2.58
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 4.24
+      },
+      {
+        "kind": "cut",
+        "x1": 285.8,
+        "y1": 982.5,
+        "x2": 177.8,
+        "y2": 984.5,
+        "ropes": [
+          0
+        ],
+        "minTime": 4.65
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 3,
+        "minTime": 5.18
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 6,
+        "minTime": 6
+      },
+      {
+        "kind": "pop",
+        "holdY": 272
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 8,
+        "minTime": 8.01
+      },
+      {
+        "kind": "cut",
+        "x1": 317.5,
+        "y1": 684.6,
+        "x2": 407,
+        "y2": 745.1,
+        "ropes": [
+          1
+        ],
+        "minTime": 8.86
+      }
+    ],
+    "candy": {
+      "x": 230.476,
+      "y": 909.617
+    },
+    "ropes": [
+      {
+        "ax": 233.714,
+        "ay": 1085.549,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 535.238,
+        "y": 321.362
+      },
+      {
+        "x": 260.952,
+        "y": 457.532
+      },
+      {
+        "x": 529.524,
+        "y": 867.858
+      }
+    ],
+    "mouth": {
+      "x": 537.524,
+      "y": 1063.943
+    },
+    "spikes": [
+      {
+        "x1": 230.667,
+        "y1": 747.847,
+        "x2": 520.762,
+        "y2": 576.999,
+        "spin": {
+          "cx": 375.619,
+          "cy": 662.695,
+          "r": 168,
+          "omega": 2.0944,
+          "phase": 2.588
+        }
+      }
+    ],
+    "bubbles": [
+      {
+        "x": 234.286,
+        "y": 910.706
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 544.19,
+        "y": 445.912,
+        "r": 78.095,
+        "kind": "rope"
+      }
+    ],
+    "cushions": [
+      {
+        "x": 120.381,
+        "y": 463.342,
+        "angle": 0
+      }
+    ]
+  },
+  {
+    "id": 34,
+    "code": "2-9",
+    "chapter": 2,
+    "index": 9,
+    "name": "复刻 2-9",
+    "hint": "别让蜘蛛碰到糖果。别让糖果碰到尖刺。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 206.9,
+        "y1": 306.6,
+        "x2": 314.9,
+        "y2": 309.7,
+        "ropes": [
+          0
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 353.7,
+        "y1": 451.8,
+        "x2": 255.1,
+        "y2": 495.8,
+        "ropes": [
+          1
+        ],
+        "minTime": 1.83
+      }
+    ],
+    "candy": {
+      "x": 259.048,
+      "y": 372.199
+    },
+    "ropes": [
+      {
+        "ax": 263.429,
+        "ay": 219.688,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 251.429,
+        "y": 590.071
+      },
+      {
+        "x": 567.619,
+        "y": 738.95
+      },
+      {
+        "x": 360,
+        "y": 925.957
+      }
+    ],
+    "mouth": {
+      "x": 367.048,
+      "y": 1086.638
+    },
+    "spikes": [
+      {
+        "x1": 227.048,
+        "y1": 955.007,
+        "x2": 226.857,
+        "y2": 1035.438
+      },
+      {
+        "x1": 494.667,
+        "y1": 953.01,
+        "x2": 494.667,
+        "y2": 1033.078
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 367.048,
+        "y": 614.037,
+        "r": 179.048,
+        "kind": "spider"
+      }
+    ]
+  },
+  {
+    "id": 35,
+    "code": "2-10",
+    "chapter": 2,
+    "index": 10,
+    "name": "复刻 2-10",
+    "hint": "糖泡会托起糖果，注意时机与方向。别让蜘蛛碰到糖果。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 56.2,
+        "y1": 412.1,
+        "x2": 164.2,
+        "y2": 411.8,
+        "ropes": [
+          0
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 219,
+        "y1": 527.8,
+        "x2": 141.6,
+        "y2": 603.2,
+        "ropes": [
+          2
+        ],
+        "minTime": 1.39
+      },
+      {
+        "kind": "cut",
+        "x1": 212.1,
+        "y1": 412.2,
+        "x2": 238.8,
+        "y2": 516.9,
+        "ropes": [
+          1
+        ],
+        "minTime": 2.04
+      },
+      {
+        "kind": "pop",
+        "holdY": 314
+      },
+      {
+        "kind": "cut",
+        "x1": 295.5,
+        "y1": 515.2,
+        "x2": 252.5,
+        "y2": 614.3,
+        "ropes": [
+          3
+        ],
+        "minTime": 3.8
+      }
+    ],
+    "candy": {
+      "x": 110.476,
+      "y": 493.844
+    },
+    "ropes": [
+      {
+        "ax": 109.905,
+        "ay": 298.848,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 255.238,
+        "y": 299.574
+      },
+      {
+        "x": 563.81,
+        "y": 884.199
+      },
+      {
+        "x": 99.048,
+        "y": 835.177
+      }
+    ],
+    "mouth": {
+      "x": 564.952,
+      "y": 1071.932
+    },
+    "bubbles": [
+      {
+        "x": 375.81,
+        "y": 877.481
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 384.19,
+        "y": 424.125,
+        "r": 146.667,
+        "kind": "rope"
+      },
+      {
+        "x": 276.762,
+        "y": 664.511,
+        "r": 146.667,
+        "kind": "spider"
+      },
+      {
+        "x": 499.81,
+        "y": 662.695,
+        "r": 146.667,
+        "kind": "spider"
+      }
+    ]
+  },
+  {
+    "id": 36,
+    "code": "2-11",
+    "chapter": 2,
+    "index": 11,
+    "name": "复刻 2-11",
+    "hint": "糖泡会托起糖果，注意时机与方向。别让蜘蛛碰到糖果。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 259.4,
+        "y1": 691.1,
+        "x2": 313.5,
+        "y2": 597.6,
+        "ropes": [
+          0,
+          2
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 425.7,
+        "y1": 597.6,
+        "x2": 481.6,
+        "y2": 690,
+        "ropes": [
+          1
+        ],
+        "minTime": 0.36
+      },
+      {
+        "kind": "cut",
+        "x1": 480.6,
+        "y1": 697.6,
+        "x2": 423.8,
+        "y2": 789.4,
+        "ropes": [
+          3
+        ],
+        "minTime": 3.41
+      },
+      {
+        "kind": "pop",
+        "holdY": 300
+      },
+      {
+        "kind": "cut",
+        "x1": 321.3,
+        "y1": 585.3,
+        "x2": 429.2,
+        "y2": 589.2,
+        "ropes": [
+          4
+        ],
+        "minTime": 6.51
+      }
+    ],
+    "candy": {
+      "x": 371.429,
+      "y": 693.56
+    },
+    "ropes": [
+      {
+        "ax": 169.143,
+        "ay": 576.454,
+        "slack": 0.8,
+        "stiffness": 1,
+        "stretch": 1
+      },
+      {
+        "ax": 567.238,
+        "ay": 575.001,
+        "slack": 0.8,
+        "stiffness": 1,
+        "stretch": 1
+      },
+      {
+        "ax": 165.905,
+        "ay": 812.301,
+        "slack": 0.8,
+        "stiffness": 1,
+        "stretch": 1
+      },
+      {
+        "ax": 563.81,
+        "ay": 812.482,
+        "slack": 0.8,
+        "stiffness": 1,
+        "stretch": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 146.667,
+        "y": 686.298
+      },
+      {
+        "x": 575.238,
+        "y": 697.191
+      },
+      {
+        "x": 567.619,
+        "y": 437.56
+      }
+    ],
+    "mouth": {
+      "x": 157.333,
+      "y": 1004.573
+    },
+    "spikes": [
+      {
+        "x1": 321.143,
+        "y1": 625.112,
+        "x2": 405.143,
+        "y2": 625.112
+      },
+      {
+        "x1": 321.143,
+        "y1": 762.916,
+        "x2": 405.143,
+        "y2": 762.916
+      }
+    ],
+    "bubbles": [
+      {
+        "x": 553.143,
+        "y": 1002.031
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 380.571,
+        "y": 440.465,
+        "r": 163.81,
+        "kind": "spider"
+      }
+    ],
+    "ropeStretch": 1.05,
+    "ropeStiffness": 0.05,
+    "bubbleStarBonus": 45,
+    "spiderSpeed": 42,
+    "autoTriggerPad": 27
+  },
+  {
+    "id": 37,
+    "code": "2-12",
+    "chapter": 2,
+    "index": 12,
+    "name": "复刻 2-12",
+    "hint": "糖泡会托起糖果，注意时机与方向。别让蜘蛛碰到糖果。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 193.5,
+        "y1": 398.2,
+        "x2": 301.1,
+        "y2": 407.5,
+        "ropes": [
+          0
+        ],
+        "minTime": 0.01
+      },
+      {
+        "kind": "cut",
+        "x1": 175.3,
+        "y1": 520.1,
+        "x2": 193.5,
+        "y2": 413.7,
+        "ropes": [
+          1
+        ],
+        "minTime": 0.07
+      },
+      {
+        "kind": "cushion",
+        "c": 4,
+        "taps": 1,
+        "minTime": 0.19
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 0.32
+      },
+      {
+        "kind": "cushion",
+        "c": 3,
+        "taps": 1,
+        "minTime": 1.4
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 1,
+        "minTime": 1.82
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 3,
+        "minTime": 2.04
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 2.23
+      },
+      {
+        "kind": "cushion",
+        "c": 4,
+        "taps": 2,
+        "minTime": 2.91
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 3,
+        "minTime": 2.96
+      },
+      {
+        "kind": "pop",
+        "holdY": 541
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 2,
+        "minTime": 4.21
+      }
+    ],
+    "candy": {
+      "x": 240.952,
+      "y": 476.596
+    },
+    "ropes": [
+      {
+        "ax": 256,
+        "ay": 301.027,
+        "slack": 1
+      },
+      {
+        "ax": 106.286,
+        "ay": 453.538,
+        "slack": 1,
+        "spider": true
+      }
+    ],
+    "stars": [
+      {
+        "x": 461.524,
+        "y": 531.79
+      },
+      {
+        "x": 846.667,
+        "y": 524.709
+      },
+      {
+        "x": 1243.429,
+        "y": 535.603
+      }
+    ],
+    "mouth": {
+      "x": 1040.381,
+      "y": 1070.479
+    },
+    "spikes": [
+      {
+        "x1": 1318.095,
+        "y1": 395.983,
+        "x2": 1318.095,
+        "y2": 721.339
+      }
+    ],
+    "bubbles": [
+      {
+        "x": 245.143,
+        "y": 677.22
+      }
+    ],
+    "cushions": [
+      {
+        "x": 143.81,
+        "y": 281.418,
+        "angle": 0.785
+      },
+      {
+        "x": 357.905,
+        "y": 281.418,
+        "angle": 0.785
+      },
+      {
+        "x": 576.381,
+        "y": 282.326,
+        "angle": 0.785
+      },
+      {
+        "x": 789.524,
+        "y": 282.326,
+        "angle": 0.785
+      },
+      {
+        "x": 987.619,
+        "y": 282.326,
+        "angle": 0.785
+      }
+    ],
+    "worldWidth": 1440
+  },
+  {
+    "id": 38,
+    "code": "2-13",
+    "chapter": 2,
+    "index": 13,
+    "name": "复刻 2-13",
+    "hint": "糖泡会托起糖果，注意时机与方向。别让蜘蛛碰到糖果。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 299.6,
+        "y1": 443.5,
+        "x2": 380.8,
+        "y2": 372.2,
+        "ropes": [
+          0
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 399.1,
+        "y1": 371.5,
+        "x2": 478.8,
+        "y2": 444.4,
+        "ropes": [
+          1
+        ],
+        "minTime": 2.27
+      },
+      {
+        "kind": "cut",
+        "x1": 434.3,
+        "y1": 624.2,
+        "x2": 326.5,
+        "y2": 618.7,
+        "ropes": [
+          2
+        ],
+        "minTime": 4.46
+      },
+      {
+        "kind": "pop",
+        "holdY": 310
+      }
+    ],
+    "candy": {
+      "x": 388.571,
+      "y": 462.979
+    },
+    "ropes": [
+      {
+        "ax": 273.333,
+        "ay": 331.711,
+        "slack": 1
+      },
+      {
+        "ax": 508.571,
+        "ay": 331.892,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 600,
+        "y": 481.135
+      },
+      {
+        "x": 171.429,
+        "y": 867.858
+      },
+      {
+        "x": 529.524,
+        "y": 876.936
+      }
+    ],
+    "mouth": {
+      "x": 391.429,
+      "y": 262.718
+    },
+    "bubbles": [
+      {
+        "x": 362.286,
+        "y": 634.735
+      },
+      {
+        "x": 211.429,
+        "y": 716.255
+      },
+      {
+        "x": 173.333,
+        "y": 866.406
+      },
+      {
+        "x": 222.667,
+        "y": 1003.665
+      },
+      {
+        "x": 357.714,
+        "y": 1065.759
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 369.143,
+        "y": 840.261,
+        "r": 135.238,
+        "kind": "spider"
+      }
+    ]
+  },
+  {
+    "id": 39,
+    "code": "2-14",
+    "chapter": 2,
+    "index": 14,
+    "name": "复刻 2-14",
+    "hint": "别让蜘蛛碰到糖果。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 213,
+        "y1": 587.2,
+        "x2": 290.8,
+        "y2": 512.2,
+        "ropes": [
+          0
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 425.4,
+        "y1": 751,
+        "x2": 317.4,
+        "y2": 751,
+        "ropes": [
+          3
+        ],
+        "minTime": 0.13
+      },
+      {
+        "kind": "cut",
+        "x1": 451.6,
+        "y1": 510,
+        "x2": 530.1,
+        "y2": 584.2,
+        "ropes": [
+          2
+        ],
+        "minTime": 0.54
+      },
+      {
+        "kind": "cut",
+        "x1": 320,
+        "y1": 549.5,
+        "x2": 428,
+        "y2": 551.7,
+        "ropes": [
+          1
+        ],
+        "minTime": 1.96
+      },
+      {
+        "kind": "cut",
+        "x1": 291.1,
+        "y1": 733.9,
+        "x2": 282.8,
+        "y2": 626.2,
+        "ropes": [
+          4
+        ],
+        "minTime": 2.37
+      }
+    ],
+    "candy": {
+      "x": 371.429,
+      "y": 673.589
+    },
+    "ropes": [
+      {
+        "ax": 86.857,
+        "ay": 378.553,
+        "slack": 0.6
+      },
+      {
+        "ax": 377.524,
+        "ay": 380.732,
+        "slack": 0.48
+      },
+      {
+        "ax": 655.81,
+        "ay": 372.38,
+        "slack": 0.68
+      },
+      {
+        "ax": 371.429,
+        "ay": 857.872,
+        "slack": 0.6
+      }
+    ],
+    "stars": [
+      {
+        "x": 379.048,
+        "y": 232.397
+      },
+      {
+        "x": 529.524,
+        "y": 399.433
+      },
+      {
+        "x": 137.143,
+        "y": 824.284
+      }
+    ],
+    "mouth": {
+      "x": 361.524,
+      "y": 1095.535
+    },
+    "autoRopes": [
+      {
+        "x": 170.286,
+        "y": 689.021,
+        "r": 90.476,
+        "kind": "spider"
+      },
+      {
+        "x": 567.048,
+        "y": 689.203,
+        "r": 90.476,
+        "kind": "spider"
+      }
+    ]
+  },
+  {
+    "id": 40,
+    "code": "2-15",
+    "chapter": 2,
+    "index": 15,
+    "name": "复刻 2-15",
+    "hint": "别让蜘蛛碰到糖果。点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 406.8,
+        "y1": 713.4,
+        "x2": 299.2,
+        "y2": 722.1,
+        "ropes": [
+          1
+        ],
+        "minTime": 0.83
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 1.83
+      },
+      {
+        "kind": "cut",
+        "x1": 297.9,
+        "y1": 422.3,
+        "x2": 405.7,
+        "y2": 428.1,
+        "ropes": [
+          0
+        ],
+        "minTime": 2.75
+      }
+    ],
+    "candy": {
+      "x": 342.857,
+      "y": 591.887
+    },
+    "ropes": [
+      {
+        "ax": 364.19,
+        "ay": 194.996,
+        "slack": 1,
+        "spider": true
+      },
+      {
+        "ax": 367.048,
+        "ay": 891.643,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 186.667,
+        "y": 599.149
+      },
+      {
+        "x": 531.429,
+        "y": 600.965
+      },
+      {
+        "x": 356.19,
+        "y": 984.057
+      }
+    ],
+    "mouth": {
+      "x": 354.667,
+      "y": 1106.247
+    },
+    "spikes": [
+      {
+        "x1": 318.857,
+        "y1": 528.522,
+        "x2": 402.857,
+        "y2": 528.522
+      }
+    ],
+    "cushions": [
+      {
+        "x": 59.81,
+        "y": 616.216,
+        "angle": 0
+      },
+      {
+        "x": 647.429,
+        "y": 592.976,
+        "angle": 3.1416
+      }
+    ]
+  },
+  {
+    "id": 41,
+    "code": "2-16",
+    "chapter": 2,
+    "index": 16,
+    "name": "复刻 2-16",
+    "hint": "糖泡会托起糖果，注意时机与方向。别让蜘蛛碰到糖果。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 437.1,
+        "y1": 1034.7,
+        "x2": 365.1,
+        "y2": 954.2,
+        "ropes": [
+          2,
+          3
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 514.1,
+        "y1": 810.3,
+        "x2": 592.3,
+        "y2": 884.8,
+        "ropes": [
+          0
+        ],
+        "minTime": 0.31
+      },
+      {
+        "kind": "cut",
+        "x1": 366.2,
+        "y1": 896.1,
+        "x2": 435.4,
+        "y2": 813.2,
+        "ropes": [
+          1
+        ],
+        "minTime": 1.21
+      },
+      {
+        "kind": "cut",
+        "x1": 318.7,
+        "y1": 835.3,
+        "x2": 395.2,
+        "y2": 759,
+        "ropes": [
+          4
+        ],
+        "minTime": 1.89
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 2.61
+      },
+      {
+        "kind": "pop",
+        "holdY": 250
+      }
+    ],
+    "candy": {
+      "x": 481.905,
+      "y": 922.326
+    },
+    "ropes": [
+      {
+        "ax": 651.619,
+        "ay": 744.216,
+        "slack": 0.6
+      },
+      {
+        "ax": 288.762,
+        "ay": 761.101,
+        "slack": 0.75
+      },
+      {
+        "ax": 289.524,
+        "ay": 1094.082,
+        "slack": 1
+      },
+      {
+        "ax": 660.762,
+        "ay": 1094.082,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 308.571,
+        "y": 281.418
+      },
+      {
+        "x": 462.857,
+        "y": 677.22
+      },
+      {
+        "x": 180.952,
+        "y": 813.39
+      }
+    ],
+    "mouth": {
+      "x": 452.19,
+      "y": 539.597
+    },
+    "bubbles": [
+      {
+        "x": 175.048,
+        "y": 924.323
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 184.381,
+        "y": 624.386,
+        "r": 112.381,
+        "kind": "spider"
+      }
+    ],
+    "cushions": [
+      {
+        "x": 75.619,
+        "y": 426.848,
+        "angle": 0
+      }
+    ],
+    "ropeStretch": 1.3,
+    "cushionPower": 0.6,
+    "autoTriggerPad": 27
+  },
+  {
+    "id": 42,
+    "code": "2-17",
+    "chapter": 2,
+    "index": 17,
+    "name": "复刻 2-17",
+    "hint": "糖泡会托起糖果，注意时机与方向。点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 168.5,
+        "y1": 452.8,
+        "x2": 276.5,
+        "y2": 455.3,
+        "ropes": [
+          0
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "pop",
+        "holdY": 200
+      },
+      {
+        "kind": "cut",
+        "x1": 255.1,
+        "y1": 380.9,
+        "x2": 342.8,
+        "y2": 443.8,
+        "ropes": [
+          1
+        ],
+        "minTime": 6.51
+      }
+    ],
+    "candy": {
+      "x": 220.952,
+      "y": 521.078
+    },
+    "ropes": [
+      {
+        "ax": 224.571,
+        "ay": 361.487,
+        "slack": 1,
+        "stiffness": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 217.143,
+        "y": 259.631
+      },
+      {
+        "x": 588.571,
+        "y": 475.688
+      },
+      {
+        "x": 407.619,
+        "y": 853.333
+      }
+    ],
+    "mouth": {
+      "x": 416.19,
+      "y": 1087.365
+    },
+    "bubbles": [
+      {
+        "x": 220.381,
+        "y": 868.584
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 406.667,
+        "y": 262.173,
+        "r": 158.095,
+        "kind": "rope"
+      }
+    ],
+    "cushions": [
+      {
+        "x": 232,
+        "y": 1070.298,
+        "angle": 4.71
+      }
+    ],
+    "ropeStiffness": 0.15,
+    "spiderSpeed": 35,
+    "autoTriggerPad": 50
+  },
+  {
+    "id": 43,
+    "code": "2-18",
+    "chapter": 2,
+    "index": 18,
+    "name": "复刻 2-18",
+    "hint": "糖泡会托起糖果，注意时机与方向。别让蜘蛛碰到糖果。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 218.4,
+        "y1": 312.8,
+        "x2": 286.9,
+        "y2": 396.3,
+        "ropes": [
+          1
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 109.8,
+        "y1": 363.9,
+        "x2": 217,
+        "y2": 350.5,
+        "ropes": [
+          0
+        ],
+        "minTime": 0.7
+      },
+      {
+        "kind": "cut",
+        "x1": 298.2,
+        "y1": 533.4,
+        "x2": 204.6,
+        "y2": 587.2,
+        "ropes": [
+          2
+        ],
+        "minTime": 2.62
+      },
+      {
+        "kind": "pop",
+        "minTime": 3.17
+      },
+      {
+        "kind": "cut",
+        "x1": 303.9,
+        "y1": 748.3,
+        "x2": 198.8,
+        "y2": 773,
+        "ropes": [
+          3
+        ],
+        "minTime": 3.75
+      }
+    ],
+    "candy": {
+      "x": 171.429,
+      "y": 421.22
+    },
+    "ropes": [
+      {
+        "ax": 152.381,
+        "ay": 268.709,
+        "slack": 1
+      },
+      {
+        "ax": 364.762,
+        "ay": 262.536,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 80,
+        "y": 951.376
+      },
+      {
+        "x": 638.095,
+        "y": 987.688
+      },
+      {
+        "x": 76.19,
+        "y": 1401.645
+      }
+    ],
+    "mouth": {
+      "x": 577.143,
+      "y": 1608.624
+    },
+    "spikes": [
+      {
+        "x1": 364.19,
+        "y1": 821.56,
+        "x2": 364.19,
+        "y2": 901.991
+      },
+      {
+        "x1": 364.19,
+        "y1": 1294.706,
+        "x2": 364.19,
+        "y2": 1374.593
+      }
+    ],
+    "bubbles": [
+      {
+        "x": 76.19,
+        "y": 1407.637
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 361.905,
+        "y": 752.386,
+        "r": 236.19,
+        "kind": "spider"
+      },
+      {
+        "x": 361.714,
+        "y": 1229.345,
+        "r": 236.19,
+        "kind": "spider"
+      }
+    ],
+    "worldHeight": 1830.672,
+    "ropeStretch": 1.5,
+    "ropeStiffness": 0.35,
+    "ropeDamping": 2
+  },
+  {
+    "id": 44,
+    "code": "2-19",
+    "chapter": 2,
+    "index": 19,
+    "name": "复刻 2-19",
+    "hint": "糖泡会托起糖果，注意时机与方向。点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 1.69
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 5,
+        "minTime": 2.26
+      },
+      {
+        "kind": "cut",
+        "x1": 405.1,
+        "y1": 893.8,
+        "x2": 513.1,
+        "y2": 893.9,
+        "ropes": [
+          0
+        ],
+        "minTime": 3.44
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 6,
+        "minTime": 3.72
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 7,
+        "minTime": 4.32
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 8,
+        "minTime": 5.21
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 9,
+        "minTime": 5.99
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 11,
+        "minTime": 6.8
+      },
+      {
+        "kind": "pop",
+        "minTime": 7.25
+      }
+    ],
+    "candy": {
+      "x": 459.048,
+      "y": 956.823
+    },
+    "ropes": [
+      {
+        "ax": 459.238,
+        "ay": 806.854,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 137.143,
+        "y": 372.199
+      },
+      {
+        "x": 457.143,
+        "y": 375.83
+      },
+      {
+        "x": 125.714,
+        "y": 804.312
+      }
+    ],
+    "mouth": {
+      "x": 123.429,
+      "y": 1054.321
+    },
+    "spikes": [
+      {
+        "x1": 292.381,
+        "y1": 514.36,
+        "x2": 292.381,
+        "y2": 839.535
+      }
+    ],
+    "bubbles": [
+      {
+        "x": 137.333,
+        "y": 375.285,
+        "fragile": true
+      },
+      {
+        "x": 294.667,
+        "y": 375.285,
+        "fragile": true
+      },
+      {
+        "x": 456.762,
+        "y": 379.461,
+        "fragile": true
+      },
+      {
+        "x": 130.476,
+        "y": 518.899,
+        "fragile": true
+      },
+      {
+        "x": 461.333,
+        "y": 518.899,
+        "fragile": true
+      },
+      {
+        "x": 130.476,
+        "y": 660.516,
+        "fragile": true
+      },
+      {
+        "x": 461.333,
+        "y": 656.159,
+        "fragile": true
+      },
+      {
+        "x": 125.905,
+        "y": 801.952,
+        "fragile": true
+      },
+      {
+        "x": 456.762,
+        "y": 797.776,
+        "fragile": true
+      },
+      {
+        "x": 451.429,
+        "y": 1079.376
+      }
+    ],
+    "cushions": [
+      {
+        "x": 626.667,
+        "y": 379.098,
+        "angle": 3.1416
+      }
+    ]
+  },
+  {
+    "id": 45,
+    "code": "2-20",
+    "chapter": 2,
+    "index": 20,
+    "name": "复刻 2-20",
+    "hint": "糖泡会托起糖果，注意时机与方向。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 422.3,
+        "y1": 602.8,
+        "x2": 413.4,
+        "y2": 495.2,
+        "ropes": [
+          0
+        ],
+        "minTime": 0.9
+      },
+      {
+        "kind": "pop",
+        "holdY": 310
+      },
+      {
+        "kind": "cut",
+        "x1": 471.3,
+        "y1": 716.1,
+        "x2": 368.7,
+        "y2": 682.6,
+        "ropes": [
+          1
+        ],
+        "minTime": 4.9
+      }
+    ],
+    "candy": {
+      "x": 470.476,
+      "y": 544.681
+    },
+    "ropes": [],
+    "stars": [
+      {
+        "x": 217.143,
+        "y": 245.106
+      },
+      {
+        "x": 215.238,
+        "y": 916.879
+      },
+      {
+        "x": 573.333,
+        "y": 900.539
+      }
+    ],
+    "mouth": {
+      "x": 577.143,
+      "y": 726.241
+    },
+    "bubbles": [
+      {
+        "x": 233.524,
+        "y": 775.807
+      },
+      {
+        "x": 481.333,
+        "y": 1057.77
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 345.143,
+        "y": 555.03,
+        "r": 135.238,
+        "kind": "rope"
+      },
+      {
+        "x": 350.286,
+        "y": 912.885,
+        "r": 100.952,
+        "kind": "rope"
+      }
+    ]
+  },
+  {
+    "id": 46,
+    "code": "2-21",
+    "chapter": 2,
+    "index": 21,
+    "name": "复刻 2-21",
+    "hint": "糖泡会托起糖果，注意时机与方向。",
+    "hintGuide": [
+      {
+        "kind": "cut",
+        "x1": 248.2,
+        "y1": 542.6,
+        "x2": 282.8,
+        "y2": 440.3,
+        "ropes": [
+          0
+        ],
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 326.1,
+        "y1": 650.2,
+        "x2": 260.9,
+        "y2": 564.1,
+        "ropes": [
+          2
+        ],
+        "minTime": 0.07
+      },
+      {
+        "kind": "cut",
+        "x1": 430.6,
+        "y1": 397.8,
+        "x2": 514.7,
+        "y2": 465.4,
+        "ropes": [
+          1
+        ],
+        "minTime": 0.42
+      },
+      {
+        "kind": "cut",
+        "x1": 477.1,
+        "y1": 644.5,
+        "x2": 373,
+        "y2": 673.3,
+        "ropes": [
+          3
+        ],
+        "minTime": 3.82
+      }
+    ],
+    "candy": {
+      "x": 390.476,
+      "y": 533.787
+    },
+    "ropes": [
+      {
+        "ax": 92.952,
+        "ay": 433.021,
+        "slack": 1
+      },
+      {
+        "ax": 586.095,
+        "ay": 290.496,
+        "slack": 1
+      },
+      {
+        "ax": 159.619,
+        "ay": 708.448,
+        "slack": 1
+      },
+      {
+        "ax": 472.762,
+        "ay": 831.728,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 260.952,
+        "y": 597.333
+      },
+      {
+        "x": 643.81,
+        "y": 735.319
+      },
+      {
+        "x": 289.524,
+        "y": 1043.972
+      }
+    ],
+    "mouth": {
+      "x": 434.476,
+      "y": 271.07
+    },
+    "bubbles": [
+      {
+        "x": 289.714,
+        "y": 1055.591
+      }
+    ]
+  },
+  {
+    "id": 47,
+    "code": "2-22",
+    "chapter": 2,
+    "index": 22,
+    "name": "复刻 2-22",
+    "hint": "糖泡会托起糖果，注意时机与方向。点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 3,
+        "minTime": 0
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 5,
+        "minTime": 1.89
+      },
+      {
+        "kind": "cut",
+        "x1": 377.7,
+        "y1": 319.4,
+        "x2": 485.5,
+        "y2": 325.2,
+        "ropes": [
+          0
+        ],
+        "minTime": 2.59
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 8,
+        "minTime": 3.26
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 9,
+        "minTime": 4.71
+      },
+      {
+        "kind": "cut",
+        "x1": 486.5,
+        "y1": 522.7,
+        "x2": 378.7,
+        "y2": 528.5,
+        "ropes": [
+          1
+        ],
+        "minTime": 4.84
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 10,
+        "minTime": 4.99
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 12,
+        "minTime": 5.9
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 16,
+        "minTime": 7.05
+      },
+      {
+        "kind": "pop",
+        "holdY": 271
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 17,
+        "minTime": 9.44
+      }
+    ],
+    "candy": {
+      "x": 426.667,
+      "y": 413.957
+    },
+    "ropes": [
+      {
+        "ax": 438.476,
+        "ay": 195.722,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 169.524,
+        "y": 533.787
+      },
+      {
+        "x": 643.81,
+        "y": 285.05
+      },
+      {
+        "x": 434.286,
+        "y": 913.248
+      }
+    ],
+    "mouth": {
+      "x": 157.905,
+      "y": 747.484
+    },
+    "spikes": [
+      {
+        "x1": 283.048,
+        "y1": 630.014,
+        "x2": 283.238,
+        "y2": 793.055
+      },
+      {
+        "x1": 573.714,
+        "y1": 630.196,
+        "x2": 573.714,
+        "y2": 793.055
+      }
+    ],
+    "bubbles": [
+      {
+        "x": 436.19,
+        "y": 1053.413
+      }
+    ],
+    "autoRopes": [
+      {
+        "x": 440.762,
+        "y": 679.762,
+        "r": 91.429,
+        "kind": "rope"
+      }
+    ],
+    "cushions": [
+      {
+        "x": 631.619,
+        "y": 433.748,
+        "angle": 3.1416
+      }
+    ]
+  },
+  {
+    "id": 48,
+    "code": "2-23",
+    "chapter": 2,
+    "index": 23,
+    "name": "复刻 2-23",
+    "hint": "别让蜘蛛碰到糖果。点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 1,
+        "minTime": 0.56
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 2,
+        "minTime": 0.61
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 2,
+        "minTime": 0.93
+      },
+      {
+        "kind": "cut",
+        "x1": 257,
+        "y1": 676.1,
+        "x2": 343.3,
+        "y2": 611.1,
+        "ropes": [
+          0
+        ],
+        "minTime": 1.23
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 4,
+        "minTime": 1.52
+      },
+      {
+        "kind": "cut",
+        "x1": 251.2,
+        "y1": 587.5,
+        "x2": 351.8,
+        "y2": 548.3,
+        "ropes": [
+          2
+        ],
+        "minTime": 2.01
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 3,
+        "minTime": 2.51
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 2.6
+      },
+      {
+        "kind": "cut",
+        "x1": 378,
+        "y1": 547.5,
+        "x2": 478.3,
+        "y2": 587.6,
+        "ropes": [
+          3
+        ],
+        "minTime": 2.88
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 4,
+        "minTime": 2.91
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 5,
+        "minTime": 3.31
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 4,
+        "minTime": 3.35
+      },
+      {
+        "kind": "cut",
+        "x1": 386.5,
+        "y1": 610,
+        "x2": 472.1,
+        "y2": 675.8,
+        "ropes": [
+          1
+        ],
+        "minTime": 3.75
+      }
+    ],
+    "candy": {
+      "x": 363.81,
+      "y": 728.057
+    },
+    "ropes": [
+      {
+        "ax": 212.19,
+        "ay": 526.888,
+        "slack": 1
+      },
+      {
+        "ax": 519.81,
+        "ay": 525.254,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 360,
+        "y": 344.965
+      },
+      {
+        "x": 354.286,
+        "y": 493.844
+      },
+      {
+        "x": 360,
+        "y": 945.929
+      }
+    ],
+    "mouth": {
+      "x": 140.19,
+      "y": 1049.782
+    },
+    "autoRopes": [
+      {
+        "x": 215.429,
+        "y": 346.78,
+        "r": 141.905,
+        "kind": "spider"
+      },
+      {
+        "x": 516.952,
+        "y": 345.872,
+        "r": 141.905,
+        "kind": "spider"
+      }
+    ],
+    "cushions": [
+      {
+        "x": 364.762,
+        "y": 619.121,
+        "angle": 4.12
+      },
+      {
+        "x": 369.143,
+        "y": 844.618,
+        "angle": 4.71
+      },
+      {
+        "x": 373.714,
+        "y": 1079.013,
+        "angle": 4.71
+      }
+    ]
+  },
+  {
+    "id": 49,
+    "code": "2-24",
+    "chapter": 2,
+    "index": 24,
+    "name": "复刻 2-24",
+    "hint": "点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cut",
+        "x1": 421,
+        "y1": 271,
+        "x2": 490.8,
+        "y2": 353.4,
+        "ropes": [
+          2
+        ],
+        "minTime": 0.65
+      },
+      {
+        "kind": "cut",
+        "x1": 313.2,
+        "y1": 310.2,
+        "x2": 421.1,
+        "y2": 312.2,
+        "ropes": [
+          1
+        ],
+        "minTime": 1.72
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 1.93
+      },
+      {
+        "kind": "cut",
+        "x1": 242.1,
+        "y1": 350.6,
+        "x2": 314,
+        "y2": 270,
+        "ropes": [
+          0
+        ],
+        "minTime": 2.48
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 2,
+        "minTime": 2.5
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 2.96
+      },
+      {
+        "kind": "cut",
+        "x1": 333.9,
+        "y1": 506,
+        "x2": 253,
+        "y2": 434.4,
+        "ropes": [
+          3
+        ],
+        "minTime": 3.05
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 3,
+        "minTime": 3.11
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 3,
+        "minTime": 3.28
+      },
+      {
+        "kind": "cut",
+        "x1": 478.5,
+        "y1": 437,
+        "x2": 396.6,
+        "y2": 507.4,
+        "ropes": [
+          4
+        ],
+        "minTime": 4.63
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 4,
+        "minTime": 5.02
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 4,
+        "minTime": 5.14
+      }
+    ],
+    "candy": {
+      "x": 365.714,
+      "y": 388.539
+    },
+    "ropes": [
+      {
+        "ax": 156.952,
+        "ay": 202.258,
+        "slack": 1
+      },
+      {
+        "ax": 369.143,
+        "ay": 204.437,
+        "slack": 1
+      },
+      {
+        "ax": 580.381,
+        "ay": 206.797,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 110.476,
+        "y": 577.362
+      },
+      {
+        "x": 615.238,
+        "y": 573.73
+      },
+      {
+        "x": 360,
+        "y": 858.78
+      }
+    ],
+    "mouth": {
+      "x": 360.571,
+      "y": 1064.67
+    },
+    "autoRopes": [
+      {
+        "x": 193.714,
+        "y": 582.99,
+        "r": 89.524,
+        "kind": "rope"
+      },
+      {
+        "x": 536.762,
+        "y": 587.711,
+        "r": 89.524,
+        "kind": "rope"
+      }
+    ],
+    "cushions": [
+      {
+        "x": 64.19,
+        "y": 805.22,
+        "angle": 0
+      },
+      {
+        "x": 655.81,
+        "y": 789.787,
+        "angle": 3.1416
+      }
+    ]
+  },
+  {
+    "id": 50,
+    "code": "2-25",
+    "chapter": 2,
+    "index": 25,
+    "name": "复刻 2-25",
+    "hint": "点按蓝色气垫，把糖果吹向团仔。",
+    "hintGuide": [
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 1,
+        "minTime": 0
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 0.12
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 0.34
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 2,
+        "minTime": 1.27
+      }
+    ],
+    "candy": {
+      "x": 375.238,
+      "y": 393.986
+    },
+    "ropes": [
+      {
+        "ax": 368.952,
+        "ay": 675.767,
+        "slack": 1
+      }
+    ],
+    "stars": [
+      {
+        "x": 264.762,
+        "y": 461.163
+      },
+      {
+        "x": 647.619,
+        "y": 668.142
+      },
+      {
+        "x": 74.286,
+        "y": 664.511
+      }
+    ],
+    "mouth": {
+      "x": 367.619,
+      "y": 701.549
+    },
+    "cushions": [
+      {
+        "x": 211.619,
+        "y": 382.548,
+        "angle": 0
+      },
+      {
+        "x": 471.048,
+        "y": 897.271,
+        "angle": 3.1416
+      }
+    ]
   }
 ];
 
@@ -2054,7 +5979,7 @@ export const TOTAL_LEVELS = LEVELS.length;
 /** 关卡总数 */
 export const LEVEL_COUNT = LEVELS.length;
 
-/** 每章关卡数（本版为纸板盒 1-1..1-20） */
+/** 每章关卡数（本版为 1-2 章，共 50 关） */
 export const LEVELS_PER_CHAPTER = LEVEL_COUNT;
 
 /** 关卡显示名（按顺序 id - 1 取） */

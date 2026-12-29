@@ -52,7 +52,7 @@ const MAX_STRETCH = 1.35;
 const CANDY_RADIUS = 27;
 const AIR_DAMPING = 0.08;
 const MAX_SPEED = 1600;
-const STAR_PICK_RADIUS = 38;
+const STAR_PICK_RADIUS = 46;
 /** 每关最多可收集（结算界面展示）的糖星数 */
 const MAX_STARS = 3;
 // 容纳弹性绳拉伸后的摆动落点偏差，实机/仿真第 2/5/6/8/11/12 关最近 42.8–46.1px
@@ -75,22 +75,21 @@ const BOUNCER_SQUASH_TIME = 0.22;
 const HAND_DURATION = 3.0;
 const HAND_GRAB_RADIUS = 120;
 const HAND_MIN_X = 36;
-const HAND_MAX_X = 684;
 const HAND_MIN_Y = 36;
 const HAND_MAX_Y = 1150;
 const FREEZE_DURATION = 4.0;
 const HINT_DURATION = 6.0;
 
 // 复刻新增机关：自动绳/蜘蛛、气垫、滑轨绳钩、电火花、superpower 近似
-const AUTO_SPIDER_SPEED = 170;
+const AUTO_SPIDER_SPEED = 70;
 const AUTO_SPIDER_CATCH = 28;
 const CUSHION_HIT_RADIUS = 46;
 const CUSHION_COOLDOWN = 0.25;
 const CUSHION_BLOW_TIME = 0.3;
-const CUSHION_ACCEL = 2600;
-const CUSHION_LENGTH = 460;
-const CUSHION_HALF_START = 26;
-const CUSHION_HALF_END = 95;
+const CUSHION_ACCEL = 2400;
+const CUSHION_LENGTH = 540;
+const CUSHION_HALF_START = 72;
+const CUSHION_HALF_END = 240;
 const RAIL_HOOK_RADIUS = 42;
 const SPARK_FAIL_DIST = 24;
 const SUPERPOWER_ACCEL = 4400;
@@ -126,12 +125,11 @@ const EMPTY_TIME = 0.6;
 const SHAKE_TIME = 0.32;
 const FLASH_TIME = 0.32;
 const OUT_LEFT = -40;
-const OUT_RIGHT = STAGE_WIDTH + 40;
 const PROGRESS_KEY = 'gameset:candy-rope:replica-progress';
 const CONFETTI_COLORS = [0, 1, 2, 3, 5] as const;
 
 // 复刻选关弹层：3 章 × 25 关（中性章节名）
-const CHAPTER_TITLES = ['纸板盒'] as const;
+const CHAPTER_TITLES = ['纸板盒', '布艺盒'] as const;
 const GRID_ICON_SVG =
   '<svg class="cr-levels-btn-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">' +
   '<rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor"/>' +
@@ -674,6 +672,8 @@ export class CandyRope implements GameModule {
   private sceneIndex = 1;
   /** 纵向滚动关卡的镜头 Y 偏移（0..worldHeight-STAGE_HEIGHT；普通关卡恒为 0） */
   private cameraY = 0;
+  /** 横向滚动关卡的镜头 X 偏移（0..worldWidth-STAGE_WIDTH；普通关卡恒为 0） */
+  private cameraX = 0;
   private time = 0;
   private physicsStarted = false;
   private accumulator = 0;
@@ -766,6 +766,7 @@ export class CandyRope implements GameModule {
       candyY: 0,
       candyRot: 0,
       cameraY: 0,
+      cameraX: 0,
       candyVx: 0,
       candyVisible: true,
       ropes: this.ropes,
@@ -913,16 +914,25 @@ export class CandyRope implements GameModule {
   }
 
   private updateCamera(dt: number): void {
+    const step = 620 * dt;
+    const worldWidth = this.level.worldWidth ?? STAGE_WIDTH;
+    const maxX = Math.max(0, worldWidth - STAGE_WIDTH);
+    if (maxX <= 0) {
+      this.cameraX = 0;
+    } else {
+      const targetX = clamp(this.candy.x - STAGE_WIDTH * 0.5, 0, maxX);
+      const diffX = targetX - this.cameraX;
+      this.cameraX += clamp(diffX, -step, step);
+    }
     const worldHeight = this.level.worldHeight ?? STAGE_HEIGHT;
     const maxY = Math.max(0, worldHeight - STAGE_HEIGHT);
     if (maxY <= 0) {
       this.cameraY = 0;
-      return;
+    } else {
+      const targetY = clamp(this.candy.y - STAGE_HEIGHT * 0.5, 0, maxY);
+      const diffY = targetY - this.cameraY;
+      this.cameraY += clamp(diffY, -step, step);
     }
-    const target = clamp(this.candy.y - STAGE_HEIGHT * 0.5, 0, maxY);
-    const diff = target - this.cameraY;
-    const step = 620 * dt;
-    this.cameraY += clamp(diff, -step, step);
   }
 
   onPause(): void {
@@ -1147,9 +1157,10 @@ export class CandyRope implements GameModule {
   private moveHandGrab(event: PointerEvent): void {
     const rect = this.ctx.canvas.getBoundingClientRect();
     const layout = this.renderer.layout;
-    const x = (event.clientX - rect.left - layout.originX) / layout.scale;
+    const x = (event.clientX - rect.left - layout.originX) / layout.scale + this.cameraX;
     const y = (event.clientY - rect.top - layout.originY) / layout.scale + this.cameraY;
-    this.candy.x = clamp(x, HAND_MIN_X, HAND_MAX_X);
+    const handMaxX = Math.max(HAND_MIN_X, (this.level.worldWidth ?? STAGE_WIDTH) - HAND_MIN_X);
+    this.candy.x = clamp(x, HAND_MIN_X, handMaxX);
     this.candy.y = clamp(y, HAND_MIN_Y, HAND_MAX_Y);
     this.candy.vx = 0;
     this.candy.vy = 0;
@@ -1522,7 +1533,7 @@ export class CandyRope implements GameModule {
     if (this.handGrabbing) return;
     const rect = this.ctx.canvas.getBoundingClientRect();
     const layout = this.renderer.layout;
-    const x = (event.clientX - rect.left - layout.originX) / layout.scale;
+    const x = (event.clientX - rect.left - layout.originX) / layout.scale + this.cameraX;
     const y = (event.clientY - rect.top - layout.originY) / layout.scale + this.cameraY;
     // 魔法手已武装：点中糖果附近即抓取，不触发切绳/点泡
     if (this.phase === 'playing' && this.handArmed && !this.handUsed) {
@@ -1597,7 +1608,7 @@ export class CandyRope implements GameModule {
     if (this.hookDragIndex !== null && event.pointerId === this.hookDragPointerId) {
       const rect = this.ctx.canvas.getBoundingClientRect();
       const layout = this.renderer.layout;
-      const x = (event.clientX - rect.left - layout.originX) / layout.scale;
+      const x = (event.clientX - rect.left - layout.originX) / layout.scale + this.cameraX;
       const y = (event.clientY - rect.top - layout.originY) / layout.scale + this.cameraY;
       this.updateHookDrag(x, y);
       if (event.cancelable) event.preventDefault();
@@ -1715,6 +1726,7 @@ export class CandyRope implements GameModule {
     if (cushion.cooldown > 0) return;
     cushion.cooldown = CUSHION_COOLDOWN;
     cushion.blow = CUSHION_BLOW_TIME;
+    cushion.taps += 1;
     this.physicsStarted = true;
     if (this.phase === 'intro') {
       this.phase = 'playing';
@@ -1732,7 +1744,7 @@ export class CandyRope implements GameModule {
     scale: number,
   ): void {
     if (this.handGrabbing) return;
-    const x = (clientX - offsetX) / scale;
+    const x = (clientX - offsetX) / scale + this.cameraX;
     const y = (clientY - offsetY) / scale + this.cameraY;
     const dx = x - this.lastPointerX;
     const dy = y - this.lastPointerY;
@@ -1828,6 +1840,7 @@ export class CandyRope implements GameModule {
         ar.spiderActive = false;
       }
     }
+    if (rope.spider) rope.spiderActive = false;
     this.sfx.play('cut');
     this.physicsStarted = true;
     if (this.phase === 'intro') {
@@ -1861,6 +1874,7 @@ export class CandyRope implements GameModule {
     this.requestedLevel = safeLevel;
     this.level = def;
     this.cameraY = 0;
+    this.cameraX = 0;
     this.candy.x = def.candy.x;
     this.candy.y = def.candy.y;
     this.candy.vx = 0;
@@ -1894,6 +1908,11 @@ export class CandyRope implements GameModule {
         cutY: 0,
         cutCandyX: def.candy.x,
         cutCandyY: def.candy.y,
+        spider: rope.spider ?? false,
+        spiderActive: rope.spider ?? false,
+        spiderTravel: 0,
+        spiderX: rope.ax,
+        spiderY: rope.ay - 24,
       };
     });
     this.stars = def.stars.map((star, index) => ({
@@ -1921,10 +1940,12 @@ export class CandyRope implements GameModule {
       bx2: sp.x2,
       by2: sp.y2,
       move: sp.move ?? null,
+      spin: sp.spin ?? null,
     }));
     this.bubbles = (def.bubbles ?? []).map((bubble) => ({
       x: bubble.x,
       y: bubble.y,
+      fragile: bubble.fragile ?? false,
       used: false,
     }));
     this.portals = [];
@@ -1973,6 +1994,7 @@ export class CandyRope implements GameModule {
       angle: c.angle,
       cooldown: 0,
       blow: 0,
+      taps: 0,
     }));
     this.rails = (def.rails ?? []).map((r) => ({
       x1: r.x1,
@@ -2007,6 +2029,11 @@ export class CandyRope implements GameModule {
         cutY: 0,
         cutCandyX: def.candy.x,
         cutCandyY: def.candy.y,
+        spider: false,
+        spiderActive: false,
+        spiderTravel: 0,
+        spiderX: rail.hookX,
+        spiderY: rail.hookY,
       });
     }
     this.sparks = (def.sparks ?? []).map((sp) => ({
@@ -2267,7 +2294,7 @@ export class CandyRope implements GameModule {
       this.activePointerId !== null &&
       !this.handGrabbing
     ) {
-      const targetX = clamp(this.lastPointerX, 0, STAGE_WIDTH);
+      const targetX = clamp(this.lastPointerX, 0, this.level.worldWidth ?? STAGE_WIDTH);
       const targetY = clamp(this.lastPointerY, 0, this.level.worldHeight ?? STAGE_HEIGHT);
       const sdx = targetX - c.x;
       const sdy = targetY - c.y;
@@ -2308,8 +2335,9 @@ export class CandyRope implements GameModule {
         CUSHION_HALF_START +
         ((CUSHION_HALF_END - CUSHION_HALF_START) * along) / CUSHION_LENGTH;
       if (perp <= halfW) {
-        ax += dirX * CUSHION_ACCEL;
-        ay += dirY * CUSHION_ACCEL;
+        const power = this.level.cushionPower ?? 1;
+        ax += dirX * CUSHION_ACCEL * power;
+        ay += dirY * CUSHION_ACCEL * power;
       }
     }
 
@@ -2415,21 +2443,42 @@ export class CandyRope implements GameModule {
     // 第 5 章弹跳垫：下落到垫面顶部即反弹（子步扫掠，防止高速穿透）
     this.collideBouncers(prevY);
 
-    // 糖泡接住：糖心进入未使用的糖泡范围即被托起
+    // 糖泡接住：糖心进入未使用的糖泡范围即被托起；易破泡泡（2-6 / 2-19）碰到即破
+    const bubbleCatchR2 = BUBBLE_CATCH_RADIUS * BUBBLE_CATCH_RADIUS;
     if (!this.candyInBubble) {
       for (const bubble of this.bubbles) {
         if (bubble.used) continue;
         const bdx = c.x - bubble.x;
         const bdy = c.y - bubble.y;
-        if (bdx * bdx + bdy * bdy <= BUBBLE_CATCH_RADIUS * BUBBLE_CATCH_RADIUS) {
+        if (bdx * bdx + bdy * bdy > bubbleCatchR2) continue;
+        if (bubble.fragile) {
           bubble.used = true;
-          this.candyInBubble = true;
-          // 复刻：糖泡接住高速下落的糖果时先吸收大部分下坠速度（浮力托住），避免直接穿透落地
-          if (c.vy > 300) c.vy = 300;
-          this.spawnBubbleBurst(bubble.x, bubble.y, false);
+          c.vx *= 0.88;
+          c.vy *= 0.88;
+          this.spawnBubbleBurst(bubble.x, bubble.y, true);
           this.sfx.play('bubble', 0);
-          break;
+          continue;
         }
+        bubble.used = true;
+        this.candyInBubble = true;
+        // 复刻：糖泡接住高速下落的糖果时吸收下坠速度（默认保留 300；1-21 等按冲量深潜）
+        const keepVy = this.level.bubbleMomentum ?? 300;
+        if (c.vy > keepVy) c.vy = keepVy;
+        this.spawnBubbleBurst(bubble.x, bubble.y, false);
+        this.sfx.play('bubble', 0);
+        break;
+      }
+    } else {
+      // 糖果已在糖泡里：上浮途中撞到其它糖泡时把对方撞破，不重复接住
+      for (const bubble of this.bubbles) {
+        if (bubble.used) continue;
+        const bdx = c.x - bubble.x;
+        const bdy = c.y - bubble.y;
+        if (bdx * bdx + bdy * bdy > bubbleCatchR2) continue;
+        bubble.used = true;
+        this.spawnBubbleBurst(bubble.x, bubble.y, true);
+        this.sfx.play('bubble', 0);
+        break;
       }
     }
 
@@ -2440,8 +2489,8 @@ export class CandyRope implements GameModule {
   /** 复刻：未触发的自动绳在糖果边缘碰到虚线感应圈时生成新绳（只触发一次） */
   private triggerAutoRopes(): void {
     const c = this.candy;
-    // 原版糖果边缘碰到虚线感应圈即触发（1-10 验证）：中心距 ≤ ar.r + CANDY_RADIUS
-    const AUTO_ROPE_EDGE_PAD = CANDY_RADIUS;
+    // 原版边缘碰到虚线感应圈即触发（1-10 验证）：中心距 ≤ ar.r + 糖心半径；糖泡中按泡半径触发（2-17）
+    const AUTO_ROPE_EDGE_PAD = this.level.autoTriggerPad ?? CANDY_RADIUS;
     for (const ar of this.autoRopes) {
       if (ar.triggered) continue;
       const dx = c.x - ar.x;
@@ -2468,6 +2517,11 @@ export class CandyRope implements GameModule {
         cutY: 0,
         cutCandyX: c.x,
         cutCandyY: c.y,
+        spider: false,
+        spiderActive: false,
+        spiderTravel: 0,
+        spiderX: ar.x,
+        spiderY: ar.y,
       });
       ar.ropeIndex = this.ropes.length - 1;
       if (ar.kind === 'spider') {
@@ -2483,9 +2537,41 @@ export class CandyRope implements GameModule {
   /** 复刻：蜘蛛沿自动绳采样爬行；距糖果 ≤ 28 返回 true 并已判失败 */
   private updateSpiders(h: number): boolean {
     const c = this.candy;
+    const spiderSpeed = this.level.spiderSpeed ?? AUTO_SPIDER_SPEED;
+    // 复刻 2-12 / 2-15：附在初始绳上的蜘蛛从锚点沿绳爬向糖果，剪断该绳后消失
+    for (const rope of this.ropes) {
+      if (!rope.spider || !rope.spiderActive || rope.cut) continue;
+      rope.spiderTravel += spiderSpeed * h;
+      sampleRope(rope.ax, rope.ay, c.x, c.y, rope.l0, this.scratchX, this.scratchY);
+      let remaining = rope.spiderTravel;
+      let px = rope.ax;
+      let py = rope.ay;
+      for (let i = 0; i < 8; i++) {
+        const x0 = this.scratchX[i];
+        const y0 = this.scratchY[i];
+        const x1 = this.scratchX[i + 1];
+        const y1 = this.scratchY[i + 1];
+        const segLen = Math.hypot(x1 - x0, y1 - y0);
+        if (remaining <= segLen || i === 7) {
+          const t = segLen > 1e-6 ? Math.min(1, remaining / segLen) : 0;
+          px = x0 + (x1 - x0) * t;
+          py = y0 + (y1 - y0) * t;
+          break;
+        }
+        remaining -= segLen;
+      }
+      rope.spiderX = px;
+      rope.spiderY = py - 24 * Math.max(0, 1 - rope.spiderTravel / 28);
+      const rdx = c.x - px;
+      const rdy = c.y - py;
+      if (rdx * rdx + rdy * rdy <= AUTO_SPIDER_CATCH * AUTO_SPIDER_CATCH) {
+        this.fail('spike');
+        return true;
+      }
+    }
     for (const ar of this.autoRopes) {
       if (ar.kind !== 'spider' || !ar.triggered || !ar.spiderActive) continue;
-      ar.spiderTravel += AUTO_SPIDER_SPEED * h;
+      ar.spiderTravel += spiderSpeed * h;
       const rope = ar.ropeIndex >= 0 ? this.ropes[ar.ropeIndex] : undefined;
       sampleRope(ar.x, ar.y, c.x, c.y, rope ? rope.l0 : 0, this.scratchX, this.scratchY);
       let remaining = ar.spiderTravel;
@@ -2532,6 +2618,17 @@ export class CandyRope implements GameModule {
       peg.y = peg.by + move.dy * off;
     }
     for (const sp of this.spikes) {
+      const spin = sp.spin;
+      if (spin) {
+        const ang = spin.phase + spin.omega * t;
+        const ca = Math.cos(ang) * spin.r;
+        const sa = Math.sin(ang) * spin.r;
+        sp.x1 = spin.cx + ca;
+        sp.y1 = spin.cy + sa;
+        sp.x2 = spin.cx - ca;
+        sp.y2 = spin.cy - sa;
+        continue;
+      }
       const move = sp.move;
       if (!move) {
         sp.x1 = sp.bx1;
@@ -2760,7 +2857,8 @@ export class CandyRope implements GameModule {
       this.fail('ground');
       return;
     }
-    if (c.x < OUT_LEFT || c.x > OUT_RIGHT || c.y > (this.level.worldHeight ?? STAGE_HEIGHT) || c.y < OUT_TOP) {
+    const worldWidth = this.level.worldWidth ?? STAGE_WIDTH;
+    if (c.x < (this.level.outLeft ?? OUT_LEFT) || c.x > worldWidth + 40 || c.y > (this.level.worldHeight ?? STAGE_HEIGHT) || c.y < OUT_TOP) {
       this.fail('out');
     }
   }
@@ -3084,6 +3182,10 @@ export class CandyRope implements GameModule {
         // 等待时机：此步尚无手势，避免过早切绳/点破（移动自动绳、三段泡泡链）
         return { step: null, index: i, total: guide.length };
       }
+      if (step.holdY != null && this.candyInBubble && this.candy.y > step.holdY) {
+        // 等待糖泡托着糖果升到指定高度再显示手势（1-21/1-22/1-23）
+        return { step: null, index: i, total: guide.length };
+      }
       if (!this.isHintStepDone(step)) return { step, index: i, total: guide.length };
     }
     return { step: null, index: guide.length, total: guide.length };
@@ -3092,6 +3194,9 @@ export class CandyRope implements GameModule {
   private isHintStepDone(step: HintGuideStep): boolean {
     if (step.kind === 'cut') {
       return step.ropes.every((ropeIndex) => this.ropes[ropeIndex]?.cut === true);
+    }
+    if (step.kind === 'cushion') {
+      return (this.cushions[step.c]?.taps ?? 0) >= (step.taps ?? 1);
     }
     return this.popCount >= (step.popIndex ?? 1);
   }
@@ -3118,6 +3223,8 @@ export class CandyRope implements GameModule {
       text = `提示 · ${step.tip}`;
     } else if (step.kind === 'cut') {
       text = '提示 · 跟着手势划断高亮的绳子';
+    } else if (step.kind === 'cushion') {
+      text = '提示 · 跟着手势点按高亮的气垫';
     } else {
       text = '提示 · 跟着手势点破高亮的糖泡';
     }
@@ -3151,6 +3258,7 @@ export class CandyRope implements GameModule {
     const v = this.view;
     v.level = this.level;
     v.cameraY = this.cameraY;
+    v.cameraX = this.cameraX;
     v.candyX = this.candy.x;
     v.candyY = this.candy.y;
     v.candyRot = this.candy.rot;
@@ -3178,7 +3286,7 @@ export class CandyRope implements GameModule {
       this.activePointerId !== null &&
       !this.handGrabbing;
     v.superpowerActive = superpowerActive;
-    v.superpowerX = clamp(this.lastPointerX, 0, STAGE_WIDTH);
+    v.superpowerX = clamp(this.lastPointerX, 0, this.level.worldWidth ?? STAGE_WIDTH);
     v.superpowerY = clamp(this.lastPointerY, 0, this.level.worldHeight ?? STAGE_HEIGHT);
     v.freezeLeft = this.freezeLeft;
     v.handArmed = this.handArmed;

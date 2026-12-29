@@ -24,6 +24,12 @@ export interface RopeRuntime {
   cutY: number;
   cutCandyX: number;
   cutCandyY: number;
+  /** 初始绳蜘蛛（2-12 / 2-15） */
+  readonly spider: boolean;
+  spiderActive: boolean;
+  spiderTravel: number;
+  spiderX: number;
+  spiderY: number;
 }
 
 export interface StarRuntime {
@@ -89,6 +95,7 @@ export interface SpikeRuntime {
   readonly bx2: number;
   readonly by2: number;
   readonly move: MoveDef | null;
+  readonly spin: { readonly cx: number; readonly cy: number; readonly r: number; readonly omega: number; readonly phase: number } | null;
 }
 
 export interface PegRuntime {
@@ -104,6 +111,8 @@ export interface PegRuntime {
 export interface BubbleRuntime {
   readonly x: number;
   readonly y: number;
+  /** 易破泡泡：碰到即破、不接糖果 */
+  readonly fragile: boolean;
   /** false = 场景中的糖泡；true = 已被接住/已消失 */
   used: boolean;
 }
@@ -154,6 +163,8 @@ export interface CushionRuntime {
   cooldown: number;
   /** 剩余吹气时间（秒），>0 表示正在吹气 */
   blow: number;
+  /** 已成功点按次数（提示引导用） */
+  taps: number;
 }
 
 /** 复刻：滑轨与可拖动绳钩运行时 */
@@ -195,6 +206,8 @@ export interface DrawState {
   level: LevelDef;
   /** 纵向滚动关卡的镜头 Y 偏移（舞台像素，0=显示世界顶部） */
   cameraY: number;
+  /** 横向滚动关卡的镜头 X 偏移（舞台像素，0=显示世界左侧） */
+  cameraX: number;
   candyX: number;
   candyY: number;
   candyRot: number;
@@ -2787,6 +2800,7 @@ export class CanvasRenderer {
   private hintTy = 0;
   private dpr = 1;
   private bgKey = '';
+  private bgChapter = 0;
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -2856,7 +2870,7 @@ export class CanvasRenderer {
       this.bg.width = pw;
       this.bg.height = ph;
     }
-    this.paintBackground();
+    this.paintBackground(this.bgChapter || 1);
     return this.layout;
   }
 
@@ -2868,6 +2882,12 @@ export class CanvasRenderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    const chapter = state.level.chapter === 2 ? 2 : 1;
+    if (this.bgChapter !== chapter) {
+      this.bgChapter = chapter;
+      this.bgKey = '';
+      this.paintBackground(chapter);
+    }
     ctx.drawImage(this.bg, 0, 0);
 
     ctx.setTransform(dpr * layout.scale, 0, 0, dpr * layout.scale, dpr * layout.originX, dpr * layout.originY);
@@ -2883,9 +2903,12 @@ export class CanvasRenderer {
     }
 
     const worldHeight = state.level.worldHeight ?? STAGE_HEIGHT;
+    const worldWidth = state.level.worldWidth ?? STAGE_WIDTH;
     const camY = clamp(state.cameraY, 0, Math.max(0, worldHeight - STAGE_HEIGHT));
+    const camX = clamp(state.cameraX, 0, Math.max(0, worldWidth - STAGE_WIDTH));
     ctx.save();
-    ctx.translate(0, -camY);
+    ctx.translate(-camX, -camY);
+    if (chapter === 2) this.drawFabricWorld(ctx, state);
     this.drawTwinkles(ctx, state.time);
     this.drawReplicaTracks(ctx, state);
     this.drawHazards(ctx, state);
@@ -2932,11 +2955,95 @@ export class CanvasRenderer {
 
   // ---------- 静态背景（缓存） ----------
 
-  private paintBackground(): void {
+  /** 布艺盒世界背景：四叶草暗纹、缝线边框与布艺贴袋（随横向/纵向滚动一起移动） */
+  private drawFabricWorld(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const worldW = state.level.worldWidth ?? STAGE_WIDTH;
+    const worldH = state.level.worldHeight ?? STAGE_HEIGHT;
+    ctx.save();
+    const g = ctx.createLinearGradient(0, 0, worldW * 0.25, worldH);
+    g.addColorStop(0, '#bbd254');
+    g.addColorStop(0.5, '#aac647');
+    g.addColorStop(1, '#98b63d');
+    ctx.fillStyle = g;
+    ctx.fillRect(-40, -40, worldW + 80, worldH + 80);
+
+    const cols = Math.ceil(worldW / 84) + 2;
+    const rows = Math.ceil(worldH / 76) + 2;
+    for (let r = -1; r < rows; r++) {
+      for (let c = -1; c < cols; c++) {
+        const x = c * 84 + (r % 2 === 0 ? 0 : 42) + 18;
+        const y = r * 76 + 22;
+        const tone = (((r * 7 + c * 13 + state.level.id * 5) % 5) + 5) % 5;
+        if (tone > 2) continue;
+        ctx.fillStyle = tone === 0 ? 'rgba(112,148,40,0.15)' : 'rgba(238,246,156,0.13)';
+        ctx.beginPath();
+        const rad = 17 + (tone === 1 ? 5 : 0);
+        for (let k = 0; k < 4; k++) {
+          const a = k * (Math.PI / 2) + 0.35;
+          const px = x + Math.cos(a) * rad * 0.62;
+          const py = y + Math.sin(a) * rad * 0.62;
+          ctx.moveTo(px + rad * 0.55, py);
+          ctx.arc(px, py, rad * 0.55, 0, TAU);
+        }
+        ctx.fill();
+      }
+    }
+
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([12, 11]);
+    ctx.strokeStyle = 'rgba(247,251,210,0.62)';
+    ctx.lineWidth = 3.2;
+    roundRectPath(ctx, 26, 26, worldW - 52, worldH - 52, 26);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(80,106,30,0.22)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 34, 34, worldW - 68, worldH - 68, 22);
+    ctx.stroke();
+
+    ctx.setLineDash([10, 9]);
+    ctx.lineWidth = 2.6;
+    for (const p of this.fabricPockets(state.level)) {
+      ctx.fillStyle = 'rgba(100,134,36,0.10)';
+      roundRectPath(ctx, p.x, p.y, p.w, p.h, 18);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(247,251,212,0.55)';
+      roundRectPath(ctx, p.x + 9, p.y + 9, p.w - 18, p.h - 18, 12);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  private fabricPockets(level: LevelDef): { x: number; y: number; w: number; h: number }[] {
+    const worldW = level.worldWidth ?? STAGE_WIDTH;
+    const worldH = level.worldHeight ?? STAGE_HEIGHT;
+    if (worldW > STAGE_WIDTH) {
+      return [
+        { x: 176, y: 196, w: 252, h: 216 },
+        { x: worldW - 520, y: 196, w: 252, h: 216 },
+        { x: 140, y: worldH - 410, w: 226, h: 250 },
+      ];
+    }
+    if (worldH > STAGE_HEIGHT) {
+      return [
+        { x: 200, y: 176, w: 236, h: 204 },
+        { x: 78, y: worldH - 430, w: 222, h: 246 },
+        { x: 88, y: 820, w: 218, h: 210 },
+      ];
+    }
+    const s = level.id * 37;
+    return [
+      { x: 150 + (s % 210), y: 250 + (s % 150), w: 234, h: 212 },
+      { x: 60 + ((s * 3) % 110), y: 780 + (s % 120), w: 212, h: 222 },
+    ];
+  }
+
+  private paintBackground(chapter = 1): void {
     const layout = this.layout;
-    const key = `${layout.width}x${layout.height}@${this.dpr}`;
+    const key = `${layout.width}x${layout.height}@${this.dpr}#${chapter}`;
     if (this.bgKey === key) return;
     this.bgKey = key;
+    this.bgChapter = chapter;
 
     const ctx = this.bgCtx;
     const w = layout.width;
@@ -2944,6 +3051,28 @@ export class CanvasRenderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.bg.width, this.bg.height);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    if (chapter === 2) {
+      // 布艺盒：黄绿绒布底 + 柔和明暗斑
+      const page2 = ctx.createLinearGradient(0, 0, w * 0.35, h);
+      page2.addColorStop(0, '#b9d055');
+      page2.addColorStop(0.5, '#a7c246');
+      page2.addColorStop(1, '#91ae3b');
+      ctx.fillStyle = page2;
+      ctx.fillRect(0, 0, w, h);
+      const rand2 = mulberry32(0x5e0c2b);
+      const blots = Math.min(240, Math.round((w * h) / 6200));
+      for (let i = 0; i < blots; i++) {
+        const x = rand2() * w;
+        const y = rand2() * h;
+        const r = 8 + rand2() * 42;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(84,116,32,0.05)' : 'rgba(240,250,180,0.055)';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fill();
+      }
+      return;
+    }
 
     // 整页：深暖焦糖牛皮纸箱底 + 大范围柔和明暗斑（无暗角/无深色边框）
     const page = ctx.createLinearGradient(0, 0, w * 0.4, h);
@@ -3839,6 +3968,11 @@ export class CanvasRenderer {
         continue;
       }
       this.drawReplicaSpider(ctx, sx, sy, time, ar.x * 0.01 + ar.y * 0.013);
+    }
+    // 复刻 2-12 / 2-15：附在初始绳上的蜘蛛
+    for (const rope of state.ropes) {
+      if (!rope.spider || !rope.spiderActive || rope.cut) continue;
+      this.drawReplicaSpider(ctx, rope.spiderX, rope.spiderY, time, rope.ax * 0.01 + rope.ay * 0.013);
     }
 
     // 激活的电火花：端口光晕 + 确定性锯齿电弧 + 短分叉
@@ -5033,6 +5167,50 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
+  /** 布艺盒：团仔身下的黄色布垫（折叠下沿 + 缝线） */
+  private drawFabricMat(
+    ctx: CanvasRenderingContext2D,
+    mx: number,
+    my: number,
+    time: number,
+    happy: boolean,
+  ): void {
+    const bob = happy ? Math.sin(time * 8) * 1.5 : 0;
+    ctx.save();
+    ctx.fillStyle = 'rgba(46,64,18,0.26)';
+    ctx.beginPath();
+    ctx.ellipse(mx, my + 114, 104, 12, 0, 0, TAU);
+    ctx.fill();
+    ctx.translate(mx, my - 2 + bob);
+    ctx.rotate(-0.018);
+    const w = 204;
+    const h = 196;
+    roundRectPath(ctx, -w / 2, -h / 2, w, h, 14);
+    const grad = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+    grad.addColorStop(0, '#f8d861');
+    grad.addColorStop(0.6, '#f0c845');
+    grad.addColorStop(1, '#dfa934');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(92,58,18,0.72)';
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,248,208,0.52)';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([8, 7]);
+    roundRectPath(ctx, -w / 2 + 10, -h / 2 + 10, w - 20, h - 52, 9);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    roundRectPath(ctx, -w / 2 + 5, h / 2 - 46, w - 10, 38, 12);
+    ctx.fillStyle = '#d99b2c';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(92,58,18,0.6)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawBuddy(ctx: CanvasRenderingContext2D, state: DrawState): void {
     const mx = state.level.mouth.x;
     const my = state.level.mouth.y;
@@ -5065,6 +5243,9 @@ export class CanvasRenderer {
 
     ctx.save();
 
+    if (state.level.chapter === 2) {
+      this.drawFabricMat(ctx, mx, my, time, happy);
+    } else {
     // 坐姿下方撕边瓦楞纸片 + 叠层投影
     ctx.fillStyle = 'rgba(52,28,12,0.24)';
     ctx.beginPath();
@@ -5116,6 +5297,8 @@ export class CanvasRenderer {
     ctx.stroke();
     ctx.restore();
     ctx.restore();
+
+    }
 
     // 极轻暖光晕
     const halo = ctx.createRadialGradient(mx, my + 28, 18, mx, my + 28, 126);
@@ -5312,7 +5495,8 @@ export class CanvasRenderer {
       }
       // 舞台右缘保护：团仔在场景 1 贴近右缘，idle 时把右手轻收进舞台内避免手掌被裁切（near/happy/sad 保持原布局）
       if (side === 1 && pose.idle > 0.001) {
-        const maxHx = STAGE_WIDTH - 14.2 * handScale;
+        const stageRight = state.level.worldWidth ?? STAGE_WIDTH;
+        const maxHx = stageRight - 14.2 * handScale;
         if (hx > maxHx) hx += (maxHx - hx) * pose.idle;
       }
 
@@ -5989,16 +6173,20 @@ export class CanvasRenderer {
     const k = clamp(0.46 / Math.max(0.05, this.layout.scale), 1, 1.6);
     const age = Math.max(0, state.hintElapsed);
     const worldHeight = state.level.worldHeight ?? STAGE_HEIGHT;
+    const worldWidth = state.level.worldWidth ?? STAGE_WIDTH;
     const camY = clamp(state.cameraY, 0, Math.max(0, worldHeight - STAGE_HEIGHT));
+    const camX = clamp(state.cameraX, 0, Math.max(0, worldWidth - STAGE_WIDTH));
     ctx.save();
     ctx.globalAlpha *= fade;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    if (camY > 0.01) ctx.translate(0, -camY);
+    if (camY > 0.01 || camX > 0.01) ctx.translate(-camX, -camY);
     if (step.kind === 'cut') {
       this.drawHintCut(ctx, state, step, age, k);
-    } else {
+    } else if (step.kind === 'pop') {
       this.drawHintPop(ctx, state, step, age, k);
+    } else {
+      this.drawHintCushion(ctx, state, step, age, k);
     }
     ctx.restore();
   }
@@ -6227,9 +6415,20 @@ export class CanvasRenderer {
         ty = state.bubbles[best].y;
       }
     }
+    this.drawHintTap(ctx, tx, ty, age, k, baseAlpha, 50);
+  }
 
+  private drawHintTap(
+    ctx: CanvasRenderingContext2D,
+    tx: number,
+    ty: number,
+    age: number,
+    k: number,
+    baseAlpha: number,
+    rBase: number,
+  ): void {
     const pulse = 0.5 + 0.5 * Math.sin(age * 3.6);
-    const r = 50 + pulse * 3 + (k - 1) * 2;
+    const r = rBase + pulse * 3 + (k - 1) * 2;
 
     // 暖金脉冲轮廓 + 柔光，糖泡中心完全留空
     ctx.globalAlpha = baseAlpha * (0.72 + pulse * 0.12);
@@ -6299,6 +6498,51 @@ export class CanvasRenderer {
       this.drawHintHand(ctx, fx, fy, Math.atan2(dirY, dirX), press, k, 0.95);
     }
     ctx.globalAlpha = baseAlpha;
+  }
+
+  private drawHintCushion(
+    ctx: CanvasRenderingContext2D,
+    state: DrawState,
+    step: Extract<HintGuideStep, { kind: 'cushion' }>,
+    age: number,
+    k: number,
+  ): void {
+    const cushion = state.cushions[step.c];
+    if (!cushion) return;
+    const baseAlpha = ctx.globalAlpha;
+    const pulse = 0.5 + 0.5 * Math.sin(age * 3.6);
+    // 沿气垫吹气方向的暖金箭头，提示点按后会把糖果吹向哪边
+    const dirX = Math.cos(cushion.angle);
+    const dirY = Math.sin(cushion.angle);
+    const ax = cushion.x + dirX * 40;
+    const ay = cushion.y + dirY * 40;
+    const bx = cushion.x + dirX * (92 + pulse * 10);
+    const by = cushion.y + dirY * (92 + pulse * 10);
+    ctx.globalAlpha = baseAlpha * (0.72 + pulse * 0.14);
+    ctx.strokeStyle = 'rgba(255,196,80,0.3)';
+    ctx.lineWidth = 9 * k;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.globalAlpha = baseAlpha * (0.86 + pulse * 0.12);
+    ctx.strokeStyle = '#ffd23f';
+    ctx.lineWidth = 4.2 * k;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    const nx = -dirY;
+    const ny = dirX;
+    ctx.beginPath();
+    ctx.moveTo(bx + dirX * 18 * k, by + dirY * 18 * k);
+    ctx.lineTo(bx - dirX * 6 * k + nx * 13 * k, by - dirY * 6 * k + ny * 13 * k);
+    ctx.lineTo(bx - dirX * 6 * k - nx * 13 * k, by - dirY * 6 * k - ny * 13 * k);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,210,63,0.9)';
+    ctx.fill();
+    ctx.globalAlpha = baseAlpha;
+    this.drawHintTap(ctx, cushion.x, cushion.y, age, k, baseAlpha, 46);
   }
 
   /** 时间冻结：克制的冰蓝霜雾边角 + 固定数量雪花/冰晶 + 糖果淡蓝霜环（轻量、不遮玩法） */
