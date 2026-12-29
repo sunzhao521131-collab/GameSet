@@ -6,6 +6,12 @@
  */
 import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type LeafDef, type LevelDef } from './levels';
 
+/** 用户选定的关卡背景图：Vite 打包时 hash 处理，未就绪时回退到程序化背景 */
+const BG_SLOPE_URL = new URL('./assets/bg-slope.jpg', import.meta.url).href;
+const bgSlopeImage = new Image();
+bgSlopeImage.decoding = 'async';
+bgSlopeImage.src = BG_SLOPE_URL;
+
 /** 原创角色/道具精灵图：Vite 打包时 hash 处理，未就绪时回退到程序化绘制 */
 const ART_URLS = {
   mascotIdle: new URL('./assets/mascot-idle.png', import.meta.url).href,
@@ -613,6 +619,11 @@ export class CanvasRenderer {
   // ---------- 舞台内背景 ----------
 
   private drawBackdrop(ctx: CanvasRenderingContext2D, time: number): void {
+    if (bgSlopeImage.complete && bgSlopeImage.naturalWidth > 0) {
+      ctx.drawImage(bgSlopeImage, 0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+      return;
+    }
+
     // 天空：青蓝 → 薄荷 → 暖奶油
     const sky = ctx.createLinearGradient(0, 0, 0, STAGE_HEIGHT);
     sky.addColorStop(0, '#8fd6ea');

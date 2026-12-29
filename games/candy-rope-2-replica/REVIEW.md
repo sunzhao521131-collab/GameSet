@@ -37,7 +37,9 @@
 | 15 | `analysis/verify/compare/COMPARISON.md`、`L01..L10` × `{replica,side-by-side,overlay,edge}.png`（40 PNG）、`feature-diff.json`、`capture-meta.json` | 复刻初始帧 vs 原版截图并排/叠加/边缘逐关对比与偏差修正表 | 1:1 布局与坐标核对（可精确测量对象偏差 ≤8px） |
 | 16 | `.zcode/tmp/verify-final-summary.json`、`results-final-*.json` | 最终桌面 CDP 逐关回放与手机双视口验证摘要 | 10/10 PASS 10/10 三星；手机双视口加载与真实触摸 PASS；console/异常/HTTP 错误全 0 |
 | 17 | `analysis/verify/art/art-desktop-1-1.png`、`art-desktop-1-1-win.png`、`art-desktop-1-10.png`、`art-desktop-1-6.png`、`art-desktop-1-9.png`、`art-mobile-390x844-1-1.png`、`art-mobile-390x844-1-10.png`、`art-mobile-844x390-1-1.png`、`art-mobile-844x390-1-10.png`、`art-fallback-1-1.png`、`art-fallback-1-10.png` | 第 3 轮 5 张新角色/道具精灵接入后三视口与阻断图片请求的 fallback 截图 | 新素材桌面/手机并排复核 PASS；10 关 CDP 10/10 PASS 全 3 星、手机 4/4 PASS、移动两视口 20/20 加载 OK；fallback 程序化绘制正常 |
-| 18 | `analysis/art-wb-levels/contact-sheet.png`、`lvl-bg-forest.png`、`lvl-bg-treehouse.png`、`lvl-assets-platform.png`、`lvl-assets-decor.png` | 第 3 轮关卡美术素材候选总览与 4 张原图（本地分析，不提交、未接入游戏/构建） | 等待用户评估；即梦账号 0 积分阻塞，改用 WorkbuddyUse 同风格原创 prompt 生成评估替代 |
+| 18 | `analysis/art-wb-levels/contact-sheet.png`、`lvl-bg-forest.png`、`lvl-bg-treehouse.png`、`lvl-assets-platform.png`、`lvl-assets-decor.png` | 第 3 轮（第 1 批）关卡美术素材候选总览与 4 张原图（本地分析，不提交） | 用户评估为「不够贴近原版明亮草坡」，全部未被选中，仅留作参考、不接入游戏/构建；即梦账号 0 积分阻塞，改用 WorkbuddyUse 同风格原创 prompt 生成评估替代 |
+| 19 | `analysis/art-wb-levels/contact-sheet-slope.png`、`lvl-bg-slope1.png`..`lvl-bg-slope4.png` | 第 4 轮（第 2 批，明亮草坡方向）4 张候选总览与 3:2 原图（本地分析，不提交） | 用户评估后选定 `lvl-bg-slope2.png`；四角检查无水印/文字/Logo（`.zcode/tmp/slope-corners.png`）；4 张均为纯原创文字 prompt 生成 |
+| 20 | `analysis/verify/bg/bg-desktop-1-1.png`..`bg-desktop-1-10.png`、`bg-fallback-1-1.png`、`bg-mobile-390x844-1-1.png`、`bg-mobile-390x844-1-10.png`、`bg-mobile-844x390-1-1.png`、`bg-mobile-844x390-1-10.png` | 第 4 轮关卡背景 `bg-slope.jpg` 接入后桌面 10 关初始、图片请求阻断 fallback 与手机双视口截图（本地分析，不提交） | 背景铺满 1280×900 舞台无变形、比例一致；fallback 程序化背景正常可玩；桌面 10/10 全 3 星、手机 4/4 PASS，problems=0 |
 
 覆盖说明：开始/章节入口见 11、12；核心循环见 01–10；失败自动重开与过关结算面板由逐关实机试玩确认并记录在 `analysis/LEVELS-NOTES.md`；商店/道具栏仅记录出现时机与形式，广告与内购画面不进核心证据；原版网页窄窗 500×749 会重排竖屏（原版实机观察，我方以桌面 1280×900 为 1:1 基准），我方三视口由最终验证记录见编号 16。核心证据片段不含广告画面。
 
@@ -56,11 +58,11 @@
 - 我们的原创差异（至少 3 组；不能只换颜色）：
   1. 角色与题材：本仓库原创「牵绳取糖2 / 团仔」圆润小兽与自有表情动作（等投喂/开心吃饱双态），轨道载具为原创木质螺旋小飞虫，不出现原版 Om Nom / Roto 形象；第 3 轮这 5 项角色/道具已接入原创 AI 精灵，其余机关保持程序化绘制。
   2. 配色结构：自有暖焦糖木色 `#c59968` / `#4a2c17`、蜜橙糖 `#ff7226` / `#ffd23f`、青蓝点缀 `#3fc8e8`、草绿 `#7ed957`，色相家族相近但明度占比、描边色与分区结构不同。
-  3. 形状语言与材质：粗可可色描边 + 纸纹/木纤维叠加 + 手绘木叶纹理的原创 Canvas2D 程序化绘制，以及第 3 轮原创文字 prompt 生成的 5 张透明底角色/道具精灵；区别于原版光滑卡通渲染与贴图。
+  3. 形状语言与材质：粗可可色描边 + 纸纹/木纤维叠加 + 手绘木叶纹理的原创 Canvas2D 程序化绘制，第 3 轮原创文字 prompt 生成的 5 张透明底角色/道具精灵，以及第 4 轮原创文字 prompt 生成的明亮草坡关卡背景 `assets/bg-slope.jpg`（配程序化 fallback）；区别于原版光滑卡通渲染与贴图。
   4. UI / 图标 / 文案：仓库外壳 HUD、原创 SVG 图标与自写中文标题「牵绳取糖2 · 复刻测试」，不出现原版顶部关卡星图标、底部道具栏、Logo 与教程弹窗。
 - 不可复用素材清单（仅留在 `analysis/`，不作为游戏素材）：原版小兽 Om Nom 与 Roto 角色形象/表情/动作；原版红橙漩涡糖、黄色五角星、红气球、蓝色钉点的具体贴图与绘制；原版树屋/森林背景、叶片与木板贴图、木纹与叶脉图样；原版顶部关卡星、重开/暂停按钮、底部道具栏与购物车/魔法手图标；原版 Logo、标题字体、教程手指与弹窗、文案、音效与背景音乐；原版关卡截图/录屏帧与关卡布局图。
-- 资产来源（自有程序化绘制 + 第 3 轮 WorkbuddyUse 原创生图，无新依赖）：
-  - 引擎与程序化美术沿用本仓库《牵绳取糖》自有原创 `CandyRope.ts` / `render.ts` / `style.css`（Canvas2D 几何、渐变、纹理与粒子）；UI 为 DOM/SVG；音效为 WebAudio 程序化合成；叶平台、斜叶/C 形碗叶、气球、木板/木桩、木墩、吊床、虚线轨道、备用气球与背景保持程序化绘制。
+- 资产来源（自有程序化绘制 + 第 3/4 轮 WorkbuddyUse 原创生图，无新依赖）：
+  - 引擎与程序化美术沿用本仓库《牵绳取糖》自有原创 `CandyRope.ts` / `render.ts` / `style.css`（Canvas2D 几何、渐变、纹理与粒子）；UI 为 DOM/SVG；音效为 WebAudio 程序化合成；叶平台、斜叶/C 形碗叶、气球、木板/木桩、木墩、吊床、虚线轨道、备用气球保持程序化绘制；关卡背景现使用 `assets/bg-slope.jpg`，原有程序化背景（天空渐变/树丛/地面）保留为未加载/请求阻断时的 fallback。
   - 第 3 轮新角色美术（用户反馈「重新生图设计角色美术素材，现在不好看」）：工具 WorkbuddyUse 图像生成 `D:/Projects/WorkbuddyUse/scripts/workbuddy-image.mjs`，模型 `hy-image-3.5-official`，2K 1:1，日期 2026-12-29；全部使用纯原创文字 prompt（只基于抽象风格特征与原创角色 brief，未上传原版截图/录屏帧/名称作参考图或垫图）；候选存 `games/candy-rope-2-replica/analysis/art-wb/`（本地不提交）。
 
 | 资产 | 候选文件 | taskId | credit | 处理后接入文件 |
@@ -72,13 +74,26 @@
 | 金黄五角星 | `star-try1.png` | `mmt_01MAZRSRM4V1HC9TEVD9T7WE7R` | 4.06 | `assets/star.png`（256×256，约 52 KB） |
 
   - 合计 24.38 Credits。**筛选否决清单**：5 张候选全部一次通过筛选（无文字/水印/版权形象，均基于原版抽象风格上的原创造型），每张 1 张即定稿，淘汰 0 张、无「仅作参考」候选。
-  - 处理与集成：本地 Python/PIL 脚本 `.zcode/tmp/process-ctr2-art.py` 做透明底处理/裁切/缩放（mascot 系列原生 RGBA 清边；其余白底 flood-fill 抠底 + 边缘柔化 + 预乘 LANCZOS）；仅 `render.ts` 一个源码文件改动接入：`drawStar` 用 `star.png` 64×64（中心 y-2，随 pulse 缩放/rotation 旋转，保留 glow 与 sparkle）、`drawCandy` 用 `candy.png` 56×56（保留 glow/接触阴影/旋转）、`drawCreature` 用 `mascot-idle.png`/`mascot-happy.png`（happy 或 mouthEat>0 切开心图）190×190 按嘴中心比例 0.52/0.548 偏移使嘴落在逻辑 `(0,0)`（保留 bob/倾斜/挤压/地面影/开心星光）、`drawRoto` 用 `track-bug.png` 200×200（y-14 偏移，按 `roto.dir` 水平翻转、轻微摆动，保留虚线轨道/端点/被背团仔）。模块加载时 `new URL('./assets/x.png', import.meta.url).href` + `new Image()` 预加载 5 张图；只有 `complete && naturalWidth > 0` 才绘制，否则**回退原有程序化绘制**，阻断图片请求时 fallback 截图正常（见截图索引 17 的 `art-fallback-1-1.png` / `art-fallback-1-10.png`）。坐标/物理/判定均未改。
+  - 第 4 轮关卡背景美术（用户反馈第 1 批森林/树屋候选「不够贴近原版明亮草坡」）：工具 WorkbuddyUse 图像生成 `D:/Projects/WorkbuddyUse/scripts/workbuddy-image.mjs`（`source=zcode`），模型 `hy-image-3.5-official`，2K、3:2，2026-12-29 19:15~19:17；按「开阔平坦明亮翠绿草坡 + 淡蓝到浅青渐变天空 + 左上/斜向暖白太阳光束 + 顶部少量垂藤大叶 + 底部简化深绿草叶前景 + 极少量蘑菇小花 + 3:2 横版」重写 4 条纯原创文字 prompt（`.zcode/tmp/wb-slope1..4.txt`，无原版截图/录屏/名称/参考图）；候选存 `analysis/art-wb-levels/`（本地不提交），总览 `contact-sheet-slope.png`，四角裁切检查 `.zcode/tmp/slope-corners.png` 无水印/文字/Logo。
+
+| 候选 | 文件 / 尺寸 | taskId | credit | 结果 |
+| --- | --- | --- | --- | --- |
+| slope1 开阔草坡+左侧树+垂藤 | `lvl-bg-slope1.png` 2496×1664 | `mmt_01MB0R4K82A3G5C089HS8H8B0Y` | 4.06 | 未选中，仅留作参考 |
+| slope2 左右树屋树+中间大草坡 | `lvl-bg-slope2.png` 2496×1664 | `mmt_01MB0R631V3H3Y0TE7EZ261112` | 4.06 | **用户选定并接入** |
+| slope3 纯净大草坡+两侧远景树 | `lvl-bg-slope3.png` 2496×1664 | `mmt_01MB0R74QZ70VW76EYGFSWJ34E` | 4.06 | 未选中，仅留作参考 |
+| slope4 左上大树+左木平台+右侧太阳 | `lvl-bg-slope4.png` 2496×1664 | `mmt_01MB0R860STQ6H4DNGCATT1HXK` | 4.06 | 未选中，仅留作参考 |
+
+  - 第 4 轮合计 16.24 Credits。**筛选结论**：4 张均为纯原创文字 brief 生成，无原版元素/文字/水印/版权形象，PASS；用户评估后选定 slope2。第 3 轮第 1 批 4 张（`lvl-bg-forest.png` 等）未被选中，仅留作参考、不接入。
+  - 背景处理与集成：本地 Python/PIL 对 `lvl-bg-slope2.png` 按逻辑舞台 1280:900（64:45）居中裁切宽 2496→2367（左右各裁 64/65px，保留全高），LANCZOS 缩放到 1600×1125（1280×900 的 1.25 倍），保存 JPEG q88 progressive+optimize，232,093 字节（约 232 KB），输出 `assets/bg-slope.jpg` 并提交进仓库。`render.ts` 仅 +11 行：模块级 `new URL('./assets/bg-slope.jpg', import.meta.url).href` + `new Image()` 预加载；`drawBackdrop(ctx, time)`（约 621 行）开头在既有 `dpr*scale` 变换与 1280×900 圆角 clip 内，若 `bgSlopeImage.complete && bgSlopeImage.naturalWidth > 0` 则 `ctx.drawImage(bgSlopeImage, 0, 0, STAGE_WIDTH, STAGE_HEIGHT)` 后 `return`，否则继续原有程序化背景（天空渐变/树丛/地面）作 fallback；其余前景/机关/角色/糖果/星/绳/叶片/木板/气球/吊床/木桩/UI 绘制保持原样，坐标/物理/碰撞/判定未改。
+  - 可读性与对比度：**未做压暗/描边调整**。对照「完整帧 vs 仅背景帧」量化 10 关前景对比度中位数 1.23–2.10（原程序化背景 1.46–1.87 接近）；模拟叠加 ≤0.10 暗层后中位对比度反而从 1.544 降到 1.467，故保持原样。
+  - 第 3 轮角色/道具处理与集成：本地 Python/PIL 脚本 `.zcode/tmp/process-ctr2-art.py` 做透明底处理/裁切/缩放（mascot 系列原生 RGBA 清边；其余白底 flood-fill 抠底 + 边缘柔化 + 预乘 LANCZOS）；仅 `render.ts` 一个源码文件改动接入：`drawStar` 用 `star.png` 64×64（中心 y-2，随 pulse 缩放/rotation 旋转，保留 glow 与 sparkle）、`drawCandy` 用 `candy.png` 56×56（保留 glow/接触阴影/旋转）、`drawCreature` 用 `mascot-idle.png`/`mascot-happy.png`（happy 或 mouthEat>0 切开心图）190×190 按嘴中心比例 0.52/0.548 偏移使嘴落在逻辑 `(0,0)`（保留 bob/倾斜/挤压/地面影/开心星光）、`drawRoto` 用 `track-bug.png` 200×200（y-14 偏移，按 `roto.dir` 水平翻转、轻微摆动，保留虚线轨道/端点/被背团仔）。模块加载时 `new URL('./assets/x.png', import.meta.url).href` + `new Image()` 预加载 5 张图；只有 `complete && naturalWidth > 0` 才绘制，否则**回退原有程序化绘制**，阻断图片请求时 fallback 截图正常（见截图索引 17 的 `art-fallback-1-1.png` / `art-fallback-1-10.png`）。坐标/物理/判定均未改。
 - 并排复核结论（原版 `L01.png`..`L10.png` vs 复刻 `L01..L10-side-by-side.png` / `overlay.png` / `edge.png`，放本地 `analysis/verify/compare/`，不提交）：PASS。抽象风格特征与不可复用清单已对照原版与 Google Play 截屏；成品逐关并排与边缘叠加确认轮廓/数量/朝向一致，叶片碰撞顶面与原版 `darkLeaf` 阴影质心 20–70px 差异为原创美术高光/厚度差异，不构成描摹或复用。三视口截图与桌面/手机 CDP 回放由最终验证记录（截图索引 15、16）覆盖。
 - 第 3 轮新素材并排复核（截图索引 17，桌面 1280×720 与手机 390×844 / 844×390）：PASS。5 张新素材与原版角色/糖果/星/载具在轮廓、造型与配色分区上明显区分，仍为原创非原版资产；glow、旋转、倾斜、摆动、开心星光等动效与逻辑嘴位对齐保持；5 张 hash PNG 均 200，无 console/page error，阻断图片请求时程序化 fallback 正常。
+- 第 4 轮关卡背景并排复核与对比度量化（截图索引 19、20）：PASS。`bg-slope.jpg` 为原创明亮草坡（开阔草坡+左右树屋树+浅青天空+暖白光束+垂藤大叶+简化草叶前景），与原版树屋/森林背景在造型、构图与植被细节上明显不同，非原版素材；背景铺满 1280×900 舞台且三视口比例一致无变形，未压暗/描边（10 关前景对比度中位数 1.23–2.10，接近原程序化背景 1.46–1.87；加 ≤0.10 暗层反而降至 1.467）；CDP 拦截 `*bg-slope*` 时自动回退程序化背景、画面正常可玩；Network `assets/bg-slope-DpPHjhh6.jpg` 200，无 console/page error/404。
 - 修改记录：并排检查角色轮廓、UI 与文案与原版明显区分；未出现「越看越像」资产；无描摹、抠图、自动矢量化、把原版截图当图生图底图，也没有原版截图/录屏帧/素材进入项目。
 - [x] 气质与可读性相近，但不会被误认成原版、同 IP 或同款标题
 - [x] 角色 / 敌人 / 道具轮廓、UI、图标、配色结构、文案与原版明显不同
-- [x] 没有描摹、抠图、自动矢量化、用原版截图做图生图，也没有原版截图 / 录屏帧 / 素材进项目；5 张接入 AI 精灵均来自纯原创文字 prompt，候选仅留 `analysis/art-wb/`
+- [x] 没有描摹、抠图、自动矢量化、用原版截图做图生图，也没有原版截图 / 录屏帧 / 素材进项目；5 张接入 AI 精灵与 1 张接入背景均来自纯原创文字 prompt，候选仅留 `analysis/art-wb/` 与 `analysis/art-wb-levels/`
 
 ## 关卡数据与节奏复核
 
@@ -118,7 +133,7 @@
 - 独立复刻测试路由：`games/candy-rope-2-replica/`，独立 `game.json` / `index.html` / `levels.ts`，标题「牵绳取糖2 · 复刻测试」，标注「复刻测试」，与公开原创版并存不替换。
 - 如用户要求原创改编：不适用（用户明确要求 1:1 复刻，方便核对测试；无原创关卡改编或授权数据登记）。
 - 并排复核结论与节奏复核：PASS（截图索引 15、16；逐关 1:1 布局对照见 `COMPARISON.md`，10/10 三星通关节奏与机关序列复验完成）。
-- 待修项 / 修改记录：无阻塞项；上列坐标/墙厚/物理参数修正、1-6/1-7/1-8/1-10 设计说明及第 3 轮 1-4 手感修复均已落实；关卡素材候选 4 张等待用户评估，未定稿未接入。
+- 待修项 / 修改记录：无阻塞项；上列坐标/墙厚/物理参数修正、1-6/1-7/1-8/1-10 设计说明及第 3 轮 1-4 手感修复均已落实；第 4 轮用户选定 slope2 并裁切处理接入 `assets/bg-slope.jpg`，程序化背景保留 fallback。
 - [x] 默认 1:1 复刻已完成并逐关核对通过；未通过项已修正或标注未实现 / 简化近似
 - [x] 提取脚本 / 原始数据 / 原版截图在 `analysis/` 未提交；测试路由（如有）独立并标注「复刻测试」
 - [x] 净室其余边界：未复制原版代码 / 美术 / 音频 / 文案 / Logo；美术同风格原创；关卡名 / 提示语自己写
@@ -128,7 +143,7 @@
 
 - 保留的机制：划过绳身切断、摆荡抛投、气球升力与戳破、木板/斜叶滚动、C 形碗叶与吊床承接、轨道载具点按投放、每关 3 星与失败自动重开。
 - 改掉的部分：原版底部收费/免费道具栏、商店、广告、内购、原版教程弹窗与手指引导、联网与云存档、原版 UI/角色/文案/音频/Logo；1-7 站点免费气球改为关卡自带「备用气球」机关（每局 1 个）。
-- 我们的原创内容：代码、原创角色/道具精灵（5 张 WorkbuddyUse 纯原创文字 prompt 生成）与场景机关绘制（Canvas2D 程序化）、音效、文案、UI、图标、由实机截图提取的 1:1 关卡数据（仅坐标与机关布局，用于测试核对）。
+- 我们的原创内容：代码、原创角色/道具精灵（5 张 WorkbuddyUse 纯原创文字 prompt 生成）、原创关卡背景 `assets/bg-slope.jpg`（WorkbuddyUse 纯原创文字 prompt 生成，程序化背景为 fallback）与场景机关绘制（Canvas2D 程序化）、音效、文案、UI、图标、由实机截图提取的 1:1 关卡数据（仅坐标与机关布局，用于测试核对）。
 
 ## 验证记录
 
@@ -140,11 +155,13 @@
 - 第 3 轮 1-4 手感修复验证：时序扫描 t=1.4–2.6s 连续 7/7 全 3 星（含 1.8~2.0s）；先切上绳再切下绳同窗口可过；先切左绳不卡死可重开；桌面 1280×720 真鼠标 3 星、手机 390×844 与 844×390 真触摸 3 星；10 关回归全 3 星（1-2 标准 2.2s 解在无头 Chrome 负载下偶发卡碗底，脚本用 2.3s 覆盖回放，未改 1-2 数据）；`npm run typecheck` 0 错、`--gate G4` PASS。
 - 第 3 轮新角色美术接入验证（仅 `render.ts` 改动 + 5 张 PNG）：桌面 CDP 回归 10/10 PASS（全 3 星）、手机 4/4 PASS、移动两视口 20/20 加载 OK；5 张 hash PNG 均 200，无 console/page error；`npm run typecheck` 0 错、`SITE_REPO=GameSet npm run build` PASS、`npm run smoke -- candy-rope-2-replica --build` 三视口 PASS、`--gate G4` PASS、`SITE_REPO=GameSet npm run check:dist` PASS（dist 含 5 张新 png）；阻断图片请求时程序化 fallback 截图正常。三视口与 fallback 截图见截图索引 17。
 - 第 3 轮文档同步只读检查：`npm run check:game -- candy-rope-2-replica --gate G1 --local`、`--gate G2`、`npm run check:docs` 全部 PASS（未运行 build / dev / preview / smoke）。
+- 第 4 轮关卡背景接入验证（仅 `render.ts` +11 行 + `assets/bg-slope.jpg` 232 KB；截图索引 19、20）：桌面 1280×720 `bg-desktop-1-1.png`..`bg-desktop-1-10.png` 背景铺满舞台、比例一致无变形，Network `assets/bg-slope-DpPHjhh6.jpg` 200，无 console error/page error/404；CDP 拦截 `*bg-slope*` 请求截 `bg-fallback-1-1.png`，自动回退程序化背景、画面正常可玩；手机 390×844 与 844×390 `bg-mobile-390x844-1-1.png`/`bg-mobile-390x844-1-10.png`/`bg-mobile-844x390-1-1.png`/`bg-mobile-844x390-1-10.png` 正常铺满舞台、无溢出/变形/破图；回归桌面 CDP 10/10 PASS（全 3 星）、手机 4/4 PASS、problems=0；`npm run typecheck` 0 错误、`SITE_REPO=GameSet npm run build` PASS、`npm run smoke -- candy-rope-2-replica --build` 三视口 PASS、`npm run check:game -- candy-rope-2-replica --gate G4` PASS、`SITE_REPO=GameSet npm run check:dist` PASS（dist 含 `assets/bg-slope-DpPHjhh6.jpg` 232 KB，无超限告警）。
+- 第 4 轮文档同步只读检查：`npm run check:game -- candy-rope-2-replica --gate G1 --local`、`--gate G2`、`npm run check:docs` 全部 PASS（本轮未运行 build / dev / preview / smoke）。
 
-## 关卡美术素材候选评估状态（第 3 轮，未接入）
+## 关卡美术素材候选评估状态（第 3 轮第 1 批未选中；第 4 轮第 2 批选定并接入）
 
-- 用户要求用即梦生图评估关卡素材：已打开即梦页面并写好第一条关卡场景背景 prompt（`.zcode/tmp/jimeng-prompt-lvl-bg1.txt`，Seedream 5.5 / 16:9 / 1.5K），点击生成被拦截「积分不足或没有相关权益」，当前账号积分为 0，未充值未购买；即梦窗口保留待用户充值/换号后续做。
-- 评估替代：WorkbuddyUse `hy-image-3.5-official` 2K，2026-12-29，同套原创风格纯文字 prompt，生成 4 张候选存 `games/candy-rope-2-replica/analysis/art-wb-levels/`（本地分析，不提交、未接入游戏、未进构建），总览 `contact-sheet.png`：
+- 即梦仍因账号积分 0 阻塞（未充值/未购买，`.zcode/tmp/jimeng-prompt-lvl-bg1.txt` Seedream 5.5 / 16:9 / 1.5K 生成被拦截「积分不足或没有相关权益」），两批候选均改用 WorkbuddyUse 图像生成并记录，即梦窗口保留待用户充值/换号后续做。
+- 第 3 轮第 1 批评估替代：WorkbuddyUse `hy-image-3.5-official` 2K，2026-12-29，同套原创风格纯文字 prompt，生成 4 张候选存 `games/candy-rope-2-replica/analysis/art-wb-levels/`（本地分析，不提交、未接入游戏/构建），总览 `contact-sheet.png`：
 
 | 候选 | 文件 / 尺寸 | taskId | credit |
 | --- | --- | --- | --- |
@@ -153,7 +170,8 @@
 | 关卡平台素材集 | `lvl-assets-platform.png` 2048×2048 | `mmt_01MAZV56JZSDW0R0R5NQVP1A7X` | 4.06 |
 | 装饰素材集 | `lvl-assets-decor.png` 2048×2048 | `mmt_01MAZV63SGJK6T3FRCMC6612WN` | 4.06 |
 
-- 合计 16.24 Credits；状态＝等待用户评估，尚未定稿/接入；截图索引 18。
+- 第 1 批合计 16.24 Credits；用户反馈「不够贴近原版明亮草坡」，状态＝**全部未被选中，仅留作参考、不接入**；截图索引 18。
+- 第 4 轮第 2 批「明亮草坡」方向：4 张 3:2 候选 `lvl-bg-slope1.png`..`lvl-bg-slope4.png`（2496×1664，各 4.06 Credits，合计 16.24 Credits，taskId、prompt 方向与筛选结论见「同风格原创美术复核」）；用户评估后**选定 slope2**，裁切缩放为 1600×1125 JPEG `assets/bg-slope.jpg`（约 232 KB）并接入 `render.ts`；程序化背景保留为 fallback；截图索引 19、20。
 
 ## 未验证项
 
@@ -161,7 +179,8 @@
 - iOS / Android 音频解锁与真机音频策略。
 - 低端机性能与长时间运行内存表现。
 - 第 3 轮新角色美术：过关瞬间被胜利弹层遮挡，开心图嘴部对齐按像素比例校准；1-10 被背团仔头顶嫩芽与飞虫脚部约 5~8px 轻微交叠（团仔在前）。
-- 关卡素材候选 4 张仅作评估，未接入游戏/构建；即梦账号 0 积分仍阻塞后续生成。
+- 关卡背景为无头 Chrome 与像素/对比度量化检查，未跑真机触控与人工肉眼审图；线上复验待 G5 发布后由 ZCode 做。
+- 即梦账号 0 积分仍阻塞后续生成；第 1 批 4 张候选与第 2 批未选中的 3 张仅留作参考，不接入游戏/构建。
 
 ## 备注
 
