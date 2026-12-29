@@ -16,6 +16,10 @@ bgSlopeImage.src = BG_SLOPE_URL;
 const ART_URLS = {
   mascotIdle: new URL('./assets/mascot-idle.png', import.meta.url).href,
   mascotHappy: new URL('./assets/mascot-happy.png', import.meta.url).href,
+  mascotExcited: new URL('./assets/mascot-excited.png', import.meta.url).href,
+  mascotSad: new URL('./assets/mascot-sad.png', import.meta.url).href,
+  mascotBlink: new URL('./assets/mascot-blink.png', import.meta.url).href,
+  mascotLook: new URL('./assets/mascot-look.png', import.meta.url).href,
   trackBug: new URL('./assets/track-bug.png', import.meta.url).href,
   candy: new URL('./assets/candy.png', import.meta.url).href,
   star: new URL('./assets/star.png', import.meta.url).href,
@@ -33,6 +37,114 @@ for (const key of Object.keys(ART_URLS) as ArtKey[]) {
 function getArt(key: ArtKey): HTMLImageElement | null {
   const img = artImages[key];
   return img && img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+type CreatureMood = 'idle' | 'blink' | 'look' | 'excited' | 'happy' | 'sad';
+
+const MOOD_ART: Record<CreatureMood, ArtKey> = {
+  idle: 'mascotIdle',
+  blink: 'mascotBlink',
+  look: 'mascotLook',
+  excited: 'mascotExcited',
+  happy: 'mascotHappy',
+  sad: 'mascotSad',
+};
+
+const MOOD_RATIO: Record<CreatureMood, number> = {
+  idle: 0.52,
+  blink: 0.52,
+  look: 0.52,
+  excited: 0.52,
+  happy: 0.548,
+  sad: 0.52,
+};
+
+/** 单只团仔的表情过渡缓存：避免状态切换生硬跳变 */
+const moodMemory = new Map<number, { mood: CreatureMood; prev: CreatureMood; at: number; lastTime: number }>();
+
+/** 每只团仔独立的确定性眨眼节奏：周期 2~4.5s，闭眼 0.12s */
+function isBlinking(time: number, seed: number): boolean {
+  const period = 2.0 + 2.5 * hash01(seed, 3.1);
+  const offset = period * hash01(seed * 2.7, 1.4);
+  return ((time + offset) % period) < 0.12;
+}
+
+/** 新表情未加载时统一回退到现有 idle/happy 逻辑，不破图 */
+function resolveMoodArt(mood: CreatureMood): HTMLImageElement | null {
+  return getArt(MOOD_ART[mood]) ?? getArt(mood === 'happy' ? 'mascotHappy' : 'mascotIdle');
+}
+
+/** ?test 下允许自动化只读/强制表情用于截图，不影响正常玩法 */
+function debugMood(): CreatureMood | null {
+  if (!new URLSearchParams(window.location.search).has('test')) return null;
+  const forced = (globalThis as unknown as { __candyAnimOverride?: string }).__candyAnimOverride;
+  return forced && forced in MOOD_ART ? (forced as CreatureMood) : null;
+}
+
+interface MoodMotion {
+  dx: number;
+  dy: number;
+  tilt: number;
+  sx: number;
+  sy: number;
+}
+
+function moodMotion(mood: CreatureMood, time: number, lookDx: number, seed: number): MoodMotion {
+  const toward = clamp(lookDx / 140, -1, 1);
+  switch (mood) {
+    case 'sad':
+      return {
+        dx: 0,
+        dy: 3 + Math.sin(time * 1.7 + seed) * 1.2,
+        tilt: Math.sin(time * 2.1 + seed) * 0.055,
+        sx: 0.99,
+        sy: 0.975,
+      };
+    case 'happy': {
+      const beat = Math.abs(Math.sin(time * 7.2 + seed));
+      return {
+        dx: 0,
+        dy: -beat * 6,
+        tilt: Math.sin(time * 6.2 + seed) * 0.035,
+        sx: 1 + beat * 0.025,
+        sy: 1 - beat * 0.015,
+      };
+    }
+    case 'excited': {
+      const hop = Math.abs(Math.sin(time * 7.5 + seed));
+      return {
+        dx: toward * 3,
+        dy: -hop * 5,
+        tilt: toward * 0.065 + Math.sin(time * 7.5 + seed) * 0.018,
+        sx: 1 - hop * 0.015,
+        sy: 1 + hop * 0.025,
+      };
+    }
+    case 'look':
+      return {
+        dx: clamp(lookDx / 520, -1, 1) * 4,
+        dy: 0,
+        tilt: toward * 0.055,
+        sx: 1.015,
+        sy: 0.99,
+      };
+    case 'blink':
+      return {
+        dx: 0,
+        dy: 0,
+        tilt: Math.sin(time * 1.3 + seed) * 0.015,
+        sx: 1.012,
+        sy: 0.988,
+      };
+    default:
+      return {
+        dx: 0,
+        dy: 0,
+        tilt: Math.sin(time * 1.15 + seed) * 0.018,
+        sx: 1,
+        sy: 1,
+      };
+  }
 }
 
 export type Phase = 'ready' | 'intro' | 'playing' | 'winOverlay' | 'failOverlay' | 'ended';
@@ -237,6 +349,7 @@ export interface DrawState {
   candyY: number;
   candyRot: number;
   candyVx: number;
+  candyVy: number;
   candyVisible: boolean;
   ropes: readonly RopeRuntime[];
   stars: readonly StarRuntime[];
@@ -260,6 +373,8 @@ export interface DrawState {
   flash: number;
   flashKind: FlashKind;
   mouthEat: number;
+  /** 失败后短暂保留的失落表情窗（纯视觉，不影响自动重开时序） */
+  sadTimer: number;
   pointerActive: boolean;
   hintGuide: HintGuide | null;
 }
@@ -1537,8 +1652,8 @@ export class CanvasRenderer {
     if (bugArt) {
       const size = 200;
       ctx.save();
-      ctx.rotate(Math.sin(time * 8 + roto.propeller) * 0.035);
-      ctx.scale(roto.dir, 1);
+      ctx.rotate(Math.sin(time * 8 + roto.propeller) * 0.045);
+      ctx.scale(roto.dir, 1 + Math.sin(time * 10 + roto.propeller) * 0.012);
       ctx.drawImage(bugArt, -size / 2, -size / 2 - 14, size, size);
       ctx.restore();
     } else {
@@ -1616,11 +1731,15 @@ export class CanvasRenderer {
     }
     ctx.restore();
 
-    // 团仔（被背着 / 下落中）
+    // 团仔（被背着 / 下落中）：共享同一套表情状态机，独立眨眼相位
+    const rotoHappy = state.levelStatus === 'won';
+    const rotoSad = state.levelStatus === 'failed' || state.sadTimer > 0;
     if (roto.carrying && !roto.omFalling) {
-      this.drawCreature(ctx, roto.x + roto.omNomDx, roto.y + roto.omNomDy + bob, time, false, false, 0.3);
+      this.drawCreature(ctx, roto.x + roto.omNomDx, roto.y + roto.omNomDy + bob, time,
+        rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
     } else if (roto.omFalling || roto.leaving) {
-      this.drawCreature(ctx, roto.omX, roto.omY, time, false, false, 0.6);
+      this.drawCreature(ctx, roto.omX, roto.omY, time,
+        rotoHappy, rotoSad, 0.6, 0, 0, 0, false, false, 3.1);
     }
   }
 
@@ -2032,11 +2151,17 @@ export class CanvasRenderer {
     const mx = state.level.mouth.x;
     const my = state.level.mouth.y;
     const happy = state.levelStatus === 'won';
-    const sad = state.levelStatus === 'failed';
+    const sad = state.levelStatus === 'failed' || state.sadTimer > 0;
     const dx = state.candyX - mx;
     const dy = state.candyY - my;
-    const near = !happy && !sad && state.candyVisible ? clamp(1 - Math.hypot(dx, dy) / 240, 0, 1) : 0;
-    this.drawCreature(ctx, mx, my, state.time, happy, sad, near, dx, dy, state.mouthEat);
+    const dist = Math.hypot(dx, dy);
+    const near = !happy && !sad && state.candyVisible ? clamp(1 - dist / 240, 0, 1) : 0;
+    // 期待：糖果朝嘴下落且进入近距（<420px），或已经贴近嘴（<220px）
+    const fallingToward = state.candyVy > 25 && dy < 90 && Math.abs(dx) < 260;
+    const excited = !happy && !sad && state.candyVisible && dist < 420 && (dist < 220 || fallingToward);
+    // 张望：糖果在 520px 内且明显偏左/右
+    const look = !happy && !sad && !excited && state.candyVisible && dist < 520 && Math.abs(dx) > 24;
+    this.drawCreature(ctx, mx, my, state.time, happy, sad, near, dx, dy, state.mouthEat, excited, look, 0);
   }
 
   private drawCreature(
@@ -2050,38 +2175,103 @@ export class CanvasRenderer {
     lookDx = 0,
     lookDy = 0,
     mouthEat = 0,
+    excited = false,
+    look = false,
+    seed = 0,
   ): void {
     const bob = Math.sin(time * 2.0) * 2;
     const eat = happy || mouthEat > 0;
-    const creatureArt = getArt(eat ? 'mascotHappy' : 'mascotIdle');
-    const mouthRatio = eat ? 0.548 : 0.52;
+    // 优先级：sad > happy/eat > excited > blink > look > idle（眨眼仅在 idle）
+    const mood: CreatureMood =
+      debugMood() ??
+      (sad
+        ? 'sad'
+        : eat
+          ? 'happy'
+          : excited
+            ? 'excited'
+            : isBlinking(time, seed) && !look
+              ? 'blink'
+              : look
+                ? 'look'
+                : 'idle');
+
+    const memKey = Math.round(seed * 100) / 100;
+    let mem = moodMemory.get(memKey);
+    let fresh = false;
+    if (!mem || time < mem.lastTime - 0.001) {
+      mem = { mood, prev: mood, at: time, lastTime: time };
+      fresh = true;
+    } else if (mem.mood !== mood) {
+      mem.prev = mem.mood;
+      mem.mood = mood;
+      mem.at = time;
+    }
+    mem.lastTime = time;
+    moodMemory.set(memKey, mem);
+    const blend = fresh ? 1 : clamp((time - mem.at) / 0.09, 0, 1);
+    // 新表情未加载时，连动作也一并回退到 idle/happy 逻辑
+    const artMood: CreatureMood = getArt(MOOD_ART[mem.mood]) ? mem.mood : mem.mood === 'happy' ? 'happy' : 'idle';
+    const artPrev: CreatureMood = getArt(MOOD_ART[mem.prev]) ? mem.prev : mem.prev === 'happy' ? 'happy' : 'idle';
+    const mouthRatio = MOOD_RATIO[artPrev] + (MOOD_RATIO[artMood] - MOOD_RATIO[artPrev]) * blend;
+    const creatureArt = resolveMoodArt(artMood);
+    const prevArt = resolveMoodArt(artPrev);
     ctx.save();
     ctx.translate(mx, my + bob * 0.35);
 
     // 地面接触影
     ctx.fillStyle = 'rgba(26,52,20,0.24)';
     ctx.beginPath();
-    if (creatureArt) {
+    if (creatureArt || prevArt) {
       ctx.ellipse(0, Math.round(190 * (0.97 - mouthRatio)) + 3, 60, 10, 0, 0, TAU);
     } else {
       ctx.ellipse(0, 104, 68, 11, 0, 0, TAU);
     }
     ctx.fill();
 
-    if (creatureArt) {
+    if (creatureArt || prevArt) {
       // 把精灵图里的嘴中心（约 52%/54.8% 高度）对齐到逻辑嘴点 (0,0)
       const size = 190;
-      const tilt = near > 0.02 ? clamp(lookDx / 140, -1, 1) * 0.045 : Math.sin(time * 1.3) * 0.015;
+      const cur = moodMotion(artMood, time, lookDx, seed);
+      const old = moodMotion(artPrev, time, lookDx, seed);
+      const motion: MoodMotion = {
+        dx: old.dx + (cur.dx - old.dx) * blend,
+        dy: old.dy + (cur.dy - old.dy) * blend,
+        tilt: old.tilt + (cur.tilt - old.tilt) * blend,
+        sx: old.sx + (cur.sx - old.sx) * blend,
+        sy: old.sy + (cur.sy - old.sy) * blend,
+      };
       const chew = mouthEat > 0 ? Math.sin(mouthEat * Math.PI * 6) * 0.03 : 0;
       ctx.save();
-      ctx.rotate(tilt);
-      ctx.scale(1 + near * 0.02 + chew, 1 - chew);
-      ctx.drawImage(creatureArt, -size / 2, -mouthRatio * size, size, size);
+      ctx.translate(motion.dx, motion.dy);
+      ctx.rotate(motion.tilt);
+      ctx.scale(motion.sx * (1 + near * 0.015 + chew), motion.sy * (1 - chew));
+      const drawSprite = (art: HTMLImageElement | null, moodForFlip: CreatureMood, alpha: number): void => {
+        if (!art) return;
+        const flip = moodForFlip === 'look' && lookDx < -24 ? -1 : 1;
+        ctx.save();
+        ctx.scale(flip, 1);
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(art, -size / 2, -mouthRatio * size, size, size);
+        ctx.restore();
+      };
+      if (blend < 1 && artPrev !== artMood) drawSprite(prevArt, artPrev, 1);
+      drawSprite(creatureArt, artMood, blend);
       ctx.restore();
-      if (happy) {
+      if (artMood === 'happy' || artPrev === 'happy') {
         const a = 0.5 + 0.5 * Math.sin(time * 6);
+        const alpha = artMood === 'happy' ? blend : 1 - blend;
+        ctx.save();
+        ctx.globalAlpha = alpha;
         drawSparkle(ctx, -78, -42, 5.5 + a * 2, 'rgba(255,250,220,0.95)');
         drawSparkle(ctx, 82, -30, 4.5 + a * 2, 'rgba(255,232,150,0.95)');
+        drawSparkle(ctx, -92, 18, 3 + (1 - a) * 2, 'rgba(255,168,190,0.9)');
+        drawSparkle(ctx, 96, 6, 3 + a * 1.5, 'rgba(255,250,220,0.9)');
+        ctx.restore();
+      } else if (artMood === 'excited') {
+        const a = 0.5 + 0.5 * Math.sin(time * 13);
+        drawSparkle(ctx, -86, -48, 3.5 + a * 2.5, 'rgba(255,246,170,0.9)');
+        drawSparkle(ctx, 88, -44, 3 + (1 - a) * 2.5, 'rgba(255,236,140,0.9)');
       }
       ctx.restore();
       return;

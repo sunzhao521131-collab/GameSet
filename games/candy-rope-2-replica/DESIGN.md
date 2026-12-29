@@ -13,7 +13,7 @@
   - 访问日期：2026-12-27 ～ 2026-12-28（原版实机采集）；2026-12-29（1:1 对比与最终通关复验）。
 - 复核包：`REVIEW.md`；本地分析：`analysis/ANALYSIS.md`、`analysis/LEVELS-NOTES.md`、`analysis/reference/features.json`、`analysis/reference/final/L01.png`..`L10.png`；1:1 对比：`analysis/verify/compare/COMPARISON.md` 与 40 张对比图。
 - 我们要保留的体验：划过绳身割绳、摆荡抛投、气球升力与戳破、木板/斜叶滚动、C 形碗叶与吊床承接、轨道载具点按投放、每关 3 星与失败自动重开。按用户要求 1:1 复刻关卡布局、坐标、机关组合与数值，方便逐关核对测试。
-- 差异化：引擎、程序化机关绘制、文案、音效、UI 沿用本仓库《牵绳取糖》自有原创（从 `games/candy-rope-replica` 复制改造），第 3 轮新增 5 张 WorkbuddyUse 原创文字 prompt 生成的角色/道具精灵（见 §7/§9），第 4 轮新增 1 张 WorkbuddyUse 原创文字 prompt 生成的明亮草坡关卡背景 `assets/bg-slope.jpg`（程序化背景保留为 fallback）；不做原版商店/广告/内购/教程弹窗；标题「牵绳取糖2 · 复刻测试」，独立测试路由标注「复刻测试」。
+- 差异化：引擎、程序化机关绘制、文案、音效、UI 沿用本仓库《牵绳取糖》自有原创（从 `games/candy-rope-replica` 复制改造），第 3 轮新增 5 张 WorkbuddyUse 原创文字 prompt 生成的角色/道具精灵（见 §7/§9），第 4 轮新增 1 张 WorkbuddyUse 原创文字 prompt 生成的明亮草坡关卡背景 `assets/bg-slope.jpg`（程序化背景保留为 fallback），第 5 轮新增 4 张以自有 `mascot-idle.png` 为参考图生成的团仔表情精灵、绳子统一单色棕色与原创提示视觉划线引导；不做原版商店/广告/内购/教程弹窗（我方提示按钮的原创视觉引导为自有实现，见 §4/§7）；标题「牵绳取糖2 · 复刻测试」，独立测试路由标注「复刻测试」。
 - 目标单局时长：约 5~25 秒/关（10 关合计约 3~5 分钟）。
 - 目标平台：**桌面 + 手机触屏**（手机是发布门槛，不是可选项）。
 - 源码可见性：公开（当前仓库为公开仓库，方式 A）。
@@ -25,7 +25,7 @@
   - 逻辑舞台 1280×900 等比缩放居中，1:1 还原 1-1..1-10 的糖果/星/小兽/钉点/绳/气球/木板/木桩/叶平台/碗叶/吊床/轨道载具坐标与机关；
   - 桌面键鼠与手机触屏均可完成全部 10 关，每关 3 星，可收集、计分、重开、暂停、选关与进度保存；
   - 同风格原创美术与音效，外壳统一管理开始/暂停/结束/重开面板、HUD 与最高分。
-- 明确不做什么（非目标）：商店、广告、激励视频、内购、付费道具、原版底部道具栏、原版教程弹窗与手指引导、联网、云存档、账号、排行榜、原版名称/Logo/角色/UI/文案/音频/代码。
+- 明确不做什么（非目标）：商店、广告、激励视频、内购、付费道具、原版底部道具栏、原版教程弹窗与教程手指引导、联网、云存档、账号、排行榜、原版名称/Logo/角色/UI/文案/音频/代码。第 5 轮新增的提示视觉划线引导是玩家主动点按提示按钮后显示的自有原创引导（暖金发光绳描边 + 流动虚线 + 原创白色卡通手指指针），非原版教程层。
 
 ## 3. 核心循环与规则
 
@@ -40,10 +40,11 @@
 | --- | --- | --- |
 | 逻辑舞台 | 1280×900（横屏） | 与原版实机截图 1:1 对应，等比缩放居中 |
 | 固定物理步长 | 1/120s，每帧最多 4 子步 | 沿用自有引擎，保证摆动/抛投稳定 |
-| 重力 / 默认空气阻尼 / 速度上限 | 1900 px/s² / 0.08 / 1600 px/s | 自有引擎基线；1-4 `gravityScale=0.6`、`airDamping=0.35`（第 3 轮手感修复，由 1/0.58 下调）、1-7 `airDamping=1.2` |
+| 重力 / 默认空气阻尼 / 速度上限 | 1900 px/s² / 0.08 / 1600 px/s | 自有引擎基线；1-7 `airDamping=1.2`；1-4 第 3 轮的 `gravityScale=0.6`/`airDamping=0.35` 已在第 5 轮移除，恢复基线 |
 | 糖果半径 / 嘴命中半径 | 27 px / 默认 54 px（按关 48–72 px） | `LEVELS-NOTES.md` 实机量级 + 逐关嘴位对齐修正；1-4 `mouthRadius=58` 保持不变 |
-| 星半径 / 收集半径 | 视觉约 15 px（新素材 64×64）；基础拾取 46 px，按关 46–105 px | 1-6 `starRadius=105`、1-9 `76`、1-5 `80`、1-4 `72`（第 3 轮由 46 上调）、1-3 `68` 等，保证 3 星稳定拾取 |
-| 1-4 抛投辅助 / 右叶导向 | `releaseAim`：minVx 100 / maxVx 620 / maxVy 80 / vxScale 0.95；`rightLeafAssist`：右碗叶/夹缝向右轻滚 | 第 3 轮新增，切左绳时按摆速给出朝 3 星的平滑抛投速度并避免左右叶夹缝卡死；不改坐标/星位/对象数 |
+| 星半径 / 收集半径 | 视觉约 15 px（新素材 64×64）；基础拾取 46 px，按关 46–105 px | 1-6 `starRadius=105`、1-9 `76`、1-5 `80`、1-4 `86`（第 5 轮由 72 上调，覆盖摆弧上 535,428 约 79px）、1-3 `68` 等，保证 3 星稳定拾取 |
+| 1-4 木板撞倒 / 下绳刚性 / 刚性绳阻尼 | 木板几何 `x1/x2=536, y1=481, y2=739, thickness=32`（按原版截图实测）；`knockdown: { minSpeed: 180, maxAngle: 1.69(≈96.8°), pivotEnd: 2, kick: 1.1 }`；下绳 `rigid: true`；撞倒停稳后刚性绳摩擦阻尼 3.5 | 第 5 轮取代第 3 轮 fix14 抛投捷径；糖果绕 (613,403) 沿刚性圆弧摆下撞倒木板，木板绕底端 (536,739) 顺时针倾倒至自由端约 (792,770) 搭右叶成桥，切下绳后糖果沿木板滚进团仔嘴；第 3 轮 `releaseAim`/`rightLeafAssist`/`gravityScale`/`airDamping` 已全部移除 |
+| 提示视觉引导（第 5 轮） | 显示 6s；`hintStepIndex` 按 `LEVEL_SOLUTIONS` 与实时状态逐帧推进；`wait`/`waitFor` 呼吸高亮，就绪后转主动引导 | 仅视觉覆盖不介入切绳/碰撞判定；暂停/菜单/结束/6s 到期隐藏；目标缺失或索引越界安全退回文字提示 |
 | 钉点半径 | 10 px（蓝色标记约 19×19px） | `features.json` blue 连通域 |
 | 气球半径 / 升力 | 40 px / `balloonLift=7600`（1-7 为 8500，向上） | 实机连通域约 78×79px；气球质量 0.3、上限 1900 px/s |
 | 切绳判定 | 按住拖动轨迹与绳段相交，容差 14 px，最小划动 8 px（CSS ≥6 px） | 需划过绳身，不能只点端点；拖尾 0.18s |
@@ -57,6 +58,7 @@
 - 键盘：`P` / `Esc` 暂停（触屏用屏幕暂停按钮）；`R` 或顶栏重开按钮重开当前关；可选方向键/数字键切关仅作桌面辅助，不作为必需操作。
 - 鼠标：按住左键拖动划过绳身切断（可连续切多根）；点击气球戳破；1-7 点 HUD 备用气球按钮或点糖果挂上关内自带备用气球（每局 1 个）；1-10 点击轨道载具/团仔投放；顶栏按钮重开、暂停、选关。
 - 手机触屏：手指滑动划过绳子切断，点按气球、备用气球按钮与轨道载具；与鼠标等价；无「按 P / Esc」等键盘提示出现在触屏界面。
+- 提示按钮（第 5 轮）：点按后除自写文字 `hintTip` 外，在正确目标上显示 6s 原创视觉划线引导——按 `LEVEL_SOLUTIONS` 与实时状态逐帧计算 `hintStepIndex`，跳过已完成动作（cut 绳已切 / cutPlank 该侧已切转倒 / balloon 已破 / cover 已破 / spare 已用 / spare 气球已破 / roto 已投放）；`wait`/`waitFor` 用计时器 + 安全求值固定 cond 表达式显示柔和呼吸高亮（不误导立刻操作），就绪后转主动引导；覆盖 `cut`、`cutPlank`、`popBalloon`、`popCover`、`useSpare`、`popSpare`、`dropRoto`；切绳类用暖金发光绳描边 + 流动虚线 + 横切脉冲环 + 约 1.4s 来回划绳的原创白色卡通手指指针（带亮光拖尾），点按类用同心脉冲 + 点按手指动画；仅视觉覆盖不介入游戏判定，暂停/菜单/结束/6s 到期隐藏。
 - 触控目标尺寸（≥ 44×44 CSS px）：顶栏与选关/重开/暂停/备用气球按钮 ≥ 44×44 CSS px；气球与轨道载具命中半径按舞台缩放后在手机竖屏下 ≥ 44 CSS px（不足时扩大点按热区，仅放大判定不影响绘制）。
 - 手机 HUD / 按钮布局：复用外壳 HUD 容器（`ctx.hud` + `createStat()`），顶部一行显示关卡、星数、尝试、分数与重开/暂停/选关，1-7 额外显示备用气球按钮；HUD 不遮挡 1280×900 舞台的核心机关区，可点击元素设 `pointer-events: auto`。
 - 竖屏 / 横屏：逻辑舞台 1280×900 等比缩放居中，四周留背景填充；验收视口 390×844 竖屏与 844×390 横屏均可完成全部 10 关，横屏不破版、竖屏不裁切绳钉与团仔。
@@ -77,7 +79,7 @@
 | 1-1 | `L01.png` / `L01-side-by-side.png` | 糖果 (717,281)，单绳引脚 (712,78)；3 星 (716,365)/(719,446)/(718,522)；团仔嘴 (718,650)；碗叶与小叶 2 片 | 切顶绳（0.1s）直落穿 3 星进嘴 | 单绳+星链 |
 | 1-2 | `L02.png` / `L02-side-by-side.png` | 糖果 (613,326)，左绳 (455,130)、右绳 (870,333)；斜叶 (490,352)..(780,440)；碗叶 (457,662)..(905,610)；嘴 (486,650)；3 星 (801,583)/(587,657)/(763,417) | 切左绳→等 2.2s→切右绳沿叶滚入嘴 | 双绳+斜叶滚动 |
 | 1-3 | `L03.png` / `L03-side-by-side.png` | 顶板 x378..588,y318 由 (386,160)/(573,160) 双绳吊起；中大叶 y420..462；底板 x707..915,y588 由 (713,437)/(903,437) 吊起；嘴 (560,628)；3 星 (652,366)/(833,531)/(662,635) | 切顶板右绳→等 1.2s（窗口 1.0–1.4s）→切底板左绳 | 双绳吊板顺序与倾角，`PLANK_ACCEL=240` |
-| 1-4 | `L04.png` / `L04-side-by-side.png` | 糖果 (608,242) 连 (616,70)/(443,226)/(613,403) 三绳；桩 x499..551,y500..728；左叶 x448..624,y748..764、右叶 x690..904,y764..786；嘴 (845,700)；3 星 (535,428)/(435,426)/(658,682)（坐标/星位/对象数不变） | 切下绳→切上绳→等 t=1.4–2.6s（连续 7/7 窗口，`waitFor x>=358 && vx>0`，maxMs 15000）→切左绳，3 星进嘴 | 三绳摆荡抛投；第 3 轮手感修复：`gravityScale=0.6`、`airDamping=0.35`、`starRadius=72`、`mouthRadius=58` 保持、`releaseAim`、`rightLeafAssist` |
+| 1-4 | `L04.png` / `L04-side-by-side.png` | 糖果 (608,242) 连 (616,70)/(443,226)/(613,403) 三绳；木板 x1/x2=536,y1=481,y2=739,thickness=32（可由糖果撞倒）；桩 x499..551,y500..728；左叶 x448..624,y748..764、右叶 x690..904,y764..786；嘴 (845,700)；3 星 (535,428)/(435,426)/(658,682)（坐标/星位/对象数不变） | 切上绳和左绳→糖果绕下绳刚性圆弧摆下撞倒木板→等木板倒稳搭桥→切下绳，糖果沿木板滚进团仔嘴，3 星 | 三绳摆荡 + 可撞倒木板搭桥；第 5 轮校准木板几何、`knockdown {minSpeed:180,maxAngle:1.69,pivotEnd:2,kick:1.1}`、下绳 `rigid:true`、`starRadius=86`、`mouthRadius=58` 保持；第 3 轮 fix14 抛投辅助字段已全部移除 |
 | 1-5 | `L05.png` / `L05-side-by-side.png` | 红气球 (597,188) r40 吊糖果 (601,339)；顶叶不碰撞；底碗叶 x488..704,y744..790；嘴 (568,690)；3 星 (589,429)/(672,508)/(588,587) | 戳气球直落穿 3 星进嘴 | 气球升力与戳破 |
 | 1-6 | `L06.png` / `L06-side-by-side.png` | 3 气球 (573,583)/(644,608)/(716,584) 吊糖果 (644,732)，底绳引脚 (639,860)；夹口双叶 x510..600 / x700..790,y380..500；嘴 (840,816)；3 星 (645,125)/(546,331)/(736,334) | 切底绳→3 气球升空收 3 星→y≤180 时戳破 3 球→滚落进嘴 | 三气球升力+夹口，`starRadius=105`；复刻给出稳定 3 星路径（原版 web 版解法不稳定） |
 | 1-7 | `L07.png` / `L07-side-by-side.png` | 糖果 (856,539)、气球 (854,412) r40；叶钉绳 (731,491)、底钉绳 (860,725)；斜叶 (510,480)..(785,433)；C 形碗叶 x383..600,y660..778；嘴 (432,726)；3 星 (429,583)/(714,284)/(562,362) | 切底绳→1.5s 戳气球→1.6s 挂关内自带备用气球→摆到左端（x≤705、vx<0、y<350）→戳破备用球+切叶引脚绳 | 简化近似：web 站点免费赠送改为 `spareBalloon` 关内自带备用气球（每局 1 个，点 HUD 按钮或点糖果挂上），`balloonLift=8500`、`airDamping=1.2`、`starRadius=50` |
@@ -85,8 +87,8 @@
 | 1-9 | `L09.png` / `L09-side-by-side.png` | 糖果 (802,249) 连 (630,92)/(815,92)/(627,251) 三绳；气球 (689,402) r40 吊木墩 (643,573) r45 压木板 x464..696,y635；吊床 x438..704,y690..814；嘴 (568,728)；3 星 (810,454)/(566,588)/(474,267) | 切上方两绳→0.35s 戳破木墩气球→收星且 y≥385,vy>350→切最后一根绳 | 三绳+气球木墩木板+吊床联动，`starRadius=76` |
 | 1-10 | `L10.png` / `L10-side-by-side.png` | 轨道 y=520,x=445..795，startX=668，速度 130 px/s；顶叶 x625..895,y220..300 不碰撞；碗叶 x605..915,y770..812；糖果 (764,768)、嘴 (757,770)；3 星 (761,617)/(761,676)/(761,729) | 等 Roto 到右侧 x≥747 点 Roto 丢下团仔 | 轨道载具点按投放；原版截图仅可见 (761,617) 一颗，(714,198) 淡黄不计为星，复刻按 3 星制在下落直线补 2 颗并标注 |
 
-  - 数值 / 机关参数（按原版 1:1）：坐标、钉点、绳连接、气球数量、叶/木板/墙/吊床位置与星位按上表 1:1 还原；物理参数（重力、升力、摩擦、弹性、逐关 `gravityScale`/`starRadius`/`airDamping`/`releaseAim`/`rightLeafAssist`）我方实现值见 §3 关键数值表；逐项原版/复刻偏差与修正记录见 `analysis/verify/compare/COMPARISON.md`（可精确测量对象 ≤8px）。第 3 轮 1-4 手感修复只改手感参数与辅助逻辑，不改布局/坐标/星位/对象数；`LEVEL_SOLUTIONS['1-4']` 同步更新为 `waitFor x>=358 && vx>0`（maxMs 15000），`hint` 自写文案同步更新。
-  - 关卡名 / 提示文案（自己写）：「复刻 1-1」..「复刻 1-10」，各关提示语自写（含第 3 轮更新的 1-4 `hint`），不出现原版文字。
+  - 数值 / 机关参数（按原版 1:1）：坐标、钉点、绳连接、气球数量、叶/木板/墙/吊床位置与星位按上表 1:1 还原；物理参数（重力、升力、摩擦、弹性、逐关 `starRadius`/`airDamping`/`knockdown`/`rigid`）我方实现值见 §3 关键数值表；逐项原版/复刻偏差与修正记录见 `analysis/verify/compare/COMPARISON.md`（可精确测量对象 ≤8px）。第 3 轮 fix14 的 1-4 抛投辅助方案（`gravityScale=0.6`、`airDamping=0.35`、`starRadius=72`、`releaseAim`、`rightLeafAssist`、`waitFor x>=358 && vx>0`）**已被第 5 轮取代并全部移除**；现 1-4 按原版撞倒木板搭桥机制实现，`LEVEL_SOLUTIONS['1-4']` 与自写 `hint` 同步更新为「切上绳和左绳，让糖果绕下绳摆过去撞倒木板；木板搭成桥后切下绳，糖果沿木板滚进团仔嘴里。」，不改坐标/星位/对象数。
+  - 关卡名 / 提示文案（自己写）：「复刻 1-1」..「复刻 1-10」，各关提示语自写（含第 5 轮更新的 1-4 `hint`），不出现原版文字。
   - 测试路由 / 部署方式：`games/candy-rope-2-replica/`，独立 `game.json` / `index.html` / `levels.ts`，标题「牵绳取糖2 · 复刻测试」，标注「复刻测试」，与公开原创版并存不替换；URL 加 `?level=1-1`..`?level=1-10` 可直接跳关核对。
   - 如用户明确要求原创关卡改编：不适用（用户要求 1:1 复刻；无自主设计关卡改编，也没有授权数据登记）。
 - 赛道 / 场地（我方设计）：1280×900 逻辑舞台等比缩放居中，原创明亮草坡关卡背景 `assets/bg-slope.jpg`（未加载时回退原创程序化天空/树丛/地面），不滚动镜头。
@@ -102,36 +104,37 @@
 - 生成间隔或密度公式：静态布关，无生成；同屏机关 1~10 个。
 - 伤害 / 血量 / 冷却 / 无敌：无伤害与血量；切绳/戳气球无冷却（气球 `BALLOON_COOLDOWN=0.06`），气球戳破后立即移除；进关提示期约 1.2s 内忽略输入以防误触。
 - 得分权重：每颗星 100 分，过关 200 分；单关满分 500 分。
-- 分阶段难度参数：1-1..1-4 单/双/三绳与摆荡（1-4 第 3 轮以 `gravityScale=0.6`、`airDamping=0.35`、`starRadius=72` 与 `releaseAim`/`rightLeafAssist` 把 3 星窗口从 2 个孤立点拓宽为 1.4–2.6s 连续 7/7）；1-5..1-8 气球升力、夹口、碗叶、8 气球阵列；1-9..1-10 木墩木板联动与轨道投放；重力/基础升力全关统一，仅逐关 `gravityScale`/`airDamping`/`starRadius`/气球弹性等微调与关卡几何不同。
+- 分阶段难度参数：1-1..1-4 单/双/三绳与摆荡（1-4 第 5 轮改为刚性下绳摆弧撞倒木板搭桥，`knockdown` 冲量阈值 180、最大倾角 ≈96.8°、`starRadius=86`，撞倒后延迟切下绳 t=0.0..2.0s 步长 0.2s 连续 11/11 全 3 星；第 3 轮 fix14 的 `gravityScale`/`airDamping`/`releaseAim`/`rightLeafAssist` 已移除）；1-5..1-8 气球升力、夹口、碗叶、8 气球阵列；1-9..1-10 木墩木板联动与轨道投放；重力/基础升力全关统一，仅逐关 `airDamping`/`starRadius`/`knockdown`/`rigid`/气球弹性等微调与关卡几何不同。
 - 数值 / 生成规则来源（原创 / 授权编号）：几何坐标与机关数量按实机截图 1:1 提取（用于测试核对）；物理常数来自本仓库《牵绳取糖》自有原创引擎，非原版数值表复制。
 
 ## 7. 视觉与音频
 
 - 同风格原创美术 brief（只借鉴抽象风格，资产全部原创或授权，详见 `docs/tools/original-art.md`）：
   - 原创题材 / 世界观：本仓库「牵绳取糖2 / 团仔」树屋糖果工坊，原创圆润小兽坐在树屋木叶上等待糖果，轨道载具为原创木质螺旋小飞虫。
-  - 原创角色 / 敌人 / 场景 / 道具设定：团仔为自有圆润小兽与表情动作（等投喂/开心吃饱双态）；糖果为自有蜜橙漩涡糖；星为自有金黄五角星；轨道载具为原创木质螺旋小飞虫。以上 5 项已接入第 3 轮 WorkbuddyUse 原创文字 prompt 生成的透明底 PNG 精灵；关卡背景已接入第 4 轮原创明亮草坡 `assets/bg-slope.jpg`（程序化背景为 fallback）；气球、木板、木桩、斜叶、C 形碗叶、吊床与 UI 仍按同一原创风格程序化绘制。
-  - 自有配色 tokens（HEX + 用途；参考原版色相倾向但不吸色照搬）：可可描边 `#3f2714` / `#4a2c17`；焦糖木 `#c59968` / `#e8cf9c`；蜜橙糖 `#ff7226` / `#ffd23f`；草绿叶 `#7ed957`；青蓝点缀 `#3fc8e8`；奶油纸底 `#f2e2c2`；粒子色板 `#ffd23f`/`#ff7a2f`/`#ff4d5e`/`#4fc3f7`/`#a06be8`。
+  - 原创角色 / 敌人 / 场景 / 道具设定：团仔为自有圆润小兽与表情动作（6 态：等投喂 idle / 开心吃饱 happy / 星星眼期待 excited / 眨眼 blink / 好奇张望 look / 含泪委屈 sad）；糖果为自有蜜橙漩涡糖；星为自有金黄五角星；轨道载具为原创木质螺旋小飞虫。第 3 轮 5 项 + 第 5 轮 4 张团仔表情共 9 项已接入 WorkbuddyUse 原创生图的透明底 PNG 精灵；关卡背景已接入第 4 轮原创明亮草坡 `assets/bg-slope.jpg`（程序化背景为 fallback）；气球、木板、木桩、斜叶、C 形碗叶、吊床与 UI 仍按同一原创风格程序化绘制。
+  - 自有配色 tokens（HEX + 用途；参考原版色相倾向但不吸色照搬）：可可描边 `#3f2714` / `#4a2c17`；焦糖木 `#c59968` / `#e8cf9c`；蜜橙糖 `#ff7226` / `#ffd23f`；草绿叶 `#7ed957`；青蓝点缀 `#3fc8e8`；奶油纸底 `#f2e2c2`；粒子色板 `#ffd23f`/`#ff7a2f`/`#ff4d5e`/`#4fc3f7`/`#a06be8`。第 5 轮绳子统一单色棕色：`ROPE_COLORS` 收敛为单元素（outline `#3c2a12` / base `#b98a4c` / dark `#8f6533` / light `#f2d9a4`），`FIBER_COLORS` 与 `spawnFiberBurst` 同步棕色，锚点按钮统一蓝色；手绳/木板吊绳/气球绳/断绳残影/纤维粒子全部无绿色，提示引导为暖金发光描边 + 白色卡通手指指针。
   - 形状语言 / 材质 / 光照：粗可可色描边 + 平涂渐变 + 手绘纤维/纸纹叠加 + 柔和投影；圆润几何与木叶曲线，无写实 PBR。
   - UI / 图标 / 字体（原创或授权字体）：仓库外壳 HUD + 原创 SVG 图标；系统圆体字栈 `"Trebuchet MS", "Arial Rounded MT Bold", "PingFang SC", "Microsoft YaHei", ui-rounded, system-ui, sans-serif`（无第三方字体文件）；全部中文文案自写。
-  - 动效 / 音效情绪：切绳干脆、收星清脆逐级、气球爆裂轻快、过关短促庆祝；明亮童趣的木质糖果物理反馈。
+  - 动效 / 音效情绪：切绳干脆、收星清脆逐级、气球爆裂轻快、过关短促庆祝；明亮童趣的木质糖果物理反馈。第 5 轮角色表情状态机优先级 `sad > happy/eat > excited > blink > look > idle`，0.09s 跨表情/动作参数插值，由 `state.time` 驱动（暂停/菜单不推进）；idle 呼吸 bob + 微摆 + 每约 2.0~4.5s 确定性伪随机闭眼 0.12s（各团仔独立相位）；look 在糖果距嘴 <520px 且 |dx|>24 时按糖果方位水平翻转 + 身体朝糖果倾斜/偏移 ≤4px；excited 在 dist<420 且（dist<220 或 candyVy>25、dy<90、|dx|<260）时 5px/0.42s 期待弹动 + 星光；happy/eat 6px 弹跳/挤压 + 增强星光；sad 由 `fail()` 置 `sadTimer=1.4s`（跨自动重开延续、纯视觉，不改 FAIL_TIME/判定/物理）配垂头轻摇；Roto 轻微摇摆；1-10 被背/下落团仔共享眨眼/开心/失落。提示引导动效见 §4。
   - 与原版的具体差异（至少 3 组，不能只换颜色）：① 角色与题材（原创团仔/木质螺旋小飞虫，不使用原版 Om Nom/Roto）；② 配色结构与描边分区（焦糖木质+可可粗描边+青蓝点缀，背景为明亮翠绿草坡+淡蓝浅青天空，非原版红绿森林卡通渲染）；③ 材质与形状语言（纸纹/木纤维手绘叠加与原创草坡背景图，非原版光滑贴图）；④ UI/图标/文案（外壳 HUD、原创图标、自写「牵绳取糖2 · 复刻测试」，无原版道具栏与 Logo）。
   - 不可复用清单 / 参考图仅留 `analysis/`：原版角色、糖果/星/气球贴图、木叶背景、UI/图标/Logo/字体/音频/教程弹窗与关卡截图全部不可复用；`analysis/reference/` 与 `analysis/verify/compare/` 仅作分析复核，不进游戏资源。
   - 即梦等 AI 生成资产（用途 / 工具 / 日期 / prompt 摘要 / 输出文件）：
     - 已接入（第 3 轮，2026-12-29）：WorkbuddyUse 图像生成 `D:/Projects/WorkbuddyUse/scripts/workbuddy-image.mjs`，模型 `hy-image-3.5-official`，2K 1:1，纯原创文字 prompt（仅基于 §9 抽象风格特征与原创角色 brief，未用原版截图/录屏/名称/参考图）；候选存 `analysis/art-wb/`（本地不提交），处理后接入 `assets/` 5 张透明底 PNG：`mascot-idle.png`（512×512，`mmt_01MAZRMMV74MHY9HM7XZNPGSVW`，6.1）、`mascot-happy.png`（512×512，`mmt_01MAZRPQ112GA3TCN3ZW4VMCXY`，6.1）、`track-bug.png`（512×512，`mmt_01MAZRQR25HH957B7ME8C4K30P`，4.06）、`candy.png`（256×256，`mmt_01MAZRRZQQ9NW01HCJ76XCSNZ1`，4.06）、`star.png`（256×256，`mmt_01MAZRSRM4V1HC9TEVD9T7WE7R`，4.06），合计 24.38 Credits。
     - 第 3 轮第 1 批关卡素材候选（未选中，仅留作参考、不接入）：即梦账号积分 0 阻塞生成（Seedream 5.5 / 16:9 / 1.5K prompt 见 `.zcode/tmp/jimeng-prompt-lvl-bg1.txt`）；作为评估替代，用 WorkbuddyUse `hy-image-3.5-official` 2K 同套原创风格 prompt 生成 4 张候选存 `analysis/art-wb-levels/`（本地不提交、不进构建）：`lvl-bg-forest.png`、`lvl-bg-treehouse.png`、`lvl-assets-platform.png`、`lvl-assets-decor.png`，总览 `contact-sheet.png`；用户反馈「不够贴近原版明亮草坡」，全部未选中。
     - 第 4 轮第 2 批关卡背景（已接入，2026-12-29 19:15~19:17）：按「开阔平坦明亮翠绿草坡 + 淡蓝到浅青渐变天空 + 左上/斜向暖白太阳光束 + 顶部少量垂藤大叶 + 底部简化深绿草叶前景 + 极少量蘑菇小花 + 3:2 横版」重写 4 条纯原创文字 prompt（`.zcode/tmp/wb-slope1..4.txt`，无原版截图/录屏/名称/参考图），WorkbuddyUse `hy-image-3.5-official` 2K 3:2（`source=zcode`）生成 4 张 2496×1664 候选存 `analysis/art-wb-levels/`，总览 `contact-sheet-slope.png`、四角检查 `.zcode/tmp/slope-corners.png`，各 4.06 Credits 合计 16.24 Credits：`lvl-bg-slope1.png`（`mmt_01MB0R4K82A3G5C089HS8H8B0Y`）、`lvl-bg-slope2.png`（`mmt_01MB0R631V3H3Y0TE7EZ261112`，**用户选定并接入**）、`lvl-bg-slope3.png`（`mmt_01MB0R74QZ70VW76EYGFSWJ34E`）、`lvl-bg-slope4.png`（`mmt_01MB0R860STQ6H4DNGCATT1HXK`）。
-  - AI 生图候选筛选与处理（模型 id / 分辨率 / 批次 / 积分或 Credits / 水印与纯底检查 / 相似度否决 / 通过或仅作参考 / 最终实现方式）：角色/道具 5 张全部一次通过筛选（无文字/水印/版权形象，1 张即定稿、0 淘汰），本地 Python/PIL 脚本 `.zcode/tmp/process-ctr2-art.py` 做透明底处理/裁切/缩放（mascot 原生 RGBA 清边；其余白底 flood-fill 抠底 + 边缘柔化 + 预乘 LANCZOS）；最终由 `render.ts` 绘制并保留程序化 fallback。第 4 轮草坡 4 张四角检查无水印/文字/Logo，均为原创文字 brief 生成、无原版元素/版权形象，PASS；用户选定 slope2，用本地 Python/PIL 按 1280:900（64:45）居中裁切宽 2496→2367（左右各 64/65px，保留全高）、LANCZOS 缩放到 1600×1125（1280×900 的 1.25 倍）、JPEG q88 progressive+optimize 输出 `assets/bg-slope.jpg`（232,093 字节，约 232 KB，提交进仓库），由 `render.ts` `drawBackdrop` 绘制于 1280×900 圆角 clip 内，未加载/阻断时回退原程序化背景；未对前景做压暗或描边调整（10 关前景对比度中位数 1.23–2.10，接近原程序化背景 1.46–1.87；模拟 ≤0.10 暗层反使中位数 1.544→1.467）。第 3 轮第 1 批 4 张及第 4 轮未选中的 3 张仅作评估参考、不接入。全程不上传原版截图/录屏帧作参考图或垫图。
+    - 第 5 轮团仔表情扩充（已接入，2026-12-29）：用户反馈「角色动作表情单调」，仅以**自有** `assets/mascot-idle.png` 为参考图（未用任何原版素材/截图/录屏帧），WorkbuddyUse 图像生成 `hy-image-3.5-official` 2K 1:1 edit 模式 + 纯原创文字 prompt + 纯白背景，生成 4 张 2048² 候选存 `analysis/art-wb-char2/`（本地不提交），处理后输出 `assets/mascot-{excited,sad,blink,look}.png`（512×512 RGBA，约 208~239KB，保持原画框与 idle 构图对齐）：`mascot-excited.png`（星星眼、大张嘴期待讨食，`mmt_01MB0XGNX23DHHRHR1YAH05SZD`）、`mascot-blink.png`（闭眼眨眼微笑，`mmt_01MB0XN0A2ZYEF87CH56RE0GWG`）、`mascot-look.png`（睁大眼瞳孔看右、好奇张望，`mmt_01MB0XP5JYSCAA4M5A8YJX43QB`）、`mascot-sad.png`（含泪委屈、撇嘴、嫩芽耷拉；首次 `mmt_01MB0XJF0VZNCSGWZBY7GCA6TG` 下载超时失败，重生成成功，记录 `.zcode/tmp/img-mascot-sad.json`）；各 4.06 Credits，预览 `.zcode/tmp/char2-processed/sheet-states-green.png` 六态一致。本地 PIL `key_white` 抠底 + 软边 + 预乘 LANCZOS 缩放；筛选 PASS（与原画风/造型/描边一致，无文字/水印/版权形象）。
+  - AI 生图候选筛选与处理（模型 id / 分辨率 / 批次 / 积分或 Credits / 水印与纯底检查 / 相似度否决 / 通过或仅作参考 / 最终实现方式）：角色/道具 5 张全部一次通过筛选（无文字/水印/版权形象，1 张即定稿、0 淘汰），本地 Python/PIL 脚本 `.zcode/tmp/process-ctr2-art.py` 做透明底处理/裁切/缩放（mascot 原生 RGBA 清边；其余白底 flood-fill 抠底 + 边缘柔化 + 预乘 LANCZOS）；第 5 轮 4 张表情以自有 idle 为参考图生成，筛选 PASS（与原画风/造型/描边一致，无文字/水印/版权形象），PIL `key_white` 抠底 + 软边 + 预乘 LANCZOS 缩放保持原画框对齐；最终由 `render.ts` 绘制并保留程序化 fallback（新图预加载失败回退 idle/happy/原有程序化绘制）。第 4 轮草坡 4 张四角检查无水印/文字/Logo，均为原创文字 brief 生成、无原版元素/版权形象，PASS；用户选定 slope2，用本地 Python/PIL 按 1280:900（64:45）居中裁切宽 2496→2367（左右各 64/65px，保留全高）、LANCZOS 缩放到 1600×1125（1280×900 的 1.25 倍）、JPEG q88 progressive+optimize 输出 `assets/bg-slope.jpg`（232,093 字节，约 232 KB，提交进仓库），由 `render.ts` `drawBackdrop` 绘制于 1280×900 圆角 clip 内，未加载/阻断时回退原程序化背景；未对前景做压暗或描边调整（10 关前景对比度中位数 1.23–2.10，接近原程序化背景 1.46–1.87；模拟 ≤0.10 暗层反使中位数 1.544→1.467）。第 3 轮第 1 批 4 张及第 4 轮未选中的 3 张仅作评估参考、不接入。全程不上传原版截图/录屏帧作参考图或垫图。
 - 配色（引用 `tokens.css`）：沿用本仓库自有 CSS 变量与 `render.ts` 内原创色板，不引入新配色依赖。
 - 镜头：固定正视 2D，1280×900 逻辑舞台等比缩放居中，不滚动。
-- 模型清单：无 3D 模型；5 张原创 PNG 精灵 + 1 张原创草坡背景 JPEG（`assets/bg-slope.jpg`）+ Canvas2D 程序化机关几何与粒子（含背景 fallback）。
+- 模型清单：无 3D 模型；9 张原创 PNG 精灵（6 张团仔表情 + 载具/糖/星）+ 1 张原创草坡背景 JPEG（`assets/bg-slope.jpg`）+ Canvas2D 程序化机关几何与粒子（含背景 fallback）。
 - 音效清单（一次性 / 循环）：一次性切绳、收星、气球爆裂、过关、失败重开；无循环背景音乐或循环音效（暂停/结束无循环音残留）；用户手势后启动 WebAudio。
 - 缩略图构图：使用自制原创缩略图（团仔、糖果、绳与木叶），不使用原版截图或 Logo。
 
 ## 8. 技术方案
 
-- 文件结构：`games/candy-rope-2-replica/` 下 `index.html`、`game.json`、`main.ts`（调用 `mountGame`）、`CandyRope.ts`（引擎/状态/输入/HUD/选关）、`render.ts`（原创 Canvas2D 绘制 + 5 张精灵与背景图绘制及回退）、`levels.ts`（10 关 1:1 数据）、`tutorials.ts`（自写提示文案）、`style.css`、`thumbnail.png`、`assets/`（5 张原创透明底 PNG + `bg-slope.jpg` 原创草坡背景）、`DESIGN.md`、`REVIEW.md`；本地分析在 `analysis/`（不提交）。
-- `GameModule` 生命周期：`mountGame(meta, (ctx) => new CandyRope(ctx))`；实现 `scene`、`camera`、`update(dt, time)`、`onStart`、`onPause`、`onResume`、`onEnd`、`dispose`；`onStart()` 重置全部状态，每局 `ctx.end()` 仅一次。
-- 资源加载：5 张本地 PNG 精灵与 `assets/bg-slope.jpg` 在 `render.ts` 模块加载时以 `new URL('./assets/x', import.meta.url).href` + `new Image()` 预加载；只有 `complete && naturalWidth > 0` 才绘制，否则**回退原有程序化绘制**（`drawBackdrop` 回退天空渐变/树丛/地面，阻断图片请求时 fallback 正常）；不写死 `/` 路径，不引入新依赖。
+- 文件结构：`games/candy-rope-2-replica/` 下 `index.html`、`game.json`、`main.ts`（调用 `mountGame`）、`CandyRope.ts`（引擎/状态/输入/HUD/选关/提示引导状态机）、`render.ts`（原创 Canvas2D 绘制 + 9 张精灵与背景图绘制及回退 + `drawHintGuide`）、`levels.ts`（10 关 1:1 数据）、`tutorials.ts`（自写提示文案）、`style.css`、`thumbnail.png`、`assets/`（9 张原创透明底 PNG + `bg-slope.jpg` 原创草坡背景）、`DESIGN.md`、`REVIEW.md`；本地分析在 `analysis/`（不提交）。
+- `GameModule` 生命周期：`mountGame(meta, (ctx) => new CandyRope(ctx))`；实现 `scene`、`camera`、`update(dt, time)`、`onStart`、`onPause`、`onResume`、`onEnd`、`dispose`；`onStart()` 重置全部状态（含 1-4 木板直立 `knocked:false/angle:0`、提示引导状态与表情计时），每局 `ctx.end()` 仅一次。
+- 资源加载：9 张本地 PNG 精灵与 `assets/bg-slope.jpg` 在 `render.ts` 模块加载时以 `new URL('./assets/x', import.meta.url).href` + `new Image()` 预加载；只有 `complete && naturalWidth > 0` 才绘制，否则**回退原有程序化绘制**（`drawBackdrop` 回退天空渐变/树丛/地面；4 张新表情失败回退 `mascot-idle.png`/`mascot-happy.png`/原有程序化绘制；阻断图片请求时 fallback 正常）；不写死 `/` 路径，不引入新依赖。
 - 对象池：绳段、气球、木板/叶、粒子使用固定数组与复用；关卡切换时清空并重建，避免残留。
 - 性能预算（桌面 / 手机）：60fps，单帧物理 ≤4 子步，粒子上限 120；手机 390×844 与 844×390 下画布按 DPR 限幅 ≤2。
 - 暂停 / 恢复：外壳统一面板控制；暂停冻结物理步进与粒子更新，恢复不产生大 `dt` 跳变（`dt` 已限制 ≤0.05s）。
@@ -143,12 +146,12 @@
 | --- | --- | --- | --- | --- |
 | 模型 / 场景（程序化） | 叶平台、斜叶、C 形碗叶、木板、木桩、吊床、虚线轨道与背景 fallback（天空渐变/树丛/地面） | Canvas2D 程序化（`render.ts`） | 原创（沿用本仓库《牵绳取糖》） | 焦糖木质+手绘纤维纹理，非原版光滑贴图 |
 | 关卡背景（已接入 AI 图） | 明亮翠绿草坡 `assets/bg-slope.jpg` 1600×1125 JPEG（约 232 KB，232,093 字节），淡蓝浅青天空+暖白光束+垂藤大叶+简化草叶前景 | WorkbuddyUse `hy-image-3.5-official` 2K 3:2 纯原创文字 prompt（2026-12-29 19:15~19:17，选定 `lvl-bg-slope2.png`，`mmt_01MB0R631V3H3Y0TE7EZ261112`，4.06 Credits）+ 本地 PIL 居中裁切 2496→2367 / LANCZOS 缩放 1600×1125 / JPEG q88 progressive+optimize；`render.ts` `drawBackdrop` 在 1280×900 圆角 clip 内绘制 | 原创文字 brief，无原版截图/录屏/名称/参考图；候选 `analysis/art-wb-levels/` 不提交；程序化背景为 fallback | 开阔明亮草坡+左右树屋树+浅青天空，非原版树屋/森林背景贴图；未压暗/描边，10 关前景对比度中位数 1.23–2.10（原程序化 1.46–1.87） |
-| 角色 / 道具（已接入 AI 精灵） | 团仔等投喂 `mascot-idle.png` 512×512、团仔开心吃饱 `mascot-happy.png` 512×512、木质螺旋小飞虫 `track-bug.png` 512×512、蜜橙漩涡糖 `candy.png` 256×256、金黄五角星 `star.png` 256×256，均 PNG 透明底，体积约 172/158/247/84/52 KB | WorkbuddyUse `hy-image-3.5-official` 2K 1:1（纯原创文字 prompt，2026-12-29）+ 本地 PIL 透明底处理/裁切/缩放，由 `render.ts` 绘制 | 原创（5 张一次通过筛选，taskId 与 Credits 见 §7；候选 `analysis/art-wb/` 不提交） | 自有圆润小兽双态表情、木质螺旋小飞虫、蜜橙漩涡糖与金黄五角星，不使用原版 Om Nom/Roto 与糖果/星贴图；加载失败回退程序化绘制 |
-| 角色 / 道具（程序化） | 气球、木墩、1-7 备用气球及上述 5 项的 fallback 绘制 | Canvas2D 程序化（`render.ts`） | 原创（自有角色与造型） | 不使用原版贴图；`drawStar`/`drawCandy`/`drawCreature`/`drawRoto` 保留 glow、阴影、旋转、摆动等原有效果 |
+| 角色 / 道具（已接入 AI 精灵） | 团仔等投喂 `mascot-idle.png` 512×512、开心吃饱 `mascot-happy.png` 512×512、星星眼期待 `mascot-excited.png` 512×512、含泪委屈 `mascot-sad.png` 512×512、眨眼 `mascot-blink.png` 512×512、好奇张望 `mascot-look.png` 512×512（6 张团仔表情约 172/158/208~239 KB）、木质螺旋小飞虫 `track-bug.png` 512×512、蜜橙漩涡糖 `candy.png` 256×256、金黄五角星 `star.png` 256×256，共 9 张 PNG 透明底 | 第 3 轮 5 张：WorkbuddyUse `hy-image-3.5-official` 2K 1:1 纯原创文字 prompt + PIL 透明底处理/裁切/缩放；第 5 轮 4 张表情：同模型 2K 1:1 edit 模式、仅以自有 `mascot-idle.png` 为参考图生成 2048² 候选（`.zcode/tmp/char2-processed/sheet-states-green.png` 六态一致）后 PIL `key_white` 抠底 + 软边 + 预乘 LANCZOS 缩放至 512×512 并保持原画框对齐 | 原创（5+4 张均通过筛选，taskId 与 Credits 见 §7 / `REVIEW.md`；候选 `analysis/art-wb/` 与 `analysis/art-wb-char2/` 不提交） | 自有圆润小兽 6 态表情与动作、木质螺旋小飞虫、蜜橙漩涡糖与金黄五角星，不使用原版 Om Nom/Roto 与糖果/星贴图；新图加载失败回退 idle/happy/程序化绘制 |
+| 角色 / 道具（程序化） | 气球、木墩、1-7 备用气球及上述 9 项的 fallback 绘制 | Canvas2D 程序化（`render.ts`） | 原创（自有角色与造型） | 不使用原版贴图；`drawStar`/`drawCandy`/`drawCreature`/`drawRoto` 保留 glow、阴影、旋转、摆动等原有效果 |
 | 特效 | 切绳拖尾、收星粒子、气球爆裂、过关庆祝 | Canvas2D 程序化 | 原创（粒子参数自定） | 自有色板与节奏，不复用原版特效 |
 | 音效 | 切绳、收星、气球、过关、失败 | WebAudio 程序化合成 | 原创（无外部音频） | 不复用原版音效/音乐 |
 | UI | HUD、开始/暂停/结束/重开、选关面板、SVG 图标、备用气球按钮 | DOM / SVG / CSS（`CandyRope.ts`、`style.css`） | 原创（仓库外壳+自写文案） | 无原版底部道具栏、关卡星图标与教程弹窗 |
-| 概念图 / 贴图候选 | 已接入 5 张角色/道具 PNG + 1 张草坡背景图；第 3 轮第 1 批 4 张候选（`lvl-bg-forest.png`、`lvl-bg-treehouse.png`、`lvl-assets-platform.png`、`lvl-assets-decor.png` + `contact-sheet.png`）与第 4 轮未选中的 3 张 `lvl-bg-slope1/3/4.png`（总览 `contact-sheet-slope.png`）仅作评估参考 | WorkbuddyUse `hy-image-3.5-official` 2K（即梦账号积分 0 被阻塞，改用评估替代）；候选存 `analysis/art-wb-levels/` | 原创文字 prompt；未选中候选不接入、不进构建 | 无水印/文字/版权形象；不上传原版截图/录屏帧作参考图或垫图 |
+| 概念图 / 贴图候选 | 已接入 9 张角色/道具 PNG + 1 张草坡背景图；第 3 轮第 1 批 4 张候选（`lvl-bg-forest.png`、`lvl-bg-treehouse.png`、`lvl-assets-platform.png`、`lvl-assets-decor.png` + `contact-sheet.png`）与第 4 轮未选中的 3 张 `lvl-bg-slope1/3/4.png`（总览 `contact-sheet-slope.png`）仅作评估参考 | WorkbuddyUse `hy-image-3.5-official` 2K（即梦账号积分 0 被阻塞，改用评估替代）；候选存 `analysis/art-wb-levels/` | 原创文字 prompt；未选中候选不接入、不进构建 | 无水印/文字/版权形象；不上传原版截图/录屏帧作参考图或垫图 |
 | 关卡 / 布局数据 | 1-1..1-10 的 1280×900 坐标与机关数值 | 实机截图提取 → `levels.ts`，CDP 并排对比修正 | 1:1 复刻测试用途，仅布局/坐标/机关/数值 | 提取数据与原版截图留 `analysis/` 不提交；测试路由标注「复刻测试」 |
 | 缩略图 | 原创团仔与糖果木叶画面 | 程序化绘制/自制 | 原创 | 不使用原版截图或 Logo |
 
@@ -159,29 +162,35 @@
 3. 内容与难度：1-6/1-8 稳定 3 星路径调校；1-7 自带备用气球；1-10 轨道载具与 3 星补位；CDP 1:1 对比修正嘴位、1-8 墙厚与物理参数（完成）。
 4. 模型与音效：原创 Canvas2D 机关绘制与 WebAudio 交互音，HUD/选关中文文案（完成）。
 5. 移动端与打磨：390×844 竖屏、844×390 横屏触控滑动与点按热区、三视口回放与 40 张逐关并排对比图、`REVIEW.md` 复核结论补齐（完成）。
-6. 第 3 轮 1-4 手感修复：按时序扫描定位 3 星窗口过窄，调整 `gravityScale`/`airDamping`/`starRadius` 并新增 `releaseAim`/`rightLeafAssist`，同步 `hint` 与 `LEVEL_SOLUTIONS['1-4']`，桌面真鼠标 + 手机双视口真触摸 3 星与 10 关回归 PASS（完成）。
+6. 第 3 轮 1-4 手感修复（fix14 抛投捷径，已被第 10 步即第 5 轮撞木板方案取代）：按时序扫描定位 3 星窗口过窄，调整 `gravityScale`/`airDamping`/`starRadius` 并新增 `releaseAim`/`rightLeafAssist`，同步 `hint` 与 `LEVEL_SOLUTIONS['1-4']`，桌面真鼠标 + 手机双视口真触摸 3 星与 10 关回归 PASS（完成）。
 7. 第 3 轮新角色美术接入：WorkbuddyUse 生成 5 张原创精灵并接入 `render.ts`（带程序化 fallback），10 关 CDP + 手机 + 三视口 + fallback 回归 PASS（完成）。
 8. 第 3 轮关卡素材候选评估：即梦积分 0 阻塞，WorkbuddyUse 生成 4 张候选供用户评估；用户反馈「不够贴近原版明亮草坡」，未选中、仅留作参考（完成）。
 9. 第 4 轮关卡背景定稿与接入：按明亮草坡方向重写 4 条原创文字 prompt 并生成 4 张 3:2 候选，用户选定 slope2；本地 PIL 裁切/缩放/压缩为 `assets/bg-slope.jpg`（1600×1125，约 232 KB），`render.ts` `drawBackdrop` 接入并保留程序化 fallback；三视口背景截图、对比度量化与 10 关回归 PASS（完成）。
+10. 第 5 轮 1-4 撞木板搭桥修复：移除 fix14 抛投捷径，木板几何按原版实测并新增 `knockdown`、下绳 `rigid:true`、`starRadius=86`，`clampFixedRopes` 刚性圆弧投影 + `knockPlank` 倾倒成桥 + 渲染实时端点/倾角；11 时序窗口 11/11 3 星、错误顺序不软锁、10 关回归 10/10 3 星（完成，随 `743a15c` 发布）。
+11. 第 5 轮绳子统一单色与提示视觉划线引导：`ROPE_COLORS`/纤维/粒子收敛棕色、锚点按钮蓝色；`hintStepIndex` 分步判定 + `drawHintGuide` 发光绳描边/流动虚线/横切脉冲环/原创白色卡通手指，wait 呼吸高亮、6s 到期与暂停/菜单/结束隐藏；17 张三视口截图、10 关回归与线上 `?level=1-4` 复验 PASS（完成，随 `743a15c` 发布）。
+12. 第 5 轮团仔表情与动作丰富化：以自有 idle 为参考图生成 4 张表情并接入 6 态状态机 + 0.09s 插值与阈值/时长动效，保留 idle/happy/程序化 fallback；15 张三视口截图与 fallback、10 关回归 10/10 全 3 星、typecheck/build/smoke/G4/check:dist PASS（完成，待本轮 G5 发布后线上复验动画）。
 
 ## 11. 验收标准
 
-- [x] 桌面 1280×720 完整玩 1-1..1-10；开始 / 暂停 / 结束 / 重开正常，每关均可真实输入通关并可达 3 星（第 3 轮新素材接入后 CDP 回放 10/10 PASS、10/10 三星；1-4 桌面真鼠标 3 星；1-4 时序扫描 t=1.4–2.6s 连续 7/7 全 3 星，先切上绳再切下绳同窗口可过，先切左绳不卡死可重开）。
-- [x] 手机 390×844 竖屏与 844×390 横屏 10/10 关加载 OK；滑动切绳、点按气球/轨道载具可用，1-1、1-5 真实触摸回放 PASS 3/3 星；第 3 轮 1-4 在 390×844 与 844×390 真触摸 3 星、新素材后手机 4/4 PASS、移动两视口 20/20 加载 OK，触控目标 ≥ 44×44 CSS px。
+- [x] 桌面 1280×720 完整玩 1-1..1-10；开始 / 暂停 / 结束 / 重开正常，每关均可真实输入通关并可达 3 星（第 5 轮 1-4 改撞木板搭桥后桌面真输入 3 星，撞倒后延迟切下绳 t=0.0..2.0s 步长 0.2s 连续 11/11 全 3 星；10 关 CDP 回归 10/10 PASS 全 3 星；错误顺序不软锁、撞倒后 HUD 再来一局恢复木板直立）。
+- [x] 手机 390×844 竖屏与 844×390 横屏 10/10 关加载 OK；滑动切绳、点按气球/轨道载具可用，1-1、1-5 真实触摸回放 PASS 3/3 星；第 5 轮 1-4 在 390×844 t=0/0.6/1.2 与 844×390 t=0.6 真触摸 3 星，表情动画与提示引导手机三视口截图 PASS，触控目标 ≥ 44×44 CSS px。
 - [x] 手机 844×390 横屏不破版、不裁切机关；竖屏不裁切绳钉与团仔。
 - [x] HUD 不挡视线；触控目标可点；无「按 P / Esc」等键盘提示出现在触屏界面。
 - [x] 音频在首次触摸后播放；循环音无残留（本项目无循环音；真机音频解锁见 §12 未验证项）。
-- [x] `npm run typecheck` 0 错 / `SITE_REPO=GameSet npm run build` 通过；`npm run check:game -- candy-rope-2-replica --gate G1 --local`、`--gate G2`、`--gate G4`、`npm run check:docs` 与 `SITE_REPO=GameSet npm run check:dist` 全部通过；`npm run smoke -- candy-rope-2-replica --build` 三视口通过；5 张 hash PNG 与 `assets/bg-slope-DpPHjhh6.jpg` 均 200，桌面/手机 CDP 验证 console error 0、page exception 0、HTTP ≥400 0；`check:dist` 含 `assets/bg-slope-DpPHjhh6.jpg` 232 KB，无超限告警。
-- [x] 1:1 布局对比完成：40 张并排/叠加/边缘图与 `COMPARISON.md`，修正后可精确测量对象偏差 ≤8px；第 3 轮新角色美术三视口截图见 `analysis/verify/art/`（`art-desktop-1-1.png`、`art-desktop-1-1-win.png`、`art-desktop-1-10.png`、`art-desktop-1-6.png`、`art-desktop-1-9.png`、`art-mobile-390x844-1-1.png`、`art-mobile-390x844-1-10.png`、`art-mobile-844x390-1-1.png`、`art-mobile-844x390-1-10.png`、`art-fallback-1-1.png`、`art-fallback-1-10.png`）。第 4 轮关卡背景三视口与 fallback 截图见 `analysis/verify/bg/`（`bg-desktop-1-1.png`..`bg-desktop-1-10.png`、`bg-fallback-1-1.png`、`bg-mobile-390x844-1-1.png`/`-1-10.png`、`bg-mobile-844x390-1-1.png`/`-1-10.png`），背景铺满无变形、10 关前景对比度中位数 1.23–2.10、桌面 10/10 全 3 星、手机 4/4 PASS。
-- [x] 最高分刷新后仍保留；连续重开 3 次不残留对象。
+- [x] `npm run typecheck` 0 错 / `SITE_REPO=GameSet npm run build` 通过；`npm run check:game -- candy-rope-2-replica --gate G1 --local`、`--gate G2`、`--gate G4`、`npm run check:docs` 与 `SITE_REPO=GameSet npm run check:dist` 全部通过；`npm run smoke -- candy-rope-2-replica --build` 三视口通过；9 张 hash PNG 与 `assets/bg-slope-DpPHjhh6.jpg` 均 200，桌面/手机 CDP 验证 console error 0、page exception 0、HTTP ≥400 0；`check:dist` 含 `assets/bg-slope-DpPHjhh6.jpg` 232 KB，无超限告警。
+- [x] 1:1 布局对比完成：40 张并排/叠加/边缘图与 `COMPARISON.md`，修正后可精确测量对象偏差 ≤8px；第 3 轮新角色美术三视口截图见 `analysis/verify/art/`（`art-desktop-1-1.png`、`art-desktop-1-1-win.png`、`art-desktop-1-10.png`、`art-desktop-1-6.png`、`art-desktop-1-9.png`、`art-mobile-390x844-1-1.png`、`art-mobile-390x844-1-10.png`、`art-mobile-844x390-1-1.png`、`art-mobile-844x390-1-10.png`、`art-fallback-1-1.png`、`art-fallback-1-10.png`）。第 4 轮关卡背景三视口与 fallback 截图见 `analysis/verify/bg/`（`bg-desktop-1-1.png`..`bg-desktop-1-10.png`、`bg-fallback-1-1.png`、`bg-mobile-390x844-1-1.png`/`-1-10.png`、`bg-mobile-844x390-1-1.png`/`-1-10.png`），背景铺满无变形、10 关前景对比度中位数 1.23–2.10、桌面 10/10 全 3 星、手机 4/4 PASS。第 5 轮 1-4 撞木板过程/提示视觉引导/表情动画三视口截图见 `analysis/verify/plank14/`、`analysis/verify/hint/`（17 张 + `report.json`）、`analysis/verify/anim/`（15 张 + `results.json`），绳子单色对照见 `analysis/verify/hint/ropes-1-4.png`、`ropes-1-7.png`、`ropes-1-8.png`。
+- [x] 最高分刷新后仍保留；连续重开 3 次不残留对象；1-4 撞倒后 HUD 再来一局恢复木板 `knocked:false`/`angle:0`。
 - [x] 没有复制原版代码、美术、音频、文案、Logo；`REVIEW.md` 同风格原创美术复核与关卡数据与节奏复核通过。
-- 第 3 轮回归备注：10 关回归全 3 星；1-2 标准 2.2s 解在无头 Chrome 负载下偶发卡碗底，回归脚本用 2.3s 覆盖回放，未改 1-2 数据。
+- 回归备注：1-2 标准 2.2s 解在无头 Chrome 负载下偶发卡碗底，回归脚本用 2.3s 覆盖回放，未改 1-2 数据；第 5 轮 1-9 回归一次脚本 `waitFor` 时序抖动重跑通过（与动画改动无关）。
+- 线上复验：`743a15c` 发布后复验 1-4 撞木板+提示视觉划线引导（`.zcode/tmp/online-check-v5/playing-1-4-hint.png`，点提示按钮 `aria-pressed=true` 显示顶部绳索金色引导 + 白色手指 + 新提示文案）；第 5 轮表情动画待本轮 G5 发布后线上复验。
 - 发布环节另跑 `npm run check:game -- candy-rope-2-replica --gate G5 --local`（本轮文档同步不运行 build / dev / preview / smoke，避免构建与预览锁冲突；上轮 `build`、`smoke --build`、`check:dist` 已 PASS）。
 
 ## 12. 风险与未决问题
 
 - 真机风险：无头 Chrome 触摸模拟已通过，未跑真机触控、iOS/Android 音频解锁与低端机性能，需发布后在实体设备复验。
-- 新角色美术风险：过关瞬间被胜利弹层遮挡，开心图嘴部对齐按像素比例（0.52/0.548）校准；1-10 被背团仔头顶嫩芽与飞虫脚部约 5~8px 轻微交叠（团仔在前）。
+- 新角色美术风险：过关瞬间被胜利弹层遮挡，开心图嘴部对齐按像素比例（0.52/0.548）校准；1-10 被背团仔头顶嫩芽与飞虫脚部约 5~8px 轻微交叠（团仔在前）；第 5 轮 4 张表情以自有 idle 为参考图生成并保持原画框对齐，new 图加载失败回退 idle/happy/程序化绘制（fallback 截图 `anim-fallback-1-1.png` 无破图）。
+- 提示视觉引导风险：`wait`/`waitFor` 的等待计时从点击提示起算，实际就绪早于计时结束时可能多停 1–2s 才切换为主动引导；仅视觉覆盖不介入判定，6s 到期/暂停/菜单/结束自动隐藏。
+- 表情 `sad` 风险：`fail()` 的 `sadTimer=1.4s` 跨自动重开延续，纯视觉表现，不改变 FAIL_TIME、判定与物理；可能出现重开后短暂残留委屈表情。
 - 1-2 回归备注：标准 2.2s 解在无头 Chrome 负载下偶发卡碗底，回归脚本用 2.3s 覆盖回放，未改 1-2 关卡数据。
 - 关卡背景验证：无头 Chrome 与像素/对比度量化检查已通过，未跑真机触控与人工肉眼审图；线上复验待 G5 发布后由 ZCode 做。
 - 即梦当前账号积分 0，Seedream 5.5 生成被拦截，未充值未购买；第 3 轮第 1 批 4 张与第 4 轮未选中 3 张 WorkbuddyUse 候选（`analysis/art-wb-levels/`）仅留作参考、不接入游戏或构建；即梦窗口保留待用户充值/换号后续做。
@@ -197,6 +206,6 @@
 - [x] `REVIEW.md` 已记录和原版的差异
 - [x] 同风格原创美术复核通过（见 `REVIEW.md`「同风格原创美术复核」）：气质相近但角色 / UI / 配色结构 / 文案明显不同
 - [x] 没有描摹、抠图、自动矢量化或用原版截图做图生图 / 垫图；没有复制原版角色、UI、Logo、字体、贴图、音频
-- [x] 已使用 WorkbuddyUse 原创文字 prompt 生成并接入 5 张角色/道具精灵（5/5 一次通过筛选）与 1 张明亮草坡关卡背景 `assets/bg-slope.jpg`（第 4 轮 slope2，4 张候选中选定，无水印/文字/版权形象）；其余候选仅评估参考、不接入；全程未上传原版截图/录屏帧作参考图或垫图，详见 `REVIEW.md`「同风格原创美术复核」
+- [x] 已使用 WorkbuddyUse 原创文字 prompt / 自有 idle 参考图 edit 生成并接入 9 张角色/道具精灵（第 3 轮 5/5 一次通过筛选，第 5 轮 4 张表情以自有 idle 为参考图生成、无原版素材）与 1 张明亮草坡关卡背景 `assets/bg-slope.jpg`（第 4 轮 slope2，4 张候选中选定，无水印/文字/版权形象）；其余候选仅评估参考、不接入；全程未上传原版截图/录屏帧作参考图或垫图，详见 `REVIEW.md`「同风格原创美术复核」
 - [x] 关卡按用户要求默认 1:1 复刻原版（方便核对测试）：关卡清单 / 机制映射 / 数据生成方式已记录，提取数据 / 原版截图不提交；测试路由独立并标注「复刻测试」
 - [x] 如用户要求原创改编 / 授权数据：不适用（1:1 复刻，无原创关卡改编或授权数据）

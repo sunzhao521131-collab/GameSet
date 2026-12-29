@@ -558,6 +558,8 @@ export class CandyRope implements GameModule {
   private introTimer = 0;
   private winTimer = 0;
   private failTimer = 0;
+  /** 失败后失落表情窗（1.4s，纯视觉，跨自动重开延续，不改判定/物理时序） */
+  private sadTimer = 0;
   private shake = 0;
   private flash = 0;
   private flashKind: FlashKind = 'none';
@@ -631,6 +633,7 @@ export class CandyRope implements GameModule {
       candyY: 0,
       candyRot: 0,
       candyVx: 0,
+      candyVy: 0,
       candyVisible: true,
       ropes: this.ropes,
       stars: this.stars,
@@ -654,6 +657,7 @@ export class CandyRope implements GameModule {
       flash: 0,
       flashKind: 'none',
       mouthEat: 0,
+      sadTimer: 0,
       pointerActive: false,
       hintGuide: null,
     };
@@ -687,6 +691,7 @@ export class CandyRope implements GameModule {
     this.attempts = MAX_ATTEMPTS;
     this.scoredStars.clear();
     this.scoredClears.clear();
+    this.sadTimer = 0;
     this.time = 0;
     this.particleCursor = 0;
     this.physicsTime = 0;
@@ -703,6 +708,7 @@ export class CandyRope implements GameModule {
     if (this.menuOpen) return;
     const d = Math.min(Math.max(dt, 0), 0.05);
     this.time += d;
+    if (this.sadTimer > 0) this.sadTimer = Math.max(0, this.sadTimer - d);
     this.updateEffects(d);
     if (this.roto) this.roto.propeller += d * 26;
 
@@ -1878,6 +1884,7 @@ export class CandyRope implements GameModule {
     if (this.phase !== 'playing') return;
     this.phase = 'winOverlay';
     this.levelStatus = 'won';
+    this.sadTimer = 0;
     this.winTimer = WIN_TIME;
     const sceneId = this.level.id;
     let gainedClear = false;
@@ -1934,6 +1941,7 @@ export class CandyRope implements GameModule {
     if (this.phase !== 'playing') return;
     this.phase = 'failOverlay';
     this.levelStatus = 'failed';
+    this.sadTimer = 1.4;
     this.attempts = Math.max(0, this.attempts - 1);
     this.failTimer = this.attempts <= 0 ? EMPTY_TIME : FAIL_TIME;
     this.shake = 1;
@@ -3204,6 +3212,7 @@ export class CandyRope implements GameModule {
     v.candyY = this.candy.y;
     v.candyRot = this.candy.rot;
     v.candyVx = this.candy.vx;
+    v.candyVy = this.candy.vy;
     v.candyVisible = this.phase !== 'winOverlay' && this.phase !== 'ended';
     v.ropes = this.ropes;
     v.stars = this.stars;
@@ -3227,6 +3236,7 @@ export class CandyRope implements GameModule {
     v.flash = this.flash;
     v.flashKind = this.flashKind;
     v.mouthEat = this.mouthEat;
+    v.sadTimer = this.sadTimer;
     v.pointerActive = this.activePointerId !== null;
 
     const hintActive =
