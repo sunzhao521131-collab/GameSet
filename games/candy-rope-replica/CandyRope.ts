@@ -161,6 +161,37 @@ const HINT_ICON_SVG =
   '<path d="M12 12.6l1.8-1.9M12 12.6l-1.5-1.5"/>' +
   '<path d="M12 1.2v1.1M4.9 3.6l.8.8M19.1 3.6l-.8.8"/>' +
   '</g></svg>';
+const RESTART_ICON_SVG =
+  '<svg class="cr-restart-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+  '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M20 11a8 8 0 1 1-2.4-5.7"/>' +
+  '<path d="M20 3.5v5.2h-5.2"/>' +
+  '</g></svg>';
+const DEMO_ICON_SVG =
+  '<svg class="cr-demo-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+  '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M7 5.2l11 6.8-11 6.8z"/>' +
+  '<path d="M4.5 4.5v15"/>' +
+  '</g></svg>';
+
+type DemoOutcome = 'idle' | 'playing' | 'won' | 'failed' | 'timeout' | 'stopped';
+
+interface DemoState {
+  active: boolean;
+  outcome: DemoOutcome;
+  stepIndex: number;
+  stepTotal: number;
+  step: HintGuideStep | null;
+  stepInfo: string;
+  stepElapsed: number;
+  elapsed: number;
+  actionWait: number;
+  pendingKey: string;
+  swipeCuts: number;
+  fallbackCuts: number;
+  /** 演示结果（winOverlay/failOverlay）驻留，避免自动跳下一关或写存档 */
+  holdResult: boolean;
+}
 
 type FailReason = 'ground' | 'face' | 'spike' | 'out';
 
@@ -630,6 +661,8 @@ export class CandyRope implements GameModule {
   private readonly handBtn = document.createElement('button');
   private readonly freezeBtn = document.createElement('button');
   private readonly hintBtn = document.createElement('button');
+  private readonly restartBtn = document.createElement('button');
+  private readonly demoBtn = document.createElement('button');
   private readonly hintTip = document.createElement('div');
   private readonly levelsRoot = document.createElement('div');
   private readonly levelsTitle = document.createElement('h2');
@@ -724,6 +757,27 @@ export class CandyRope implements GameModule {
   private lastHintClickText = '';
   private lastHintPhaseText = '';
   private lastPropsUiKey = '';
+  private lastRestartAt = 0;
+  private readonly demo: DemoState = {
+    active: false,
+    outcome: 'idle',
+    stepIndex: 0,
+    stepTotal: 0,
+    step: null,
+    stepInfo: '',
+    stepElapsed: 0,
+    elapsed: 0,
+    actionWait: 0,
+    pendingKey: '',
+    swipeCuts: 0,
+    fallbackCuts: 0,
+    holdResult: false,
+  };
+  private readonly demoScratchX = new Float64Array(9);
+  private readonly demoScratchY = new Float64Array(9);
+  private readonly demoHitX = new Float64Array(9);
+  private readonly demoHitY = new Float64Array(9);
+  private readonly demoHit = { x: 0, y: 0, d2: 0 };
   private lastPointerX = 0;
   private lastPointerY = 0;
   private particleCursor = 0;
@@ -813,6 +867,7 @@ export class CandyRope implements GameModule {
       hintStep: null,
       hintStepIndex: 0,
       hintStepTotal: 0,
+      demoActive: false,
       candyInBubble: false,
       banner: null,
       phase: 'ready',
@@ -843,6 +898,7 @@ export class CandyRope implements GameModule {
     ctx.canvas.addEventListener('pointerup', this.onPointerUp);
     ctx.canvas.addEventListener('pointercancel', this.onPointerUp);
     ctx.canvas.addEventListener('touchmove', this.onTouchMove, { passive: false });
+    window.addEventListener('keydown', this.onGlobalKeyDown);
     this.unsubscribeResize = ctx.on('resize', this.handleResize);
     this.resize();
     // 本地复刻测试钩子（仅 dev 生效，供逐关自动化实测读取/驱动状态；生产构建不含）
@@ -851,7 +907,37 @@ export class CandyRope implements GameModule {
     }
   }
 
+  /** 演示只读状态（供开发钩子与自动化验收读取） */
+  get demoActive(): boolean {
+    return this.demo.active;
+  }
+
+  get demoStepIndex(): number {
+    return this.demo.stepIndex;
+  }
+
+  get demoStepTotal(): number {
+    return this.demo.stepTotal;
+  }
+
+  get demoOutcome(): DemoOutcome {
+    return this.demo.outcome;
+  }
+
+  get demoStepInfo(): string {
+    return this.demo.stepInfo;
+  }
+
+  get demoStats(): Readonly<{ swipeCuts: number; fallbackCuts: number; elapsed: number }> {
+    return {
+      swipeCuts: this.demo.swipeCuts,
+      fallbackCuts: this.demo.fallbackCuts,
+      elapsed: this.demo.elapsed,
+    };
+  }
+
   onStart(): void {
+    if (this.demo.active || this.demo.holdResult) this.stopDemo(false);
     if (this.menuOpen) this.closeLevels(false);
     this.sfx.unlock();
     this.paused = false;
@@ -924,6 +1010,7 @@ export class CandyRope implements GameModule {
         }
         if (steps === MAX_SUBSTEPS && this.accumulator >= FIXED_STEP) this.accumulator = 0;
       }
+      if (this.demo.active) this.updateDemo(d);
     } else if (this.phase === 'winOverlay') {
       this.winTimer -= d;
       if (this.winTimer <= 0) this.afterWin();
@@ -962,11 +1049,13 @@ export class CandyRope implements GameModule {
   }
 
   onPause(): void {
+    if (this.demo.active || this.demo.holdResult) this.stopDemo(true);
     if (this.menuOpen) this.closeLevels(false);
     this.paused = true;
     this.sfx.suspend();
     this.cancelPointer();
     this.cancelHandAndFreeze();
+    this.updatePropsUi();
     this.renderer.draw(this.view);
   }
 
@@ -980,6 +1069,7 @@ export class CandyRope implements GameModule {
   }
 
   onEnd(): void {
+    if (this.demo.active || this.demo.holdResult) this.stopDemo(false);
     if (this.menuOpen) this.closeLevels(false);
     this.sfx.suspend();
     this.cancelPointer();
@@ -995,6 +1085,7 @@ export class CandyRope implements GameModule {
   }
 
   dispose(): void {
+    if (this.demo.active || this.demo.holdResult) this.stopDemo(false);
     const canvas = this.ctx.canvas;
     canvas.removeEventListener('pointerdown', this.onPointerDown);
     canvas.removeEventListener('pointermove', this.onPointerMove);
@@ -1007,8 +1098,15 @@ export class CandyRope implements GameModule {
     this.handBtn.removeEventListener('click', this.onHandBtnClick);
     this.freezeBtn.removeEventListener('click', this.onFreezeBtnClick);
     this.hintBtn.removeEventListener('click', this.onHintBtnClick);
+    this.restartBtn.removeEventListener('pointerdown', this.onRestartBtnPointerDown);
+    this.restartBtn.removeEventListener('click', this.onRestartBtnClick);
+    this.demoBtn.removeEventListener('pointerdown', this.onDemoBtnPointerDown);
+    this.demoBtn.removeEventListener('click', this.onDemoBtnClick);
+    window.removeEventListener('keydown', this.onGlobalKeyDown);
     this.propsBar.replaceChildren();
     this.propsBar.remove();
+    this.restartBtn.remove();
+    this.demoBtn.remove();
     this.hintTip.remove();
     this.levelsBtn.removeEventListener('click', this.onLevelsBtnClick);
     this.levelsClose.removeEventListener('click', this.onLevelsCloseClick);
@@ -1083,20 +1181,76 @@ export class CandyRope implements GameModule {
     this.hintTip.setAttribute('aria-live', 'polite');
     this.hintTip.hidden = true;
 
+    this.restartBtn.type = 'button';
+    this.restartBtn.className = 'cr-restart-btn';
+    this.restartBtn.setAttribute('aria-label', '重新开始');
+    this.restartBtn.title = '重新开始';
+    this.restartBtn.innerHTML = `${RESTART_ICON_SVG}<span class="cr-restart-label">重新开始</span>`;
+    this.restartBtn.addEventListener('pointerdown', this.onRestartBtnPointerDown);
+    this.restartBtn.addEventListener('click', this.onRestartBtnClick);
+
+    this.demoBtn.type = 'button';
+    this.demoBtn.className = 'cr-demo-btn';
+    this.demoBtn.setAttribute('aria-label', '演示：自动播放当前关卡三星通关动作');
+    this.demoBtn.title = '演示：自动播放当前关卡通关动作';
+    this.demoBtn.innerHTML = `${DEMO_ICON_SVG}<span class="cr-demo-label">演示</span>`;
+    this.demoBtn.addEventListener('pointerdown', this.onDemoBtnPointerDown);
+    this.demoBtn.addEventListener('click', this.onDemoBtnClick);
+
     this.propsBar.append(this.handBtn, this.freezeBtn, this.hintBtn);
-    this.ctx.hud.append(this.propsBar, this.hintTip);
+    this.ctx.hud.append(this.propsBar, this.hintTip, this.restartBtn, this.demoBtn);
     this.updatePropsUi();
+  }
+
+  private canRestart(): boolean {
+    return (
+      !this.menuOpen &&
+      !this.paused &&
+      !this.demo.active &&
+      (this.phase === 'ready' ||
+        this.phase === 'intro' ||
+        this.phase === 'playing' ||
+        this.demo.holdResult)
+    );
+  }
+
+  private canDemo(): boolean {
+    return (
+      !this.menuOpen &&
+      !this.paused &&
+      (this.phase === 'ready' ||
+        this.phase === 'intro' ||
+        this.phase === 'playing' ||
+        this.demo.holdResult)
+    );
   }
 
   private updatePropsUi(): void {
     const playing = this.phase === 'playing' && !this.menuOpen && !this.paused;
     const freezeActive = this.freezeLeft > 0;
     const hintActive = playing && this.hintLeft > 0;
+    const restartEnabled = this.canRestart();
+    const demoEnabled = this.canDemo();
+    const demoRunning = this.demo.active;
     const key = `${playing ? 1 : 0}|${this.handUsed ? 1 : 0}|${this.handArmed ? 1 : 0}|${
       this.handGrabbing ? 1 : 0
-    }|${this.freezeUsed ? 1 : 0}|${freezeActive ? 1 : 0}|${hintActive ? 1 : 0}`;
+    }|${this.freezeUsed ? 1 : 0}|${freezeActive ? 1 : 0}|${hintActive ? 1 : 0}|${
+      restartEnabled ? 1 : 0
+    }|${demoEnabled ? 1 : 0}|${demoRunning ? 1 : 0}`;
     if (key === this.lastPropsUiKey) return;
     this.lastPropsUiKey = key;
+
+    this.restartBtn.hidden = !restartEnabled;
+    this.restartBtn.disabled = !restartEnabled;
+    this.propsBar.hidden = demoRunning;
+    this.demoBtn.hidden = !demoEnabled;
+    this.demoBtn.disabled = !demoEnabled;
+    this.demoBtn.classList.toggle('is-active', demoRunning);
+    this.demoBtn.setAttribute('aria-pressed', demoRunning ? 'true' : 'false');
+    this.demoBtn.setAttribute('aria-label', demoRunning ? '停止演示并重置当前关卡' : '演示：自动播放当前关卡通关动作');
+    this.demoBtn.title = demoRunning ? '停止演示' : '演示：自动播放当前关卡通关动作';
+    const demoLabel = this.demoBtn.querySelector('.cr-demo-label');
+    if (demoLabel) demoLabel.textContent = demoRunning ? '停止演示' : '演示';
 
     this.handBtn.disabled = !playing || this.handUsed || this.handGrabbing;
     this.handBtn.classList.toggle('is-armed', this.handArmed);
@@ -1147,6 +1301,11 @@ export class CandyRope implements GameModule {
     this.sfx.unlock();
     // 每次点击按当下进度重新锁定第一个未完成步骤；进行中再点则重播并重置动画相位
     const info = this.computeHintStep();
+    // 首步要求等待 minTime>0 时，点提示需要启动物理让起跑计时前进，否则等待手势永不出现
+    const first = this.level.hintGuide?.[0];
+    if (!this.physicsStarted && first != null && first.minTime != null && first.minTime > 0) {
+      this.physicsStarted = true;
+    }
     this.hintLeft = HINT_DURATION;
     this.hintElapsed = 0;
     this.hintClickSeq += 1;
@@ -1156,6 +1315,73 @@ export class CandyRope implements GameModule {
     this.syncView();
     this.renderer.draw(this.view);
   };
+
+  private readonly onRestartBtnPointerDown = (event: PointerEvent): void => {
+    event.stopPropagation();
+  };
+
+  private readonly onRestartBtnClick = (event: MouseEvent): void => {
+    event.stopPropagation();
+    this.restartCurrentLevel();
+  };
+
+  private readonly onDemoBtnPointerDown = (event: PointerEvent): void => {
+    event.stopPropagation();
+  };
+
+  private readonly onDemoBtnClick = (event: MouseEvent): void => {
+    event.stopPropagation();
+    if (this.demo.active) {
+      this.stopDemo(true);
+      return;
+    }
+    this.startDemo();
+  };
+
+  private readonly onGlobalKeyDown = (event: KeyboardEvent): void => {
+    if (this.menuOpen || this.paused || event.repeat) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key !== 'r' && event.key !== 'R') return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+    ) {
+      return;
+    }
+    if (!this.canRestart()) return;
+    event.preventDefault();
+    this.restartCurrentLevel();
+  };
+
+  /** 重新开始当前关卡：仅重置本局运行与当前场景，不动 unlocked / stars / lastLevel 存档 */
+  private restartCurrentLevel(): void {
+    if (!this.canRestart()) return;
+    const now = performance.now();
+    if (now - this.lastRestartAt < 250) return;
+    this.lastRestartAt = now;
+    this.sfx.unlock();
+    this.sfx.play('ui');
+    this.resetCurrentLevelState();
+  }
+
+  /** 当前关卡干净初始态（重新开始 / 演示开始与停止共用），不写任何存档 */
+  private resetCurrentLevelState(): void {
+    this.score = 0;
+    this.time = 0;
+    this.particleCursor = 0;
+    this.ctx.setScore(0);
+    this.cancelPointer();
+    this.cancelHandAndFreeze();
+    this.loadLevel(this.levelIndex, this.sceneIndex, {
+      showIntro: false,
+      keepRun: false,
+    });
+    this.updatePropsUi();
+    this.updateHud(true);
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
 
   private beginHandGrab(pointerId: number): void {
     this.handUsed = true;
@@ -1303,6 +1529,7 @@ export class CandyRope implements GameModule {
   private openLevels(): void {
     if (this.menuOpen) return;
     if (this.phase === 'ready' || this.phase === 'ended') return;
+    if (this.demo.active || this.demo.holdResult) this.stopDemo(true);
     this.menuOpen = true;
     this.cancelPointer();
     this.cancelHandAndFreeze();
@@ -1451,6 +1678,7 @@ export class CandyRope implements GameModule {
   }
 
   private startLevelFromMenu(id: number): void {
+    if (this.demo.active || this.demo.holdResult) this.stopDemo(false);
     this.closeLevels(false);
     this.requestedLevel = id;
     this.score = 0;
@@ -1542,7 +1770,7 @@ export class CandyRope implements GameModule {
   };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
-    if (this.menuOpen) return;
+    if (this.demo.active || this.menuOpen) return;
     this.sfx.unlock();
     if (this.paused) return;
     if (this.phase === 'winOverlay') {
@@ -1624,7 +1852,7 @@ export class CandyRope implements GameModule {
   };
 
   private readonly onPointerMove = (event: PointerEvent): void => {
-    if (this.menuOpen) return;
+    if (this.demo.active || this.menuOpen) return;
     if (this.paused) return;
     if (this.handGrabbing) {
       if (event.pointerId !== this.handPointerId) return;
@@ -1662,6 +1890,7 @@ export class CandyRope implements GameModule {
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    if (this.demo.active) return;
     if (this.handGrabbing && event.pointerId === this.handPointerId) {
       this.releaseHandGrab();
       if (event.cancelable) event.preventDefault();
@@ -1885,6 +2114,335 @@ export class CandyRope implements GameModule {
     this.sfx.play('bubble', 1);
   }
 
+  // ---------- 自动通关演示（真实物理 + 真实动作路径，不写存档） ----------
+
+  private startDemo(): void {
+    if (!this.canDemo()) return;
+    if (this.demo.active || this.demo.holdResult) this.stopDemo(false);
+    this.sfx.unlock();
+    this.sfx.play('ui');
+    this.resetCurrentLevelState();
+    this.demo.active = true;
+    this.demo.outcome = 'playing';
+    this.demo.stepIndex = 0;
+    this.demo.stepTotal = this.level.hintGuide?.length ?? 0;
+    this.demo.step = null;
+    this.demo.stepInfo = '准备开始';
+    this.demo.stepElapsed = 0;
+    this.demo.elapsed = 0;
+    this.demo.actionWait = 0.06;
+    this.demo.pendingKey = '';
+    this.demo.swipeCuts = 0;
+    this.demo.fallbackCuts = 0;
+    this.demo.holdResult = false;
+    // 与真实游玩一致：首个动作（划绳/点气垫）才启动物理；仅当指南首步要求等待 minTime 时提前起跑
+    const first = this.level.hintGuide?.[0];
+    this.physicsStarted = first != null && first.minTime != null && first.minTime > 0;
+    this.accumulator = 0;
+    this.updatePropsUi();
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  /** 停止演示：resetLevel=true 时把当前关恢复到干净初始态并恢复可玩 */
+  private stopDemo(resetLevel: boolean): void {
+    if (!this.demo.active && !this.demo.holdResult && this.demo.outcome !== 'playing') return;
+    const wasActive = this.demo.active;
+    this.demo.active = false;
+    this.demo.holdResult = false;
+    this.demo.outcome = wasActive ? 'stopped' : 'idle';
+    this.demo.step = null;
+    this.demo.stepInfo = '';
+    this.demo.stepElapsed = 0;
+    this.demo.actionWait = 0;
+    this.demo.pendingKey = '';
+    this.clearHint();
+    this.cancelHandAndFreeze();
+    this.cancelPointer();
+    if (resetLevel) {
+      this.resetCurrentLevelState();
+    } else {
+      this.updatePropsUi();
+      this.syncView();
+      this.renderer.draw(this.view);
+    }
+  }
+
+  /** 演示到达结局：保留结果横幅但隔离正常存档与跳关逻辑 */
+  private finishDemo(outcome: 'won' | 'failed' | 'timeout'): void {
+    if (!this.demo.active) return;
+    this.demo.active = false;
+    this.demo.outcome = outcome;
+    this.demo.step = null;
+    this.demo.stepInfo = '';
+    this.demo.stepElapsed = 0;
+    this.demo.pendingKey = '';
+    this.demo.holdResult = true;
+    this.clearHint();
+    this.cancelHandAndFreeze();
+    this.cancelPointer();
+    if (outcome === 'timeout') {
+      this.phase = 'failOverlay';
+      this.levelStatus = 'failed';
+      this.failTimer = 20;
+      this.banner = {
+        kind: 'fail',
+        title: '演示超时',
+        sub: '未能在时限内进嘴 · 不计入存档',
+        stars: 0,
+        age: 0,
+        duration: 20,
+      };
+      this.sfx.play('fail');
+    }
+    this.updatePropsUi();
+    this.updateHud();
+    this.syncView();
+    this.renderer.draw(this.view);
+  }
+
+  private updateDemo(dt: number): void {
+    this.demo.elapsed += dt;
+    this.demo.stepElapsed += dt;
+    if (this.demo.elapsed > 30) {
+      this.finishDemo('timeout');
+      return;
+    }
+    const info = this.computeHintStep();
+    const step = info.step;
+    this.demo.stepIndex = info.index;
+    this.demo.stepTotal = info.total;
+    this.demo.step = step;
+
+    if (!step) {
+      this.demo.stepInfo =
+        info.index >= info.total
+          ? '等待糖果进入嘴里'
+          : `等待时机（第 ${info.index + 1}/${info.total} 步）`;
+      this.demo.pendingKey = '';
+      return;
+    }
+
+    let ready = false;
+    let progress = 0;
+    if (step.kind === 'cut') {
+      // 自动绳目标索引可能晚于初始 ropes 才生成，必须等全部目标存在再动手
+      const targets = step.ropes.filter((i) => this.ropes[i] && !this.ropes[i].cut);
+      progress = step.ropes.filter((i) => this.ropes[i]?.cut).length;
+      ready = targets.length > 0 && step.ropes.every((i) => this.ropes[i] !== undefined);
+      this.demo.stepInfo = ready
+        ? `切绳（第 ${info.index + 1}/${info.total} 步）`
+        : `等待目标绳生成（第 ${info.index + 1}/${info.total} 步）`;
+    } else if (step.kind === 'pop') {
+      progress = this.popCount;
+      ready = this.candyInBubble && this.popCount < (step.popIndex ?? 1);
+      this.demo.stepInfo = `点破糖泡（第 ${info.index + 1}/${info.total} 步）`;
+    } else {
+      const cushion = this.cushions[step.c];
+      progress = cushion?.taps ?? 0;
+      ready = !!cushion && cushion.cooldown <= 0 && cushion.taps < (step.taps ?? 1);
+      this.demo.stepInfo = `点按气垫（第 ${info.index + 1}/${info.total} 步）`;
+    }
+
+    if (!ready) {
+      this.demo.pendingKey = '';
+      return;
+    }
+    const key = `${info.index}|${step.kind}|${progress}`;
+    if (this.demo.pendingKey !== key) {
+      this.demo.pendingKey = key;
+      const devWait = import.meta.env.DEV
+        ? (globalThis as unknown as { __demoStepDelay?: number }).__demoStepDelay
+        : undefined;
+      this.demo.actionWait =
+        typeof devWait === 'number' && Number.isFinite(devWait) ? devWait : 0.05;
+      this.demo.stepElapsed = 0;
+    }
+    this.demo.actionWait -= dt;
+    if (this.demo.actionWait <= 0) {
+      this.executeDemoStep(step);
+      this.demo.pendingKey = '';
+    }
+  }
+
+  private executeDemoStep(step: HintGuideStep): void {
+    if (step.kind === 'cut') {
+      const targets = step.ropes.filter((i) => this.ropes[i] && !this.ropes[i].cut);
+      const swipe = this.planDemoCut(targets);
+      if (swipe) {
+        const before = this.ropes.map((r) => r.cut);
+        this.cutRopesAlongSegment(swipe.x1, swipe.y1, swipe.x2, swipe.y2, this.renderer.layout.scale);
+        this.pushTrail(swipe.x1, swipe.y1);
+        this.pushTrail(swipe.x2, swipe.y2);
+        const wrongCut = this.ropes.some((r, i) => r.cut && !before[i] && !targets.includes(i));
+        const done = targets.every((i) => this.ropes[i]?.cut);
+        if (done && !wrongCut) {
+          this.demo.swipeCuts += 1;
+          return;
+        }
+      }
+      // 几何上无法避开非目标绳时，只显式切断目标绳（不计真实 swipe）
+      for (const i of targets) {
+        const rope = this.ropes[i];
+        if (!rope || rope.cut) continue;
+        sampleRope(
+          rope.ax,
+          rope.ay,
+          this.candy.x,
+          this.candy.y,
+          rope.l0,
+          this.demoScratchX,
+          this.demoScratchY,
+        );
+        const mx = (this.demoScratchX[3] + this.demoScratchX[5]) * 0.5;
+        const my = (this.demoScratchY[3] + this.demoScratchY[5]) * 0.5;
+        this.cutRope(rope, mx, my);
+        this.demo.fallbackCuts += 1;
+      }
+      return;
+    }
+    if (step.kind === 'pop') {
+      const before = this.popCount;
+      this.popBubble();
+      if (this.popCount > before) this.demo.stepInfo = '已点破糖泡';
+      return;
+    }
+    const cushion = this.cushions[step.c];
+    if (!cushion || cushion.cooldown > 0) return;
+    const before = cushion.taps;
+    this.triggerCushion(cushion);
+    if (cushion.taps > before) this.demo.stepInfo = `已点按气垫 ${cushion.taps}`;
+  }
+
+  private demoRopeHit(
+    rope: RopeRuntime,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    tolSq: number,
+  ): boolean {
+    sampleRope(
+      rope.ax,
+      rope.ay,
+      this.candy.x,
+      this.candy.y,
+      rope.l0,
+      this.demoHitX,
+      this.demoHitY,
+    );
+    for (let i = 0; i < 8; i++) {
+      closestSegSeg(
+        this.demoHitX[i],
+        this.demoHitY[i],
+        this.demoHitX[i + 1],
+        this.demoHitY[i + 1],
+        x0,
+        y0,
+        x1,
+        y1,
+        this.demoHit,
+      );
+      if (this.demoHit.d2 <= tolSq) return true;
+    }
+    return false;
+  }
+
+  /** 沿目标绳实时折线搜索一条不与任何非目标绳相交的真实划绳线段 */
+  private planDemoCut(targets: readonly number[]): {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null {
+    const scale = Math.max(this.renderer.layout.scale, 1e-6);
+    const cutTolerance = Math.max(CUT_TOLERANCE, CUT_TOLERANCE_CSS / scale);
+    const tolSq = cutTolerance * cutTolerance;
+    const minLen = Math.max(MIN_SWIPE, MIN_SWIPE_CSS / scale) * 1.4;
+    const forbidden: number[] = [];
+    for (let i = 0; i < this.ropes.length; i++) {
+      if (!this.ropes[i].cut && !targets.includes(i)) forbidden.push(i);
+    }
+    let best: { x1: number; y1: number; x2: number; y2: number; score: number } | null = null;
+    for (const ti of targets) {
+      const rope = this.ropes[ti];
+      if (!rope || rope.cut) continue;
+      sampleRope(
+        rope.ax,
+        rope.ay,
+        this.candy.x,
+        this.candy.y,
+        rope.l0,
+        this.demoScratchX,
+        this.demoScratchY,
+      );
+      for (let seg = 0; seg < 8; seg++) {
+        const ax = this.demoScratchX[seg];
+        const ay = this.demoScratchY[seg];
+        const tx = this.demoScratchX[seg + 1] - ax;
+        const ty = this.demoScratchY[seg + 1] - ay;
+        const tl = Math.hypot(tx, ty);
+        if (tl < 1) continue;
+        const baseNx = -ty / tl;
+        const baseNy = tx / tl;
+        for (const frac of [0.25, 0.5, 0.75]) {
+          const mx = ax + tx * frac;
+          const my = ay + ty * frac;
+          for (const ang of [0, 0.35, -0.35, 0.7, -0.7]) {
+            const ca = Math.cos(ang);
+            const sa = Math.sin(ang);
+            const nx = baseNx * ca - baseNy * sa;
+            const ny = baseNx * sa + baseNy * ca;
+            for (const half of [Math.max(14, minLen / 2), 26, 36, 48, 62]) {
+              if (half * 2 < minLen) continue;
+              const x1 = mx - nx * half;
+              const y1 = my - ny * half;
+              const x2 = mx + nx * half;
+              const y2 = my + ny * half;
+              let blocked = false;
+              for (const fi of forbidden) {
+                if (this.demoRopeHit(this.ropes[fi], x1, y1, x2, y2, tolSq)) {
+                  blocked = true;
+                  break;
+                }
+              }
+              if (blocked) continue;
+              if (!this.demoRopeHit(rope, x1, y1, x2, y2, tolSq)) continue;
+              const score = half * 10 + Math.abs(ang) * 100 + seg * 3;
+              if (!best || score < best.score) best = { x1, y1, x2, y2, score };
+            }
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  private syncDemoTip(): void {
+    this.hintTip.classList.add('is-demo');
+    let text: string;
+    const step = this.demo.step;
+    if (step) {
+      const label =
+        step.kind === 'cut' ? '划断绳子' : step.kind === 'pop' ? '点破糖泡' : '点按气垫';
+      text = `演示中 · 第 ${this.demo.stepIndex + 1}/${this.demo.stepTotal} 步：${
+        step.tip ?? label
+      }`;
+    } else if (this.demo.stepIndex < this.demo.stepTotal) {
+      text = `演示中 · 第 ${this.demo.stepIndex + 1}/${this.demo.stepTotal} 步：${
+        this.level.hintGuide?.[this.demo.stepIndex]?.tip ?? '等待时机'
+      }`;
+    } else {
+      text = '演示中 · 等待糖果进入嘴里';
+    }
+    if (text !== this.lastHintTipText) {
+      this.lastHintTipText = text;
+      this.hintTip.textContent = text;
+    }
+    this.hintTip.dataset.hintStep = String(this.demo.stepIndex);
+    this.hintTip.hidden = false;
+  }
+
   // ---------- 关卡与状态机 ----------
 
   private setLastLevel(level: number): void {
@@ -1897,6 +2455,7 @@ export class CandyRope implements GameModule {
     sceneIndex: number,
     options: { showIntro: boolean; keepRun: boolean; resetLevel?: boolean; initialStars?: number },
   ): void {
+    if (this.demo.active) this.stopDemo(false);
     this.cancelPointer();
     const safeLevel = Math.min(LEVEL_COUNT, Math.max(1, Math.floor(levelIndex)));
     const safeScene = Math.min(SCENES_PER_LEVEL, Math.max(1, Math.floor(sceneIndex)));
@@ -2154,6 +2713,12 @@ export class CandyRope implements GameModule {
 
   private afterWin(): void {
     if (this.phase !== 'winOverlay') return;
+    if (this.demo.holdResult) {
+      this.demo.holdResult = false;
+      this.demo.outcome = 'idle';
+      this.resetCurrentLevelState();
+      return;
+    }
     if (this.sceneIndex < SCENES_PER_LEVEL) {
       this.loadLevel(this.levelIndex, this.sceneIndex + 1, {
         showIntro: true,
@@ -2177,6 +2742,12 @@ export class CandyRope implements GameModule {
 
   private afterFail(): void {
     if (this.phase !== 'failOverlay') return;
+    if (this.demo.holdResult) {
+      this.demo.holdResult = false;
+      this.demo.outcome = 'idle';
+      this.resetCurrentLevelState();
+      return;
+    }
     if (this.attempts <= 0) {
       this.finishRun();
       return;
@@ -2200,17 +2771,20 @@ export class CandyRope implements GameModule {
 
   private win(): void {
     if (this.phase !== 'playing') return;
+    const demo = this.demo.active;
     this.phase = 'winOverlay';
     this.levelStatus = 'won';
-    this.winTimer = WIN_TIME;
-    const sceneId = this.level.id;
-    // 场景过关分同一场景每次运行只加一次（重试通关不重复加）
+    this.winTimer = demo ? 20 : WIN_TIME;
     let gainedClear = false;
-    if (!this.scoredClears.has(sceneId)) {
-      this.scoredClears.add(sceneId);
-      this.score += 200;
-      this.ctx.setScore(this.score);
-      gainedClear = true;
+    if (!demo) {
+      const sceneId = this.level.id;
+      // 场景过关分同一场景每次运行只加一次（重试通关不重复加）
+      if (!this.scoredClears.has(sceneId)) {
+        this.scoredClears.add(sceneId);
+        this.score += 200;
+        this.ctx.setScore(this.score);
+        gainedClear = true;
+      }
     }
     this.mouthEat = 1;
     this.flash = 1;
@@ -2220,9 +2794,24 @@ export class CandyRope implements GameModule {
     if (gainedClear) this.spawnFloatText('+200', this.level.mouth.x, this.level.mouth.y - 72);
     this.sfx.play('win');
 
-    // 关卡星 = 本关已收集糖星数（0..3，只增不减）
+    // 关卡星 = 本关已收集糖星数（0..3，只增不减）；演示态绝不写 progress / 存档
     const collectedStars = Math.min(MAX_STARS, this.sceneCollected);
     this.levelStars = Math.max(this.levelStars, collectedStars);
+    if (demo) {
+      this.banner = {
+        kind: 'win',
+        title: '演示完成',
+        sub: `${collectedStars} / 3 糖星 · 不计入存档`,
+        stars: collectedStars,
+        age: 0,
+        duration: 20,
+      };
+      this.cancelPointer();
+      this.clearHint();
+      this.cancelHandAndFreeze();
+      this.finishDemo('won');
+      return;
+    }
     const key = String(this.levelIndex);
     const prevRaw = this.progress.stars[key];
     const prev = typeof prevRaw === 'number' && Number.isFinite(prevRaw) ? prevRaw : 0;
@@ -2268,19 +2857,23 @@ export class CandyRope implements GameModule {
 
   private fail(reason: FailReason): void {
     if (this.phase !== 'playing') return;
+    const demo = this.demo.active;
     this.phase = 'failOverlay';
     this.levelStatus = 'failed';
-    this.attempts = Math.max(0, this.attempts - 1);
-    this.failTimer = this.attempts <= 0 ? EMPTY_TIME : FAIL_TIME;
+    if (!demo) this.attempts = Math.max(0, this.attempts - 1);
+    this.failTimer = demo ? 20 : this.attempts <= 0 ? EMPTY_TIME : FAIL_TIME;
     this.shake = 1;
     this.flash = 1;
     this.flashKind = 'fail';
     this.spawnFailBurst(this.candy.x, this.candy.y);
     this.sfx.play('fail');
 
-    const title =
-      this.attempts <= 0 ? '糖罐空啦…' : reason === 'spike' ? '扎到啦…' : '糖掉了…';
-    const sub = this.attempts <= 0 ? '本局结束' : `点按重试 · 剩余尝试糖 ×${this.attempts}`;
+    const title = demo ? '演示未通关' : this.attempts <= 0 ? '糖罐空啦…' : reason === 'spike' ? '扎到啦…' : '糖掉了…';
+    const sub = demo
+      ? '不计入存档 · 可重新演示或手动挑战'
+      : this.attempts <= 0
+        ? '本局结束'
+        : `点按重试 · 剩余尝试糖 ×${this.attempts}`;
     this.banner = {
       kind: 'fail',
       title,
@@ -2294,6 +2887,7 @@ export class CandyRope implements GameModule {
     this.cancelHandAndFreeze();
     this.updateHud();
     this.updatePropsUi();
+    if (demo) this.finishDemo('failed');
   }
 
   // ---------- 物理 ----------
@@ -3242,6 +3836,7 @@ export class CandyRope implements GameModule {
     this.hintLeft = 0;
     this.hintElapsed = 0;
     this.hintLocked = null;
+    this.hintTip.classList.remove('is-demo');
     this.syncHintTip(false, null, 0, 0);
   }
 
@@ -3337,8 +3932,17 @@ export class CandyRope implements GameModule {
     if (this.hintLocked?.step && this.isHintStepDone(this.hintLocked.step)) {
       this.clearHint();
     }
+    v.demoActive = this.demo.active;
     const hintActive = this.phase === 'playing' && !this.menuOpen && !this.paused && this.hintLeft > 0;
-    if (hintActive && this.hintLocked) {
+    if (this.demo.active) {
+      // 演示复用提示手绘制与提示条，但不消耗 hintLeft / 不锁定 hintLocked
+      v.hintLeft = 1;
+      v.hintElapsed = this.demo.stepElapsed;
+      v.hintStep = this.demo.step;
+      v.hintStepIndex = this.demo.stepIndex;
+      v.hintStepTotal = this.demo.stepTotal;
+      this.syncDemoTip();
+    } else if (hintActive && this.hintLocked) {
       const locked = this.hintLocked;
       v.hintLeft = this.hintLeft;
       v.hintElapsed = this.hintElapsed;

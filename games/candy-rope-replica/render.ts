@@ -239,6 +239,8 @@ export interface DrawState {
   hintStep: HintGuideStep | null;
   hintStepIndex: number;
   hintStepTotal: number;
+  /** 自动通关演示进行中（复用提示手绘制并叠加演示标识） */
+  demoActive: boolean;
   candyInBubble: boolean;
   banner: Banner | null;
   phase: Phase;
@@ -2940,6 +2942,7 @@ export class CanvasRenderer {
     if (state.freezeLeft > 0) this.drawFreeze(ctx, state);
     this.drawReplicaTutorial(ctx, state);
     this.drawHintGuide(ctx, state);
+    if (state.demoActive) this.drawDemoBadge(ctx, state);
 
     if (state.flash > 0 && state.flashKind !== 'none') {
       ctx.fillStyle =
@@ -6154,6 +6157,33 @@ export class CanvasRenderer {
       drawSparkle(ctx, sx, sy, 4.8, 'rgba(74,44,23,0.85)');
       drawSparkle(ctx, sx, sy, 3.2, state.handGrabbing ? '#ffb347' : '#fff3cf');
     }
+    ctx.restore();
+  }
+
+  /** 自动演示标识：舞台右上角小木牌，与提示手同时出现，不遮挡 HUD */
+  private drawDemoBadge(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const x = STAGE_WIDTH - 162;
+    const y = 126;
+    const w = 146;
+    const h = 42;
+    ctx.save();
+    roundRectPath(ctx, x + 2, y + 3, w, h, 14);
+    ctx.fillStyle = 'rgba(48,26,12,0.32)';
+    ctx.fill();
+    roundRectPath(ctx, x, y, w, h, 14);
+    ctx.fillStyle = '#2d8f6f';
+    ctx.fill();
+    ctx.strokeStyle = '#1e5e48';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f4fff8';
+    ctx.font = `800 20px ${FONT_STACK}`;
+    const total = state.hintStepTotal;
+    const idx = state.hintStepIndex;
+    const text = total > 0 ? `演示 ${Math.min(total, idx + 1)}/${total}` : '演示中';
+    ctx.fillText(text, x + w / 2, y + h / 2 + 1, w - 18);
     ctx.restore();
   }
 

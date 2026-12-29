@@ -207,6 +207,10 @@ body,
   pointer-events: none;
 }
 
+.cr-props[hidden] {
+  display: none !important;
+}
+
 .cr-prop-btn {
   position: relative;
   box-sizing: border-box;
@@ -368,6 +372,215 @@ body,
   cursor: default;
   transform: none;
   box-shadow: 0 2px 0 rgba(91, 52, 31, 0.6);
+}
+
+/* ---------- 左下角「重新开始」按钮：同款木牌圆角，独立于底部居中道具栏 ---------- */
+.cr-restart-btn {
+  position: fixed;
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 58px;
+  min-height: 56px;
+  padding: 6px 7px 5px;
+  border-radius: 16px;
+  border: 2px solid #4a2c17;
+  background: linear-gradient(180deg, #f5dfb6, #dfb984);
+  color: #4a2c17;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    0 3px 0 #5b341f,
+    0 6px 12px rgba(63, 39, 20, 0.28),
+    inset 0 1px 0 rgba(255, 248, 224, 0.75),
+    inset 0 -2px 0 rgba(140, 92, 54, 0.16);
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    background 0.12s ease;
+}
+
+.cr-restart-btn[hidden] {
+  display: none;
+}
+
+.cr-restart-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff0c8, #e8c590);
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 0 #5b341f,
+    0 8px 16px rgba(63, 39, 20, 0.32),
+    inset 0 1px 0 rgba(255, 250, 232, 0.85);
+}
+
+.cr-restart-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 #5b341f,
+    0 3px 8px rgba(63, 39, 20, 0.26);
+}
+
+.cr-restart-btn:focus-visible {
+  outline: 3px solid #ffd23f;
+  outline-offset: 2px;
+}
+
+.cr-restart-btn:disabled {
+  opacity: 0.55;
+  filter: grayscale(0.45);
+  cursor: default;
+  transform: none;
+  box-shadow: 0 2px 0 rgba(91, 52, 31, 0.6);
+}
+
+.cr-restart-icon {
+  display: block;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+}
+
+.cr-restart-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+/* ---------- 左下角「演示」按钮：叠在「重新开始」正上方，同款木牌圆角 ---------- */
+.cr-demo-btn {
+  position: fixed;
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 58px;
+  min-height: 56px;
+  padding: 6px 7px 5px;
+  border-radius: 16px;
+  border: 2px solid #1e5e48;
+  background: linear-gradient(180deg, #d8f6e4, #a8e0c4);
+  color: #1e5e48;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    0 3px 0 #2a7157,
+    0 6px 12px rgba(30, 94, 72, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -2px 0 rgba(26, 94, 70, 0.16);
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    background 0.12s ease;
+}
+
+.cr-demo-btn[hidden] {
+  display: none;
+}
+
+.cr-demo-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #e9fff3, #b9ebd2);
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 0 #2a7157,
+    0 8px 16px rgba(30, 94, 72, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.cr-demo-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #2a7157, 0 3px 8px rgba(30, 94, 72, 0.26);
+}
+
+.cr-demo-btn:focus-visible {
+  outline: 3px solid #ffd23f;
+  outline-offset: 2px;
+}
+
+.cr-demo-btn:disabled {
+  opacity: 0.55;
+  filter: grayscale(0.45);
+  cursor: default;
+  transform: none;
+  box-shadow: 0 2px 0 rgba(42, 113, 87, 0.6);
+}
+
+.cr-demo-btn.is-active {
+  border-color: #b45309;
+  color: #7c3a08;
+  background: linear-gradient(180deg, #ffefc2, #f6d27a);
+  animation: cr-demo-pulse 1.2s ease-in-out infinite;
+}
+
+.cr-demo-btn.is-active:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff6d6, #fbdc8f);
+}
+
+@keyframes cr-demo-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 3px 0 #9a4a0a,
+      0 0 0 2px rgba(255, 210, 63, 0.35),
+      inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  }
+  50% {
+    box-shadow:
+      0 3px 0 #9a4a0a,
+      0 0 0 5px rgba(255, 210, 63, 0.75),
+      0 0 16px rgba(255, 196, 60, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+}
+
+.cr-demo-icon {
+  display: block;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+}
+
+.cr-demo-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.cr-hint-tip.is-demo {
+  bottom: calc(132px + env(safe-area-inset-bottom, 0px));
+  border-color: #1e5e48;
+  background: linear-gradient(180deg, #e9fff3, #cdeeda);
+  color: #1e5e48;
 }
 
 /* ---------- R11 提示条：牛皮纸标签（奶油底 / 深棕边 / 可可字） ---------- */
@@ -1121,8 +1334,14 @@ body,
   .cr-level-card,
   .cr-levels-btn,
   .cr-prop-btn,
+  .cr-restart-btn,
+  .cr-demo-btn,
   .cr-levels-close {
     transition: none;
+  }
+
+  .cr-demo-btn.is-active {
+    animation: none;
   }
 }
 
@@ -1144,6 +1363,34 @@ body,
   }
 
   .cr-prop-label {
+    font-size: 9.5px;
+  }
+
+  .cr-restart-btn {
+    min-width: 54px;
+    min-height: 52px;
+    padding: 5px 5px 4px;
+    border-radius: 14px;
+  }
+
+  .cr-restart-label {
+    font-size: 9.5px;
+  }
+
+  .cr-demo-btn {
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+    min-width: 54px;
+    min-height: 52px;
+    padding: 5px 5px 4px;
+    border-radius: 14px;
+  }
+
+  .cr-demo-icon {
+    width: 19px;
+    height: 19px;
+  }
+
+  .cr-demo-label {
     font-size: 9.5px;
   }
 
@@ -1283,9 +1530,9 @@ body,
     font-size: 9px;
   }
 
-  /* 横屏手机：道具栏改横排，贴舞台左侧留白，不挡中间玩法 */
+  /* 横屏手机：左下角为重新开始按钮，道具栏紧邻其右排在舞台左侧留白，不挡中间玩法 */
   .cr-props {
-    left: calc(12px + env(safe-area-inset-left, 0px));
+    left: calc(78px + env(safe-area-inset-left, 0px));
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     transform: none;
     flex-direction: row;
@@ -1297,6 +1544,42 @@ body,
     min-height: 46px;
     padding: 3px 6px 3px;
     border-radius: 13px;
+  }
+
+  .cr-restart-btn {
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    min-width: 52px;
+    min-height: 46px;
+    padding: 3px 6px 3px;
+    border-radius: 13px;
+  }
+
+  .cr-restart-icon {
+    width: 19px;
+    height: 19px;
+  }
+
+  .cr-restart-label {
+    font-size: 9px;
+  }
+
+  .cr-demo-btn {
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+    min-width: 52px;
+    min-height: 46px;
+    padding: 3px 6px 3px;
+    border-radius: 13px;
+  }
+
+  .cr-demo-icon {
+    width: 19px;
+    height: 19px;
+  }
+
+  .cr-demo-label {
+    font-size: 9px;
   }
 
   .cr-prop-icon {
@@ -1509,6 +1792,46 @@ body,
   }
 
   #app .cr-prop-label {
+    font-size: clamp(9.5px, calc(100cqh * 0.0135), 18px);
+  }
+
+  #app .cr-restart-btn {
+    min-width: clamp(46px, calc(100cqh * 0.068), 96px);
+    min-height: clamp(46px, calc(100cqh * 0.064), 92px);
+    padding: clamp(4px, calc(100cqh * 0.006), 8px) clamp(4px, calc(100cqh * 0.006), 10px) clamp(3px, calc(100cqh * 0.005), 7px);
+    border-radius: clamp(12px, calc(100cqh * 0.02), 24px);
+    gap: clamp(2px, calc(100cqh * 0.003), 4px);
+  }
+
+  #app .cr-restart-icon {
+    width: clamp(20px, calc(100cqh * 0.028), 38px);
+    height: clamp(20px, calc(100cqh * 0.028), 38px);
+  }
+
+  #app .cr-restart-label {
+    font-size: clamp(9.5px, calc(100cqh * 0.0135), 18px);
+  }
+
+  #app .cr-demo-btn {
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    bottom: calc(
+      clamp(8px, calc(100cqh * 0.011), 14px) + clamp(46px, calc(100cqh * 0.064), 92px) + 6px +
+        env(safe-area-inset-bottom, 0px)
+    );
+    min-width: clamp(46px, calc(100cqh * 0.068), 96px);
+    min-height: clamp(46px, calc(100cqh * 0.064), 92px);
+    padding: clamp(4px, calc(100cqh * 0.006), 8px) clamp(4px, calc(100cqh * 0.006), 10px)
+      clamp(3px, calc(100cqh * 0.005), 7px);
+    border-radius: clamp(12px, calc(100cqh * 0.02), 24px);
+    gap: clamp(2px, calc(100cqh * 0.003), 4px);
+  }
+
+  #app .cr-demo-icon {
+    width: clamp(20px, calc(100cqh * 0.028), 38px);
+    height: clamp(20px, calc(100cqh * 0.028), 38px);
+  }
+
+  #app .cr-demo-label {
     font-size: clamp(9.5px, calc(100cqh * 0.0135), 18px);
   }
 
