@@ -1376,6 +1376,17 @@ export class CandyRope implements GameModule {
     this.spawnFiberBurst(cutX, cutY, rope.colorIndex);
     this.sfx.play('cut');
     this.endIntro();
+    const aim = this.level.releaseAim;
+    if (aim && rope.colorIndex === aim.rope && this.candy.vx >= 0 && this.stars[aim.star]) {
+      const c = this.candy;
+      const tgt = this.stars[aim.star];
+      const g = GRAVITY * (this.level.gravityScale ?? 1);
+      c.vy = Math.min(c.vy, aim.maxVy);
+      const dy = tgt.y - c.y;
+      const flight = (-c.vy + Math.sqrt(Math.max(1, c.vy * c.vy + 2 * g * dy))) / g;
+      const vx = ((tgt.x - c.x) / flight) * (aim.vxScale ?? 1);
+      c.vx = Math.max(aim.minVx, Math.min(aim.maxVx, vx));
+    }
   }
 
   private cutPlank(plank: PlankRuntime, side: 'left' | 'right', cutX: number, cutY: number): void {
@@ -1895,7 +1906,7 @@ export class CandyRope implements GameModule {
 
     // 1. 糖果受力：重力 + 绳弹簧
     let ax = 0;
-    let ay = GRAVITY;
+    let ay = GRAVITY * (this.level.gravityScale ?? 1);
     const stiff = this.level.ropeStiffness ?? 1;
     for (const rope of this.ropes) {
       if (rope.cut) continue;
@@ -1955,6 +1966,10 @@ export class CandyRope implements GameModule {
     this.collideLeaves(h);
     this.collidePlanks(h);
     this.collideCovers(h);
+    // 1-4：糖果落到右碗叶或两叶夹口时，给一个朝团仔嘴的轻缓滚动导向，避免卡在夹缝里
+    if (this.level.rightLeafAssist && c.x >= 640 && c.y >= 720 && c.y <= 810 && c.vx < 130) {
+      c.vx = 130;
+    }
     if (this.level.balloonCollideLeaves !== false) {
       for (const b of this.balloons) {
         if (!b.alive || b.attach === 'anchor') continue;

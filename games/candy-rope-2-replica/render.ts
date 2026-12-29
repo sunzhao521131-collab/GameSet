@@ -6,6 +6,29 @@
  */
 import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type LeafDef, type LevelDef } from './levels';
 
+/** 原创角色/道具精灵图：Vite 打包时 hash 处理，未就绪时回退到程序化绘制 */
+const ART_URLS = {
+  mascotIdle: new URL('./assets/mascot-idle.png', import.meta.url).href,
+  mascotHappy: new URL('./assets/mascot-happy.png', import.meta.url).href,
+  trackBug: new URL('./assets/track-bug.png', import.meta.url).href,
+  candy: new URL('./assets/candy.png', import.meta.url).href,
+  star: new URL('./assets/star.png', import.meta.url).href,
+} as const;
+
+type ArtKey = keyof typeof ART_URLS;
+const artImages = {} as Record<ArtKey, HTMLImageElement>;
+for (const key of Object.keys(ART_URLS) as ArtKey[]) {
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = ART_URLS[key];
+  artImages[key] = img;
+}
+
+function getArt(key: ArtKey): HTMLImageElement | null {
+  const img = artImages[key];
+  return img && img.complete && img.naturalWidth > 0 ? img : null;
+}
+
 export type Phase = 'ready' | 'intro' | 'playing' | 'winOverlay' | 'failOverlay' | 'ended';
 export type LevelStatus = 'playing' | 'won' | 'failed';
 export type FlashKind = 'none' | 'fail' | 'win';
@@ -1472,12 +1495,21 @@ export class CanvasRenderer {
     }
     ctx.restore();
 
-    // Roto 本体：原创小飞虫（圆润机身 + 旋转螺旋桨 + 大眼睛）
+    // Roto 本体：原创小飞虫（精灵图优先，未加载时回退程序化绘制）
     const bx = roto.x;
     const by = roto.y;
     const bob = Math.sin(time * 4.4) * 3;
     ctx.save();
     ctx.translate(bx, by + bob);
+    const bugArt = getArt('trackBug');
+    if (bugArt) {
+      const size = 200;
+      ctx.save();
+      ctx.rotate(Math.sin(time * 8 + roto.propeller) * 0.035);
+      ctx.scale(roto.dir, 1);
+      ctx.drawImage(bugArt, -size / 2, -size / 2 - 14, size, size);
+      ctx.restore();
+    } else {
     // 小翼
     ctx.fillStyle = 'rgba(255,248,214,0.75)';
     ctx.strokeStyle = '#3f5a24';
@@ -1549,6 +1581,7 @@ export class CanvasRenderer {
     ctx.beginPath();
     ctx.arc(0, -34, 5, 0, TAU);
     ctx.fill();
+    }
     ctx.restore();
 
     // 团仔（被背着 / 下落中）
@@ -1576,25 +1609,35 @@ export class CanvasRenderer {
     ctx.beginPath();
     ctx.arc(x, y, 56, 0, TAU);
     ctx.fill();
-    const outer = 27 * pulse;
-    starPath(ctx, x, y, outer, outer * 0.56, rotation);
-    const g = ctx.createLinearGradient(x - outer * 0.6, y - outer * 0.8, x + outer * 0.6, y + outer * 0.7);
-    g.addColorStop(0, '#fff6a8');
-    g.addColorStop(0.5, '#ffd23f');
-    g.addColorStop(1, '#f09a22');
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = '#7a4310';
-    ctx.lineWidth = 4.2;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-    starPath(ctx, x, y, outer * 0.6, outer * 0.32, rotation + 0.08);
-    ctx.fillStyle = 'rgba(255,252,214,0.72)';
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.beginPath();
-    ctx.ellipse(x - outer * 0.24, y - outer * 0.32, outer * 0.17, outer * 0.08, -0.55, 0, TAU);
-    ctx.fill();
+    const starArt = getArt('star');
+    if (starArt) {
+      const size = 64 * pulse;
+      ctx.save();
+      ctx.translate(x, y - 2);
+      ctx.rotate(rotation);
+      ctx.drawImage(starArt, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    } else {
+      const outer = 27 * pulse;
+      starPath(ctx, x, y, outer, outer * 0.56, rotation);
+      const g = ctx.createLinearGradient(x - outer * 0.6, y - outer * 0.8, x + outer * 0.6, y + outer * 0.7);
+      g.addColorStop(0, '#fff6a8');
+      g.addColorStop(0.5, '#ffd23f');
+      g.addColorStop(1, '#f09a22');
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = '#7a4310';
+      ctx.lineWidth = 4.2;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      starPath(ctx, x, y, outer * 0.6, outer * 0.32, rotation + 0.08);
+      ctx.fillStyle = 'rgba(255,252,214,0.72)';
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.ellipse(x - outer * 0.24, y - outer * 0.32, outer * 0.17, outer * 0.08, -0.55, 0, TAU);
+      ctx.fill();
+    }
     drawSparkle(ctx, x + 25, y - 23, 5 + Math.sin(time * 3.3 + star.phase) * 1.5, 'rgba(255,250,220,0.95)');
     drawSparkle(ctx, x - 27, y + 19, 3.5 + Math.cos(time * 2.7 + star.phase) * 1.2, 'rgba(255,232,170,0.85)');
     ctx.restore();
@@ -1620,6 +1663,11 @@ export class CanvasRenderer {
     ctx.beginPath();
     ctx.ellipse(0, 6, 26, 23, 0, 0, TAU);
     ctx.fill();
+    const candyArt = getArt('candy');
+    if (candyArt) {
+      const size = 56;
+      ctx.drawImage(candyArt, -size / 2, -size / 2, size, size);
+    } else {
     const body = ctx.createRadialGradient(-8, -9, 2, 0, 0, 31);
     body.addColorStop(0, '#ffd562');
     body.addColorStop(0.24, '#ffa93c');
@@ -1687,6 +1735,7 @@ export class CanvasRenderer {
     ctx.beginPath();
     ctx.ellipse(-9, -11, 5.5, 3.4, -0.5, 0, TAU);
     ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -1743,14 +1792,40 @@ export class CanvasRenderer {
     mouthEat = 0,
   ): void {
     const bob = Math.sin(time * 2.0) * 2;
+    const eat = happy || mouthEat > 0;
+    const creatureArt = getArt(eat ? 'mascotHappy' : 'mascotIdle');
+    const mouthRatio = eat ? 0.548 : 0.52;
     ctx.save();
     ctx.translate(mx, my + bob * 0.35);
 
     // 地面接触影
     ctx.fillStyle = 'rgba(26,52,20,0.24)';
     ctx.beginPath();
-    ctx.ellipse(0, 104, 68, 11, 0, 0, TAU);
+    if (creatureArt) {
+      ctx.ellipse(0, Math.round(190 * (0.97 - mouthRatio)) + 3, 60, 10, 0, 0, TAU);
+    } else {
+      ctx.ellipse(0, 104, 68, 11, 0, 0, TAU);
+    }
     ctx.fill();
+
+    if (creatureArt) {
+      // 把精灵图里的嘴中心（约 52%/54.8% 高度）对齐到逻辑嘴点 (0,0)
+      const size = 190;
+      const tilt = near > 0.02 ? clamp(lookDx / 140, -1, 1) * 0.045 : Math.sin(time * 1.3) * 0.015;
+      const chew = mouthEat > 0 ? Math.sin(mouthEat * Math.PI * 6) * 0.03 : 0;
+      ctx.save();
+      ctx.rotate(tilt);
+      ctx.scale(1 + near * 0.02 + chew, 1 - chew);
+      ctx.drawImage(creatureArt, -size / 2, -mouthRatio * size, size, size);
+      ctx.restore();
+      if (happy) {
+        const a = 0.5 + 0.5 * Math.sin(time * 6);
+        drawSparkle(ctx, -78, -42, 5.5 + a * 2, 'rgba(255,250,220,0.95)');
+        drawSparkle(ctx, 82, -30, 4.5 + a * 2, 'rgba(255,232,150,0.95)');
+      }
+      ctx.restore();
+      return;
+    }
 
     // 两只小脚
     for (const side of [-1, 1]) {

@@ -147,6 +147,19 @@ export interface LevelDef {
   readonly anchorRest?: number;
   /** 动态气球质量（默认 0.3；越大绳子约束越偏向拉动糖果，用于 1-6 横向导向） */
   readonly balloonMass?: number;
+  /** 重力倍率（默认 1；1-4 调摆锤周期，让原版节奏落在宽松窗口内） */
+  readonly gravityScale?: number;
+  /** 右碗叶向右滚动导向（1-4：糖果落到右叶/两叶夹口时顺势滚向团仔嘴） */
+  readonly rightLeafAssist?: boolean;
+  /** 切指定绳时的抛投微调（1-4：切左绳时按摆速给一个朝下一颗糖星的平滑抛投速度，保持真实重力飞行） */
+  readonly releaseAim?: {
+    readonly rope: number;
+    readonly star: number;
+    readonly minVx: number;
+    readonly maxVx: number;
+    readonly maxVy: number;
+    readonly vxScale?: number;
+  };
 }
 
 export const STAGE_WIDTH = 1280;
@@ -339,7 +352,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 4,
     name: '复刻 1-4',
-    hint: '切下绳、切上绳，等糖果摆到下方朝右时切左绳抛向团仔。',
+    hint: '依次切下绳、上绳；等糖果摆到下方、朝右摆的瞬间切左绳，抛向团仔。',
     candy: { x: 608, y: 242 },
     ropes: [
       { ax: 616, ay: 70, slack: 1 },
@@ -353,8 +366,12 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     mouth: { x: 845, y: 700 },
     mouthRadius: 58,
-    // 摆动阻尼：切上绳后糖果绕左引脚摆动，约 1.5s 摆回最低点朝右，抛射穿过 3 星落进右叶。
-    airDamping: 0.58,
+    // 摆锤节奏与抛投容差：放慢重力、减小阻尼，让「切下→切上→约 1.4~2.6s 朝右切左绳」成为连续 3 星窗口。
+    gravityScale: 0.6,
+    airDamping: 0.35,
+    starRadius: 72,
+    rightLeafAssist: true,
+    releaseAim: { rope: 1, star: 2, minVx: 100, maxVx: 620, maxVy: 80, vxScale: 0.95 },
     leaves: [
       {
         points: [
@@ -839,7 +856,7 @@ export interface LevelSolution {
 
 /**
  * 10 关可重复解法（CDP 回放测试用）。
- * 坐标/绳索引均对应本文件 LEVELS 的数组顺序；1-4 的等待时机按 airDamping=0.38 的摆动周期给出。
+ * 坐标/绳索引均对应本文件 LEVELS 的数组顺序；1-4 的等待时机按 gravityScale=0.6 / airDamping=0.35 的摆动周期给出。
  */
 export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-1': {
@@ -870,10 +887,10 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     steps: [
       { kind: 'cut', rope: 2 },
       { kind: 'cut', rope: 0 },
-      { kind: 'waitFor', cond: 's.candy.x >= 395 && s.candy.vx > 400 && s.candy.vy > 100', maxMs: 8000 },
+      { kind: 'waitFor', cond: 's.candy.x >= 358 && s.candy.vx > 0', maxMs: 15000 },
       { kind: 'cut', rope: 1 },
     ],
-    note: '切下绳（不动）→ 切上绳 → 糖果绕左引脚（443,226）摆动（半径约 165，收 435,426 / 535,428 星）；约 1.5s 摆回最低点朝右（x≥395、vx>400、vy>100）时切左绳，糖果向右抛出穿过 658,682 星落到右叶滚进团仔嘴（airDamping=0.58）。',
+    note: '切下绳（不动）→ 切上绳 → 糖果绕左引脚（443,226）向左摆起再回摆（收 435,426 / 535,428 星）；约 1.8~2.0s 糖果摆到左下方朝右（x≥358、vx>0）时切左绳，向右抛出穿过 658,682 星落到右碗叶滚进团仔嘴。实测切左绳时机 1.4~2.6s 连续均 3 星（gravityScale=0.6、airDamping=0.35、starRadius=72，切左绳抛投微调 + 右碗叶滚动导向）。',
   },
   '1-5': {
     code: '1-5',
