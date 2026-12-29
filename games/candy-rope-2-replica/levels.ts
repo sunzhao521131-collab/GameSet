@@ -20,6 +20,8 @@ export interface RopeDef {
   readonly ay: number;
   /** 绳长相对初始距离的倍率（默认 1；>1 表示开局松弛/下垂） */
   readonly slack?: number;
+  /** 不可伸长刚性约束绳（1-4 下绳：糖果绕引脚沿圆弧摆荡，而非松弛直落） */
+  readonly rigid?: boolean;
 }
 
 export interface LeafDef {
@@ -37,6 +39,18 @@ export interface LeafDef {
   readonly seed?: number;
 }
 
+/** 可被运动糖果撞倒的动态木板（撞倒后绕底部端点在重力下倾倒成桥） */
+export interface PlankKnockdownDef {
+  /** 触发撞倒所需的最小法向撞击速度（px/s） */
+  readonly minSpeed: number;
+  /** 倾倒停住时的最大角度（弧度，从竖直起算；1.69 ≈ 96.8°） */
+  readonly maxAngle: number;
+  /** 支点端点：1 = x1/y1，2 = x2/y2（默认 2） */
+  readonly pivotEnd?: 1 | 2;
+  /** 撞击初始角速度系数（ω0 = kick * 撞击速度 / 板长，默认 1.1） */
+  readonly kick?: number;
+}
+
 export interface PlankDef {
   readonly x1: number;
   readonly y1: number;
@@ -51,6 +65,8 @@ export interface PlankDef {
   readonly supportBalloons?: readonly [number, number] | null;
   /** 固定静态木板/木桩（不参与转动与掉落） */
   readonly fixed?: boolean;
+  /** 可被糖果撞倒的木板（1-4 专属） */
+  readonly knockdown?: PlankKnockdownDef;
   readonly color?: 'wood' | 'red';
 }
 
@@ -131,7 +147,7 @@ export interface LevelDef {
   readonly roto?: RotoDef | null;
   /** 1-7：每局 1 个备用气球（点 HUD 气球按钮或点糖果挂上） */
   readonly spareBalloon?: boolean;
-  /** 糖果空气阻尼（默认 0.08；1-4 加大让摆速在 1.4s 左右衰减到合适值） */
+  /** 糖果空气阻尼（默认 0.08；1-7 加大让气球摆动衰减） */
   readonly airDamping?: number;
   /** 绳最大拉伸倍率（默认 1；1-9 弹性绳 1.6） */
   readonly ropeStretch?: number;
@@ -147,19 +163,6 @@ export interface LevelDef {
   readonly anchorRest?: number;
   /** 动态气球质量（默认 0.3；越大绳子约束越偏向拉动糖果，用于 1-6 横向导向） */
   readonly balloonMass?: number;
-  /** 重力倍率（默认 1；1-4 调摆锤周期，让原版节奏落在宽松窗口内） */
-  readonly gravityScale?: number;
-  /** 右碗叶向右滚动导向（1-4：糖果落到右叶/两叶夹口时顺势滚向团仔嘴） */
-  readonly rightLeafAssist?: boolean;
-  /** 切指定绳时的抛投微调（1-4：切左绳时按摆速给一个朝下一颗糖星的平滑抛投速度，保持真实重力飞行） */
-  readonly releaseAim?: {
-    readonly rope: number;
-    readonly star: number;
-    readonly minVx: number;
-    readonly maxVx: number;
-    readonly maxVy: number;
-    readonly vxScale?: number;
-  };
 }
 
 export const STAGE_WIDTH = 1280;
@@ -352,12 +355,13 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 4,
     name: '复刻 1-4',
-    hint: '依次切下绳、上绳；等糖果摆到下方、朝右摆的瞬间切左绳，抛向团仔。',
+    hint: '切上绳和左绳，让糖果绕下绳摆过去撞倒木板；木板搭成桥后切下绳，糖果沿木板滚进团仔嘴里。',
     candy: { x: 608, y: 242 },
     ropes: [
       { ax: 616, ay: 70, slack: 1 },
       { ax: 443, ay: 226, slack: 1 },
-      { ax: 613, ay: 403, slack: 1 },
+      // 下绳为不可伸长约束，使糖果绕 (613,403) 沿圆弧摆下而非松弛直落
+      { ax: 613, ay: 403, rigid: true },
     ],
     stars: [
       { x: 535, y: 428 },
@@ -366,12 +370,8 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     mouth: { x: 845, y: 700 },
     mouthRadius: 58,
-    // 摆锤节奏与抛投容差：放慢重力、减小阻尼，让「切下→切上→约 1.4~2.6s 朝右切左绳」成为连续 3 星窗口。
-    gravityScale: 0.6,
-    airDamping: 0.35,
-    starRadius: 72,
-    rightLeafAssist: true,
-    releaseAim: { rope: 1, star: 2, minVx: 100, maxVx: 620, maxVy: 80, vxScale: 0.95 },
+    // 自然重力与空气阻尼；星半径覆盖摆弧上 (535,428) 的 79px 距离
+    starRadius: 86,
     leaves: [
       {
         points: [
@@ -398,13 +398,14 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     planks: [
       {
-        x1: 525,
-        y1: 500,
-        x2: 525,
-        y2: 728,
-        thickness: 52,
-        fixed: true,
+        x1: 536,
+        y1: 481,
+        x2: 536,
+        y2: 739,
+        thickness: 32,
+        fixed: false,
         color: 'wood',
+        knockdown: { minSpeed: 180, maxAngle: 1.69, pivotEnd: 2, kick: 1.1 },
       },
     ],
   },
@@ -856,7 +857,7 @@ export interface LevelSolution {
 
 /**
  * 10 关可重复解法（CDP 回放测试用）。
- * 坐标/绳索引均对应本文件 LEVELS 的数组顺序；1-4 的等待时机按 gravityScale=0.6 / airDamping=0.35 的摆动周期给出。
+ * 坐标/绳索引均对应本文件 LEVELS 的数组顺序；1-4 按「撞倒木板 → 搭桥 → 滚进嘴」的节奏给出。
  */
 export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-1': {
@@ -885,12 +886,13 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-4': {
     code: '1-4',
     steps: [
-      { kind: 'cut', rope: 2 },
       { kind: 'cut', rope: 0 },
-      { kind: 'waitFor', cond: 's.candy.x >= 358 && s.candy.vx > 0', maxMs: 15000 },
       { kind: 'cut', rope: 1 },
+      { kind: 'waitFor', cond: 's.planks[0].knocked === true', maxMs: 14000 },
+      { kind: 'wait', sec: 0.6 },
+      { kind: 'cut', rope: 2 },
     ],
-    note: '切下绳（不动）→ 切上绳 → 糖果绕左引脚（443,226）向左摆起再回摆（收 435,426 / 535,428 星）；约 1.8~2.0s 糖果摆到左下方朝右（x≥358、vx>0）时切左绳，向右抛出穿过 658,682 星落到右碗叶滚进团仔嘴。实测切左绳时机 1.4~2.6s 连续均 3 星（gravityScale=0.6、airDamping=0.35、starRadius=72，切左绳抛投微调 + 右碗叶滚动导向）。',
+    note: '切上绳与左绳（任意顺序，保留下绳）→ 糖果绕下引脚（613,403）沿刚性圆弧向左摆下，收 (435,426)/(535,428) 星并撞倒竖直木板；木板顺时针倒下搭到右叶（约 96.8°，撞倒后约 0.53s 停稳），撞倒后 0.0~2.0s 内任意时刻切下绳均可，糖果落到木板斜面上向右滚，收 (658,682) 星并滚进团仔嘴 (845,700)。',
   },
   '1-5': {
     code: '1-5',

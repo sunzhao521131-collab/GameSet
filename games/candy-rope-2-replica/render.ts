@@ -4,7 +4,7 @@
  * 全部程序化绘制（原创明亮森林 / 树屋 / 叶片 / 木板 / 气球 / 吊床 / Roto 轨道），
  * 无外部图片 / 字体 / 音频；静态背景缓存到离屏画布，每帧只画动态元素。
  */
-import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type LeafDef, type LevelDef } from './levels';
+import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type LeafDef, type LevelDef, type PlankKnockdownDef } from './levels';
 
 /** 用户选定的关卡背景图：Vite 打包时 hash 处理，未就绪时回退到程序化背景 */
 const BG_SLOPE_URL = new URL('./assets/bg-slope.jpg', import.meta.url).href;
@@ -44,6 +44,7 @@ export interface RopeRuntime {
   ay: number;
   readonly l0: number;
   readonly maxLen: number;
+  readonly rigid: boolean;
   readonly colorIndex: number;
   cut: boolean;
   cutX: number;
@@ -111,6 +112,13 @@ export interface PlankRuntime {
   readonly leftPeg: { readonly x: number; readonly y: number } | null;
   readonly rightPeg: { readonly x: number; readonly y: number } | null;
   readonly supportBalloons: readonly [number, number] | null;
+  readonly knockdown: PlankKnockdownDef | null;
+  /** 是否已经被糖果撞倒 */
+  knocked: boolean;
+  /** 撞倒后是否已停稳成桥 */
+  settled: boolean;
+  /** 撞倒时从竖直向上方向量起的基准角，用于重力力矩 */
+  knockBaseAngle: number;
   readonly baseX1: number;
   readonly baseY1: number;
   readonly baseX2: number;
@@ -204,6 +212,25 @@ export interface Banner {
   duration: number;
 }
 
+/** 提示引导：cut 沿绳划线，tap 点按目标；ready=false 表示仍在等待时机 */
+export type HintGuide =
+  | {
+      readonly kind: 'cut';
+      readonly ready: boolean;
+      readonly ax: number;
+      readonly ay: number;
+      readonly bx: number;
+      readonly by: number;
+      readonly l0: number;
+    }
+  | {
+      readonly kind: 'tap';
+      readonly ready: boolean;
+      readonly x: number;
+      readonly y: number;
+      readonly radius: number;
+    };
+
 export interface DrawState {
   level: LevelDef;
   candyX: number;
@@ -234,6 +261,7 @@ export interface DrawState {
   flashKind: FlashKind;
   mouthEat: number;
   pointerActive: boolean;
+  hintGuide: HintGuide | null;
 }
 
 export interface StageLayout {
@@ -263,11 +291,11 @@ const PARTICLE_COLORS = [
   '#ffb347',
   '#fff6da',
 ];
-const FIBER_COLORS: readonly [string, string] = ['#5f6b2a', '#f2e8c2'];
+const FIBER_COLORS: readonly [string, string] = ['#8f6533', '#f2d9a4'];
+/** 所有绳子统一使用原版棕色系，不再按索引切换颜色 */
 const ROPE_COLORS = [
   { outline: '#3c2a12', base: '#b98a4c', dark: '#8f6533', light: '#f2d9a4' },
-  { outline: '#2f3a14', base: '#8aa64a', dark: '#617a2c', light: '#d9ef9a' },
-];
+] as const;
 const STAR_PX = new Float64Array(10);
 const STAR_PY = new Float64Array(10);
 
@@ -525,11 +553,11 @@ export class CanvasRenderer {
       const dx = state.candyX - rope.ax;
       const dy = state.candyY - rope.ay;
       const taut = !rope.cut && Math.hypot(dx, dy) > rope.l0 * 1.02;
-      this.drawAnchor(ctx, rope.ax, rope.ay, rope.colorIndex, taut);
+      this.drawAnchor(ctx, rope.ax, rope.ay, taut);
     }
     for (const plank of state.planks) {
-      if (plank.leftPeg) this.drawAnchor(ctx, plank.leftPeg.x, plank.leftPeg.y, 0, false);
-      if (plank.rightPeg) this.drawAnchor(ctx, plank.rightPeg.x, plank.rightPeg.y, 1, false);
+      if (plank.leftPeg) this.drawAnchor(ctx, plank.leftPeg.x, plank.leftPeg.y, false);
+      if (plank.rightPeg) this.drawAnchor(ctx, plank.rightPeg.x, plank.rightPeg.y, false);
     }
 
     this.drawBalloons(ctx, state);
@@ -552,6 +580,7 @@ export class CanvasRenderer {
     this.drawParticles(ctx, state.particles);
     this.drawFloats(ctx, state.floats);
     this.drawTrail(ctx, state);
+    if (state.hintGuide && state.phase === 'playing') this.drawHintGuide(ctx, state);
 
     if (state.flash > 0 && state.flashKind !== 'none') {
       ctx.fillStyle =
@@ -965,13 +994,14 @@ export class CanvasRenderer {
         ctx.save();
         ctx.lineCap = 'round';
         if (plank.leftPeg && !plank.leftCut) {
-          this.drawSimpleRope(ctx, plank.leftPeg.x, plank.leftPeg.y, plank.x1, plank.y1, 0);
+          this.drawSimpleRope(ctx, plank.leftPeg.x, plank.leftPeg.y, plank.x1, plank.y1);
         }
         if (plank.rightPeg && !plank.rightCut) {
-          this.drawSimpleRope(ctx, plank.rightPeg.x, plank.rightPeg.y, plank.x2, plank.y2, 1);
+          this.drawSimpleRope(ctx, plank.rightPeg.x, plank.rightPeg.y, plank.x2, plank.y2);
         }
         ctx.restore();
       }
+      // 按当前端点/倾角绘制（含撞倒过程中的倾斜木板与倒下后的桥面）
       this.drawPlankBody(ctx, plank.x1, plank.y1, plank.x2, plank.y2, plank.thickness, plank.color, plank.fixed);
     }
   }
@@ -982,9 +1012,8 @@ export class CanvasRenderer {
     ay: number,
     bx: number,
     by: number,
-    colorIndex: number,
   ): void {
-    const color = ROPE_COLORS[colorIndex % ROPE_COLORS.length];
+    const color = ROPE_COLORS[0];
     ctx.strokeStyle = color.outline;
     ctx.lineWidth = 10;
     ctx.beginPath();
@@ -1096,7 +1125,7 @@ export class CanvasRenderer {
       const time = state.time;
       // 气球到木墩的绳
       if (!cover.falling && cover.pop <= 0.01) {
-        this.drawSimpleRope(ctx, cover.balloon.x, cover.balloon.y + cover.balloon.radius * 0.85, cover.log.x, cover.log.y - cover.log.r * 0.7, 0);
+        this.drawSimpleRope(ctx, cover.balloon.x, cover.balloon.y + cover.balloon.radius * 0.85, cover.log.x, cover.log.y - cover.log.r * 0.7);
       }
       // 木板
       const b = cover.board;
@@ -1310,25 +1339,17 @@ export class CanvasRenderer {
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
-    colorIndex: number,
     taut: boolean,
   ): void {
-    const cool = colorIndex % 2 === 0;
     ctx.save();
     ctx.fillStyle = 'rgba(30,48,18,0.28)';
     ctx.beginPath();
     ctx.arc(x, y + 4, 18, 0, TAU);
     ctx.fill();
     const body = ctx.createRadialGradient(x - 6, y - 7, 2, x, y, 19);
-    if (cool) {
-      body.addColorStop(0, '#d9f2ff');
-      body.addColorStop(0.5, '#63bdea');
-      body.addColorStop(1, '#2f86c4');
-    } else {
-      body.addColorStop(0, '#e3f6ff');
-      body.addColorStop(0.5, '#4fb4e4');
-      body.addColorStop(1, '#2477b2');
-    }
+    body.addColorStop(0, '#d9f2ff');
+    body.addColorStop(0.5, '#63bdea');
+    body.addColorStop(1, '#2f86c4');
     ctx.fillStyle = body;
     ctx.beginPath();
     ctx.arc(x, y, 17, 0, TAU);
@@ -1451,9 +1472,9 @@ export class CanvasRenderer {
       if (!b.alive) continue;
       const time = state.time;
       if (b.attach === 'anchor') {
-        this.drawSimpleRope(ctx, b.anchorX, b.anchorY, b.x, b.y + b.radius * 0.95, b.index % 2);
+        this.drawSimpleRope(ctx, b.anchorX, b.anchorY, b.x, b.y + b.radius * 0.95);
       } else if (state.candyVisible) {
-        const col = ROPE_COLORS[(b.index + 1) % ROPE_COLORS.length];
+        const col = ROPE_COLORS[0];
         ctx.save();
         ctx.lineCap = 'round';
         ctx.strokeStyle = col.outline;
@@ -1474,7 +1495,7 @@ export class CanvasRenderer {
       this.drawBalloonShape(ctx, b.x, b.y + bob, b.radius, b.phase + time);
       if (b.attach === 'anchor') {
         // 被绳拴住的引脚
-        this.drawAnchor(ctx, b.anchorX, b.anchorY, 0, false);
+        this.drawAnchor(ctx, b.anchorX, b.anchorY, false);
       }
     }
   }
@@ -1747,6 +1768,234 @@ export class CanvasRenderer {
     ctx.ellipse(-9, -11, 5.5, 3.4, -0.5, 0, TAU);
     ctx.fill();
     }
+    ctx.restore();
+  }
+
+  // ---------- 提示视觉引导（原创动画覆盖层，仅绘制不影响判定） ----------
+
+  private drawHintGuide(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const guide = state.hintGuide;
+    if (!guide) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const time = state.time;
+    if (guide.kind === 'cut') this.drawCutHint(ctx, guide, time);
+    else this.drawTapHint(ctx, guide, time);
+
+    // 等待阶段：只在糖果周围做柔和等待脉冲，不发出「立刻操作」的划线动作
+    if (!guide.ready && state.candyVisible) {
+      const p = (time * 0.65) % 1;
+      ctx.globalAlpha = (1 - p) * 0.5;
+      ctx.strokeStyle = '#ffe9a3';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(state.candyX, state.candyY, 32 + p * 34, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private strokeHintRope(ctx: CanvasRenderingContext2D): void {
+    ctx.beginPath();
+    ctx.moveTo(this.rx[0], this.ry[0]);
+    for (let i = 1; i <= 8; i++) ctx.lineTo(this.rx[i], this.ry[i]);
+    ctx.stroke();
+  }
+
+  private drawCutHint(
+    ctx: CanvasRenderingContext2D,
+    guide: Extract<HintGuide, { kind: 'cut' }>,
+    time: number,
+  ): void {
+    sampleRope(guide.ax, guide.ay, guide.bx, guide.by, guide.l0, this.rx, this.ry);
+    const alpha = guide.ready ? 1 : 0.42 + 0.18 * Math.sin(time * 3.4);
+
+    ctx.save();
+    ctx.globalAlpha = alpha * (0.24 + 0.06 * Math.sin(time * 4));
+    ctx.strokeStyle = '#ffd76b';
+    ctx.lineWidth = 24;
+    this.strokeHintRope(ctx);
+    ctx.globalAlpha = alpha * 0.88;
+    ctx.strokeStyle = '#fff6d2';
+    ctx.lineWidth = 5;
+    ctx.setLineDash([16, 12]);
+    ctx.lineDashOffset = guide.ready ? -((time * 72) % 28) : 0;
+    this.strokeHintRope(ctx);
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // 横切位置：沿绳走向约 55%（锚点 → 糖果）
+    const cutX = this.rx[4] + (this.rx[5] - this.rx[4]) * 0.4;
+    const cutY = this.ry[4] + (this.ry[5] - this.ry[4]) * 0.4;
+    let tx = this.rx[5] - this.rx[3];
+    let ty = this.ry[5] - this.ry[3];
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl;
+    ty /= tl;
+    const nx = -ty;
+    const ny = tx;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = 'rgba(255,246,205,0.92)';
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([7, 6]);
+    ctx.beginPath();
+    ctx.moveTo(cutX - nx * 42, cutY - ny * 42);
+    ctx.lineTo(cutX + nx * 42, cutY + ny * 42);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const p = (time / 1.4) % 1;
+    ctx.globalAlpha = alpha * (1 - p) * 0.9;
+    ctx.strokeStyle = '#ffe27c';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(cutX, cutY, 10 + p * 32, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+
+    if (!guide.ready) return;
+
+    // 原创卡通手指指针：1.4s 一个循环，垂直于绳来回划过并留下亮光拖尾
+    const phase = (time * TAU) / 1.4;
+    const slide = Math.sin(phase);
+    const dir = Math.cos(phase) >= 0 ? 1 : -1;
+    const reach = 48;
+    const fx = cutX + nx * slide * reach;
+    const fy = cutY + ny * slide * reach;
+    const trailStart = Math.max(-1, Math.min(1, slide - dir * 0.75));
+    const sx = cutX + nx * trailStart * reach;
+    const sy = cutY + ny * trailStart * reach;
+    const grad = ctx.createLinearGradient(sx, sy, fx, fy);
+    grad.addColorStop(0, 'rgba(255,226,124,0)');
+    grad.addColorStop(1, 'rgba(255,250,220,0.95)');
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(fx, fy);
+    ctx.stroke();
+    ctx.restore();
+
+    this.drawGuideFinger(ctx, fx, fy, Math.atan2(ny * dir, nx * dir), 1);
+    this.drawHintStar(ctx, cutX + nx * 16, cutY + ny * 16 - 10, 7 + 2 * Math.sin(time * 6), 0.9);
+  }
+
+  private drawTapHint(
+    ctx: CanvasRenderingContext2D,
+    guide: Extract<HintGuide, { kind: 'tap' }>,
+    time: number,
+  ): void {
+    const alpha = guide.ready ? 1 : 0.4 + 0.18 * Math.sin(time * 3.4);
+    const baseR = Math.max(24, guide.radius);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#ffe27c';
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([10, 9]);
+    ctx.lineDashOffset = guide.ready ? (time * 30) % 19 : 0;
+    ctx.beginPath();
+    ctx.arc(guide.x, guide.y, baseR + 12, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (let k = 0; k < 2; k++) {
+      const p = (time / 1.2 + k * 0.5) % 1;
+      ctx.globalAlpha = alpha * (1 - p) * 0.85;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(guide.x, guide.y, baseR * 0.55 + p * (baseR * 0.85 + 30), 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    this.drawHintStar(
+      ctx,
+      guide.x + baseR * 0.7,
+      guide.y - baseR * 0.75,
+      8 + 2 * Math.sin(time * 7),
+      alpha,
+    );
+    if (!guide.ready) return;
+
+    // 快速点按缩放的卡通手指
+    const cycle = (time / 0.9) % 1;
+    const tap = cycle < 0.28 ? Math.sin((cycle / 0.28) * Math.PI) : 0;
+    const fx = guide.x + baseR * 0.62 + 18 - tap * 10;
+    const fy = guide.y + baseR * 0.62 + 18 - tap * 10;
+    this.drawGuideFinger(ctx, fx, fy, Math.atan2(guide.y - fy, guide.x - fx), 0.95 + tap * 0.1);
+    if (tap > 0.05) {
+      ctx.save();
+      ctx.globalAlpha = tap * 0.9;
+      ctx.strokeStyle = '#fff8d8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(guide.x, guide.y, baseR * 0.45 + tap * 8, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawGuideFinger(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    angle: number,
+    scale: number,
+  ): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = 'rgba(40,24,8,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-6, 9, 18, 10, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#5a3a18';
+    ctx.lineWidth = 3.2;
+    ctx.fillStyle = '#fffdf4';
+    roundRectPath(ctx, -18, -12, 22, 24, 10);
+    ctx.fill();
+    ctx.stroke();
+    roundRectPath(ctx, 0, -6.5, 28, 13, 6.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fff8e8';
+    roundRectPath(ctx, -10, -16, 13, 9, 4.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(90,58,24,0.45)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(12, -3);
+    ctx.lineTo(12, 3);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawHintStar(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    r: number,
+    alpha: number,
+  ): void {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#fff8cc';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const rr = i % 2 === 0 ? r : r * 0.38;
+      const px = x + Math.cos(a) * rr;
+      const py = y + Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 
@@ -2083,7 +2332,7 @@ export class CanvasRenderer {
       } else if (p.kind === 1) {
         const cos = Math.cos(p.rot);
         const sin = Math.sin(p.rot);
-        ctx.strokeStyle = p.color === 2 ? FIBER_COLORS[1] : p.color === 1 ? FIBER_COLORS[0] : color;
+        ctx.strokeStyle = p.color === 2 ? FIBER_COLORS[1] : FIBER_COLORS[0];
         ctx.lineWidth = Math.max(1, p.size * 0.75);
         ctx.lineCap = 'round';
         ctx.beginPath();

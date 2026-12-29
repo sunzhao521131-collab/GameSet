@@ -8,11 +8,13 @@ import {
   LEVELS,
   SCENES_PER_LEVEL,
   STARS_PER_LEVEL,
+  LEVEL_SOLUTIONS,
   STAGE_WIDTH,
   findLevelIndex,
   levelById,
   levelIdOf,
   type LevelDef,
+  type SolutionAction,
 } from './levels';
 import {
   CanvasRenderer,
@@ -24,6 +26,7 @@ import {
   type DrawState,
   type FlashKind,
   type FloatText,
+  type HintGuide,
   type LevelStatus,
   type Particle,
   type Phase,
@@ -127,6 +130,40 @@ interface Progress {
   version: 2;
   unlocked: number;
   stars: Record<string, number>;
+}
+
+/** waitFor 条件表达式使用的只读状态快照（与关卡解法脚本约定一致） */
+interface HintSnapshot {
+  readonly candy: { readonly x: number; readonly y: number; readonly vx: number; readonly vy: number };
+  readonly stars: readonly { readonly collected: boolean }[];
+  readonly planks: readonly {
+    readonly knocked: boolean;
+    readonly settled: boolean;
+    readonly rotating: boolean;
+    readonly falling: boolean;
+    readonly leftCut: boolean;
+    readonly rightCut: boolean;
+    readonly angle: number;
+    readonly x1: number;
+    readonly y1: number;
+    readonly x2: number;
+    readonly y2: number;
+  }[];
+  readonly balloons: readonly {
+    readonly alive: boolean;
+    readonly attach: string;
+    readonly x: number;
+    readonly y: number;
+    readonly vx: number;
+    readonly vy: number;
+    readonly radius: number;
+  }[];
+  readonly covers: readonly { readonly active: boolean; readonly falling: boolean }[];
+  readonly roto: { readonly carrying: boolean; readonly omFalling: boolean } | null;
+  readonly ropes: readonly { readonly cut: boolean }[];
+  readonly spareAvailable: boolean;
+  readonly spareUsed: boolean;
+  readonly physicsTime: number;
 }
 
 interface LeafSegment {
@@ -528,6 +565,10 @@ export class CandyRope implements GameModule {
   private activePointerId: number | null = null;
   private paused = false;
   private hintLeft = 0;
+  private hintStepIndex = 0;
+  private hintWaitUntil = 0;
+  private hintWaitActive = false;
+  private readonly hintCondCache = new Map<string, (s: HintSnapshot) => boolean>();
   private lastHintTipText = '';
   private lastPropsUiKey = '';
   private lastPointerX = 0;
@@ -614,6 +655,7 @@ export class CandyRope implements GameModule {
       flashKind: 'none',
       mouthEat: 0,
       pointerActive: false,
+      hintGuide: null,
     };
 
     this.progress = loadProgress();
@@ -702,6 +744,7 @@ export class CandyRope implements GameModule {
     this.paused = true;
     this.sfx.suspend();
     this.cancelPointer();
+    this.view.hintGuide = null;
     this.renderer.draw(this.view);
   }
 
@@ -834,6 +877,8 @@ export class CandyRope implements GameModule {
     if (this.menuOpen || this.paused || this.phase !== 'playing') return;
     this.sfx.unlock();
     this.hintLeft = HINT_DURATION;
+    this.hintStepIndex = 0;
+    this.hintWaitActive = false;
     this.sfx.play('ui');
     this.updatePropsUi();
     this.syncView();
@@ -905,6 +950,7 @@ export class CandyRope implements GameModule {
     if (this.phase === 'ready' || this.phase === 'ended') return;
     this.menuOpen = true;
     this.cancelPointer();
+    this.view.hintGuide = null;
     this.renderer.draw(this.view);
     this.updatePropsUi();
     this.levelsLastFocus =
@@ -1373,20 +1419,9 @@ export class CandyRope implements GameModule {
       age: 0,
       maxAge: CUT_TAIL_TIME,
     });
-    this.spawnFiberBurst(cutX, cutY, rope.colorIndex);
+    this.spawnFiberBurst(cutX, cutY);
     this.sfx.play('cut');
     this.endIntro();
-    const aim = this.level.releaseAim;
-    if (aim && rope.colorIndex === aim.rope && this.candy.vx >= 0 && this.stars[aim.star]) {
-      const c = this.candy;
-      const tgt = this.stars[aim.star];
-      const g = GRAVITY * (this.level.gravityScale ?? 1);
-      c.vy = Math.min(c.vy, aim.maxVy);
-      const dy = tgt.y - c.y;
-      const flight = (-c.vy + Math.sqrt(Math.max(1, c.vy * c.vy + 2 * g * dy))) / g;
-      const vx = ((tgt.x - c.x) / flight) * (aim.vxScale ?? 1);
-      c.vx = Math.max(aim.minVx, Math.min(aim.maxVx, vx));
-    }
   }
 
   private cutPlank(plank: PlankRuntime, side: 'left' | 'right', cutX: number, cutY: number): void {
@@ -1409,7 +1444,7 @@ export class CandyRope implements GameModule {
       age: 0,
       maxAge: CUT_TAIL_TIME,
     });
-    this.spawnFiberBurst(cutX, cutY, side === 'left' ? 0 : 1);
+    this.spawnFiberBurst(cutX, cutY);
     this.sfx.play('cut');
     this.endIntro();
     const otherAttached =
@@ -1437,6 +1472,32 @@ export class CandyRope implements GameModule {
     }
     plank.angle = 0;
     plank.omega = 0;
+  }
+
+  private knockPlank(plank: PlankRuntime, impactSpeed: number): void {
+    const kd = plank.knockdown;
+    if (!kd || plank.fixed || plank.knocked || plank.falling) return;
+    plank.knocked = true;
+    plank.settled = false;
+    plank.rotating = true;
+    plank.pivotSide = kd.pivotEnd === 1 ? -1 : 1;
+    if (plank.pivotSide === -1) {
+      plank.pivotX = plank.baseX1;
+      plank.pivotY = plank.baseY1;
+    } else {
+      plank.pivotX = plank.baseX2;
+      plank.pivotY = plank.baseY2;
+    }
+    const baseAng =
+      plank.pivotSide === -1
+        ? Math.atan2(plank.baseY2 - plank.baseY1, plank.baseX2 - plank.baseX1)
+        : Math.atan2(plank.baseY1 - plank.baseY2, plank.baseX1 - plank.baseX2);
+    plank.knockBaseAngle = baseAng + Math.PI / 2;
+    plank.angle = 0;
+    const L = Math.hypot(plank.baseX2 - plank.baseX1, plank.baseY2 - plank.baseY1);
+    plank.omega = ((kd.kick ?? 1.1) * impactSpeed) / Math.max(60, L);
+    this.spawnPegBurst(plank.x1, plank.y1);
+    this.sfx.play('bounce');
   }
 
   private dropPlank(plank: PlankRuntime): void {
@@ -1581,6 +1642,7 @@ export class CandyRope implements GameModule {
         ay: rope.ay,
         l0,
         maxLen: l0 * MAX_STRETCH * ropeStretch,
+        rigid: rope.rigid === true,
         colorIndex: index,
         cut: false,
         cutX: 0,
@@ -1612,6 +1674,10 @@ export class CandyRope implements GameModule {
       y1: p.y1,
       x2: p.x2,
       y2: p.y2,
+      knockdown: p.knockdown ?? null,
+      knocked: false,
+      settled: false,
+      knockBaseAngle: 0,
       leftCut: false,
       rightCut: false,
       rotating: false,
@@ -1724,6 +1790,9 @@ export class CandyRope implements GameModule {
 
     this.spareAvailable = def.spareBalloon === true;
     this.spareUsed = false;
+    this.hintLeft = 0;
+    this.hintStepIndex = 0;
+    this.hintWaitActive = false;
 
     this.remnants.length = 0;
     this.trail.length = 0;
@@ -1906,10 +1975,10 @@ export class CandyRope implements GameModule {
 
     // 1. 糖果受力：重力 + 绳弹簧
     let ax = 0;
-    let ay = GRAVITY * (this.level.gravityScale ?? 1);
+    let ay = GRAVITY;
     const stiff = this.level.ropeStiffness ?? 1;
     for (const rope of this.ropes) {
-      if (rope.cut) continue;
+      if (rope.cut || rope.rigid) continue;
       const dx = c.x - rope.ax;
       const dy = c.y - rope.ay;
       const dist = Math.hypot(dx, dy);
@@ -1927,7 +1996,11 @@ export class CandyRope implements GameModule {
     }
     c.vx += ax * h;
     c.vy += ay * h;
-    const air = Math.exp(-(this.level.airDamping ?? AIR_DAMPING) * h);
+    // 撞倒木板后，糖果的摆动能量被撞击与刚性绳摩擦快速吸收，停在摆弧底部附近等待切下绳
+    const rigidAfterKnock =
+      this.planks.some((p) => p.knocked) && this.ropes.some((r) => !r.cut && r.rigid);
+    const damping = rigidAfterKnock ? 3.5 : (this.level.airDamping ?? AIR_DAMPING);
+    const air = Math.exp(-damping * h);
     c.vx *= air;
     c.vy *= air;
     this.clampCandySpeed();
@@ -1966,10 +2039,6 @@ export class CandyRope implements GameModule {
     this.collideLeaves(h);
     this.collidePlanks(h);
     this.collideCovers(h);
-    // 1-4：糖果落到右碗叶或两叶夹口时，给一个朝团仔嘴的轻缓滚动导向，避免卡在夹缝里
-    if (this.level.rightLeafAssist && c.x >= 640 && c.y >= 720 && c.y <= 810 && c.vx < 130) {
-      c.vx = 130;
-    }
     if (this.level.balloonCollideLeaves !== false) {
       for (const b of this.balloons) {
         if (!b.alive || b.attach === 'anchor') continue;
@@ -2028,9 +2097,20 @@ export class CandyRope implements GameModule {
         const dx = c.x - rope.ax;
         const dy = c.y - rope.ay;
         const dist = Math.hypot(dx, dy);
-        if (dist > rope.maxLen && dist > 1e-6) {
-          const nx = dx / dist;
-          const ny = dy / dist;
+        if (dist <= 1e-6) continue;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        if (rope.rigid) {
+          // 不可伸长刚性绳：糖果沿以引脚为圆心、绳长为半径的圆弧运动
+          const diff = dist - rope.l0;
+          c.x -= nx * diff;
+          c.y -= ny * diff;
+          const radial = c.vx * nx + c.vy * ny;
+          c.vx -= nx * radial;
+          c.vy -= ny * radial;
+          continue;
+        }
+        if (dist > rope.maxLen) {
           c.x = rope.ax + nx * rope.maxLen;
           c.y = rope.ay + ny * rope.maxLen;
           const radial = c.vx * nx + c.vy * ny;
@@ -2062,16 +2142,33 @@ export class CandyRope implements GameModule {
         p.pivotSide === -1
           ? Math.atan2(p.baseY2 - p.baseY1, p.baseX2 - p.baseX1)
           : Math.atan2(p.baseY1 - p.baseY2, p.baseX1 - p.baseX2);
-      const alpha = (PLANK_ACCEL / L) * Math.cos(baseAng + p.angle);
-      p.omega += alpha * h;
-      p.omega *= Math.exp(-PLANK_DAMP * h);
-      p.angle += p.omega * h;
-      if (p.angle > PLANK_MAX_ANGLE) {
-        p.angle = PLANK_MAX_ANGLE;
-        p.omega = 0;
-      } else if (p.angle < -PLANK_MAX_ANGLE) {
-        p.angle = -PLANK_MAX_ANGLE;
-        p.omega = 0;
+      let maxAngle = PLANK_MAX_ANGLE;
+      if (p.knocked && p.knockdown) {
+        // 撞倒的木板：均匀细杆绕底端在重力下自然倾倒，角加速度 = (3g/2L)·sin(偏离竖直的角度)
+        const kd = p.knockdown;
+        maxAngle = kd.maxAngle;
+        const alpha = (3 * GRAVITY) / (2 * L) * Math.sin(p.knockBaseAngle + p.angle);
+        p.omega += alpha * h;
+        p.omega *= Math.exp(-0.25 * h);
+        p.angle += p.omega * h;
+        if (p.angle >= maxAngle) {
+          p.angle = maxAngle;
+          p.omega = 0;
+          p.settled = true;
+          p.rotating = false;
+        }
+      } else {
+        const alpha = (PLANK_ACCEL / L) * Math.cos(baseAng + p.angle);
+        p.omega += alpha * h;
+        p.omega *= Math.exp(-PLANK_DAMP * h);
+        p.angle += p.omega * h;
+        if (p.angle > maxAngle) {
+          p.angle = maxAngle;
+          p.omega = 0;
+        } else if (p.angle < -maxAngle) {
+          p.angle = -maxAngle;
+          p.omega = 0;
+        }
       }
       const a = baseAng + p.angle;
       const fx = p.pivotX + L * Math.cos(a);
@@ -2207,6 +2304,7 @@ export class CandyRope implements GameModule {
   }
 
   private collidePlanks(h: number): void {
+    const c = this.candy;
     for (const p of this.planks) {
       const dx = p.x2 - p.x1;
       const dy = p.y2 - p.y1;
@@ -2214,9 +2312,27 @@ export class CandyRope implements GameModule {
       if (L < 1) continue;
       const ux = dx / L;
       const uy = dy / L;
+      const nx = -uy;
+      const ny = ux;
       const cx = (p.x1 + p.x2) / 2;
       const cy = (p.y1 + p.y2) / 2;
       const omega = p.rotating && p.pivotSide !== 0 ? p.omega : 0;
+      if (p.knockdown && !p.knocked && !p.fixed) {
+        const rx = c.x - cx;
+        const ry = c.y - cy;
+        const along = rx * ux + ry * uy;
+        const perp = rx * nx + ry * ny;
+        const approach = -(c.vx * nx + c.vy * ny);
+        // 糖果从木板左侧撞上板身，且法向冲量足够大时触发倾倒
+        if (
+          perp > 0 &&
+          Math.abs(along) <= L / 2 + CANDY_RADIUS &&
+          perp <= p.thickness / 2 + CANDY_RADIUS + 3 &&
+          approach >= p.knockdown.minSpeed
+        ) {
+          this.knockPlank(p, approach);
+        }
+      }
       this.collideCandyOBB(
         cx,
         cy,
@@ -2689,12 +2805,11 @@ export class CandyRope implements GameModule {
     target.life = 0.85;
   }
 
-  private spawnFiberBurst(x: number, y: number, colorIndex: number): void {
+  private spawnFiberBurst(x: number, y: number): void {
     for (let i = 0; i < 12; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 90 + Math.random() * 220;
-      const color =
-        i % 4 === 0 ? 2 : i % 4 === 1 ? 1 : i % 4 === 2 ? 3 : colorIndex % 2 === 0 ? 3 : 1;
+      const color = i % 3 === 0 ? 2 : 1;
       this.spawnParticle(
         1,
         x,
@@ -2864,6 +2979,224 @@ export class CandyRope implements GameModule {
     }
   }
 
+  // ---------- 提示视觉引导：根据解法步骤与引擎实时状态定位下一步目标 ----------
+
+  private hintSnapshot(): HintSnapshot {
+    return {
+      candy: { x: this.candy.x, y: this.candy.y, vx: this.candy.vx, vy: this.candy.vy },
+      stars: this.stars.map((s) => ({ collected: s.collected })),
+      planks: this.planks.map((p) => ({
+        knocked: p.knocked,
+        settled: p.settled,
+        rotating: p.rotating,
+        falling: p.falling,
+        leftCut: p.leftCut,
+        rightCut: p.rightCut,
+        angle: p.angle,
+        x1: p.x1,
+        y1: p.y1,
+        x2: p.x2,
+        y2: p.y2,
+      })),
+      balloons: this.balloons.map((b) => ({
+        alive: b.alive,
+        attach: b.attach,
+        x: b.x,
+        y: b.y,
+        vx: b.vx,
+        vy: b.vy,
+        radius: b.radius,
+      })),
+      covers: this.covers.map((cv) => ({ active: cv.active, falling: cv.falling })),
+      roto: this.roto ? { carrying: this.roto.carrying, omFalling: this.roto.omFalling } : null,
+      ropes: this.ropes.map((r) => ({ cut: r.cut })),
+      spareAvailable: this.spareAvailable,
+      spareUsed: this.spareUsed,
+      physicsTime: this.physicsTime,
+    };
+  }
+
+  private evalHintCond(cond: string): boolean {
+    try {
+      let fn = this.hintCondCache.get(cond);
+      if (!fn) {
+        // cond 为 levels.ts 内的固定字符串，不含玩家输入
+        fn = new Function('s', `return (${cond});`) as (s: HintSnapshot) => boolean;
+        this.hintCondCache.set(cond, fn);
+      }
+      return fn(this.hintSnapshot()) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private isHintActionDone(action: SolutionAction): boolean {
+    switch (action.kind) {
+      case 'cut': {
+        const r = this.ropes[action.rope];
+        return !r || r.cut;
+      }
+      case 'cutPlank': {
+        const p = this.planks[action.plank];
+        if (!p || p.fixed || p.falling || p.rotating || p.knocked || p.settled) return true;
+        return action.side === 'left'
+          ? p.leftCut || !p.leftPeg
+          : p.rightCut || !p.rightPeg;
+      }
+      case 'popBalloon': {
+        const b = this.balloons[action.balloon];
+        return !b || !b.alive;
+      }
+      case 'popCover': {
+        const cv = this.covers[action.cover];
+        return !cv || !cv.active || cv.falling;
+      }
+      case 'useSpare':
+        return this.spareUsed || this.balloons.some((b) => b.attach === 'spare');
+      case 'popSpare':
+        return !this.balloons.some((b) => b.attach === 'spare' && b.alive);
+      case 'dropRoto':
+        return !this.roto || !this.roto.carrying || this.roto.omFalling;
+      case 'wait':
+      case 'waitFor':
+        return false;
+    }
+  }
+
+  private guideForHintAction(action: SolutionAction, ready: boolean): HintGuide | null {
+    switch (action.kind) {
+      case 'cut': {
+        const r = this.ropes[action.rope];
+        if (!r || r.cut) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: r.ax,
+          ay: r.ay,
+          bx: this.candy.x,
+          by: this.candy.y,
+          l0: r.l0,
+        };
+      }
+      case 'cutPlank': {
+        const p = this.planks[action.plank];
+        if (!p) return null;
+        const peg = action.side === 'left' ? p.leftPeg : p.rightPeg;
+        if (!peg) return null;
+        if (
+          (action.side === 'left' ? p.leftCut : p.rightCut) ||
+          p.rotating ||
+          p.falling
+        ) {
+          return null;
+        }
+        return {
+          kind: 'cut',
+          ready,
+          ax: peg.x,
+          ay: peg.y,
+          bx: action.side === 'left' ? p.x1 : p.x2,
+          by: action.side === 'left' ? p.y1 : p.y2,
+          l0: 0,
+        };
+      }
+      case 'popBalloon': {
+        const b = this.balloons[action.balloon];
+        if (!b || !b.alive) return null;
+        return { kind: 'tap', ready, x: b.x, y: b.y, radius: b.radius };
+      }
+      case 'popCover': {
+        const cv = this.covers[action.cover];
+        if (!cv || !cv.active || cv.falling) return null;
+        return {
+          kind: 'tap',
+          ready,
+          x: cv.balloon.x,
+          y: cv.balloon.y,
+          radius: cv.balloon.radius + 12,
+        };
+      }
+      case 'useSpare':
+        if (!this.spareAvailable || this.spareUsed) return null;
+        return { kind: 'tap', ready, x: this.candy.x, y: this.candy.y, radius: 48 };
+      case 'popSpare': {
+        const b = this.balloons.find((it) => it.attach === 'spare' && it.alive);
+        if (!b) return null;
+        return { kind: 'tap', ready, x: b.x, y: b.y, radius: b.radius };
+      }
+      case 'dropRoto': {
+        const roto = this.roto;
+        if (!roto || !roto.carrying || roto.omFalling) return null;
+        return {
+          kind: 'tap',
+          ready,
+          x: roto.x + roto.omNomDx,
+          y: roto.y + roto.omNomDy,
+          radius: 60,
+        };
+      }
+      default:
+        return null;
+    }
+  }
+
+  private resolveHintGuide(): HintGuide | null {
+    const steps = LEVEL_SOLUTIONS[this.level.code]?.steps ?? [];
+    let waiting = false;
+    let targetIndex = -1;
+    let cursor = this.hintStepIndex;
+    while (cursor < steps.length) {
+      const step = steps[cursor];
+      if (step.kind === 'wait') {
+        if (!this.hintWaitActive) {
+          this.hintWaitUntil = this.time + Math.max(0, step.sec);
+          this.hintWaitActive = true;
+        }
+        if (this.time < this.hintWaitUntil) {
+          waiting = true;
+          targetIndex = this.findNextHintTarget(steps, cursor + 1);
+          break;
+        }
+        this.hintWaitActive = false;
+        cursor += 1;
+        this.hintStepIndex = cursor;
+        continue;
+      }
+      if (step.kind === 'waitFor') {
+        if (!this.evalHintCond(step.cond)) {
+          waiting = true;
+          targetIndex = this.findNextHintTarget(steps, cursor + 1);
+          break;
+        }
+        cursor += 1;
+        this.hintStepIndex = cursor;
+        continue;
+      }
+      if (this.isHintActionDone(step)) {
+        this.hintWaitActive = false;
+        cursor += 1;
+        this.hintStepIndex = cursor;
+        continue;
+      }
+      targetIndex = cursor;
+      break;
+    }
+    if (targetIndex < 0) return null;
+    const current = steps[targetIndex];
+    if (current.kind === 'wait' || current.kind === 'waitFor') return null;
+    return this.guideForHintAction(current, !waiting);
+  }
+
+  /** 等待阶段向后找下一个待操作对象，用柔和呼吸高亮提示而不误导立即操作 */
+  private findNextHintTarget(steps: readonly SolutionAction[], from: number): number {
+    for (let i = from; i < steps.length; i++) {
+      const next = steps[i];
+      if (next.kind === 'wait' || next.kind === 'waitFor') continue;
+      if (!this.isHintActionDone(next)) return i;
+    }
+    return -1;
+  }
+
   private syncView(): void {
     const v = this.view;
     v.level = this.level;
@@ -2898,6 +3231,7 @@ export class CandyRope implements GameModule {
 
     const hintActive =
       this.phase === 'playing' && !this.menuOpen && !this.paused && this.hintLeft > 0;
+    v.hintGuide = hintActive ? this.resolveHintGuide() : null;
     const tipText = hintActive ? `提示 · ${this.level.hint}` : '';
     if (tipText !== this.lastHintTipText) {
       this.lastHintTipText = tipText;
