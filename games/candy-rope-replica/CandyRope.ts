@@ -170,6 +170,21 @@ interface ProgressV2 {
   unlocked: number;
   /** stars[关卡 id] = 该关已收集糖星数 0..3 */
   stars: Record<string, number>;
+  /** 最近游玩/可恢复关卡，1..LEVEL_COUNT */
+  lastLevel?: number;
+}
+
+/** 校验存档中的 lastLevel 并 clamp 到 1..unlocked；非法/缺省返回 undefined */
+function parseLastLevel(raw: unknown, unlocked: number): number | undefined {
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > LEVEL_COUNT) {
+    return undefined;
+  }
+  return clamp(raw, 1, unlocked);
+}
+
+/** 无 ?level= 时的恢复关卡：lastLevel 优先，缺省回退 unlocked */
+function resumeLevelOf(progress: ProgressV2): number {
+  return clamp(progress.lastLevel ?? progress.unlocked, 1, LEVEL_COUNT);
 }
 
 function loadProgress(): ProgressV2 {
@@ -179,7 +194,7 @@ function loadProgress(): ProgressV2 {
     if (!raw) return fallback;
     const data: unknown = JSON.parse(raw);
     if (typeof data !== 'object' || data === null || Array.isArray(data)) return fallback;
-    const obj = data as { version?: unknown; unlocked?: unknown; stars?: unknown };
+    const obj = data as { version?: unknown; unlocked?: unknown; stars?: unknown; lastLevel?: unknown };
     const rawStars =
       typeof obj.stars === 'object' && obj.stars !== null && !Array.isArray(obj.stars)
         ? (obj.stars as Record<string, unknown>)
@@ -202,7 +217,10 @@ function loadProgress(): ProgressV2 {
           if (count > 0) stars[String(id)] = count;
         }
       }
-      return { version: 2, unlocked, stars };
+      const lastLevel = parseLastLevel(obj.lastLevel, unlocked);
+      return lastLevel === undefined
+        ? { version: 2, unlocked, stars }
+        : { version: 2, unlocked, stars, lastLevel };
     }
 
     // 旧档（v1，无 version:2）：unlocked 1..30、stars[原场景 id] 0..3
@@ -811,7 +829,11 @@ export class CandyRope implements GameModule {
 
     this.progress = loadProgress();
     this.requestedLevel = parseRequestedLevel();
-    this.loadLevel(this.requestedLevel ?? 1, 1, { showIntro: false, keepRun: false });
+    this.loadLevel(
+      this.requestedLevel ?? resumeLevelOf(this.progress),
+      1,
+      { showIntro: false, keepRun: false },
+    );
     this.phase = 'ready';
     this.banner = null;
     this.updateHud(true);
@@ -845,11 +867,15 @@ export class CandyRope implements GameModule {
     this.physicsTime = 0;
     this.ctx.setScore(0);
     this.cancelPointer();
-    const levelIndex = Math.min(LEVEL_COUNT, Math.max(1, Math.floor(this.requestedLevel ?? 1)));
+    const levelIndex = Math.min(
+      LEVEL_COUNT,
+      Math.max(1, Math.floor(this.requestedLevel ?? resumeLevelOf(this.progress))),
+    );
     this.loadLevel(levelIndex, 1, {
       showIntro: true,
       keepRun: false,
     });
+    this.setLastLevel(levelIndex);
     this.updateHud(true);
     this.syncView();
     this.renderer.draw(this.view);
@@ -1438,6 +1464,7 @@ export class CandyRope implements GameModule {
     this.cancelPointer();
     this.cancelHandAndFreeze();
     this.loadLevel(id, 1, { showIntro: true, keepRun: false });
+    this.setLastLevel(id);
     this.sfx.play('ui');
     this.updateHud(true);
     this.syncView();
@@ -1860,6 +1887,11 @@ export class CandyRope implements GameModule {
 
   // ---------- 关卡与状态机 ----------
 
+  private setLastLevel(level: number): void {
+    this.progress.lastLevel = clamp(Math.floor(level), 1, LEVEL_COUNT);
+    saveProgress(this.progress);
+  }
+
   private loadLevel(
     levelIndex: number,
     sceneIndex: number,
@@ -2131,11 +2163,13 @@ export class CandyRope implements GameModule {
       this.finishRun();
       return;
     } else {
-      this.loadLevel(this.levelIndex + 1, 1, {
+      const nextLevel = Math.min(LEVEL_COUNT, this.levelIndex + 1);
+      this.loadLevel(nextLevel, 1, {
         showIntro: true,
         keepRun: true,
         resetLevel: true,
       });
+      this.setLastLevel(nextLevel);
     }
     this.syncView();
     this.renderer.draw(this.view);
@@ -2198,6 +2232,8 @@ export class CandyRope implements GameModule {
         LEVEL_COUNT,
         Math.max(this.progress.unlocked, this.levelIndex + 1),
       );
+      // 通关 overlay 直接关页面时也从下一关恢复（最后一关保持 LEVEL_COUNT）
+      this.progress.lastLevel = Math.min(LEVEL_COUNT, this.levelIndex + 1);
     }
     saveProgress(this.progress);
 
