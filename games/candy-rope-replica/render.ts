@@ -292,10 +292,50 @@ const HOLE_OFFSETS: readonly (readonly [number, number])[] = [
   [-5, 5],
   [5, 5],
 ];
-const ROPE_COLORS = [
-  { outline: '#33200f', base: '#6b4930', dark: '#4a3120', light: '#b08a63' },
-  { outline: '#33200f', base: '#755132', dark: '#523622', light: '#c09a70' },
+interface RopePalette {
+  readonly outline: string;
+  readonly base: string;
+  readonly dark: string;
+  readonly light: string;
+  readonly ridge: string;
+}
+const ROPE_COLORS: readonly RopePalette[] = [
+  { outline: '#33200f', base: '#6b4930', dark: '#4a3120', light: '#b08a63', ridge: '#f3e0b8' },
+  { outline: '#33200f', base: '#755132', dark: '#523622', light: '#c09a70', ridge: '#f3e0b8' },
 ];
+/** 拉紧发红配色（亮红绳体 + 深红描边/暗部 + 橙红高光） */
+const ROPE_TAUT: RopePalette = {
+  outline: '#5a120b',
+  base: '#dc2f22',
+  dark: '#9c1a12',
+  light: '#ff8358',
+  ridge: '#ffc09c',
+};
+const ROPE_RED_STEPS = 16;
+const ROPE_BLEND_TABLES: readonly (readonly RopePalette[])[] = ROPE_COLORS.map((brown) => {
+  const table: RopePalette[] = [];
+  const keys = ['outline', 'base', 'dark', 'light', 'ridge'] as const;
+  const brownRgb = keys.map((k) => parseHexColor(brown[k]));
+  const tautRgb = keys.map((k) => parseHexColor(ROPE_TAUT[k]));
+  for (let step = 0; step < ROPE_RED_STEPS; step++) {
+    const t = step / (ROPE_RED_STEPS - 1);
+    const mixed = keys.map((_k, i) => mixRgbHex(brownRgb[i], tautRgb[i], t));
+    table.push({ outline: mixed[0], base: mixed[1], dark: mixed[2], light: mixed[3], ridge: mixed[4] });
+  }
+  return table;
+});
+
+function parseHexColor(hex: string): readonly [number, number, number] {
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+function mixRgbHex(a: readonly [number, number, number], b: readonly [number, number, number], t: number): string {
+  const r = Math.round(a[0] + (b[0] - a[0]) * t);
+  const g = Math.round(a[1] + (b[1] - a[1]) * t);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+  return `rgb(${r},${g},${bl})`;
+}
 const SIDES = [-1, 1] as const;
 const BUDDY_OUTLINE = '#3f2714';
 const BUDDY_LINE = '#4a2c17';
@@ -4993,9 +5033,13 @@ export class CanvasRenderer {
       const dx = state.candyX - rope.ax;
       const dy = state.candyY - rope.ay;
       const dist = Math.hypot(dx, dy);
-      const stretch = clamp((dist / Math.max(1, rope.l0) - 1) / 0.35, 0, 1);
+      const ratio = dist / Math.max(1, rope.l0);
+      const stretch = clamp((ratio - 1) / 0.35, 0, 1);
+      // 拉紧发红：ratio=1.02 仍棕，ratio>=1.12 全红，中间平滑过渡
+      const redness = clamp((ratio - 1.02) / 0.1, 0, 1);
       sampleRope(rope.ax, rope.ay, state.candyX, state.candyY, rope.l0, this.rx, this.ry);
-      const color = ROPE_COLORS[rope.colorIndex % ROPE_COLORS.length];
+      const table = ROPE_BLEND_TABLES[rope.colorIndex % ROPE_BLEND_TABLES.length];
+      const color = table[Math.round(redness * (ROPE_RED_STEPS - 1))];
 
       ctx.save();
       ctx.lineCap = 'round';
@@ -5045,7 +5089,7 @@ export class CanvasRenderer {
       // 拉伸时中脊提亮
       if (stretch > 0.02) {
         ctx.globalAlpha = 0.36 * stretch;
-        this.strokeRope(ctx, this.rx, this.ry, width * 0.34, '#f3e0b8');
+        this.strokeRope(ctx, this.rx, this.ry, width * 0.34, color.ridge);
         ctx.globalAlpha = 1;
       }
 
