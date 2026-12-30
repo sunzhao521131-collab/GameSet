@@ -205,8 +205,6 @@ export interface LevelDef {
   readonly bubbleDrift?: number;
   /** 无剩余糖泡时是否牵引向嘴部 */
   readonly bubbleDriftMouth?: boolean;
-  /** 糖泡内额外拾星半径（仅复刻 1-13 启用，默认 0） */
-  readonly bubbleStarBonus?: number;
   /** 糖泡内水平阻尼（默认 BUBBLE_DRAG_X=4） */
   readonly bubbleDragX?: number;
   /** 糖泡接住糖果时保留的最大下坠速度（默认 300；1-21 按下坠冲量深潜取星） */
@@ -1303,21 +1301,12 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cut",
-        "x1": 410,
-        "y1": 675.8,
+        "x1": 518.4,
+        "y1": 696.4,
         "x2": 320.1,
         "y2": 735.7,
         "ropes": [
-          0
-        ]
-      },
-      {
-        "kind": "cut",
-        "x1": 518.4,
-        "y1": 696.4,
-        "x2": 412.6,
-        "y2": 718.3,
-        "ropes": [
+          0,
           1
         ]
       },
@@ -1325,7 +1314,7 @@ export const LEVELS: readonly LevelDef[] = [
         "kind": "pop",
         "x": 470,
         "y": 750,
-        "minTime": 2,
+        "minTime": 7,
         "tip": "等糖泡托着糖果升到上方糖星附近再点破"
       },
       {
@@ -1333,7 +1322,7 @@ export const LEVELS: readonly LevelDef[] = [
         "x": 323,
         "y": 513,
         "popIndex": 2,
-        "minTime": 5.2,
+        "minTime": 17,
         "tip": "第二个糖泡升到高处时再点破，让第三段糖泡托糖进嘴"
       }
     ],
@@ -1341,9 +1330,9 @@ export const LEVELS: readonly LevelDef[] = [
       "x": 510.5,
       "y": 924.1
     },
-    "bubbleDrift": 1.3,
+    "bubbleDrift": 0.045,
     "bubbleDriftMouth": true,
-    "bubbleStarBonus": 65,
+    "bubbleDragX": 0.2,
     "ropes": [
       {
         "ax": 164.2,
@@ -2157,7 +2146,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           3
         ],
-        "minTime": 1.06
+        "minTime": 2.3
       },
       {
         "kind": "cut",
@@ -2199,7 +2188,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 78.476,
         "ay": 681.396,
-        "slack": 1
+        "slack": 1.07
       },
       {
         "ax": 79.429,
@@ -2243,8 +2232,7 @@ export const LEVELS: readonly LevelDef[] = [
     "ropeStretch": 1.15,
     "ropeStiffness": 0.035,
     "ropeDamping": 6,
-    "bubbleMomentum": 1000,
-    "bubbleStarBonus": 45
+    "bubbleMomentum": 1000
   },
   {
     "id": 22,
@@ -2293,8 +2281,8 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         "kind": "pop",
-        "minTime": 4.08,
-        "popIndex": 2
+        "popIndex": 2,
+        "holdY": 300
       }
     ],
     "candy": {
@@ -2363,8 +2351,7 @@ export const LEVELS: readonly LevelDef[] = [
     "ropeStretch": 1.3,
     "ropeStiffness": 2,
     "ropeDamping": 3,
-    "bubbleMomentum": 1000,
-    "bubbleStarBonus": 45
+    "bubbleMomentum": 1000
   },
   {
     "id": 23,
@@ -2522,7 +2509,6 @@ export const LEVELS: readonly LevelDef[] = [
     "ropeStiffness": 0.09,
     "ropeDamping": 0.2,
     "bubbleMomentum": 1000,
-    "bubbleStarBonus": 45,
     "outLeft": -260
   },
   {
@@ -4140,7 +4126,7 @@ export const LEVELS: readonly LevelDef[] = [
           0,
           2
         ],
-        "minTime": 0
+        "minTime": 0.01
       },
       {
         "kind": "cut",
@@ -4162,7 +4148,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           3
         ],
-        "minTime": 3.41
+        "minTime": 4
       },
       {
         "kind": "pop",
@@ -4177,7 +4163,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           4
         ],
-        "minTime": 6.51
+        "minTime": 7.1
       }
     ],
     "candy": {
@@ -4209,7 +4195,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 563.81,
         "ay": 812.482,
-        "slack": 0.8,
+        "slack": 0.77,
         "stiffness": 1,
         "stretch": 1
       }
@@ -4262,7 +4248,6 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     "ropeStretch": 1.05,
     "ropeStiffness": 0.05,
-    "bubbleStarBonus": 45,
     "spiderSpeed": 42,
     "autoTriggerPad": 27
   },
@@ -4877,7 +4862,6 @@ export const LEVELS: readonly LevelDef[] = [
     "ropeStretch": 1.3,
     "cushionPower": 1,
     "bubbleDragX": 8,
-    "bubbleStarBonus": 8,
     "ropeDamping": 2,
     "autoTriggerPad": 27
   },
@@ -5100,8 +5084,7 @@ export const LEVELS: readonly LevelDef[] = [
     "ropeStretch": 1.5,
     "ropeStiffness": 0.35,
     "ropeDamping": 0.9,
-    "bubbleMomentum": 150,
-    "bubbleStarBonus": 28
+    "bubbleMomentum": 150
   },
   {
     "id": 44,
@@ -5251,7 +5234,8 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         "kind": "pop",
-        "holdY": 352
+        "holdY": 325,
+        "minTime": 0.01
       },
       {
         "kind": "cut",
@@ -5315,7 +5299,6 @@ export const LEVELS: readonly LevelDef[] = [
     "bubbleMomentum": 212,
     "bubbleDragX": 5.16,
     "bubbleDrift": 0.02,
-    "bubbleStarBonus": 94,
     "ropeStiffness": 1.63,
     "ropeDamping": 1.74,
     "autoTriggerPad": 47
@@ -5422,8 +5405,7 @@ export const LEVELS: readonly LevelDef[] = [
         "x": 289.714,
         "y": 1055.591
       }
-    ],
-    "bubbleStarBonus": 6
+    ]
   },
   {
     "id": 47,

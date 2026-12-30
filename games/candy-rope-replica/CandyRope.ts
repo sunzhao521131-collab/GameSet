@@ -53,6 +53,8 @@ const CANDY_RADIUS = 27;
 const AIR_DAMPING = 0.08;
 const MAX_SPEED = 1600;
 const STAR_PICK_RADIUS = 46;
+/** 糖泡状态拾取半径 = 糖泡视觉半径 46 + 糖星视觉半径 24 ≈ 70，与画面接触一致 */
+const STAR_PICK_RADIUS_BUBBLE = 70;
 /** 每关最多可收集（结算界面展示）的糖星数 */
 const MAX_STARS = 3;
 // 容纳弹性绳拉伸后的摆动落点偏差，实机/仿真第 2/5/6/8/11/12 关最近 42.8–46.1px
@@ -3473,8 +3475,8 @@ export class CandyRope implements GameModule {
       if (star.collected) continue;
       const dx = c.x - star.x;
       const dy = c.y - star.y;
-      // 糖泡本身也能碰到糖星（仅 1-13 启用额外拾取半径，默认 0）
-      const pickR = STAR_PICK_RADIUS + (this.candyInBubble ? (this.level.bubbleStarBonus ?? 0) : 0);
+      // 拾取半径与视觉接触一致：正常糖果 27+24≈46，糖泡 46+24≈70，不按关卡放大
+      const pickR = this.candyInBubble ? STAR_PICK_RADIUS_BUBBLE : STAR_PICK_RADIUS;
       if (dx * dx + dy * dy <= pickR * pickR) {
         star.collected = true;
         this.sceneCollected += 1;
