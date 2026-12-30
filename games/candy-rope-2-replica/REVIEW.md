@@ -258,6 +258,13 @@
 - **截图索引 29**：`analysis/verify/portrait-resume/desktop-1280x900-initial.png`、`desktop-1280x900-playing.png`、`desktop-1920x1080-1-8.png`、`desktop-landscape-1-1.png`、`mobile-390x844-1-5.png`（本地分析，不提交）。
 - **差异说明/风险**：竖屏相机是“原 1280×900 世界坐标 + 9:16 取景 + 背景 cover”，不是按 Google Play 原生竖屏重排关卡；与 `L01..L24.png` 逐像素对比请加 `?layout=landscape`。真机触控/性能未测；1-13/1-14 演示在高负载/手机触摸下仍可能偶发 2/3（见上文风险）。
 
+## 第 12 轮 1-6 气球碰撞 + 新机制手势教程复核（2026-12-30，ZCode 接手）
+
+- **1-6 气球碰撞机制**：`CandyRope.ts` 1-6 移除 `balloonCollideLeaves:false`，开启动态气球与 `leafSegs`（含两片中葉墙）/木板/盖板/圆盘碰撞（`collideBalloonGeometry` 补齐 `discs` 圆盘碰撞，物理步 2 轮投影 + 补解气球绳）。实测 1-6 自动采样：气球与叶片最小间隙 **0.00px（接触不穿透）**、9 个接触采样，外侧气球从 (573,583)/(716,584) 沿叶底滑入夹口 (645..651,~484) 后与中间气球排成竖列托起糖果（结果 `analysis/verify/portrait-resume/1-6-collision-result.json` 与 `.zcode/tmp/zcode-check/1-6-collision-result.json`、`1-6-collision-mid.png`）；1-6 演示 3★、真实手动 3★（新解法：收左右星→戳两侧气球 0/2→中间气球托顶星→戳气球 1→落碗进嘴）。
+- **手势教程**：`levels.ts` 增 `TutorialDef`/`LevelDef.tutorials`（1-1 划绳、1-5 点气球、1-7 备用气球动态触发、1-10 Roto/团仔）；`CandyRope.ts` 教程状态机 + `localStorage` 掌握持久化；`render.ts` 原创卡通手（食指+蓝袖口+点按波纹/滑动拖尾+文字标签），纯 Canvas 不拦截输入。验证（`.zcode/tmp/zcode-check/tutorial-result2.json` + `tutorial-*.png`）：1-1 出现在绳上且切后掌握/重进不显示；1-5 出现在气球上且点后掌握；1-7 初始不显示→破球落回后出现在糖果 (632,429) 点击后掌握（`spareUsed=true`）；1-10 目标跟随 Roto 从 x=741→650，点按后掌握；演示启动时教程隐藏；手机 390×844 带教程遮罩真实触摸 1-5 3★（8.7s/6.2s）。**15 关演示回归 15/15 PASS 全 3★**（`results-15demo-tut.json`）。
+- **已知限制**：教程当前仅覆盖 1-1/1-5/1-7/1-10 四条首次新操作；1-6 气球碰撞未在 1-7 启用（1-7 配置仍关闭，避免影响已有 3★ 路径）；后续 1-16..1-24 与第 2 章新机制继续扩展 `TutorialDef`；教程在真实用户首次进入时显示，本验证通过清空 localStorage 模拟首次。
+- **截图索引 30**：`analysis/verify/tutorial/`（`tutorial-1-1-cut.png`、`tutorial-1-5-tap.png`、`tutorial-1-7-spare.png`、`tutorial-1-10-roto.png`、`tutorial-demo-hidden.png`、`1-6-collision-mid.png`、`tutorial-result.json`；本地分析不提交）。
+
 ## 未验证项
 
 - 真机触控（无头 Chrome 触摸模拟已通过，未跑 iOS / Android 实体设备；真机音频/性能未实测）。

@@ -135,6 +135,17 @@ export interface RotoDef {
   readonly dropRadius?: number;
 }
 
+/** 新机制首次出现的手势引导教程（自动显示，完成后持久化不再自动显示） */
+export interface TutorialDef {
+  readonly id: 'cut' | 'balloon' | 'spare' | 'roto';
+  readonly kind: 'cut' | 'tap';
+  readonly label: string;
+  readonly rope?: number;
+  readonly balloon?: number;
+  /** start = 进关短暂延迟后显示；spare-ready = 1-7 首次气球破后备用气球可用时显示 */
+  readonly trigger?: 'start' | 'spare-ready';
+}
+
 export interface LevelDef {
   readonly id: number;
   /** 关卡编号 "1-1".."1-10" */
@@ -143,6 +154,8 @@ export interface LevelDef {
   readonly index: number;
   readonly name: string;
   readonly hint: string;
+  /** 首次出现的新机制手势教程（最多自动取第一条未掌握的） */
+  readonly tutorials?: readonly TutorialDef[];
   readonly candy: Vec2;
   readonly ropes: readonly RopeDef[];
   readonly stars: readonly Vec2[];
@@ -212,6 +225,7 @@ export const LEVELS: readonly LevelDef[] = [
     index: 1,
     name: '复刻 1-1',
     hint: '划过顶部的绳子，让糖果竖直落进团仔嘴里。',
+    tutorials: [{ id: 'cut', kind: 'cut', rope: 0, label: '划过绳子' }],
     candy: { x: 717, y: 281 },
     ropes: [{ ax: 712, ay: 78, slack: 1 }],
     stars: [
@@ -443,6 +457,7 @@ export const LEVELS: readonly LevelDef[] = [
     index: 5,
     name: '复刻 1-5',
     hint: '点按气球戳破它，糖果会竖直穿过糖星落进团仔嘴里。',
+    tutorials: [{ id: 'balloon', kind: 'tap', balloon: 0, label: '点按气球' }],
     candy: { x: 601, y: 339 },
     ropes: [],
     stars: [
@@ -493,7 +508,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 6,
     name: '复刻 1-6',
-    hint: '切掉底绳让三个气球托起糖果；依次戳破气球把糖果引过夹口收星。',
+    hint: '切掉底绳让三个气球托起糖果；收左右星后先戳破两侧气球，再戳破中间气球托起收顶星并落回碗叶。',
     candy: { x: 644, y: 732 },
     ropes: [{ ax: 639, ay: 860, slack: 1 }],
     stars: [
@@ -507,7 +522,6 @@ export const LEVELS: readonly LevelDef[] = [
     // 3 气球净升力约 1180px/s²、2 气球约 540px/s²、1 气球下沉约 400px/s²
     balloonLift: 950,
     balloonMass: 1,
-    balloonCollideLeaves: false,
     leaves: [
       {
         points: [
@@ -573,6 +587,7 @@ export const LEVELS: readonly LevelDef[] = [
     index: 7,
     name: '复刻 1-7',
     hint: '切底绳让气球把糖果吊到叶引脚上方；戳破后点糖果/气球按钮挂备用气球，再破球切绳落进碗叶。',
+    tutorials: [{ id: 'spare', kind: 'tap', label: '点糖果挂备用气球', trigger: 'spare-ready' }],
     candy: { x: 856, y: 539 },
     ropes: [
       { ax: 731, ay: 491, slack: 1.5 },
@@ -763,6 +778,7 @@ export const LEVELS: readonly LevelDef[] = [
     index: 10,
     name: '复刻 1-10',
     hint: '等 Roto 飞到右侧、团仔对准碗叶里的糖果时，点按 Roto 或团仔把它丢下去。',
+    tutorials: [{ id: 'roto', kind: 'tap', label: '点按 Roto 投下团仔' }],
     candy: { x: 764, y: 768 },
     ropes: [],
     stars: [
@@ -1189,12 +1205,14 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     code: '1-6',
     steps: [
       { kind: 'cut', rope: 0 },
-      { kind: 'waitFor', cond: 's.candy.y <= 180', maxMs: 8000 },
+      { kind: 'waitFor', cond: 's.stars[1].collected && s.stars[2].collected', maxMs: 6000 },
       { kind: 'popBalloon', balloon: 0 },
-      { kind: 'popBalloon', balloon: 1 },
       { kind: 'popBalloon', balloon: 2 },
+      { kind: 'waitFor', cond: 's.stars[0].collected', maxMs: 6000 },
+      { kind: 'popBalloon', balloon: 1 },
+      { kind: 'wait', sec: 3 },
     ],
-    note: '切底绳 → 3 气球垂直托起糖果穿过两片中叶夹口，依次收 (546,331)、(736,334)、(645,125) 三星（本关拾取半径 105 覆盖夹口两侧星）；糖果升到 y≤180（约 2.27s）后依次戳破 3 个气球，糖果落回底部碗叶向右滚进团仔嘴 (840,816)。',
+    note: '切底绳 → 3 气球上升时与两片中葉碰撞并被夹口挤成竖列，托起糖果穿过夹口收左右星 (546,331)/(736,334)；收左右星后先戳破两侧气球 0/2（避免气球飞出屏幕上方），剩余中间气球继续把糖果托到顶星 (645,125)；收顶星后戳破气球 1，糖果落回底部碗叶向右滚进团仔嘴 (840,816)。',
   },
   '1-7': {
     code: '1-7',

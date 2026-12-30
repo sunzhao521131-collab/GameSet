@@ -378,6 +378,8 @@ export interface DrawState {
   sadTimer: number;
   pointerActive: boolean;
   hintGuide: HintGuide | null;
+  tutorialGuide: HintGuide | null;
+  tutorialLabel: string;
 }
 
 export interface CameraBounds {
@@ -781,6 +783,9 @@ export class CanvasRenderer {
     this.drawFloats(ctx, state.floats);
     this.drawTrail(ctx, state);
     if (state.hintGuide && state.phase === 'playing') this.drawHintGuide(ctx, state);
+    if (state.tutorialGuide && state.phase === 'playing' && !state.hintGuide) {
+      this.drawTutorialGuide(ctx, state);
+    }
 
     if (state.flash > 0 && state.flashKind !== 'none') {
       ctx.fillStyle =
@@ -2298,6 +2303,255 @@ export class CanvasRenderer {
     }
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
+  }
+
+  // ---------- 新机制首次出现手势教程（原创手形覆盖层，仅绘制不影响判定） ----------
+
+  private drawTutorialGuide(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const guide = state.tutorialGuide;
+    if (!guide) return;
+    const time = state.time;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (guide.kind === 'cut') this.drawTutorialCut(ctx, guide, time);
+    else this.drawTutorialTap(ctx, guide, time);
+    if (state.tutorialLabel) this.drawTutorialCaption(ctx, guide, state.tutorialLabel);
+    ctx.restore();
+  }
+
+  private drawTutorialCut(
+    ctx: CanvasRenderingContext2D,
+    guide: Extract<HintGuide, { kind: 'cut' }>,
+    time: number,
+  ): void {
+    sampleRope(guide.ax, guide.ay, guide.bx, guide.by, guide.l0, this.rx, this.ry);
+    ctx.save();
+    ctx.globalAlpha = 0.2 + 0.06 * Math.sin(time * 4);
+    ctx.strokeStyle = '#ffd76b';
+    ctx.lineWidth = 26;
+    this.strokeHintRope(ctx);
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = '#fff6d2';
+    ctx.lineWidth = 5;
+    ctx.setLineDash([16, 12]);
+    ctx.lineDashOffset = -((time * 72) % 28);
+    this.strokeHintRope(ctx);
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    const cutX = this.rx[4] + (this.rx[5] - this.rx[4]) * 0.4;
+    const cutY = this.ry[4] + (this.ry[5] - this.ry[4]) * 0.4;
+    let tx = this.rx[5] - this.rx[3];
+    let ty = this.ry[5] - this.ry[3];
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl;
+    ty /= tl;
+    const nx = -ty;
+    const ny = tx;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,246,205,0.95)';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([7, 6]);
+    ctx.beginPath();
+    ctx.moveTo(cutX - nx * 48, cutY - ny * 48);
+    ctx.lineTo(cutX + nx * 48, cutY + ny * 48);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const p = (time / 1.25) % 1;
+    ctx.globalAlpha = (1 - p) * 0.8;
+    ctx.strokeStyle = '#ffe27c';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cutX, cutY, 12 + p * 36, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+
+    const phase = (time * TAU) / 1.65;
+    const slide = Math.sin(phase);
+    const dir = Math.cos(phase) >= 0 ? 1 : -1;
+    const reach = 52;
+    const fx = cutX + nx * slide * reach;
+    const fy = cutY + ny * slide * reach;
+    const trailStart = Math.max(-1, Math.min(1, slide - dir * 0.8));
+    const sx = cutX + nx * trailStart * reach;
+    const sy = cutY + ny * trailStart * reach;
+    const grad = ctx.createLinearGradient(sx, sy, fx, fy);
+    grad.addColorStop(0, 'rgba(255,226,124,0)');
+    grad.addColorStop(1, 'rgba(255,250,220,0.95)');
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(fx, fy);
+    ctx.stroke();
+    ctx.restore();
+    const angle = Math.atan2(ny * dir, nx * dir) + Math.PI / 2;
+    ctx.save();
+    ctx.translate(fx, fy);
+    ctx.rotate(angle);
+    this.drawTutorialHand(ctx, 0.92);
+    ctx.restore();
+  }
+
+  private drawTutorialTap(
+    ctx: CanvasRenderingContext2D,
+    guide: Extract<HintGuide, { kind: 'tap' }>,
+    time: number,
+  ): void {
+    const baseR = Math.max(28, guide.radius);
+    ctx.save();
+    ctx.strokeStyle = '#ffe27c';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([10, 9]);
+    ctx.lineDashOffset = (time * 30) % 19;
+    ctx.beginPath();
+    ctx.arc(guide.x, guide.y, baseR + 14, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (let k = 0; k < 2; k++) {
+      const p = (time / 1.25 + k * 0.5) % 1;
+      ctx.globalAlpha = (1 - p) * 0.8;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(guide.x, guide.y, baseR * 0.5 + p * (baseR * 0.85 + 28), 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const cycle = (time / 0.95) % 1;
+    const tap = cycle < 0.3 ? Math.sin((cycle / 0.3) * Math.PI) : 0;
+    const tipY = guide.y - 8 + (1 - tap) * 12;
+    ctx.save();
+    ctx.translate(guide.x + 2, tipY);
+    ctx.rotate(-0.1);
+    this.drawTutorialHand(ctx, 0.96);
+    ctx.restore();
+    if (tap > 0.05) {
+      ctx.save();
+      ctx.globalAlpha = tap * 0.9;
+      ctx.strokeStyle = '#fff8d8';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(guide.x, guide.y, baseR * 0.4 + tap * 10, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /** 原创卡通手：食指伸出指向目标（局部坐标指尖在 0,0，手掌/袖口向下延伸） */
+  private drawTutorialHand(ctx: CanvasRenderingContext2D, scale: number): void {
+    ctx.save();
+    ctx.scale(scale, scale);
+    ctx.fillStyle = 'rgba(40,24,8,0.18)';
+    ctx.beginPath();
+    ctx.ellipse(26, 110, 60, 26, 0.28, 0, TAU);
+    ctx.fill();
+
+    const outline = '#5a3a18';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 蓝色袖口
+    ctx.fillStyle = '#8fd6ea';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 4.5;
+    roundRectPath(ctx, -8, 112, 88, 40, 15);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#c9eef8';
+    roundRectPath(ctx, 0, 121, 24, 22, 8);
+    ctx.fill();
+
+    // 手掌主体
+    ctx.fillStyle = '#ffd98a';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(-24, 34);
+    ctx.quadraticCurveTo(-31, 86, 10, 112);
+    ctx.quadraticCurveTo(52, 129, 86, 100);
+    ctx.quadraticCurveTo(109, 76, 89, 43);
+    ctx.quadraticCurveTo(68, 22, 35, 24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 卷起的其余三指
+    ctx.fillStyle = '#ffd98a';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 3; i++) {
+      const fx = 49 + i * 14;
+      const fy = 48 + i * 12;
+      roundRectPath(ctx, fx - 13, fy - 10, 31, 21, 10);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 拇指
+    ctx.fillStyle = '#ffd98a';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 4;
+    roundRectPath(ctx, -46, 52, 30, 46, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // 食指
+    ctx.fillStyle = '#ffdf9c';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(-17, 8);
+    ctx.quadraticCurveTo(-19, -4, 0, -4);
+    ctx.quadraticCurveTo(19, -4, 17, 8);
+    ctx.lineTo(20, 70);
+    ctx.quadraticCurveTo(18, 84, 0, 84);
+    ctx.quadraticCurveTo(-18, 84, -20, 70);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,248,220,0.7)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-7, 12);
+    ctx.lineTo(-9, 52);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawTutorialCaption(
+    ctx: CanvasRenderingContext2D,
+    guide: HintGuide,
+    label: string,
+  ): void {
+    const px = guide.kind === 'cut' ? (guide.ax + guide.bx) / 2 : guide.x;
+    const py =
+      guide.kind === 'cut'
+        ? (guide.ay + guide.by) / 2 - 130
+        : guide.y - Math.max(74, guide.radius + 98);
+    ctx.save();
+    ctx.font = `800 24px ${FONT_STACK}`;
+    const w = ctx.measureText(label).width + 40;
+    const h = 46;
+    const x = Math.max(16, Math.min(STAGE_WIDTH - w - 16, px - w / 2));
+    const y = Math.max(16, Math.min(STAGE_HEIGHT - h - 16, py));
+    ctx.globalAlpha = 0.94;
+    ctx.fillStyle = 'rgba(46,28,12,0.84)';
+    roundRectPath(ctx, x, y, w, h, 18);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,238,190,0.88)';
+    ctx.lineWidth = 3;
+    roundRectPath(ctx, x, y, w, h, 18);
+    ctx.stroke();
+    ctx.fillStyle = '#fff8d6';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + w / 2, y + h / 2 + 1);
     ctx.restore();
   }
 

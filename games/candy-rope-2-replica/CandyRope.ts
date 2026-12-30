@@ -17,6 +17,7 @@ import {
   type DiscDef,
   type LevelDef,
   type SolutionAction,
+  type TutorialDef,
 } from './levels';
 import {
   CanvasRenderer,
@@ -241,6 +242,30 @@ function saveProgress(progress: Progress): void {
     localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
   } catch {
     // 隐私模式下可能写不进去，忽略即可
+  }
+}
+
+const TUTORIAL_KEY = 'gameset:candy-rope-2-replica:tutorials';
+
+function loadTutorialMastered(): Set<string> {
+  try {
+    const raw = localStorage.getItem(TUTORIAL_KEY);
+    if (!raw) return new Set();
+    const data: unknown = JSON.parse(raw);
+    if (!Array.isArray(data)) return new Set();
+    const set = new Set<string>();
+    for (const item of data) if (typeof item === 'string' && item.length > 0) set.add(item);
+    return set;
+  } catch {
+    return new Set();
+  }
+}
+
+function saveTutorialMastered(set: Set<string>): void {
+  try {
+    localStorage.setItem(TUTORIAL_KEY, JSON.stringify([...set]));
+  } catch {
+    // 隐私模式下忽略
   }
 }
 
@@ -693,6 +718,14 @@ export class CandyRope implements GameModule {
   demoTotalSteps = 0;
   demoActionLog: string[] = [];
   private demoLastLabel = '';
+  private tutorialMastered: Set<string> = new Set();
+  private tutorialDef: TutorialDef | null = null;
+  private tutorialKey = '';
+  private tutorialActive = false;
+  private tutorialStartAt = 0;
+  private tutorialUntil = 0;
+  private tutorialGuideView: HintGuide | null = null;
+  private tutorialLabelView = '';
   private readonly hintCondCache = new Map<string, (s: HintSnapshot) => boolean>();
   private lastHintTipText = '';
   private lastPropsUiKey = '';
@@ -787,9 +820,12 @@ export class CandyRope implements GameModule {
       sadTimer: 0,
       pointerActive: false,
       hintGuide: null,
+      tutorialGuide: null,
+      tutorialLabel: '',
     };
 
     this.progress = loadProgress();
+    this.tutorialMastered = loadTutorialMastered();
     this.requestedLevel = parseRequestedLevel();
     const initialLevel = this.requestedLevel ?? clamp(this.progress.lastPlayed, 1, LEVEL_COUNT);
     this.loadLevel(initialLevel, 1, { showIntro: false, keepRun: false, remember: false });
@@ -881,6 +917,7 @@ export class CandyRope implements GameModule {
     if (this.phase !== 'playing') this.stopDemo('phase');
     else if (!this.demoFrameHandled) this.updateDemo();
     this.demoFrameHandled = false;
+    this.updateTutorial();
 
     if (this.banner) this.banner.age += d;
     this.updatePropsUi();
@@ -896,6 +933,10 @@ export class CandyRope implements GameModule {
     this.sfx.suspend();
     this.cancelPointer();
     this.view.hintGuide = null;
+    this.view.tutorialGuide = null;
+    this.tutorialActive = false;
+    this.tutorialGuideView = null;
+    this.tutorialLabelView = '';
     this.renderer.draw(this.view);
   }
 
@@ -903,6 +944,7 @@ export class CandyRope implements GameModule {
     this.paused = false;
     this.sfx.resume();
     this.cancelPointer();
+    if (this.tutorialDef) this.tutorialStartAt = this.physicsTime + 0.45;
     this.updatePropsUi();
     this.syncView();
     this.renderer.draw(this.view);
@@ -1867,6 +1909,7 @@ export class CandyRope implements GameModule {
     this.physicsTime = 0;
     this.awaitingFirstCut = def.holdUntilFirstCut === true;
     this.pendingRopeReleases = [];
+    this.setupTutorial(safeLevel, def);
 
     const ropeStretch = def.ropeStretch ?? 1;
     this.ropes = def.ropes.map((rope, index) => {
@@ -2144,6 +2187,7 @@ export class CandyRope implements GameModule {
       Math.max(this.progress.unlocked, this.levelIndex + 1),
     );
     saveProgress(this.progress);
+    this.masterLevelTutorials();
 
     const rewardText = gainedClear ? '+200 分 · ' : '';
     const lastLevel = this.levelIndex >= LEVEL_COUNT;
@@ -2294,9 +2338,20 @@ export class CandyRope implements GameModule {
     this.collideDiscs(h);
     this.collideCovers(h);
     if (this.level.balloonCollideLeaves !== false) {
-      for (const b of this.balloons) {
-        if (!b.alive || b.attach === 'anchor') continue;
-        this.collideBalloonGeometry(b);
+      // 动态气球与障碍物：位置修正后再解一次气球绳，二次投影避免被绳拉穿/卡入叶面
+      for (let pass = 0; pass < 2; pass++) {
+        for (const b of this.balloons) {
+          if (!b.alive || b.attach === 'anchor') continue;
+          this.collideBalloonGeometry(b);
+        }
+        if (pass === 0) {
+          for (let iter = 0; iter < 2; iter++) {
+            for (const b of this.balloons) {
+              if (!b.alive || b.attach === 'anchor') continue;
+              this.solveBalloonRope(b);
+            }
+          }
+        }
       }
     }
     this.checkCoverTouch();
@@ -2773,7 +2828,7 @@ export class CandyRope implements GameModule {
     }
   }
 
-  /** 动态气球被叶片 / 木板 / 吊盖板挡住（1-6 / 1-7 关闭） */
+  /** 动态气球被叶片 / 木板 / 吊盖板 / 圆盘挡住（1-7 关闭；1-6 起启用） */
   private collideBalloonGeometry(b: BalloonRuntime): void {
     let x = b.x;
     let y = b.y;
@@ -2899,6 +2954,28 @@ export class CandyRope implements GameModule {
       if (vn < 0) {
         b.vx -= nx * vn;
         b.vy -= ny * vn;
+      }
+    }
+    for (const d of this.discs) {
+      const dx = x - d.x;
+      const dy = y - d.y;
+      const minD = b.radius + d.r;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= minD * minD) continue;
+      const dist = Math.sqrt(d2);
+      let nx = 0;
+      let ny = -1;
+      if (dist > 1e-6) {
+        nx = dx / dist;
+        ny = dy / dist;
+      }
+      x = d.x + nx * minD;
+      y = d.y + ny * minD;
+      const vn = b.vx * nx + b.vy * ny;
+      if (vn < 0) {
+        const rest = d.restitution ?? 0.35;
+        b.vx -= nx * vn * (1 + rest);
+        b.vy -= ny * vn * (1 + rest);
       }
     }
     b.x = x;
@@ -3990,6 +4067,168 @@ export class CandyRope implements GameModule {
     );
   }
 
+  // ---------- 新机制首次出现手势教程 ----------
+
+  private setupTutorial(levelIndex: number, def: LevelDef): void {
+    this.tutorialActive = false;
+    this.tutorialGuideView = null;
+    this.tutorialLabelView = '';
+    this.tutorialDef = null;
+    this.tutorialKey = '';
+    this.tutorialUntil = 0;
+    this.tutorialStartAt = this.physicsTime + 0.55;
+    if (this.starsForLevel(levelIndex) >= 1) return;
+    for (const t of def.tutorials ?? []) {
+      const key = `${levelIndex}:${t.id}`;
+      if (!this.tutorialMastered.has(key)) {
+        this.tutorialDef = t;
+        this.tutorialKey = key;
+        break;
+      }
+    }
+  }
+
+  private updateTutorial(): void {
+    if (!this.tutorialDef) {
+      this.tutorialActive = false;
+      this.tutorialGuideView = null;
+      this.tutorialLabelView = '';
+      return;
+    }
+    if (this.phase !== 'playing' || this.menuOpen || this.paused || this.demoActive) {
+      this.tutorialActive = false;
+      this.tutorialGuideView = null;
+      this.tutorialLabelView = '';
+      return;
+    }
+    if (this.isTutorialDone(this.tutorialDef)) {
+      this.completeTutorial();
+      return;
+    }
+    if (this.tutorialMastered.has(this.tutorialKey)) {
+      this.tutorialActive = false;
+      this.tutorialGuideView = null;
+      this.tutorialLabelView = '';
+      return;
+    }
+    if (!this.tutorialActive) {
+      if (this.tutorialDef.trigger === 'spare-ready') {
+        if (!this.isSpareTutorialReady()) {
+          this.tutorialGuideView = null;
+          this.tutorialLabelView = '';
+          return;
+        }
+      } else if (this.physicsTime < this.tutorialStartAt) {
+        this.tutorialGuideView = null;
+        this.tutorialLabelView = '';
+        return;
+      }
+      this.tutorialActive = true;
+      this.tutorialUntil = this.physicsTime + 14;
+    }
+    if (this.hintLeft > 0) {
+      this.tutorialGuideView = null;
+      this.tutorialLabelView = '';
+      this.tutorialUntil = this.physicsTime + 14;
+      return;
+    }
+    if (this.physicsTime > this.tutorialUntil) {
+      this.tutorialActive = false;
+      this.tutorialGuideView = null;
+      this.tutorialLabelView = '';
+      return;
+    }
+    const guide = this.buildTutorialGuide(this.tutorialDef);
+    if (!guide) {
+      this.tutorialGuideView = null;
+      this.tutorialLabelView = '';
+      return;
+    }
+    this.tutorialGuideView = guide;
+    this.tutorialLabelView = this.tutorialDef.label;
+  }
+
+  private isTutorialDone(def: TutorialDef): boolean {
+    switch (def.id) {
+      case 'cut':
+        return this.ropes[def.rope ?? 0]?.cut === true;
+      case 'balloon':
+        return this.balloons[def.balloon ?? 0]?.alive === false;
+      case 'spare':
+        return this.spareUsed || this.balloons.some((b) => b.attach === 'spare' && b.alive);
+      case 'roto':
+        return this.roto ? !this.roto.carrying || this.roto.omFalling : true;
+      default:
+        return false;
+    }
+  }
+
+  private isSpareTutorialReady(): boolean {
+    if (!this.spareAvailable || this.spareUsed) return false;
+    if (this.balloons.some((b) => b.attach === 'candy' && b.alive)) return false;
+    return this.candy.y > 340 && Math.abs(this.candy.vy) < 160;
+  }
+
+  private buildTutorialGuide(def: TutorialDef): HintGuide | null {
+    if (def.kind === 'cut') {
+      const rope = this.ropes[def.rope ?? 0];
+      if (!rope || rope.cut) return null;
+      return {
+        kind: 'cut',
+        ready: true,
+        ax: rope.ax,
+        ay: rope.ay,
+        bx: this.candy.x,
+        by: this.candy.y,
+        l0: rope.l0,
+      };
+    }
+    if (def.id === 'balloon') {
+      const b = this.balloons[def.balloon ?? 0];
+      if (!b || !b.alive) return null;
+      return { kind: 'tap', ready: true, x: b.x, y: b.y, radius: (b.radius ?? 40) + 8 };
+    }
+    if (def.id === 'spare') {
+      if (!this.spareAvailable || this.spareUsed) return null;
+      return { kind: 'tap', ready: true, x: this.candy.x, y: this.candy.y, radius: 48 };
+    }
+    if (def.id === 'roto') {
+      const r = this.roto;
+      if (!r || !r.carrying) return null;
+      return { kind: 'tap', ready: true, x: r.x + r.omNomDx, y: r.y + r.omNomDy, radius: 64 };
+    }
+    return null;
+  }
+
+  private completeTutorial(): void {
+    if (this.tutorialKey) {
+      if (!this.tutorialMastered.has(this.tutorialKey)) {
+        this.tutorialMastered.add(this.tutorialKey);
+        saveTutorialMastered(this.tutorialMastered);
+      }
+    }
+    this.tutorialDef = null;
+    this.tutorialActive = false;
+    this.tutorialGuideView = null;
+    this.tutorialLabelView = '';
+  }
+
+  private masterLevelTutorials(): void {
+    let changed = false;
+    for (const t of this.level.tutorials ?? []) {
+      const key = `${this.levelIndex}:${t.id}`;
+      if (!this.tutorialMastered.has(key)) {
+        this.tutorialMastered.add(key);
+        changed = true;
+      }
+    }
+    if (changed) saveTutorialMastered(this.tutorialMastered);
+    this.tutorialDef = null;
+    this.tutorialActive = false;
+    this.tutorialGuideView = null;
+    this.tutorialLabelView = '';
+  }
+
   private syncView(): void {
     const v = this.view;
     v.level = this.level;
@@ -4036,6 +4275,16 @@ export class CandyRope implements GameModule {
     } else {
       v.hintGuide = hintActive ? this.resolveHintGuide() : null;
     }
+    const tutorialVisible =
+      this.phase === 'playing' &&
+      !this.menuOpen &&
+      !this.paused &&
+      !this.demoActive &&
+      !hintActive &&
+      this.tutorialActive &&
+      this.tutorialGuideView !== null;
+    v.tutorialGuide = tutorialVisible ? this.tutorialGuideView : null;
+    v.tutorialLabel = tutorialVisible ? this.tutorialLabelView : '';
     const tipText = this.demoActive
       ? `演示中 · 点击「停止演示」可随时取消`
       : hintActive
