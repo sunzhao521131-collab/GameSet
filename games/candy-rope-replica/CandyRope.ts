@@ -186,6 +186,10 @@ interface DemoState {
   stepElapsed: number;
   elapsed: number;
   actionWait: number;
+  /** DEV 演示统一跟随延迟带来的 minTime 时间平移；默认 0，普通提示不受影响 */
+  timeBias: number;
+  /** 当前已开始执行的连续点按气垫步骤下标；同一多段 taps 的后续点按不再重复叠加跟随延迟 */
+  actedCushionStep: number;
   pendingKey: string;
   swipeCuts: number;
   fallbackCuts: number;
@@ -768,6 +772,8 @@ export class CandyRope implements GameModule {
     stepElapsed: 0,
     elapsed: 0,
     actionWait: 0,
+    timeBias: 0,
+    actedCushionStep: -1,
     pendingKey: '',
     swipeCuts: 0,
     fallbackCuts: 0,
@@ -2131,6 +2137,8 @@ export class CandyRope implements GameModule {
     this.demo.stepElapsed = 0;
     this.demo.elapsed = 0;
     this.demo.actionWait = 0.06;
+    this.demo.timeBias = 0;
+    this.demo.actedCushionStep = -1;
     this.demo.pendingKey = '';
     this.demo.swipeCuts = 0;
     this.demo.fallbackCuts = 0;
@@ -2155,6 +2163,8 @@ export class CandyRope implements GameModule {
     this.demo.stepInfo = '';
     this.demo.stepElapsed = 0;
     this.demo.actionWait = 0;
+    this.demo.timeBias = 0;
+    this.demo.actedCushionStep = -1;
     this.demo.pendingKey = '';
     this.clearHint();
     this.cancelHandAndFreeze();
@@ -2204,6 +2214,17 @@ export class CandyRope implements GameModule {
   private updateDemo(dt: number): void {
     this.demo.elapsed += dt;
     this.demo.stepElapsed += dt;
+    // DEV 演示把 __demoStepDelay 视为「玩家跟随提示的统一反应延迟」：
+    // 相对默认 0.05s 的额外延迟用于整体平移 minTime 门槛，避免长提示链逐条累加漂移；
+    // 普通游玩（非演示）与默认 0.05s 时 timeBias 恒为 0，行为完全不变。
+    const demoDelay = import.meta.env.DEV
+      ? (globalThis as unknown as { __demoStepDelay?: number }).__demoStepDelay
+      : undefined;
+    const stepDelay =
+      typeof demoDelay === 'number' && Number.isFinite(demoDelay)
+        ? Math.max(0, demoDelay)
+        : 0.05;
+    this.demo.timeBias = Math.max(0, stepDelay - 0.05);
     if (this.demo.elapsed > 30) {
       this.finishDemo('timeout');
       return;
@@ -2251,11 +2272,17 @@ export class CandyRope implements GameModule {
     const key = `${info.index}|${step.kind}|${progress}`;
     if (this.demo.pendingKey !== key) {
       this.demo.pendingKey = key;
-      const devWait = import.meta.env.DEV
-        ? (globalThis as unknown as { __demoStepDelay?: number }).__demoStepDelay
-        : undefined;
+      // 多段点按气垫（同一步 taps>1）的后续点按属于同一次手势，只在冷却结束后补默认 0.05s，
+      // 不随 __demoStepDelay 重复叠加；默认 0.05s 与普通玩法行为不变。
+      const isCushionContinuation =
+        step.kind === 'cushion' && this.demo.actedCushionStep === info.index;
+      // 带 minTime 的步骤已由 timeBias 整体平移门槛，这里只补默认 0.05s；
+      // 状态触发的步骤（无 minTime / minTime=0）仍按完整跟随延迟等待。
       this.demo.actionWait =
-        typeof devWait === 'number' && Number.isFinite(devWait) ? devWait : 0.05;
+        isCushionContinuation ||
+        (step.minTime != null && step.minTime > 0 && this.demo.timeBias > 0)
+          ? 0.05
+          : stepDelay;
       this.demo.stepElapsed = 0;
     }
     this.demo.actionWait -= dt;
@@ -2310,6 +2337,7 @@ export class CandyRope implements GameModule {
     const cushion = this.cushions[step.c];
     if (!cushion || cushion.cooldown > 0) return;
     const before = cushion.taps;
+    this.demo.actedCushionStep = this.demo.stepIndex;
     this.triggerCushion(cushion);
     if (cushion.taps > before) this.demo.stepInfo = `已点按气垫 ${cushion.taps}`;
   }
@@ -3059,7 +3087,7 @@ export class CandyRope implements GameModule {
 
     // 复刻：电火花激活时接触即失败（与尖刺同一失败路径）
     for (const sp of this.sparks) {
-      sp.active = isSparkActive(sp, this.physicsTime);
+      sp.active = isSparkActive(sp, this.getWorldTime());
       if (
         sp.active &&
         pointSegDistSq(c.x, c.y, sp.x1, sp.y1, sp.x2, sp.y2) <=
@@ -3233,9 +3261,18 @@ export class CandyRope implements GameModule {
     return false;
   }
 
+  /**
+   * 演示模式下的世界时钟：与提示动作使用同一条时间轴（扣除 timeBias），
+   * 让旋转尖刺 / 往返糖钉 / 电火花在不同 __demoStepDelay 下与提示动作保持同一相位；
+   * 普通游玩与默认 0.05s 时 timeBias 恒为 0，等价于 physicsTime。
+   */
+  private getWorldTime(): number {
+    return this.demo.active ? this.physicsTime - this.demo.timeBias : this.physicsTime;
+  }
+
   /** 驱动带 move 的糖钉 / 尖刺做正弦往返（物理时间 t 秒） */
   private updateMovingHazards(): void {
-    const t = this.physicsTime;
+    const t = this.getWorldTime();
     for (const peg of this.pegs) {
       const move = peg.move;
       if (!move) {
@@ -3806,9 +3843,10 @@ export class CandyRope implements GameModule {
   private computeHintStep(): { step: HintGuideStep | null; index: number; total: number } {
     const guide = this.level.hintGuide;
     if (!guide || guide.length === 0) return { step: null, index: 0, total: 0 };
+    const now = this.demo.active ? this.physicsTime - this.demo.timeBias : this.physicsTime;
     for (let i = 0; i < guide.length; i++) {
       const step = guide[i];
-      if (step.minTime != null && this.physicsTime < step.minTime) {
+      if (step.minTime != null && step.minTime > 0 && now < step.minTime) {
         // 等待时机：此步尚无手势，避免过早切绳/点破（移动自动绳、三段泡泡链）
         return { step: null, index: i, total: guide.length };
       }
@@ -3909,7 +3947,7 @@ export class CandyRope implements GameModule {
     v.autoRopes = this.autoRopes;
     v.cushions = this.cushions;
     v.rails = this.rails;
-    for (const sp of this.sparks) sp.active = isSparkActive(sp, this.physicsTime);
+    for (const sp of this.sparks) sp.active = isSparkActive(sp, this.getWorldTime());
     v.sparks = this.sparks;
     const superpowerActive =
       this.phase === 'playing' &&
