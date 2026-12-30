@@ -233,6 +233,23 @@
 - 第 1 批合计 16.24 Credits；用户反馈「不够贴近原版明亮草坡」，状态＝**全部未被选中，仅留作参考、不接入**；截图索引 18。
 - 第 4 轮第 2 批「明亮草坡」方向：4 张 3:2 候选 `lvl-bg-slope1.png`..`lvl-bg-slope4.png`（2496×1664，各 4.06 Credits，合计 16.24 Credits，taskId、prompt 方向与筛选结论见「同风格原创美术复核」）；用户评估后**选定 slope2**，裁切缩放为 1600×1125 JPEG `assets/bg-slope.jpg`（约 232 KB）并接入 `render.ts`；程序化背景保留为 fallback；截图索引 19、20。
 
+## 第 10 轮 1-13/1-15 自动吃星热修复核（2026-12-30）
+
+- 问题：`1-13`/`1-15` 开局空载自行吃星（`starRadius` 过大、1-15 气球 (792,220) rope240 与弹性绳把糖果直接拉过星链）；`1-14` 改为 `airDamping=0.20` / 第二圆盘 (767,530,rest=0.15) 前后演示与手动多轮仅 2/3 星或糖掉；演示 `isHintActionDone('cutPlank')` 把「木板已旋转/坠落」当成整板已完成，导致 1-13 演示漏切左悬吊钉绳而漏 (426,544) 星。
+- 修复与最终值（`levels.ts` + `CandyRope.ts`）：
+  - `starRadius`：1-11 `105`、1-12 `95`、1-13 `105`、1-14 `105`、1-15 `95`。
+  - 1-11 `holdUntilFirstCut:true`、`mouthRadius=120`、`airDamping=0.02`、`ropeStiffness=0.08`、`ropeStretch=2.5`、`leafFriction=1.2`；解法改为双条件 `waitFor` + `wait 4`。
+  - 1-13 `slack=0.78`、`airDamping=0.35`、`leafFriction=1.0`、固定上左板 (470,120)..(560,310)、圆盘 (842,256,r30)、`releaseRopesOnPlankCut([{plank:0,side:'right',ropes:[1],delay:0.35}])`；解法 `cutPlank right → wait 0.15 → cut rope1 → cutPlank left → waitFor x≤730&&vx≤-280&&vy≤150 → cut rope0 → wait 2`。
+  - 1-14 回退 b6a2fb1 参数并保留核验后的稳定盘：`airDamping=0.08`、第二圆盘 `(767,530,r40,restitution=0.15,friction=0.8)`、`starRadius=105`；解法 `cut rope0 → waitFor s.candy.y≤305 → popBalloon 0 → wait 0.4（物理时间）→ popBalloon 1 → wait 3`。曾试 `(759,530,rest=0.35)`、`0.15s+0.15s` 固定双破与 `y≤320`/固定 `0.3s` 开场，均出现 2/3 漏星或气球戳破 registration 失败，已按实测回退；收星轨迹：气球抬升糖果至 y≈305 戳破球 0，0.4s 后于 x≈800,y≈172 戳破球 1，糖果以 vx≈-70、vy≈-163 下滑撞 (767,530) 圆盘左弹，依次掠过 (692,563)/(628,516)/(551,490)，最近星距均 <105px 后落进 (644,751) 团仔嘴。
+  - 1-15 气球 `(820,622,r40,rope140)`、新增刚性限位绳 `(851,843,slack=1,rigid:true)` 与 `releaseRopesOnPlankCut([{plank:0,side:'right',ropes:[1]}])`，使切右钉绳前糖果完全静止（空载 drift 0）；解法 `cutPlank right → wait 1.2 → cutPlank left → waitFor stars[1]&&vx≥-50 → popBalloon 0 → wait 2.5`。
+  - `CandyRope.ts`：`awaitingFirstCut` + `pendingRopeReleases`；`isHintActionDone('cutPlank')` 改为按左右 `p.leftCut||!p.leftPeg` / `p.rightCut||!p.rightPeg` 判定（仅 `!p || p.fixed || p.knocked || p.settled` 提前完成），使演示在木板旋转时仍可切另一侧钉绳。
+- **空载 5s 证据**：`analysis/verify/ch1b-1-fix/fresh-idle.json` 1-11..1-15 全部 `PASS`、HUD `0 / 3`、score `0`、stars `0`；drift 1-11 `0`、1-12 `0`、1-13 `57`、1-14 `243`（candy (821,325)→(586,263)）、1-15 `0`，含 `samples` 糖果轨迹。
+- **1-13/1-14/1-15 各 3 次演示 + 3 次真实手动**：18/18 PASS 全 3★（HUD `3 / 3`、score `500`），日志 `.zcode/tmp/ch1b-fix1-13D-{demo,manual}-{1..3}.log`、`.zcode/tmp/ch1b-fix1-14g-{demo,manual}-{1..3}.log`、`.zcode/tmp/ch1b-fix1-final-1-15-{demo,manual}-{1..3}.log`。
+- **全量回归与手机**：`analysis/verify/ch1b-1-fix/results.json` 合并完整结果：桌面演示 1-1..1-15 **15/15 PASS**（`.zcode/tmp/ch1b-fix1-reg15-FINAL.log`）、桌面 1-11..1-15 真实手动 **5/5 PASS**（`.zcode/tmp/ch1b-fix1-five-m390-FINAL.log`）；手机 390×844 / 844×390 各 15/15 关加载 OK、无溢出、console/page error 0、404 0；390×844 真触摸 1-15 3★、1-13/1-14 3★差 1 星（可玩无卡死）；`visual-check.json` errors/notFound 全空。
+- **对比图复核**：重生成 `analysis/verify/ch1b-1-fix/compare-1-11.png`..`compare-1-15.png`（参考 `L11..L15.png` 并排舞台裁剪）。可测对象（糖果、星位、团仔嘴、圆盘）仍 0px 偏差；相对第 9 轮intended偏差：1-14 第二圆盘恢复 (767,530) 与 `b6a2fb1` 一致、1-15 气球由 (792,220,rope240) 改为 (820,622,rope140) 且新增限位绳 (851,843)（为消除空载自动吃星与静止约束，初始帧气球位与参考 L15 有 372px 竖直差，属热修有意为之，碰撞/星/嘴布局不变）。
+- **截图索引 28**：`analysis/verify/ch1b-1-fix/` 下 `fresh-idle.json`、`results.json`、`visual-check.json`、`compare-1-11..15.png`、`init-1-1..15.png`、`idle-5s-1-11..15.png`、`win-1-1..15.png`、`mobile-390x844-1-13.png`/`1-14.png`/`1-15.png`、`win-mobile-390x844-1-15.png`、`mobile-390x844-levels-15.png`、`mobile-844x390-levels-15.png`、`mobile-{390x844,844x390}-1-{12,14}-{demo,hint}.png`、`mobile-390x844-1-12-guide.png`（本地分析，不提交）。
+- **遗留风险**：1-14 高截图/低帧负载下双气球戳破时机窗仍敏感（实测 NO_SHOTS 6/6 PASS、带截图偶发 2/3）；手机 390×844 真触摸 1-13/1-14 偶发 2/3 星；未跑真机触控、音频解锁与低端机性能。
+
 ## 未验证项
 
 - 真机触控（无头 Chrome 触摸模拟已通过，未跑 iOS / Android 实体设备；真机音频/性能未实测）。

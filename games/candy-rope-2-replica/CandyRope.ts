@@ -550,6 +550,8 @@ export class CandyRope implements GameModule {
   private spareUsed = false;
   private requestedLevel: number | null = null;
   private physicsTime = 0;
+  private awaitingFirstCut = false;
+  private pendingRopeReleases: { index: number; due: number; cutX: number; cutY: number }[] = [];
 
   private readonly remnants: Remnant[] = [];
   private readonly particles: Particle[] = [];
@@ -1509,6 +1511,7 @@ export class CandyRope implements GameModule {
   }
 
   private cutRope(rope: RopeRuntime, cutX: number, cutY: number): void {
+    this.awaitingFirstCut = false;
     rope.cut = true;
     rope.cutX = cutX;
     rope.cutY = cutY;
@@ -1549,8 +1552,20 @@ export class CandyRope implements GameModule {
     if (side === 'right' && (plank.rightCut || !plank.rightPeg)) return;
     const peg = side === 'left' ? plank.leftPeg : plank.rightPeg;
     if (!peg) return;
+    this.awaitingFirstCut = false;
     if (side === 'left') plank.leftCut = true;
     else plank.rightCut = true;
+    for (const rel of this.level.releaseRopesOnPlankCut ?? []) {
+      if (rel.plank !== plank.index || rel.side !== side) continue;
+      for (const ri of rel.ropes) {
+        if (rel.delay && rel.delay > 0) {
+          this.pendingRopeReleases.push({ index: ri, due: this.physicsTime + rel.delay, cutX, cutY });
+          continue;
+        }
+        const rope = this.ropes[ri];
+        if (rope && !rope.cut) this.cutRope(rope, cutX, cutY);
+      }
+    }
     this.remnants.push({
       kind: 0,
       ax: peg.x,
@@ -1632,6 +1647,7 @@ export class CandyRope implements GameModule {
   private popBalloonAt(index: number): void {
     const b = this.balloons[index];
     if (!b || !b.alive) return;
+    this.awaitingFirstCut = false;
     b.alive = false;
     b.pop = 1;
     this.spawnBalloonBurst(b.x, b.y);
@@ -1751,6 +1767,8 @@ export class CandyRope implements GameModule {
     this.candy.vy = 0;
     this.candy.rot = 0;
     this.physicsTime = 0;
+    this.awaitingFirstCut = def.holdUntilFirstCut === true;
+    this.pendingRopeReleases = [];
 
     const ropeStretch = def.ropeStretch ?? 1;
     this.ropes = def.ropes.map((rope, index) => {
@@ -2085,8 +2103,22 @@ export class CandyRope implements GameModule {
   // ---------- 物理 ----------
 
   private stepPhysics(h: number): void {
+    if (this.awaitingFirstCut) {
+      this.physicsTime += h;
+      return;
+    }
     const c = this.candy;
     this.physicsTime += h;
+    if (this.pendingRopeReleases.length > 0) {
+      const due = this.pendingRopeReleases.filter((r) => r.due <= this.physicsTime);
+      if (due.length > 0) {
+        this.pendingRopeReleases = this.pendingRopeReleases.filter((r) => r.due > this.physicsTime);
+        for (const r of due) {
+          const rope = this.ropes[r.index];
+          if (rope && !rope.cut) this.cutRope(rope, r.cutX, r.cutY);
+        }
+      }
+    }
     for (let i = 0; i < this.balloonCooldowns.length; i++) {
       if (this.balloonCooldowns[i] > 0) {
         this.balloonCooldowns[i] = Math.max(0, this.balloonCooldowns[i] - h);
@@ -3198,7 +3230,8 @@ export class CandyRope implements GameModule {
       }
       case 'cutPlank': {
         const p = this.planks[action.plank];
-        if (!p || p.fixed || p.falling || p.rotating || p.knocked || p.settled) return true;
+        if (!p || p.fixed || p.knocked || p.settled) return true;
+        // 两侧悬吊绳各自独立：一侧已切导致木板旋转/坠落时，另一侧仍可继续切（1-13 演示）
         return action.side === 'left'
           ? p.leftCut || !p.leftPeg
           : p.rightCut || !p.rightPeg;
