@@ -4730,7 +4730,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 0.31
+        "minTime": 0.1
       },
       {
         "kind": "cut",
@@ -4758,11 +4758,16 @@ export const LEVELS: readonly LevelDef[] = [
         "kind": "cushion",
         "c": 0,
         "taps": 2,
-        "minTime": 2.61
+        "holdY": 500
       },
       {
         "kind": "pop",
         "holdY": 250
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 4
       }
     ],
     "candy": {
@@ -4831,7 +4836,10 @@ export const LEVELS: readonly LevelDef[] = [
       }
     ],
     "ropeStretch": 1.3,
-    "cushionPower": 0.6,
+    "cushionPower": 1,
+    "bubbleDragX": 8,
+    "bubbleStarBonus": 8,
+    "ropeDamping": 2,
     "autoTriggerPad": 27
   },
   {
@@ -4978,7 +4986,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           3
         ],
-        "minTime": 3.75
+        "minTime": 3.85
       }
     ],
     "candy": {
@@ -5052,7 +5060,9 @@ export const LEVELS: readonly LevelDef[] = [
     "worldHeight": 1830.672,
     "ropeStretch": 1.5,
     "ropeStiffness": 0.35,
-    "ropeDamping": 2
+    "ropeDamping": 0.9,
+    "bubbleMomentum": 150,
+    "bubbleStarBonus": 28
   },
   {
     "id": 44,
@@ -5322,7 +5332,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 0
+        "minTime": 0.01
       },
       {
         "kind": "cut",
@@ -5355,7 +5365,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           3
         ],
-        "minTime": 3.82
+        "minTime": 4
       }
     ],
     "candy": {
@@ -5407,7 +5417,8 @@ export const LEVELS: readonly LevelDef[] = [
         "x": 289.714,
         "y": 1055.591
       }
-    ]
+    ],
+    "bubbleStarBonus": 6
   },
   {
     "id": 47,
