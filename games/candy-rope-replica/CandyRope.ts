@@ -45,6 +45,10 @@ import {
 // ---------- 物理与判定常量（DESIGN.md 第 6 节） ----------
 const FIXED_STEP = 1 / 120;
 const MAX_SUBSTEPS = 4;
+// 演示模式：动作判定与物理统一按固定 60Hz 宏观步推进（每步 2 个 1/120 物理子步），
+// 与显示帧率/rAF 帧间隔抖动解耦；60fps 下每显示帧恰好 1 个宏观步，与旧版逐帧轨迹一致。
+const DEMO_STEP = 1 / 60;
+const MAX_DEMO_STEPS = 4;
 const GRAVITY = 1900;
 const ROPE_K = 180;
 const ROPE_C = 8;
@@ -1010,7 +1014,43 @@ export class CandyRope implements GameModule {
           this.sfx.play('freeze', 1);
         }
       }
-      if (this.handGrabbing) {
+      if (this.demo.active) {
+        // 演示模式：物理与演示动作统一按固定 DEMO_STEP(1/60s) 宏观步推进。
+        // 每个宏观步先跑 2 个 1/120 物理子步，再执行一次 updateDemo(1/60)；
+        // 这样 120/144Hz 或 20/30fps 下动作发生的物理时刻与 60fps 完全一致，
+        // 不会因显示帧步长不同而提前/推迟动作拍点（2-23 等强耦合关卡因此稳定）。
+        // 普通游玩不走此分支，保持原有 120Hz accumulator 行为不变。
+        this.accumulator += d;
+        let steps = 0;
+        while (
+          this.accumulator >= DEMO_STEP - 1e-9 &&
+          steps < MAX_DEMO_STEPS &&
+          this.phase === 'playing' &&
+          this.demo.active
+        ) {
+          if (this.handGrabbing) {
+            // 魔法手抓取期间：物理冻结，只累计持握时间，到时自动松手
+            this.handHold += DEMO_STEP;
+            if (this.handHold >= HAND_DURATION) this.releaseHandGrab();
+          } else if (this.freezeLeft <= 0 && this.physicsStarted) {
+            this.stepPhysics(FIXED_STEP);
+            // 第一个子步若已结束本局（进嘴/失败），第二个子步不再推进
+            if (this.phase === 'playing' && this.demo.active) this.stepPhysics(FIXED_STEP);
+          }
+          if (this.phase !== 'playing' || !this.demo.active) {
+            this.accumulator = 0;
+            break;
+          }
+          this.updateDemo(DEMO_STEP);
+          this.accumulator -= DEMO_STEP;
+          if (this.accumulator < 0) this.accumulator = 0;
+          steps += 1;
+        }
+        // dt 上限 0.05s 最多需要 3 个宏观步；异常大残留直接丢弃，避免追帧雪崩
+        if (steps === MAX_DEMO_STEPS && this.accumulator >= DEMO_STEP - 1e-9) {
+          this.accumulator = 0;
+        }
+      } else if (this.handGrabbing) {
         // 魔法手抓取期间：物理冻结，只累计持握时间，到时自动松手
         this.handHold += d;
         if (this.handHold >= HAND_DURATION) this.releaseHandGrab();
@@ -1024,7 +1064,6 @@ export class CandyRope implements GameModule {
         }
         if (steps === MAX_SUBSTEPS && this.accumulator >= FIXED_STEP) this.accumulator = 0;
       }
-      if (this.demo.active) this.updateDemo(d);
     } else if (this.phase === 'winOverlay') {
       this.winTimer -= d;
       if (this.winTimer <= 0) this.afterWin();
@@ -2228,10 +2267,13 @@ export class CandyRope implements GameModule {
     const demoDelay = import.meta.env.DEV
       ? (globalThis as unknown as { __demoStepDelay?: number }).__demoStepDelay
       : undefined;
-    const stepDelay =
+    const rawDelay =
       typeof demoDelay === 'number' && Number.isFinite(demoDelay)
         ? Math.max(0, demoDelay)
         : 0.05;
+    // hintGuide 的 minTime 拍点按 0.05s 基线反应调参：更快反应（<0.05s）不再提前，
+    // 避免演示动作早于关卡调好的安全拍点（如 2-23 的 0.03s 情形）。
+    const stepDelay = Math.max(0.05, rawDelay);
     this.demo.timeBias = Math.max(0, stepDelay - 0.05);
     if (this.demo.elapsed > 30) {
       this.finishDemo('timeout');
