@@ -4204,12 +4204,6 @@ export const LEVELS: readonly LevelDef[] = [
     "hint": "糖泡会托起糖果，注意时机与方向。别让蜘蛛碰到糖果。",
     "hintGuide": [
       {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 1,
-        "minTime": 0
-      },
-      {
         "kind": "cut",
         "x1": 193.5,
         "y1": 398.2,
@@ -4218,7 +4212,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 0.01
+        "minTime": 0.001
       },
       {
         "kind": "cut",
@@ -4229,65 +4223,35 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           1
         ],
-        "minTime": 0.07
+        "minTime": 0.011
       },
       {
         "kind": "cushion",
-        "c": 4,
+        "c": 1,
         "taps": 1,
-        "minTime": 0.19
+        "minTime": 1.54
       },
       {
         "kind": "cushion",
         "c": 0,
-        "taps": 2,
-        "minTime": 0.32
+        "taps": 1,
+        "minTime": 1.63
       },
       {
         "kind": "cushion",
         "c": 3,
         "taps": 1,
-        "minTime": 1.4
-      },
-      {
-        "kind": "cushion",
-        "c": 2,
-        "taps": 1,
-        "minTime": 1.82
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 3,
-        "minTime": 2.04
-      },
-      {
-        "kind": "cushion",
-        "c": 1,
-        "taps": 1,
-        "minTime": 2.23
+        "minTime": 2.39
       },
       {
         "kind": "cushion",
         "c": 4,
-        "taps": 2,
-        "minTime": 2.91
-      },
-      {
-        "kind": "cushion",
-        "c": 1,
-        "taps": 3,
-        "minTime": 2.96
+        "taps": 1,
+        "minTime": 4.97
       },
       {
         "kind": "pop",
-        "holdY": 541
-      },
-      {
-        "kind": "cushion",
-        "c": 2,
-        "taps": 2,
-        "minTime": 4.21
+        "minTime": 3.42
       }
     ],
     "candy": {
@@ -4366,7 +4330,11 @@ export const LEVELS: readonly LevelDef[] = [
         "angle": 0.785
       }
     ],
-    "worldWidth": 1440
+    "worldWidth": 1440,
+    "bubbleDrift": 1.55,
+    "bubbleDriftMouth": true,
+    "bubbleDragX": 2.51,
+    "cushionPower": 1.22
   },
   {
     "id": 38,
@@ -5073,24 +5041,6 @@ export const LEVELS: readonly LevelDef[] = [
     "hint": "糖泡会托起糖果，注意时机与方向。点按蓝色气垫，把糖果吹向团仔。",
     "hintGuide": [
       {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 1,
-        "minTime": 0
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 2,
-        "minTime": 1.69
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 5,
-        "minTime": 2.26
-      },
-      {
         "kind": "cut",
         "x1": 405.1,
         "y1": 893.8,
@@ -5099,41 +5049,17 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 3.44
+        "minTime": 0.001
       },
       {
         "kind": "cushion",
         "c": 0,
-        "taps": 6,
-        "minTime": 3.72
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 7,
-        "minTime": 4.32
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 8,
-        "minTime": 5.21
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 9,
-        "minTime": 5.99
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 11,
-        "minTime": 6.8
+        "taps": 1,
+        "minTime": 2.95
       },
       {
         "kind": "pop",
-        "minTime": 7.25
+        "minTime": 4.05
       }
     ],
     "candy": {
@@ -5230,7 +5156,8 @@ export const LEVELS: readonly LevelDef[] = [
         "y": 379.098,
         "angle": 3.1416
       }
-    ]
+    ],
+    "bubbleDragX": 2.27
   },
   {
     "id": 45,
@@ -5249,11 +5176,11 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 0.9
+        "minTime": 0.86
       },
       {
         "kind": "pop",
-        "holdY": 310
+        "holdY": 352
       },
       {
         "kind": "cut",
@@ -5264,7 +5191,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           1
         ],
-        "minTime": 4.9
+        "minTime": 4.65
       }
     ],
     "candy": {
@@ -5313,7 +5240,14 @@ export const LEVELS: readonly LevelDef[] = [
         "r": 100.952,
         "kind": "rope"
       }
-    ]
+    ],
+    "bubbleMomentum": 212,
+    "bubbleDragX": 5.16,
+    "bubbleDrift": 0.02,
+    "bubbleStarBonus": 94,
+    "ropeStiffness": 1.63,
+    "ropeDamping": 1.74,
+    "autoTriggerPad": 47
   },
   {
     "id": 46,
@@ -5432,13 +5366,19 @@ export const LEVELS: readonly LevelDef[] = [
         "kind": "cushion",
         "c": 0,
         "taps": 3,
-        "minTime": 0
+        "minTime": 0.001
       },
       {
         "kind": "cushion",
         "c": 0,
         "taps": 5,
-        "minTime": 1.89
+        "minTime": 1.94
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 6,
+        "minTime": 4.08
       },
       {
         "kind": "cut",
@@ -5449,19 +5389,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 2.59
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 8,
-        "minTime": 3.26
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 9,
-        "minTime": 4.71
+        "minTime": 4.4
       },
       {
         "kind": "cut",
@@ -5472,35 +5400,17 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           1
         ],
-        "minTime": 4.84
+        "minTime": 4.74
       },
       {
         "kind": "cushion",
         "c": 0,
-        "taps": 10,
-        "minTime": 4.99
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 12,
-        "minTime": 5.9
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 16,
-        "minTime": 7.05
+        "taps": 7,
+        "minTime": 8.25
       },
       {
         "kind": "pop",
-        "holdY": 271
-      },
-      {
-        "kind": "cushion",
-        "c": 0,
-        "taps": 17,
-        "minTime": 9.44
+        "minTime": 9.75
       }
     ],
     "candy": {
@@ -5566,7 +5476,10 @@ export const LEVELS: readonly LevelDef[] = [
         "y": 433.748,
         "angle": 3.1416
       }
-    ]
+    ],
+    "bubbleDragX": 1,
+    "ropeStiffness": 1.4,
+    "ropeDamping": 1.09
   },
   {
     "id": 48,
@@ -5579,32 +5492,32 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "kind": "cushion",
         "c": 1,
-        "taps": 1,
-        "minTime": 0
+        "taps": 2,
+        "minTime": 0.13
       },
       {
         "kind": "cushion",
         "c": 0,
-        "taps": 1,
-        "minTime": 0
+        "taps": 2,
+        "minTime": 0.36
       },
       {
         "kind": "cushion",
         "c": 2,
         "taps": 1,
-        "minTime": 0.56
+        "minTime": 0.82
       },
       {
         "kind": "cushion",
         "c": 1,
         "taps": 2,
-        "minTime": 0.61
+        "minTime": 0.85
       },
       {
         "kind": "cushion",
         "c": 2,
         "taps": 2,
-        "minTime": 0.93
+        "minTime": 0.47
       },
       {
         "kind": "cut",
@@ -5615,13 +5528,13 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 1.23
+        "minTime": 0.22
       },
       {
         "kind": "cushion",
         "c": 2,
         "taps": 4,
-        "minTime": 1.52
+        "minTime": 1.74
       },
       {
         "kind": "cut",
@@ -5632,19 +5545,19 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           2
         ],
-        "minTime": 2.01
+        "minTime": 1.96
       },
       {
         "kind": "cushion",
         "c": 1,
         "taps": 3,
-        "minTime": 2.51
+        "minTime": 2.81
       },
       {
         "kind": "cushion",
         "c": 0,
         "taps": 2,
-        "minTime": 2.6
+        "minTime": 2.72
       },
       {
         "kind": "cut",
@@ -5655,25 +5568,25 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           3
         ],
-        "minTime": 2.88
+        "minTime": 1.93
       },
       {
         "kind": "cushion",
         "c": 1,
         "taps": 4,
-        "minTime": 2.91
+        "minTime": 2.45
       },
       {
         "kind": "cushion",
         "c": 2,
         "taps": 5,
-        "minTime": 3.31
+        "minTime": 3.37
       },
       {
         "kind": "cushion",
         "c": 0,
         "taps": 4,
-        "minTime": 3.35
+        "minTime": 3.11
       },
       {
         "kind": "cut",
@@ -5684,7 +5597,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           1
         ],
-        "minTime": 3.75
+        "minTime": 2.04
       }
     ],
     "candy": {
@@ -5751,7 +5664,11 @@ export const LEVELS: readonly LevelDef[] = [
         "y": 1079.013,
         "angle": 4.71
       }
-    ]
+    ],
+    "cushionPower": 1.22,
+    "ropeStiffness": 1.25,
+    "ropeDamping": 1.62,
+    "autoTriggerPad": 8
   },
   {
     "id": 49,

@@ -3846,6 +3846,9 @@ export class CandyRope implements GameModule {
     const now = this.demo.active ? this.physicsTime - this.demo.timeBias : this.physicsTime;
     for (let i = 0; i < guide.length; i++) {
       const step = guide[i];
+      // 已完成的步骤直接跳过，不能被它自己的 minTime / holdY 等待条件卡住
+      // （例如 2-20 的 pop 步骤完成后，糖果又被第二个糖泡托起时仍会满足 holdY 等待）
+      if (this.isHintStepDone(step)) continue;
       if (step.minTime != null && step.minTime > 0 && now < step.minTime) {
         // 等待时机：此步尚无手势，避免过早切绳/点破（移动自动绳、三段泡泡链）
         return { step: null, index: i, total: guide.length };
@@ -3854,7 +3857,7 @@ export class CandyRope implements GameModule {
         // 等待糖泡托着糖果升到指定高度再显示手势（1-21/1-22/1-23）
         return { step: null, index: i, total: guide.length };
       }
-      if (!this.isHintStepDone(step)) return { step, index: i, total: guide.length };
+      return { step, index: i, total: guide.length };
     }
     return { step: null, index: guide.length, total: guide.length };
   }
