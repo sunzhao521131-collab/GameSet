@@ -4,7 +4,7 @@
  * 全部程序化绘制（原创明亮森林 / 树屋 / 叶片 / 木板 / 气球 / 吊床 / Roto 轨道），
  * 无外部图片 / 字体 / 音频；静态背景缓存到离屏画布，每帧只画动态元素。
  */
-import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type LeafDef, type LevelDef, type PlankKnockdownDef } from './levels';
+import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type DiscDef, type LeafDef, type LevelDef, type PlankKnockdownDef } from './levels';
 
 /** 用户选定的关卡背景图：Vite 打包时 hash 处理，未就绪时回退到程序化背景 */
 const BG_SLOPE_URL = new URL('./assets/bg-slope.jpg', import.meta.url).href;
@@ -361,6 +361,7 @@ export interface DrawState {
   balloons: readonly BalloonRuntime[];
   covers: readonly CoverRuntime[];
   roto: RotoRuntime | null;
+  discs: readonly DiscDef[];
   spareAvailable: boolean;
   spareUsed: boolean;
   banner: Banner | null;
@@ -660,6 +661,7 @@ export class CanvasRenderer {
     this.drawBackdrop(ctx, state.time);
     this.drawLeaves(ctx, state);
     this.drawPlanks(ctx, state);
+    this.drawDiscs(ctx, state);
     this.drawCovers(ctx, state);
     this.drawRemnants(ctx, state);
     this.drawRopes(ctx, state);
@@ -1230,6 +1232,72 @@ export class CanvasRenderer {
       ctx.fill();
     }
     ctx.restore();
+  }
+
+  // ---------- 圆盘木靶（1-12 起，静态圆碰撞体；原创木质同心圆绘制） ----------
+
+  private drawDiscs(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    for (const disc of state.discs) {
+      const r = disc.r;
+      const inner = r * 0.68;
+      ctx.save();
+      ctx.translate(disc.x, disc.y);
+      // 投影
+      ctx.fillStyle = 'rgba(30,48,18,0.22)';
+      ctx.beginPath();
+      ctx.arc(3, 6, r, 0, TAU);
+      ctx.fill();
+      // 外圈
+      const outerG = ctx.createLinearGradient(-r, -r, r, r);
+      outerG.addColorStop(0, '#e6b06a');
+      outerG.addColorStop(0.5, '#c98a4c');
+      outerG.addColorStop(1, '#8a5628');
+      ctx.fillStyle = outerG;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = '#4a2c14';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      // 木纹同心弧
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 3, 0, TAU);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(255,238,196,0.45)';
+      ctx.lineWidth = 2;
+      for (let i = 1; i <= 3; i++) {
+        ctx.beginPath();
+        ctx.arc(-r * 0.12, -r * 0.12, r * (0.35 + i * 0.19), 0.4, 4.2);
+        ctx.stroke();
+      }
+      ctx.restore();
+      // 内芯
+      const innerG = ctx.createRadialGradient(-inner * 0.25, -inner * 0.3, inner * 0.1, 0, 0, inner);
+      innerG.addColorStop(0, '#f2cf92');
+      innerG.addColorStop(0.6, '#d49a57');
+      innerG.addColorStop(1, '#a86a34');
+      ctx.fillStyle = innerG;
+      ctx.beginPath();
+      ctx.arc(0, 0, inner, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = '#5c3518';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      // 中心钉与高光
+      ctx.fillStyle = '#f2d49a';
+      ctx.strokeStyle = '#4a2c14';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(4, r * 0.11), 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,246,214,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(-inner * 0.35, -inner * 0.42, inner * 0.26, inner * 0.13, -0.6, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // ---------- 1-9 木墩 + 木板 + 气球吊盖 ----------

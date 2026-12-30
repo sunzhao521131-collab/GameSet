@@ -14,6 +14,7 @@ import {
   findLevelIndex,
   levelById,
   levelIdOf,
+  type DiscDef,
   type LevelDef,
   type SolutionAction,
 } from './levels';
@@ -542,6 +543,7 @@ export class CandyRope implements GameModule {
   private balloons: BalloonRuntime[] = [];
   private covers: CoverRuntime[] = [];
   private roto: RotoRuntime | null = null;
+  private discs: readonly DiscDef[] = [];
   private leafSegs: LeafSegment[] = [];
   private balloonCooldowns: number[] = [];
   private spareAvailable = false;
@@ -570,7 +572,7 @@ export class CandyRope implements GameModule {
   private score = 0;
   /** 当前关卡本次尝试已收集的糖星数（0..3） */
   private sceneCollected = 0;
-  /** 当前关卡序号 1..LEVEL_COUNT（10） */
+  /** 当前关卡序号 1..LEVEL_COUNT（15） */
   private levelIndex = 1;
   private time = 0;
   private accumulator = 0;
@@ -683,6 +685,7 @@ export class CandyRope implements GameModule {
       balloons: this.balloons,
       covers: this.covers,
       roto: null,
+      discs: [],
       spareAvailable: false,
       spareUsed: false,
       banner: null,
@@ -1904,6 +1907,7 @@ export class CandyRope implements GameModule {
       }
     }
     this.leafSegs = segs;
+    this.discs = def.discs ?? [];
 
     this.spareAvailable = def.spareBalloon === true;
     this.spareUsed = false;
@@ -2157,6 +2161,7 @@ export class CandyRope implements GameModule {
     this.collideAnchorBalloons();
     this.collideLeaves(h);
     this.collidePlanks(h);
+    this.collideDiscs(h);
     this.collideCovers(h);
     if (this.level.balloonCollideLeaves !== false) {
       for (const b of this.balloons) {
@@ -2277,7 +2282,7 @@ export class CandyRope implements GameModule {
           p.rotating = false;
         }
       } else {
-        const alpha = (PLANK_ACCEL / L) * Math.cos(baseAng + p.angle);
+        const alpha = (PLANK_ACCEL * (this.level.plankAccelScale ?? 1) / L) * Math.cos(baseAng + p.angle);
         p.omega += alpha * h;
         p.omega *= Math.exp(-PLANK_DAMP * h);
         p.angle += p.omega * h;
@@ -2466,6 +2471,42 @@ export class CandyRope implements GameModule {
         PLANK_FRICTION,
         h,
       );
+    }
+  }
+
+  /** 糖果 vs 静态圆盘木靶：位置修正 + 法向反弹 + 切向摩擦（不可切/不可点） */
+  private collideDiscs(h: number): void {
+    if (this.discs.length === 0) return;
+    const c = this.candy;
+    for (let iter = 0; iter < 2; iter++) {
+      for (const d of this.discs) {
+        const dx = c.x - d.x;
+        const dy = c.y - d.y;
+        const minD = d.r + CANDY_RADIUS;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const dist = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (dist > 1e-6) {
+          nx = dx / dist;
+          ny = dy / dist;
+        }
+        c.x = d.x + nx * minD;
+        c.y = d.y + ny * minD;
+        const vn = c.vx * nx + c.vy * ny;
+        if (vn < 0) {
+          const rest = d.restitution ?? 0.35;
+          c.vx -= nx * vn * (1 + rest);
+          c.vy -= ny * vn * (1 + rest);
+        }
+        const tx = -ny;
+        const ty = nx;
+        const vt = c.vx * tx + c.vy * ty;
+        const k = 1 - Math.exp(-(d.friction ?? 0.35) * h);
+        c.vx -= tx * vt * k;
+        c.vy -= ty * vt * k;
+      }
     }
   }
 
@@ -3835,6 +3876,7 @@ export class CandyRope implements GameModule {
     v.balloons = this.balloons;
     v.covers = this.covers;
     v.roto = this.roto;
+    v.discs = this.discs;
     v.spareAvailable = this.level.spareBalloon === true && this.spareAvailable;
     v.spareUsed = this.spareUsed;
     v.banner = this.banner;
