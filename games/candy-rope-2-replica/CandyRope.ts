@@ -603,6 +603,7 @@ export class CandyRope implements GameModule {
   private demoWaitUntil = 0;
   private demoWaitActive = false;
   private demoWaitForStart: number | null = null;
+  private demoFrameHandled = false;
   private demoGuide: HintGuide | null = null;
   private demoAfterGuide: { guide: HintGuide; until: number } | null = null;
   private demoWatchdog = 0;
@@ -772,12 +773,19 @@ export class CandyRope implements GameModule {
       if (this.hintLeft > 0) this.hintLeft = Math.max(0, this.hintLeft - d);
       this.accumulator += d;
       let steps = 0;
+      let demoStepped = false;
       while (this.accumulator >= FIXED_STEP && steps < MAX_SUBSTEPS && this.phase === 'playing') {
         this.stepPhysics(FIXED_STEP);
         this.accumulator -= FIXED_STEP;
         steps += 1;
+        // 演示动作在每个物理子步后判定，避免低帧率下 wait/waitFor 被整帧量化错过窗口
+        if (this.demoActive) {
+          demoStepped = true;
+          this.updateDemo();
+        }
       }
       if (steps === MAX_SUBSTEPS && this.accumulator >= FIXED_STEP) this.accumulator = 0;
+      if (demoStepped) this.demoFrameHandled = true;
     } else if (this.phase === 'winOverlay') {
       this.winTimer -= d;
       if (this.winTimer <= 0) this.afterWin();
@@ -787,7 +795,8 @@ export class CandyRope implements GameModule {
     }
 
     if (this.phase !== 'playing') this.stopDemo('phase');
-    else this.updateDemo();
+    else if (!this.demoFrameHandled) this.updateDemo();
+    this.demoFrameHandled = false;
 
     if (this.banner) this.banner.age += d;
     this.updatePropsUi();
@@ -3396,6 +3405,8 @@ export class CandyRope implements GameModule {
     const steps = LEVEL_SOLUTIONS[this.level.code]?.steps ?? [];
     if (this.phase !== 'playing' || this.menuOpen || this.paused || steps.length === 0) return;
     this.stopDemo('restart');
+    // 演示从关卡初始物理状态起播，避免不同帧率/负载下点击前糖果与气球已漂移导致动作时序漂移
+    this.loadLevel(this.levelIndex, 1, { showIntro: false, keepRun: true });
     // 与手动提示引导互斥；演示结束后提示按钮照常可用
     this.hintLeft = 0;
     this.hintWaitActive = false;
@@ -3457,7 +3468,7 @@ export class CandyRope implements GameModule {
       this.demoGuide = this.demoGuideForPreview(steps, 0);
       return;
     }
-    if (this.time < this.demoActionGapUntil) {
+    if (this.physicsTime < this.demoActionGapUntil) {
       this.demoGuide = this.demoGuideForPreview(steps, this.demoStepIndex);
       return;
     }
@@ -3557,7 +3568,7 @@ export class CandyRope implements GameModule {
     this.demoStepIndex += 1;
     this.demoWatchdog = this.time + DEMO_MAX_IDLE;
     if (guide) this.demoAfterGuide = { guide, until: this.time + DEMO_GHOST_TIME };
-    this.demoActionGapUntil = this.time + DEMO_ACTION_GAP;
+    this.demoActionGapUntil = this.physicsTime + DEMO_ACTION_GAP;
   }
 
   private demoGuideForPreview(steps: readonly SolutionAction[], from: number): HintGuide | null {

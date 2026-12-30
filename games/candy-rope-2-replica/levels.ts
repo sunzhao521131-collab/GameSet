@@ -960,7 +960,6 @@ export const LEVELS: readonly LevelDef[] = [
         rightPeg: { x: 841, y: 94 },
         color: 'wood',
       },
-      { x1: 470, y1: 120, x2: 560, y2: 310, thickness: 24, fixed: true, color: 'wood' },
     ],
     // 切右悬吊绳后经固定物理延迟切糖果右绳，保证绕刚性左绳的摆幅稳定（原版一次挥绳同时释放）
     releaseRopesOnPlankCut: [{ plank: 0, side: 'right', ropes: [1], delay: 0.35 }],
@@ -1281,7 +1280,7 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
       { kind: 'cutPlank', plank: 0, side: 'left' },
       {
         kind: 'waitFor',
-        cond: 's.candy.x <= 730 && s.candy.vx <= -280 && s.candy.vy <= 150',
+        cond: 's.candy.x <= 700 && s.candy.vx <= -300',
         maxMs: 6000,
       },
       { kind: 'cut', rope: 0 },
