@@ -128,6 +128,12 @@ const OUT_LEFT = -40;
 const PROGRESS_KEY = 'gameset:candy-rope:replica-progress';
 const CONFETTI_COLORS = [0, 1, 2, 3, 5] as const;
 
+/** 创建瞬间按初始几何算固定红色程度：仅开局已绷紧（初始 dist/l0 > 1.02）的绳子才红 */
+function ropeTautRedness(dist: number, l0: number): number {
+  const ratio = dist / Math.max(1e-6, l0);
+  return Math.min(1, Math.max(0, (ratio - 1.02) / 0.1));
+}
+
 // 复刻选关弹层：3 章 × 25 关（中性章节名）
 const CHAPTER_TITLES = ['纸板盒', '布艺盒'] as const;
 const GRID_ICON_SVG =
@@ -2510,7 +2516,8 @@ export class CandyRope implements GameModule {
     this.ropes = def.ropes.map((rope, index) => {
       const dx = def.candy.x - rope.ax;
       const dy = def.candy.y - rope.ay;
-      const l0 = Math.hypot(dx, dy) * rope.slack;
+      const dist = Math.hypot(dx, dy);
+      const l0 = dist * rope.slack;
       const stretch = rope.stretch ?? ropeStretch;
       this.ropePhysics.push({
         elastic: rope.elastic ?? def.ropeElastic ?? false,
@@ -2524,6 +2531,7 @@ export class CandyRope implements GameModule {
         l0,
         maxLen: l0 * MAX_STRETCH * stretch,
         colorIndex: index,
+        tautRedness: ropeTautRedness(dist, l0),
         cut: false,
         cutX: 0,
         cutY: 0,
@@ -2631,7 +2639,8 @@ export class CandyRope implements GameModule {
     // 每个 rope=true 的滑轨创建动态锚点绳：初始 L0 = 初始绳钩到糖果距离（slack=1.0）
     for (const rail of this.rails) {
       if (!rail.rope) continue;
-      const l0 = Math.max(1, Math.hypot(def.candy.x - rail.hookX, def.candy.y - rail.hookY));
+      const railDist = Math.hypot(def.candy.x - rail.hookX, def.candy.y - rail.hookY);
+      const l0 = Math.max(1, railDist);
       rail.ropeIndex = this.ropes.length;
       this.ropePhysics.push({
         elastic: this.level.ropeElastic ?? false,
@@ -2645,6 +2654,7 @@ export class CandyRope implements GameModule {
         l0,
         maxLen: l0 * MAX_STRETCH,
         colorIndex: this.ropes.length,
+        tautRedness: ropeTautRedness(railDist, l0),
         cut: false,
         cutX: 0,
         cutY: 0,
@@ -3158,7 +3168,8 @@ export class CandyRope implements GameModule {
       const triggerR = ar.r + AUTO_ROPE_EDGE_PAD;
       if (dx * dx + dy * dy > triggerR * triggerR) continue;
       ar.triggered = true;
-      const l0 = Math.max(1, Math.hypot(dx, dy));
+      const autoDist = Math.hypot(dx, dy);
+      const l0 = Math.max(1, autoDist);
       const stretch = this.level.ropeStretch ?? 1;
       this.ropePhysics.push({
         elastic: this.level.ropeElastic ?? false,
@@ -3172,6 +3183,7 @@ export class CandyRope implements GameModule {
         l0,
         maxLen: l0 * MAX_STRETCH * stretch,
         colorIndex: this.ropes.length,
+        tautRedness: ropeTautRedness(autoDist, l0),
         cut: false,
         cutX: 0,
         cutY: 0,

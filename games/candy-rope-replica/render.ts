@@ -19,6 +19,8 @@ export interface RopeRuntime {
   readonly l0: number;
   readonly maxLen: number;
   readonly colorIndex: number;
+  /** 创建瞬间按初始几何确定的固定红色程度（0=棕，1=全红），之后不再随拉伸变化 */
+  readonly tautRedness: number;
   cut: boolean;
   cutX: number;
   cutY: number;
@@ -5035,8 +5037,8 @@ export class CanvasRenderer {
       const dist = Math.hypot(dx, dy);
       const ratio = dist / Math.max(1, rope.l0);
       const stretch = clamp((ratio - 1) / 0.35, 0, 1);
-      // 拉紧发红：ratio=1.02 仍棕，ratio>=1.12 全红，中间平滑过渡
-      const redness = clamp((ratio - 1.02) / 0.1, 0, 1);
+      // 红色只由创建时的初始紧绷状态决定（开局紧绷的绳子才红），之后拉伸/摆动/换绳都不再变色
+      const redness = clamp(rope.tautRedness, 0, 1);
       sampleRope(rope.ax, rope.ay, state.candyX, state.candyY, rope.l0, this.rx, this.ry);
       const table = ROPE_BLEND_TABLES[rope.colorIndex % ROPE_BLEND_TABLES.length];
       const color = table[Math.round(redness * (ROPE_RED_STEPS - 1))];
