@@ -380,6 +380,13 @@ export interface DrawState {
   hintGuide: HintGuide | null;
 }
 
+export interface CameraBounds {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
 export interface StageLayout {
   readonly width: number;
   readonly height: number;
@@ -389,6 +396,12 @@ export interface StageLayout {
   readonly stageW: number;
   readonly stageH: number;
   readonly landscape: boolean;
+  /** 竖屏相机模式：可见世界窗口为 viewX/viewY/viewW/viewH，世界坐标仍为 1280×900 */
+  readonly portrait: boolean;
+  readonly viewX: number;
+  readonly viewY: number;
+  readonly viewW: number;
+  readonly viewH: number;
 }
 
 export const TRAIL_LIFE = 0.18;
@@ -415,8 +428,44 @@ const ROPE_COLORS = [
 const STAR_PX = new Float64Array(10);
 const STAR_PY = new Float64Array(10);
 
-/** 按视口尺寸算 1280×900 舞台的等比 contain 布局（桌面、手机竖屏、手机横屏各自留白） */
-export function computeLayout(width: number, height: number): StageLayout {
+/** 按视口尺寸算舞台布局：竖屏用手机相机（按关卡包围盒取景、填满视口），横向/回退模式等比 contain 1280×900 */
+export function computeLayout(
+  width: number,
+  height: number,
+  bounds?: CameraBounds | null,
+  forceLandscape = false,
+): StageLayout {
+  if (!forceLandscape && height > width) {
+    const aspect = width / height;
+    const b = bounds ?? { minX: 320, minY: 60, maxX: 960, maxY: 870 };
+    const pad = 22;
+    const contentW = Math.max(1, b.maxX - b.minX);
+    const contentH = Math.max(1, b.maxY - b.minY);
+    const viewW = Math.max(600, contentW + pad * 2, (contentH + pad * 2) * aspect);
+    const viewH = viewW / aspect;
+    const cx = (b.minX + b.maxX) / 2;
+    const cy = (b.minY + b.maxY) / 2;
+    const viewX = cx - viewW / 2;
+    const viewY = cy - viewH / 2;
+    const scale = Math.max(0.05, Math.min(width / viewW, height / viewH));
+    const originX = (width - viewW * scale) / 2 - viewX * scale;
+    const originY = (height - viewH * scale) / 2 - viewY * scale;
+    return {
+      width,
+      height,
+      scale,
+      originX,
+      originY,
+      stageW: STAGE_WIDTH * scale,
+      stageH: STAGE_HEIGHT * scale,
+      landscape: false,
+      portrait: true,
+      viewX,
+      viewY,
+      viewW,
+      viewH,
+    };
+  }
   const landscape = width >= height;
   let topInset: number;
   let bottomInset: number;
@@ -447,7 +496,21 @@ export function computeLayout(width: number, height: number): StageLayout {
   const stageH = STAGE_HEIGHT * scale;
   const originX = (width - stageW) / 2;
   const originY = topInset + (availH - stageH) / 2;
-  return { width, height, scale, originX, originY, stageW, stageH, landscape };
+  return {
+    width,
+    height,
+    scale,
+    originX,
+    originY,
+    stageW,
+    stageH,
+    landscape,
+    portrait: false,
+    viewX: 0,
+    viewY: 0,
+    viewW: STAGE_WIDTH,
+    viewH: STAGE_HEIGHT,
+  };
 }
 
 /** 绳的折线采样：锚点 → 目标 8 段（松弛时向下垂一点，绷紧时是直线） */
@@ -578,6 +641,24 @@ export class CanvasRenderer {
   private readonly hy = new Float64Array(9);
   private dpr = 1;
   private bgKey = '';
+  private cameraBounds: CameraBounds | null = null;
+  private forceLandscape = false;
+
+  /** 关卡相机包围盒（竖屏取景用，世界坐标 1280×900 不变） */
+  setLevelBounds(bounds: CameraBounds | null): void {
+    this.cameraBounds = bounds;
+    if (this.layout.width > 1 || this.layout.height > 1) {
+      this.layout = computeLayout(this.layout.width, this.layout.height, this.cameraBounds, this.forceLandscape);
+    }
+  }
+
+  /** 桌面 ?layout=landscape 回退旧版 1280×900 横向舞台 */
+  setForceLandscape(flag: boolean): void {
+    this.forceLandscape = flag;
+    if (this.layout.width > 1 || this.layout.height > 1) {
+      this.layout = computeLayout(this.layout.width, this.layout.height, this.cameraBounds, this.forceLandscape);
+    }
+  }
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -621,7 +702,7 @@ export class CanvasRenderer {
     const h = Math.max(1, Math.round(height));
     const ratio = Math.min(Math.max(devicePixelRatio || 1, 1), 2);
     this.dpr = ratio;
-    this.layout = computeLayout(w, h);
+    this.layout = computeLayout(w, h, this.cameraBounds, this.forceLandscape);
     const pw = Math.max(1, Math.round(w * ratio));
     const ph = Math.max(1, Math.round(h * ratio));
     if (this.canvas.width !== pw || this.canvas.height !== ph) {
@@ -650,8 +731,10 @@ export class CanvasRenderer {
 
     ctx.setTransform(dpr * layout.scale, 0, 0, dpr * layout.scale, dpr * layout.originX, dpr * layout.originY);
     ctx.save();
-    roundRectPath(ctx, 0, 0, STAGE_WIDTH, STAGE_HEIGHT, 28);
-    ctx.clip();
+    if (!layout.portrait) {
+      roundRectPath(ctx, 0, 0, STAGE_WIDTH, STAGE_HEIGHT, 28);
+      ctx.clip();
+    }
 
     if (state.shake > 0.001) {
       const amount = state.shake * state.shake * 9;
@@ -765,9 +848,41 @@ export class CanvasRenderer {
   // ---------- 舞台内背景 ----------
 
   private drawBackdrop(ctx: CanvasRenderingContext2D, time: number): void {
+    const layout = this.layout;
     if (bgSlopeImage.complete && bgSlopeImage.naturalWidth > 0) {
-      ctx.drawImage(bgSlopeImage, 0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+      if (layout.portrait) {
+        // 竖屏相机：背景以 cover 等比裁切铺满可见窗口，不拉伸变形
+        const imgAspect = bgSlopeImage.naturalWidth / Math.max(1, bgSlopeImage.naturalHeight);
+        const viewAspect = layout.viewW / Math.max(1, layout.viewH);
+        let dw = layout.viewW;
+        let dh = layout.viewH;
+        let dx = layout.viewX;
+        let dy = layout.viewY;
+        if (imgAspect > viewAspect) {
+          dh = layout.viewH;
+          dw = dh * imgAspect;
+          dx = layout.viewX + (layout.viewW - dw) / 2;
+        } else {
+          dw = layout.viewW;
+          dh = dw / imgAspect;
+          dy = layout.viewY + (layout.viewH - dh) / 2;
+        }
+        ctx.drawImage(bgSlopeImage, dx, dy, dw, dh);
+      } else {
+        ctx.drawImage(bgSlopeImage, 0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+      }
       return;
+    }
+
+    if (layout.portrait) {
+      // 图片回退：先铺满竖屏可见窗口，再由下方程序化背景覆盖世界范围
+      const grad = ctx.createLinearGradient(0, layout.viewY, 0, layout.viewY + layout.viewH);
+      grad.addColorStop(0, '#8fd6ea');
+      grad.addColorStop(0.5, '#c7e6a2');
+      grad.addColorStop(0.78, '#c7e6a2');
+      grad.addColorStop(1, '#3f7a32');
+      ctx.fillStyle = grad;
+      ctx.fillRect(layout.viewX, layout.viewY, layout.viewW, layout.viewH);
     }
 
     // 天空：青蓝 → 薄荷 → 暖奶油

@@ -24,6 +24,7 @@ import {
   sampleRope,
   type BalloonRuntime,
   type Banner,
+  type CameraBounds,
   type CoverRuntime,
   type DrawState,
   type FlashKind,
@@ -149,6 +150,8 @@ interface Progress {
   version: 2;
   unlocked: number;
   stars: Record<string, number>;
+  /** 上次游玩关卡（1..LEVEL_COUNT），用于启动/重开时恢复 */
+  lastPlayed: number;
 }
 
 /** waitFor 条件表达式使用的只读状态快照（与关卡解法脚本约定一致） */
@@ -198,16 +201,21 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function loadProgress(): Progress {
-  const fallback: Progress = { version: 2, unlocked: 1, stars: {} };
+  const fallback: Progress = { version: 2, unlocked: 1, stars: {}, lastPlayed: 1 };
   try {
     const raw = localStorage.getItem(PROGRESS_KEY);
     if (!raw) return fallback;
     const data: unknown = JSON.parse(raw);
     if (typeof data !== 'object' || data === null || Array.isArray(data)) return fallback;
-    const obj = data as { unlocked?: unknown; stars?: unknown };
+    const obj = data as { unlocked?: unknown; stars?: unknown; lastPlayed?: unknown };
     const unlockedRaw =
       typeof obj.unlocked === 'number' && Number.isFinite(obj.unlocked) ? Math.floor(obj.unlocked) : 1;
     const unlocked = clamp(unlockedRaw, 1, LEVEL_COUNT);
+    const lastPlayedRaw =
+      typeof obj.lastPlayed === 'number' && Number.isFinite(obj.lastPlayed)
+        ? Math.floor(obj.lastPlayed)
+        : 1;
+    const lastPlayed = clamp(lastPlayedRaw, 1, LEVEL_COUNT);
     const rawStars =
       typeof obj.stars === 'object' && obj.stars !== null && !Array.isArray(obj.stars)
         ? (obj.stars as Record<string, unknown>)
@@ -222,7 +230,7 @@ function loadProgress(): Progress {
         if (count > 0) stars[String(id)] = count;
       }
     }
-    return { version: 2, unlocked, stars };
+    return { version: 2, unlocked, stars, lastPlayed };
   } catch {
     return fallback;
   }
@@ -249,6 +257,78 @@ function parseRequestedLevel(): number | null {
   } catch {
     return null;
   }
+}
+
+/** 桌面 ?layout=landscape 回退旧版全屏横向舞台（用于 L01..L24.png 1:1 对照/旧回归） */
+function parseLayoutLandscape(): boolean {
+  try {
+    let raw = new URLSearchParams(window.location.search).get('layout');
+    if (!raw) {
+      const hash = window.location.hash;
+      const q = hash.indexOf('?');
+      if (q >= 0) raw = new URLSearchParams(hash.slice(q + 1)).get('layout');
+    }
+    return raw === 'landscape';
+  } catch {
+    return false;
+  }
+}
+
+/** 关卡可见/交互对象世界包围盒（竖屏相机取景用；世界坐标仍 1280×900） */
+function levelCameraBounds(def: LevelDef): CameraBounds {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const add = (x: number, y: number, r: number): void => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    minX = Math.min(minX, x - r);
+    maxX = Math.max(maxX, x + r);
+    minY = Math.min(minY, y - r);
+    maxY = Math.max(maxY, y + r);
+  };
+  add(def.candy.x, def.candy.y, 44);
+  add(def.mouth.x, def.mouth.y, (def.mouthRadius ?? 54) + 24);
+  for (const s of def.stars) add(s.x, s.y, 34);
+  for (const r of def.ropes) add(r.ax, r.ay, 20);
+  for (const l of def.leaves ?? []) {
+    const th = (l.thickness ?? 26) / 2 + 10;
+    for (const p of l.points) {
+      add(p.x, p.y, th);
+      if (l.kind === 'wall') add(p.x + (l.side ?? 1) * (l.thickness ?? 26) / 2, p.y, th);
+    }
+  }
+  for (const p of def.planks ?? []) {
+    const th = (p.thickness ?? 24) / 2 + 14;
+    add(p.x1, p.y1, th);
+    add(p.x2, p.y2, th);
+    if (p.leftPeg) add(p.leftPeg.x, p.leftPeg.y, 20);
+    if (p.rightPeg) add(p.rightPeg.x, p.rightPeg.y, 20);
+  }
+  for (const b of def.balloons ?? []) {
+    add(b.x, b.y, (b.radius ?? 40) + 18);
+    if (b.anchor) add(b.anchor.x, b.anchor.y, 18);
+  }
+  for (const c of def.covers ?? []) {
+    const th = c.board.thickness / 2 + 18;
+    add(c.board.x1, c.board.y1, th);
+    add(c.board.x2, c.board.y2, th);
+    add(c.log.x, c.log.y, c.log.r + 18);
+    add(c.balloon.x, c.balloon.y, (c.balloon.radius ?? 40) + 18);
+  }
+  for (const d of def.discs ?? []) add(d.x, d.y, d.r + 18);
+  if (def.roto) {
+    const r = def.roto;
+    const top = r.trackY - 80;
+    const bottom = r.trackY + Math.max(0, r.bodyOffsetY + r.omNomDy) + 110;
+    add(r.trackX1, top, 24);
+    add(r.trackX2, bottom, 24);
+    add(r.trackX1, bottom, 24);
+    add(r.trackX2, top, 24);
+    add(r.candy.x, r.candy.y, 48);
+  }
+  if (!Number.isFinite(minX)) return { minX: 320, minY: 60, maxX: 960, maxY: 870 };
+  return { minX, minY, maxX, maxY };
 }
 
 /** 两线段最近点；out 返回第一条线段（p1→q1）上最近点与距离平方 */
@@ -565,7 +645,7 @@ export class CandyRope implements GameModule {
   private phase: Phase = 'ready';
   private levelStatus: LevelStatus = 'playing';
   private banner: Banner | null = null;
-  private progress: Progress = { version: 2, unlocked: 1, stars: {} };
+  private progress: Progress = { version: 2, unlocked: 1, stars: {}, lastPlayed: 1 };
   /** 本次运行内已计分的糖星（`关卡id:index`），重试同一星不重复加分 */
   private readonly scoredStars = new Set<string>();
   /** 本次运行内已加过关分的关卡 id，重试通关不重复加 +200 */
@@ -628,6 +708,9 @@ export class CandyRope implements GameModule {
     this.ctx = ctx;
     ctx.renderer.setClearColor(0x173d2b, 1);
     this.renderer.attach(ctx.canvas);
+    const forceLandscape = parseLayoutLandscape();
+    this.renderer.setForceLandscape(forceLandscape);
+    document.documentElement.classList.toggle('cr-layout-landscape', forceLandscape);
 
     this.hudRow.className = 'cr-hud';
     for (const stat of [this.levelStat, this.attemptStat, this.starStat, this.scoreStat]) {
@@ -708,7 +791,8 @@ export class CandyRope implements GameModule {
 
     this.progress = loadProgress();
     this.requestedLevel = parseRequestedLevel();
-    this.loadLevel(this.requestedLevel ?? 1, 1, { showIntro: false, keepRun: false });
+    const initialLevel = this.requestedLevel ?? clamp(this.progress.lastPlayed, 1, LEVEL_COUNT);
+    this.loadLevel(initialLevel, 1, { showIntro: false, keepRun: false, remember: false });
     this.phase = 'ready';
     this.banner = null;
     this.updateHud(true);
@@ -1760,7 +1844,7 @@ export class CandyRope implements GameModule {
   private loadLevel(
     levelIndex: number,
     sceneIndex: number,
-    options: { showIntro: boolean; keepRun: boolean; resetLevel?: boolean },
+    options: { showIntro: boolean; keepRun: boolean; resetLevel?: boolean; remember?: boolean },
   ): void {
     this.stopDemo('loadLevel');
     this.cancelPointer();
@@ -1770,6 +1854,11 @@ export class CandyRope implements GameModule {
     this.levelIndex = safeLevel;
     this.requestedLevel = safeLevel;
     this.level = def;
+    this.renderer.setLevelBounds(levelCameraBounds(def));
+    if (options.remember !== false && this.progress.lastPlayed !== safeLevel) {
+      this.progress.lastPlayed = safeLevel;
+      saveProgress(this.progress);
+    }
     this.candy.x = def.candy.x;
     this.candy.y = def.candy.y;
     this.candy.vx = 0;

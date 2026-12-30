@@ -251,6 +251,13 @@
 - **遗留风险**：1-14 高截图/低帧负载下双气球戳破时机窗仍敏感（实测 NO_SHOTS 6/6 PASS、带截图偶发 2/3）；手机 390×844 真触摸 1-13/1-14 偶发 2/3 星；未跑真机触控、音频解锁与低端机性能。
 - **cont3 演示稳定性修复与复核（2026-12-30 17:xx，ZCode 接手）**：线上部署后复验（1280×720 headless+代理）1-13 空载 6s 0/3、1-15 空载 6s 0/3、1-15 演示 3★ 均 PASS，但 1-13 演示在低帧率下 `condition-timeout`（本地 3★ 16.8s）、1-14 演示 2/3（本地 3★）——演示动作按整帧量化错过 `wait/waitFor` 窗口且 1-13 摆动被 spec 误检的固定上左板 (470,120)..(560,310) 挡住。修复：`CandyRope.ts` 演示在物理子步循环内逐子步 `updateDemo`（`demoFrameHandled` 防止同帧重复）、`startDemo` 先 `loadLevel(..., keepRun:true)` 重置起播状态、`demoActionGapUntil` 用 `physicsTime`；`levels.ts` 移除该误检板并将 1-13 等待条件改 `x≤700&&vx≤-300`。复核：本地 15 关演示回归 **15/15 PASS 全 3★**（`.zcode/tmp/zcode-15demo-cont3.log`、`analysis/verify/ch1b-1-fix/results-15demo-cont3.json`）；1-13 演示 3/3 + 真实手动 3/3 全 3★（11.3–13.6s）、1-14 演示 2/2 + 手动 2/2 全 3★、1-11..1-15 空载 5s 0/3（`fresh-idle-cont3.json`）。（与 1-14 长斜木板同类：spec 背景木纹误检剔除，1:1 布局更贴近 `L13.png`。）
 
+## 第 11 轮 桌面手机竖屏框 + 上次游玩关卡恢复复核（2026-12-30，ZCode 接手）
+
+- **实现**：桌面横屏默认 `#app` 居中 9:16 手机框（480×853 @ 1280×900/1920×1080，圆角 28px），竖屏相机按 `levelCameraBounds(def)` 取景（世界仍 1280×900，背景 bgSlope cover 铺满，指针/演示坐标按 `layout.originX/Y/scale` 映射）；`?layout=landscape` 回退旧全屏 1280×900 横向舞台（`html.cr-layout-landscape`）；`Progress.lastPlayed` 持久化，启动/开始游戏无 `?level=` 时恢复上次关卡，`onStart`/选关/自动下一关/重开记录，构造器预览不覆盖，`?level=` 仍最高优先，旧存档兼容。
+- **验证结果**（`analysis/verify/portrait-resume/result.json` + `.zcode/tmp/zcode-check/`）：桌面 1280×900 手机框 `[400,23,480,853]`、1920×1080 `[720,113,480,853]`；1-1/1-3/1-5/1-7/1-8/1-13 等对象（糖/星/嘴）屏幕坐标全在画布内 `inside=true`；竖屏相机桌面演示 1-1/1-5/1-13 **3/3 PASS 3★**、手动 1-1/1-5 **2/2 PASS 3★**；手机 390×844 全屏竖屏 15 关加载 OK、1-5 触摸 3★（7.0s）；`?layout=landscape` 1280×900 全屏 `portrait=false`；恢复 1-7→刷新预览/开始均 1-7（`lastPlayed=7`）、`?level=1-3` 优先于 lastPlayed、旧存档 `{version:2,unlocked:15,stars:{"1":3}}` 回退 1-1 保留星数；`problems=[]`、console error=0。检查：typecheck 通过（其余发布检查随本轮执行）。
+- **截图索引 29**：`analysis/verify/portrait-resume/desktop-1280x900-initial.png`、`desktop-1280x900-playing.png`、`desktop-1920x1080-1-8.png`、`desktop-landscape-1-1.png`、`mobile-390x844-1-5.png`（本地分析，不提交）。
+- **差异说明/风险**：竖屏相机是“原 1280×900 世界坐标 + 9:16 取景 + 背景 cover”，不是按 Google Play 原生竖屏重排关卡；与 `L01..L24.png` 逐像素对比请加 `?layout=landscape`。真机触控/性能未测；1-13/1-14 演示在高负载/手机触摸下仍可能偶发 2/3（见上文风险）。
+
 ## 未验证项
 
 - 真机触控（无头 Chrome 触摸模拟已通过，未跑 iOS / Android 实体设备；真机音频/性能未实测）。

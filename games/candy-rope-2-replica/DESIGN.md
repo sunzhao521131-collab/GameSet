@@ -224,6 +224,12 @@
 - 证据：1-11..1-15 空载 5s 全部 0/3、score 0；15 关演示回归 15/15 PASS；1-13/1-14/1-15 演示 3 次 + 手动 3 次均 3★；手机 390×844 真触摸 1-15 3★；详见 `REVIEW.md` 热修复核与 `analysis/verify/ch1b-1-fix/`。
 - 第 10 轮 cont3（2026-12-30，ZCode 接手，WorkBuddy 账号 429 至 12-31 07:58）：线上复验暴露低帧率/负载下 1-13 演示 `condition-timeout`（本地 3★）与 1-14 演示偶发 2/3；`CandyRope.ts` 演示更新改为每个物理子步后调用 `updateDemo`（`demoFrameHandled` 防重复）、`startDemo` 先 `loadLevel(..., keepRun:true)` 重置起播状态、`demoActionGapUntil` 改用 `physicsTime`；1-13 移除 spec 背景木纹误检固定上左板 (470,120)..(560,310)（原本挡住摆动轨迹），等待条件改 `x≤700&&vx≤-300`；本地复验 15 关演示 15/15 PASS、1-13 演示 3/3+手动 3/3 全 3★、1-14 演示 2/2+手动 2/2 全 3★、1-11..1-15 空载 5s 0/3。证据：`analysis/verify/ch1b-1-fix/results-15demo-cont3.json`、`fresh-idle-cont3.json` 与 `.zcode/tmp/zcode-15demo-cont3.log`。
 
+### 第 11 轮 桌面手机竖屏框 + 上次游玩关卡恢复（2026-12-30，ZCode 接手）
+- 显示与竖屏相机：桌面横屏默认把 `#app` 变成居中 9:16 手机竖屏框（`width: min(480px, calc((100vh - 32px) * 9 / 16))`、`aspect-ratio: 9 / 16`、圆角 28px、深绿页底；`#app` 继续作 `container-type:size`，原有 `@container cr-app` 手机紧凑 HUD/道具/面板规则生效）。逻辑世界仍 1280×900（不改关卡数据/物理）；竖屏视口（桌面手机框与手机 390×844）由 `computeLayout(w,h,bounds,forceLandscape)` 生成竖屏相机：`levelCameraBounds(def)` 汇总关卡可见/交互对象包围盒 + 22px 留白，取 9:16 可见世界窗口（最小宽 600，自动按内容扩展），`StageLayout` 增 `portrait/viewX/viewY/viewW/viewH`，`originX/originY/scale` 继续供指针映射与演示合成事件使用；`drawBackdrop` 竖屏用 bgSlope cover 裁切铺满（程序化回退先铺渐变）；竖屏不裁切 1280×900 圆角舞台。手机 844×390 仍旧全屏横向。
+- `?layout=landscape`：URL/hash 带该参数时 `html.cr-layout-landscape` + renderer `forceLandscape`，恢复旧全屏 1280×900 横向舞台及旧桌面 HUD/道具布局，用于 `L01..L24.png` 1:1 对照与旧回归；默认不带参数 = 手机竖屏框。
+- 上次关卡恢复：`Progress` 增 `lastPlayed`（1..LEVEL_COUNT；旧存档缺省/非法回退 1，保留 unlocked/stars，version 2 兼容）；`loadLevel()` 增 `remember?: boolean`（构造器预览 `remember:false`；`onStart`/选关/自动下一关/重开默认记录并保存）；构造器初始关 = `parseRequestedLevel() ?? clamp(lastPlayed,1,LEVEL_COUNT)`，`onStart()` 沿用 `requestedLevel`；`?level=1-N` 仍最高优先级；选关当前高亮随恢复关显示。
+- 验证证据：`analysis/verify/portrait-resume/`（result.json + 桌面 1280×900/1920×1080 竖屏框、`?layout=landscape` 回退、手机 390×844 截图）；所有测试关对象 `inside=true`；桌面竖屏演示 1-1/1-5/1-13 3/3 与手动 1-1/1-5 2/2 全 3★；手机 390×844 15 关加载 OK + 1-5 触摸 3★；恢复/URL 优先/旧存档/console error 0 见 REVIEW。
+
 ## 13. 原创性与合规检查
 
 - [x] 原版截图只留在 `analysis/`
