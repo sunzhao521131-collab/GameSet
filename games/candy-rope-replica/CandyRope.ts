@@ -2286,7 +2286,9 @@ export class CandyRope implements GameModule {
       this.demo.stepElapsed = 0;
     }
     this.demo.actionWait -= dt;
-    if (this.demo.actionWait <= 0) {
+    // 用极小容差代替 <= 0：0.05s 在 60fps 下恰好 3 帧，浮点累计会得到 6.9e-18
+    // 这类正残差导致多等一帧（1/60 与 0.0166667 步长结果分叉）；普通游玩不走演示分支，不受影响。
+    if (this.demo.actionWait <= 1e-6) {
       this.executeDemoStep(step);
       this.demo.pendingKey = '';
     }

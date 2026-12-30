@@ -3409,33 +3409,63 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cushion",
-        "c": 2,
-        "taps": 1,
-        "minTime": 0
-      },
-      {
-        "kind": "cushion",
         "c": 3,
         "taps": 1,
-        "minTime": 0.18
+        "minTime": 0.227
       },
       {
         "kind": "cushion",
         "c": 1,
         "taps": 1,
-        "minTime": 1.09
+        "minTime": 0.441
       },
       {
         "kind": "cushion",
         "c": 3,
         "taps": 2,
-        "minTime": 1.18
+        "minTime": 0.505
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 1,
+        "minTime": 1.897
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 2,
+        "minTime": 1.943
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 2,
+        "minTime": 2.015
+      },
+      {
+        "kind": "cushion",
+        "c": 2,
+        "taps": 3,
+        "minTime": 2.302
       },
       {
         "kind": "cushion",
         "c": 0,
         "taps": 1,
-        "minTime": 1.71
+        "minTime": 2.451
+      },
+      {
+        "kind": "cushion",
+        "c": 3,
+        "taps": 3,
+        "minTime": 2.924
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 2,
+        "minTime": 3.097
       },
       {
         "kind": "cut",
@@ -3446,13 +3476,25 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 1.89
+        "minTime": 3.298
       },
       {
         "kind": "cushion",
         "c": 3,
+        "taps": 4,
+        "minTime": 3.814
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
         "taps": 3,
-        "minTime": 2.28
+        "minTime": 4.066
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 3,
+        "minTime": 4.723
       }
     ],
     "candy": {
@@ -3463,7 +3505,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 367.048,
         "ay": 193.725,
-        "slack": 1
+        "slack": 1.1054
       }
     ],
     "stars": [
@@ -3592,7 +3634,11 @@ export const LEVELS: readonly LevelDef[] = [
         "y": 923.96,
         "angle": 3.53
       }
-    ]
+    ],
+    "cushionPower": 2.8148,
+    "ropeStiffness": 0.7264,
+    "ropeDamping": 0.5664,
+    "ropeStretch": 0.8714
   },
   {
     "id": 32,
@@ -3604,15 +3650,21 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cushion",
-        "c": 1,
+        "c": 0,
         "taps": 1,
-        "minTime": 0
+        "minTime": 0.003
       },
       {
         "kind": "cushion",
         "c": 0,
         "taps": 2,
-        "minTime": 0.13
+        "minTime": 0.302
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 3,
+        "minTime": 0.398
       },
       {
         "kind": "cut",
@@ -3623,13 +3675,19 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           1
         ],
-        "minTime": 0.44
+        "minTime": 0.447
       },
       {
         "kind": "cushion",
         "c": 0,
-        "taps": 3,
-        "minTime": 0.81
+        "taps": 4,
+        "minTime": 0.481
+      },
+      {
+        "kind": "cushion",
+        "c": 0,
+        "taps": 5,
+        "minTime": 0.751
       },
       {
         "kind": "cut",
@@ -3640,13 +3698,19 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           2
         ],
-        "minTime": 1.24
+        "minTime": 1.232
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 1,
+        "minTime": 1.937
       },
       {
         "kind": "cushion",
         "c": 0,
-        "taps": 4,
-        "minTime": 1.66
+        "taps": 6,
+        "minTime": 2.809
       },
       {
         "kind": "cut",
@@ -3657,7 +3721,13 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 1.78
+        "minTime": 4.304
+      },
+      {
+        "kind": "cushion",
+        "c": 1,
+        "taps": 2,
+        "minTime": 4.836
       }
     ],
     "candy": {
@@ -3668,17 +3738,17 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 364.381,
         "ay": 227.858,
-        "slack": 1
+        "slack": 1.714
       },
       {
         "ax": 366.286,
         "ay": 335.342,
-        "slack": 1
+        "slack": 0.7901
       },
       {
         "ax": 363.048,
         "ay": 453.901,
-        "slack": 1
+        "slack": 0.7399
       }
     ],
     "stars": [
@@ -3719,9 +3789,10 @@ export const LEVELS: readonly LevelDef[] = [
         "angle": 3.1416
       }
     ],
-    "ropeStretch": 2.6,
-    "ropeStiffness": 0.25,
-    "ropeDamping": 0.5
+    "cushionPower": 0.953,
+    "ropeStretch": 2.466,
+    "ropeStiffness": 0.2284,
+    "ropeDamping": 0.7706
   },
   {
     "id": 33,
