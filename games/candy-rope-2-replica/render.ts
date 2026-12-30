@@ -39,6 +39,30 @@ function getArt(key: ArtKey): HTMLImageElement | null {
   return img && img.complete && img.naturalWidth > 0 ? img : null;
 }
 
+/** 第 14 轮：关卡设施原创精灵图（木板 / 叶片纹理 / 叶墙 / 气球 / 木桩切片），未就绪时回退程序化绘制 */
+const FACILITY_URLS = {
+  plank: new URL('./assets/facility-plank.png', import.meta.url).href,
+  plankRed: new URL('./assets/facility-plank-red.png', import.meta.url).href,
+  leafTex: new URL('./assets/facility-leaf.jpg', import.meta.url).href,
+  leafWall: new URL('./assets/facility-leaf-wall.png', import.meta.url).href,
+  balloon: new URL('./assets/facility-balloon.png', import.meta.url).href,
+  disc: new URL('./assets/facility-disc.png', import.meta.url).href,
+} as const;
+
+type FacilityKey = keyof typeof FACILITY_URLS;
+const facilityImages = {} as Record<FacilityKey, HTMLImageElement>;
+for (const key of Object.keys(FACILITY_URLS) as FacilityKey[]) {
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = FACILITY_URLS[key];
+  facilityImages[key] = img;
+}
+
+function getFacility(key: FacilityKey): HTMLImageElement | null {
+  const img = facilityImages[key];
+  return img && img.complete && img.naturalWidth > 0 ? img : null;
+}
+
 type CreatureMood = 'idle' | 'blink' | 'look' | 'excited' | 'happy' | 'sad';
 
 const MOOD_ART: Record<CreatureMood, ArtKey> = {
@@ -55,7 +79,7 @@ const MOOD_RATIO: Record<CreatureMood, number> = {
   blink: 0.52,
   look: 0.52,
   excited: 0.52,
-  happy: 0.548,
+  happy: 0.52,
   sad: 0.52,
 };
 
@@ -1072,97 +1096,152 @@ export class CanvasRenderer {
       const yTop = Math.min(pts[0].y, pts[1].y);
       const yBot = Math.max(pts[0].y, pts[1].y);
       const x1 = x0 + side * thickness;
-      // 叶墙主体
-      const g = ctx.createLinearGradient(x0, 0, x1, 0);
-      g.addColorStop(side > 0 ? 0 : 1, '#8fd04f');
-      g.addColorStop(0.45, '#5fae3c');
-      g.addColorStop(1, '#2f7428');
-      ctx.beginPath();
-      ctx.moveTo(x0, yTop);
-      ctx.lineTo(x0, yBot);
-      ctx.lineTo(x1, yBot);
-      ctx.lineTo(x1, yTop);
-      ctx.closePath();
-      ctx.fillStyle = g;
-      ctx.fill();
-      ctx.strokeStyle = '#24551f';
-      ctx.lineWidth = 5;
-      ctx.lineJoin = 'round';
-      ctx.stroke();
-      // 内侧叶缘波浪（朝通道侧）
-      ctx.fillStyle = 'rgba(210,246,140,0.32)';
-      for (let y = yTop + 26; y < yBot - 16; y += 62) {
-        const wob = (hash01(y * 0.07, seed) - 0.5) * 8;
+      const wallImg = getFacility('leafWall');
+      if (wallImg) {
+        // 叶墙：竖直茂密藤叶柱精灵，外侧/上下略外扩 4px 保留自然叶尖，内侧边仍贴 x0
+        const innerX = side > 0 ? x0 - 2 : x0 + 2;
+        const outerX = x1 + side * 4;
+        const wx = Math.min(innerX, outerX);
+        const ww = Math.abs(outerX - innerX);
+        const wy = yTop - 4;
+        const wh = yBot - yTop + 8;
+        ctx.save();
+        ctx.shadowColor = 'rgba(20,46,16,0.30)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetX = side > 0 ? -3 : 3;
+        ctx.shadowOffsetY = 4;
+        ctx.drawImage(wallImg, wx, wy, ww, wh);
+        ctx.restore();
+        // 内侧叶缘高光（朝通道侧）
+        ctx.strokeStyle = 'rgba(226,250,168,0.42)';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.ellipse(x0 + side * 3, y + wob, 8, 24, 0, 0, TAU);
+        ctx.moveTo(x0 + side * 5, yTop + 16);
+        ctx.lineTo(x0 + side * 5, yBot - 16);
+        ctx.stroke();
+      } else {
+        // 回退：程序化绿色矩形叶墙（增强立体渐变）
+        const g = ctx.createLinearGradient(x0, 0, x1, 0);
+        g.addColorStop(side > 0 ? 0 : 1, '#9bd75a');
+        g.addColorStop(0.45, '#5fae3c');
+        g.addColorStop(1, '#276523');
+        ctx.beginPath();
+        ctx.moveTo(x0, yTop);
+        ctx.lineTo(x0, yBot);
+        ctx.lineTo(x1, yBot);
+        ctx.lineTo(x1, yTop);
+        ctx.closePath();
+        ctx.fillStyle = g;
         ctx.fill();
-      }
-      // 叶脉横纹
-      ctx.strokeStyle = 'rgba(36,86,32,0.4)';
-      ctx.lineWidth = 2.4;
-      ctx.lineCap = 'round';
-      for (let y = yTop + 34; y < yBot - 20; y += 54) {
+        ctx.strokeStyle = '#24551f';
+        ctx.lineWidth = 5;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        // 内侧叶缘波浪（朝通道侧）
+        ctx.fillStyle = 'rgba(210,246,140,0.32)';
+        for (let y = yTop + 26; y < yBot - 16; y += 62) {
+          const wob = (hash01(y * 0.07, seed) - 0.5) * 8;
+          ctx.beginPath();
+          ctx.ellipse(x0 + side * 3, y + wob, 8, 24, 0, 0, TAU);
+          ctx.fill();
+        }
+        // 叶脉横纹
+        ctx.strokeStyle = 'rgba(36,86,32,0.4)';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        for (let y = yTop + 34; y < yBot - 20; y += 54) {
+          ctx.beginPath();
+          ctx.moveTo(x0 + side * 6, y);
+          ctx.quadraticCurveTo(x0 + side * thickness * 0.5, y + 10, x1 - side * 6, y - 4);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = 'rgba(226,250,168,0.45)';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(x0 + side * 6, y);
-        ctx.quadraticCurveTo(x0 + side * thickness * 0.5, y + 10, x1 - side * 6, y - 4);
+        ctx.moveTo(x0 + side * 9, yTop + 16);
+        ctx.lineTo(x0 + side * 9, yBot - 16);
         ctx.stroke();
       }
-      ctx.strokeStyle = 'rgba(226,250,168,0.45)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(x0 + side * 9, yTop + 16);
-      ctx.lineTo(x0 + side * 9, yBot - 16);
-      ctx.stroke();
     } else {
       const n = pts.length;
       // 底缘：向下挤出厚度并在两端收拢
       const bottom: { x: number; y: number }[] = [];
+      let minX = pts[0].x;
+      let maxX = pts[0].x;
+      let minY = pts[0].y;
+      let maxY = pts[0].y;
       for (let i = 0; i < n; i++) {
         const p = pts[i];
         const t = i / (n - 1);
         const taper = Math.sin(Math.PI * clamp(t, 0, 1));
         const th = thickness * (0.35 + 0.65 * Math.pow(taper, 0.6));
         bottom.push({ x: p.x, y: p.y + th });
+        minX = Math.min(minX, p.x);
+        maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y);
+        maxY = Math.max(maxY, p.y + th);
       }
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
-      // 右端圆润收尖
-      const last = pts[n - 1];
-      const lb = bottom[n - 1];
-      ctx.quadraticCurveTo(last.x + 14, (last.y + lb.y) / 2, lb.x, lb.y);
-      for (let i = n - 1; i >= 1; i--) ctx.lineTo(bottom[i].x, bottom[i].y);
-      const first = pts[0];
-      const fb = bottom[0];
-      ctx.quadraticCurveTo(first.x - 14, (first.y + fb.y) / 2, first.x, first.y);
-      ctx.closePath();
-      const g = ctx.createLinearGradient(0, first.y - 10, 0, first.y + thickness + 40);
-      g.addColorStop(0, '#a6e45c');
-      g.addColorStop(0.42, '#6dc243');
-      g.addColorStop(1, '#2f7d2c');
+      const traceLeafBody = (): void => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        // 右端圆润收尖
+        const last = pts[n - 1];
+        const lb = bottom[n - 1];
+        ctx.quadraticCurveTo(last.x + 14, (last.y + lb.y) / 2, lb.x, lb.y);
+        for (let i = n - 1; i >= 1; i--) ctx.lineTo(bottom[i].x, bottom[i].y);
+        const first = pts[0];
+        const fb = bottom[0];
+        ctx.quadraticCurveTo(first.x - 14, (first.y + fb.y) / 2, first.x, first.y);
+        ctx.closePath();
+      };
+      // 1) 厚度落影：偏移深绿底层，让叶子有体积而不是纸片
+      ctx.save();
+      ctx.translate(5, 8);
+      traceLeafBody();
+      ctx.fillStyle = 'rgba(24,62,26,0.22)';
+      ctx.fill();
+      ctx.restore();
+      // 2) 主体渐变：顶部嫩黄绿受光 → 中部翡翠 → 底部深绿
+      const g = ctx.createLinearGradient(0, minY - 6, 0, maxY + 8);
+      g.addColorStop(0, '#b6ea68');
+      g.addColorStop(0.36, '#6dc243');
+      g.addColorStop(0.72, '#3f9a35');
+      g.addColorStop(1, '#256b28');
+      traceLeafBody();
       ctx.fillStyle = g;
       ctx.fill();
+      // 3) 叶片表面纹理叠加（裁剪到叶形内，未加载时回退纯渐变）
+      const leafTex = getFacility('leafTex');
+      if (leafTex) {
+        ctx.save();
+        traceLeafBody();
+        ctx.clip();
+        ctx.globalAlpha = alpha * 0.52;
+        ctx.drawImage(leafTex, minX - 2, minY - 2, maxX - minX + 4, maxY - minY + 4);
+        ctx.globalAlpha = alpha;
+        const shade = ctx.createLinearGradient(0, minY, 0, maxY);
+        shade.addColorStop(0, 'rgba(220,248,148,0.26)');
+        shade.addColorStop(0.45, 'rgba(109,194,67,0)');
+        shade.addColorStop(1, 'rgba(20,68,28,0.40)');
+        ctx.fillStyle = shade;
+        ctx.fillRect(minX - 4, minY - 4, maxX - minX + 8, maxY - minY + 8);
+        ctx.restore();
+      }
+      // 绘本轮廓描边
+      traceLeafBody();
       ctx.strokeStyle = '#24551f';
       ctx.lineWidth = 5;
       ctx.lineJoin = 'round';
       ctx.stroke();
 
-      // 叶脉：中线 + 侧脉
+      // 4) 叶脉：中线 + 侧脉 + 顶部亮边 + 露珠
       ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
-      const lb2 = bottom[n - 1];
-      const last2 = pts[n - 1];
-      ctx.quadraticCurveTo(last2.x + 14, (last2.y + lb2.y) / 2, lb2.x, lb2.y);
-      for (let i = n - 1; i >= 1; i--) ctx.lineTo(bottom[i].x, bottom[i].y);
-      const fb2 = bottom[0];
-      const first2 = pts[0];
-      ctx.quadraticCurveTo(first2.x - 14, (first2.y + fb2.y) / 2, first2.x, first2.y);
-      ctx.closePath();
+      traceLeafBody();
       ctx.clip();
-      ctx.strokeStyle = 'rgba(40,96,34,0.5)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(40,96,34,0.55)';
+      ctx.lineWidth = 3.6;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(pts[0].x + 6, pts[0].y + thickness * 0.42);
@@ -1170,8 +1249,8 @@ export class CanvasRenderer {
         ctx.lineTo(pts[i].x, pts[i].y + thickness * 0.42 * (0.4 + 0.6 * Math.sin((Math.PI * i) / (n - 1))));
       }
       ctx.stroke();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = 'rgba(40,96,34,0.34)';
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = 'rgba(40,96,34,0.36)';
       const veins = Math.max(4, Math.floor((pts[n - 1].x - pts[0].x) / 34));
       for (let i = 1; i < veins; i++) {
         const t = i / veins;
@@ -1192,12 +1271,36 @@ export class CanvasRenderer {
         ctx.stroke();
       }
       // 顶部受光高光
-      ctx.strokeStyle = 'rgba(232,252,180,0.62)';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(232,252,180,0.66)';
+      ctx.lineWidth = 4.4;
       ctx.beginPath();
       ctx.moveTo(pts[0].x + 12, pts[0].y + 5);
       for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y + 5);
       ctx.stroke();
+      // 露珠 / 光斑（克制，3 个）
+      for (let i = 0; i < 3; i++) {
+        const fx = pts[0].x + (pts[n - 1].x - pts[0].x) * (0.24 + i * 0.24 + hash01(i + 5, seed) * 0.05);
+        let sy = pts[0].y;
+        for (let k = 1; k < n; k++) {
+          if (fx <= pts[k].x) {
+            const span = Math.max(1, pts[k].x - pts[k - 1].x);
+            const u = clamp((fx - pts[k - 1].x) / span, 0, 1);
+            sy = pts[k - 1].y + (pts[k].y - pts[k - 1].y) * u;
+            break;
+          }
+          sy = pts[k].y;
+        }
+        const dy = thickness * (0.34 + hash01(i + 9, seed) * 0.18);
+        const dr = 3.2 + hash01(i + 13, seed) * 1.8;
+        ctx.fillStyle = 'rgba(236,255,214,0.72)';
+        ctx.beginPath();
+        ctx.ellipse(fx, sy + dy, dr, dr * 0.8, 0, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.beginPath();
+        ctx.arc(fx - dr * 0.28, sy + dy - dr * 0.3, dr * 0.32, 0, TAU);
+        ctx.fill();
+      }
       ctx.restore();
 
       // 叶面高光小点
@@ -1296,6 +1399,18 @@ export class CanvasRenderer {
     ctx.fillStyle = 'rgba(30,48,18,0.24)';
     roundRectPath(ctx, -len / 2 + 2, -half + 5, len, thickness, half * 0.7);
     ctx.fill();
+    // 第 14 轮：木板精灵（圆润端头 / 木纹结疤 / 端钉 / 深棕描边）；未加载时回退程序化绘制
+    const plankImg = getFacility(color === 'red' ? 'plankRed' : 'plank');
+    if (plankImg) {
+      ctx.drawImage(plankImg, -len / 2, -half, len, thickness);
+      if (fixed) {
+        ctx.fillStyle = 'rgba(60,40,18,0.16)';
+        roundRectPath(ctx, -len / 2 + 4, -half + 4, len - 8, thickness * 0.35, 4);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
     const g = ctx.createLinearGradient(0, -half, 0, half);
     if (color === 'red') {
       g.addColorStop(0, '#ff8a6a');
@@ -1362,6 +1477,17 @@ export class CanvasRenderer {
       const inner = r * 0.68;
       ctx.save();
       ctx.translate(disc.x, disc.y);
+      const discImg = getFacility('disc');
+      if (discImg) {
+        // 第 14 轮：圆形木桩切片精灵（树皮外圈 + 年轮 + 中心木钉），保持圆盘碰撞半径 r 的视觉边界
+        ctx.fillStyle = 'rgba(30,48,18,0.22)';
+        ctx.beginPath();
+        ctx.ellipse(3, 7, r, r * 0.96, 0, 0, TAU);
+        ctx.fill();
+        ctx.drawImage(discImg, -r, -r, r * 2, r * 2);
+        ctx.restore();
+        continue;
+      }
       // 投影
       ctx.fillStyle = 'rgba(30,48,18,0.22)';
       ctx.beginPath();
@@ -1447,28 +1573,34 @@ export class CanvasRenderer {
       ctx.beginPath();
       ctx.ellipse(2, 6, cover.log.r, cover.log.r * 0.94, 0, 0, TAU);
       ctx.fill();
-      const lg = ctx.createRadialGradient(-cover.log.r * 0.3, -cover.log.r * 0.35, 4, 0, 0, cover.log.r);
-      lg.addColorStop(0, '#f0c486');
-      lg.addColorStop(0.55, '#c98a4c');
-      lg.addColorStop(1, '#8a5628');
-      ctx.fillStyle = lg;
-      ctx.beginPath();
-      ctx.arc(0, 0, cover.log.r, 0, TAU);
-      ctx.fill();
-      ctx.strokeStyle = '#4a2c14';
-      ctx.lineWidth = 5;
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(84,48,20,0.5)';
-      ctx.lineWidth = 2.6;
-      for (let i = 1; i <= 3; i++) {
+      const logDiscImg = getFacility('disc');
+      if (logDiscImg) {
+        // 第 14 轮：圆木墩使用木桩切片精灵，随 logRot 旋转
+        ctx.drawImage(logDiscImg, -cover.log.r, -cover.log.r, cover.log.r * 2, cover.log.r * 2);
+      } else {
+        const lg = ctx.createRadialGradient(-cover.log.r * 0.3, -cover.log.r * 0.35, 4, 0, 0, cover.log.r);
+        lg.addColorStop(0, '#f0c486');
+        lg.addColorStop(0.55, '#c98a4c');
+        lg.addColorStop(1, '#8a5628');
+        ctx.fillStyle = lg;
         ctx.beginPath();
-        ctx.arc(0, 0, cover.log.r * (0.22 + i * 0.2), 0.2, TAU * 0.86);
+        ctx.arc(0, 0, cover.log.r, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = '#4a2c14';
+        ctx.lineWidth = 5;
         ctx.stroke();
+        ctx.strokeStyle = 'rgba(84,48,20,0.5)';
+        ctx.lineWidth = 2.6;
+        for (let i = 1; i <= 3; i++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, cover.log.r * (0.22 + i * 0.2), 0.2, TAU * 0.86);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(255,240,204,0.5)';
+        ctx.beginPath();
+        ctx.ellipse(-cover.log.r * 0.34, -cover.log.r * 0.38, cover.log.r * 0.22, cover.log.r * 0.12, -0.6, 0, TAU);
+        ctx.fill();
       }
-      ctx.fillStyle = 'rgba(255,240,204,0.5)';
-      ctx.beginPath();
-      ctx.ellipse(-cover.log.r * 0.34, -cover.log.r * 0.38, cover.log.r * 0.22, cover.log.r * 0.12, -0.6, 0, TAU);
-      ctx.fill();
       ctx.restore();
       // 气球（未破时）
       if (!cover.falling && cover.pop <= 0.01) {
@@ -1650,9 +1782,10 @@ export class CanvasRenderer {
     ctx.arc(x, y + 4, 18, 0, TAU);
     ctx.fill();
     const body = ctx.createRadialGradient(x - 6, y - 7, 2, x, y, 19);
-    body.addColorStop(0, '#d9f2ff');
-    body.addColorStop(0.5, '#63bdea');
-    body.addColorStop(1, '#2f86c4');
+    body.addColorStop(0, '#eefaff');
+    body.addColorStop(0.46, '#74c9f2');
+    body.addColorStop(0.85, '#3a97d4');
+    body.addColorStop(1, '#2a78b4');
     ctx.fillStyle = body;
     ctx.beginPath();
     ctx.arc(x, y, 17, 0, TAU);
@@ -1661,6 +1794,12 @@ export class CanvasRenderer {
     ctx.lineWidth = 3.8;
     ctx.beginPath();
     ctx.arc(x, y, 17, 0, TAU);
+    ctx.stroke();
+    // 内圈阴影增强镜面金属质感
+    ctx.strokeStyle = 'rgba(18,56,92,0.34)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(x, y, 14, 0, TAU);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(255,255,255,0.6)';
     ctx.lineWidth = 2.2;
@@ -1702,6 +1841,15 @@ export class CanvasRenderer {
     phase: number,
   ): void {
     ctx.save();
+    // 第 14 轮：亮面红气球精灵（高光 / 暗部 / 底部打结气球嘴 / 深红棕描边），未加载时回退程序化气球
+    const balloonImg = getFacility('balloon');
+    if (balloonImg) {
+      const size = r * 2.4;
+      const bob = Math.sin(phase) * 1.2;
+      ctx.drawImage(balloonImg, x - size / 2, y - size / 2 + bob, size, size);
+      ctx.restore();
+      return;
+    }
     // 高光气球体
     const g = ctx.createRadialGradient(x - r * 0.32, y - r * 0.36, r * 0.1, x, y, r * 1.05);
     g.addColorStop(0, '#ffd0b8');

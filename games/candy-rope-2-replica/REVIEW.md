@@ -75,7 +75,7 @@
 | 资产 | 候选文件 | taskId | credit | 处理后接入文件 |
 | --- | --- | --- | --- | --- |
 | 团仔·等投喂 | `mascot-idle-try1.png` | `mmt_01MAZRMMV74MHY9HM7XZNPGSVW` | 6.1 | `assets/mascot-idle.png`（512×512，约 172 KB） |
-| 团仔·开心吃饱 | `mascot-happy-try1.png`（第 7 轮经 `analysis/art-wb-char2/regrade-happy.py` LAB 色调迁移） | `mmt_01MAZRPQ112GA3TCN3ZW4VMCXY` | 6.1（第 7 轮本地调色无新增 Credits） | `assets/mascot-happy.png`（512×512，155,623 字节，约 152 KB；色调对齐 idle） |
+| 团仔·开心吃饱（第 15 轮新图） | `mascot-happy-v4.png`（`analysis/art-wb-char2/`，第 15 轮以自有 `mascot-idle.png` 为参考图 edit 生成，保持同造型仅换表情） | `mmt_01MB3P8N22H0BMA57V7D3QNH5Y` | 4.06 | `assets/mascot-happy.png`（512×512 RGBA，237,267 字节；bbox/嘴位与 idle 对齐） |
 | 轨道载具（木质螺旋桨小飞虫） | `bug-try1.png` | `mmt_01MAZRQR25HH957B7ME8C4K30P` | 4.06 | `assets/track-bug.png`（512×512，约 247 KB） |
 | 蜜橙漩涡糖 | `candy-try1.png` | `mmt_01MAZRRZQQ9NW01HCJ76XCSNZ1` | 4.06 | `assets/candy.png`（256×256，约 84 KB） |
 | 金黄五角星 | `star-try1.png` | `mmt_01MAZRSRM4V1HC9TEVD9T7WE7R` | 4.06 | `assets/star.png`（256×256，约 52 KB） |
@@ -265,6 +265,19 @@
 - **已知限制**：教程当前仅覆盖 1-1/1-5/1-7/1-10 四条首次新操作；1-6 气球碰撞未在 1-7 启用（1-7 配置仍关闭，避免影响已有 3★ 路径）；后续 1-16..1-24 与第 2 章新机制继续扩展 `TutorialDef`；教程在真实用户首次进入时显示，本验证通过清空 localStorage 模拟首次。
 - **截图索引 30**：`analysis/verify/tutorial/`（`tutorial-1-1-cut.png`、`tutorial-1-5-tap.png`、`tutorial-1-7-spare.png`、`tutorial-1-10-roto.png`、`tutorial-demo-hidden.png`、`1-6-collision-mid.png`、`tutorial-result.json`；本地分析不提交）。
 
+## 第 13 轮 气球物理碰撞保真修复复核（2026-12-30，WorkBuddy 实现 + ZCode 验证/调稳）
+- **反馈**：1-6 / 1-8 气球与原版碰撞差异大，应与木板及其它障碍物碰撞但当前没有碰撞。
+- **最终实现**（`CandyRope.ts` + `levels.ts`，未改关卡坐标/星位/`starRadius`）：
+  - 叶片分通道：`balloonLeafSegs` = `collide!==false` 的叶 + 显式 `balloonCollide:true` 的叶；1-6 顶部小叶 `collide:false, balloonCollide:true`；1-6 加 `holdUntilFirstCut:true` 且 `waitFor` 三星 `maxMs=20000`。
+  - 气球互撞：`collideBalloonPairs()` 所有存活气球两两圆碰撞（`BALLOON_PAIR_REST=0.15`）；`LevelDef.balloonPairCollide` 可按关关闭（1-14=false，双气球初始重叠 4px 且轨迹敏感）。
+  - 锚定气球（1-8）：弹簧支点回弹（`baseX/baseY` 平衡位、`ANCHOR_SPRING=65`、`ANCHOR_AIR_DAMPING=8`、`ANCHOR_MAX_SPEED=1200`）+ `solveAnchorRope` 最大长度圆约束；参与 `collideBalloonGeometry`（叶墙有效半径 `balloonLeafRadiusScale=0.6`、静态木板 OBB 半径×0.9）与气球互撞；旋转/下落木板不扫推锚定气球；`SUPPORT_SLIP_ANGLE=0.505rad` 自动滑落；1-8 解法单步 `popBalloon 1`。
+  - 稳定性：`MAX_SUBSTEPS` 4→6（dt≤0.05s 完整推进 6×1/120s，低帧率不丢时间）、`DEMO_MAX_IDLE` 30→60s；恢复 1-13 `plankAccelScale:4`；1-7 保持 `balloonCollideLeaves:false`。
+- **验证结果**（ZCode 运行 `.zcode/tmp/balloon-verify.mjs`，dev :5173 + 独立无头 Chrome 9711；`analysis/verify/balloon-collision/results.json`、`results-15demo.json`）：**37 PASS / 0 FAIL，problems=[]**。
+  - 1-6 真实鼠标 3★（score 500）、演示×2 3★、空载 PASS；碰撞采样顶叶接触 11 帧、气球互撞 14 帧、最小叶间隙 -0.07px、叶穿透帧 0。
+  - 1-8 静置 2s 漂移 maxDrift **0px**、真实鼠标 3★、演示×2 3★、空载 PASS；采样顶部气球-木板接触与气球-叶墙接触、叶穿透帧 0。
+  - 15 关空载 5s 15/15 PASS；15 关演示 15/15 PASS 全 3★；手机 390×844 1-6/1-8 加载 OK + 1-6 真触摸 3★ PASS；console/page error/HTTP≥400=0。
+- **已知限制**：1-7 仍禁用气球-叶片/木板碰撞（仅互撞）；1-8 旋转/下落木板不推气球；1-14 关闭双气球互撞；未跑真机触控/音频。
+
 ## 未验证项
 
 - 真机触控（无头 Chrome 触摸模拟已通过，未跑 iOS / Android 实体设备；真机音频/性能未实测）。
@@ -283,3 +296,20 @@
 - 页面可能改版；以「访问日期」2026-12-27 ～ 2026-12-28 为准。
 - 微信小游戏不适用；Google Play 游戏用商店页链接 + 包名 + 日期 + 本机运行窗口（标题 / 进程）复核；录屏与抽帧只留在 `analysis/`，不提交。
 - Google Play 录制时规避广告：不点广告 / 激励视频 / 内购，不触发广告；遇到广告停录或分段，已录进的用 `win-record.ps1 -CutRanges "开始-结束;..."` 剪掉；广告只记录出现时机，不放进截图索引和核心证据。本轮未点击任何广告或内购，无广告画面进入核心证据。
+
+## 第 14 轮 关卡设施美术重设计复核（2026-12-30，WorkBuddy 接入 + ZCode 生成资产/验证）
+- **范围**：`render.ts` 接入 6 个设施资产（`facility-plank.png`、`facility-plank-red.png`、`facility-leaf.jpg`、`facility-leaf-wall.png`、`facility-balloon.png`、`facility-disc.png`），升级叶片/碗叶/叶墙/木板/气球/圆盘/木墩/锚点质感；未改碰撞/关卡几何/数值。
+- **原创与净室**：5 张基础候选由 WorkbuddyUse `hy-image-3.5-official` 2K 按纯原创文字 brief 生成（`plank-wood-try1` `mmt_01MB3D1VRSWC5DCW32RQ32V4W6`、`leaf-surface-try1` `mmt_01MB3D5BDA6D1FVN4WPG869NGW`、`balloon-red-try1` `mmt_01MB3D786P60FCTHKNKPTZHMMT`、`leaf-wall-try1` `mmt_01MB3DD3B5N49XPB5GWBAP78CS`、`disc-wood-try1` `mmt_01MB3DEERSHBA2GM3HRD6JMKVJ`，各 4.06 Credits；红木板由木纹图 PIL 色相偏移）；未上传原版截图/录屏/第三方 IP 作参考/垫图；候选在 `analysis/art-wb-facilities/`（gitignored）。仅借鉴抽象风格，未复制原版素材/文案。
+- **渲染接入与 fallback**：`FACILITY_URLS/facilityImages/getFacility()` 预加载；`drawLeaf`（叶墙 sprite 包围盒 + 叶片/碗叶厚度落影+纹理叠加+明暗罩层+强化叶脉/露珠）、`drawPlankBody`（暖木/红漆木板精灵）、`drawDiscs`、`drawCovers`（木墩）、`drawBalloonShape`（红气球精灵）、`drawAnchor`；图片 `complete && naturalWidth>0` 失败时回退原程序化绘制。
+- **验证**（ZCode）：`npm run typecheck` 0 错；桌面 1280×900 `?layout=landscape` 截图 `analysis/verify/facility-art/desk-{1-1,1-3,1-6,1-8,1-9,1-12}.png`、竖屏 `portrait-1-1.png`；阻断 `*facility-*` 的 `desk-1-8-fallback.png` 回退正常；1-1 支撑叶、1-3/1-6/1-8/1-9/1-12 木板/叶墙/气球/木靶质感提升、无破图、console/page error=0；15 关演示 15/15 PASS、空载 15/15 PASS、手机 390×844 1-6/1-8 加载 OK + 1-6 真触摸 3★ PASS。
+- **截图索引（本地 analysis，不提交）**：`analysis/verify/facility-art/`（`desk-1-1.png`、`desk-1-3.png`、`desk-1-6.png`、`desk-1-8.png`、`desk-1-8-fallback.png`、`desk-1-9.png`、`desk-1-12.png`、`portrait-1-1.png`）。
+- **已知风险**：风格取舍（叶墙为藤叶柱、露珠点缀）；短木板轻微拉伸；真机性能/音频未测。
+
+## 第 15 轮 团仔庆祝形象一致性复核（2026-12-30，ZCode 接手）
+
+- **反馈**：用户注意到角色吃掉糖果后的庆祝动画形象与初始形象有差异，希望前后一致。
+- **问题定位**：`mascot-idle/blink/look/excited/sad` 五态共用同一造型（小脚、浅色圆肚皮、左侧头顶嫩芽、圆润高身、同配色/描边/高光）；旧 `mascot-happy.png` 为第 1 轮旧图（第 7 轮仅 LAB 调色），造型无小脚、无浅色肚皮、嫩芽在右侧、身体更扁宽；`render.ts` `MOOD_RATIO.happy=0.548` 与其它表情 0.52 不同，吃糖切换时嘴位/大小会跳。
+- **修复**：WorkbuddyUse `hy-image-3.5-official` 2K 1:1 edit 模式，仅以自有 `assets/mascot-idle.png` 为参考图（未用原版截图/录屏/第三方 IP 图）+ 原创文字 prompt（保持图 1 造型/配色/描边/比例/小脚/浅色肚皮/左侧嫩芽不变，只改闭眼弯月笑眼+张嘴笑+腮红）生成 `analysis/art-wb-char2/mascot-happy-v4.png`（2048²，2026-12-30，taskId `mmt_01MB3P8N22H0BMA57V7D3QNH5Y`，actualCredit 4.06）；PIL `key_white` 抠底 + 软边 + 预乘缩放（`.zcode/tmp/process-happy-v4.py`，保持原画框对齐）输出 512×512 RGBA 237,267 字节替换 `assets/mascot-happy.png`；`render.ts` 仅把 `MOOD_RATIO.happy` 从 0.548 改为 0.52（其它表情/状态机/弹跳动效不变）。
+- **并排复核（同风格原创美术复核）**：PASS。候选/成品与 idle 及 blink/look/excited/sad 并排（`analysis/art-wb-char2/happy-v4-compare.png`）确认同一角色造型、比例、小脚、浅色肚皮、左侧嫩芽、轮廓与配色/描边一致，仅表情（闭眼弯月笑眼、张嘴笑）与腮红更红润不同；无文字/水印/IP 相似风险，仍为原创非原版角色素材。量化：新 happy 非透明 bbox (19,14)-(492,497) 与 idle (19,14)-(491,496) 一致（旧 happy (14,41)-(496,470)），嘴部质心 y=0.519 vs idle 0.518（旧 0.551），绿色身体亮度 199.7 vs idle 201.0。
+- **验证结果**：`npm run typecheck` 0 错；`npm run check:game -- candy-rope-2-replica --gate G4` 全部通过；`npm run check:docs` 0 失败 0 警告。本地 dev :5173 + 无头 Chrome CDP `?level=1-1&test`：桌面 1280×720 强制 idle/happy 截图 + 真实鼠标切顶绳吃糖（3/3 星 +200、总分 500、过关弹层下团仔显示新 happy 形象）、手机 390×844 与 844×390 强制 idle/happy 截图；手机双视口无横向/纵向溢出、canvas 尺寸 390×844 / 844×390、`mobile-results.json` problems=[]，无 console/page error/404。截图索引 31：`analysis/verify/happy-v4/` 下 `desktop-1-1-idle.png`、`desktop-1-1-happy.png`、`desktop-1-1-eating-page.png`、`mobile-390x844-idle.png`、`mobile-390x844-happy.png`、`mobile-844x390-idle.png`、`mobile-844x390-happy.png`（本地分析不提交）；开发服务器 `assets/mascot-happy.png` HTTP 200。
+- **未验证 / 待办**：本工作区同时存在其它会话未提交/未验证的气球碰撞与设施美术改动，故本轮未执行 `build`/`smoke --build`/`check:game G5 --local`/`check:dist`/提交推送/线上复验；待其它会话收尾并提交后，将本轮 4 文件（`assets/mascot-happy.png`、`render.ts` 一行、`DESIGN.md`/`REVIEW.md` 本轮段落）纳入发布并做 G5 与线上复验。真机触控仍未跑。

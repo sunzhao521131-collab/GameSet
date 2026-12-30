@@ -35,6 +35,8 @@ export interface LeafDef {
   readonly side?: -1 | 1;
   /** 是否参与碰撞（默认 true；纯背景叶设 false） */
   readonly collide?: boolean;
+  /** 气球专用碰撞通道：collide:false 时仍让气球与该叶碰撞（不影响糖果路径，1-6 顶部小叶） */
+  readonly balloonCollide?: boolean;
   /** 渲染种子（叶脉 / 锯齿） */
   readonly seed?: number;
 }
@@ -183,8 +185,12 @@ export interface LevelDef {
   readonly plankAccelScale?: number;
   /** 气球净升力加速度（作用在 0.3 质量的气球上；默认 7600） */
   readonly balloonLift?: number;
-  /** 动态气球是否与叶片/木板碰撞（默认 true；1-6 关闭避免顶部气球卡在夹口叶下） */
+  /** 气球是否与叶片/木板碰撞（默认 true；1-7 关闭以保持既有 3★ 路径，仅做气球互撞） */
   readonly balloonCollideLeaves?: boolean;
+  /** 气球与叶片/叶墙碰撞的有效半径倍率（默认 1；1-8 用 0.6 模拟软气球压墙，避免初始硬推跳变） */
+  readonly balloonLeafRadiusScale?: number;
+  /** 气球之间是否互撞（默认 true；1-14 双气球初始重叠且轨迹敏感，关闭以保持既有 3★ 解法） */
+  readonly balloonPairCollide?: boolean;
   /** 叶片滚动摩擦（1/s，默认 0.4；1-3 用 0.8 让糖果停在团仔嘴边） */
   readonly leafFriction?: number;
   /** 锚定气球（1-8）弹性恢复系数（默认 0.82；1-8 用 2.0 让糖果从左侧气球弹起吃到右上两颗星） */
@@ -508,7 +514,8 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 6,
     name: '复刻 1-6',
-    hint: '切掉底绳让三个气球托起糖果；收左右星后先戳破两侧气球，再戳破中间气球托起收顶星并落回碗叶。',
+    hint: '切掉底绳让气球托起糖果；等气球把糖果托过顶部小叶收齐三星，再依次戳破气球让糖果落回碗叶滚进团仔。',
+    holdUntilFirstCut: true,
     candy: { x: 644, y: 732 },
     ropes: [{ ax: 639, ay: 860, slack: 1 }],
     stars: [
@@ -534,6 +541,7 @@ export const LEVELS: readonly LevelDef[] = [
         thickness: 24,
         kind: 'leaf',
         collide: false,
+        balloonCollide: true,
         seed: 61,
       },
       {
@@ -655,6 +663,7 @@ export const LEVELS: readonly LevelDef[] = [
     starRadius: 58,
     anchorRest: 2.0,
     leafFriction: 0.12,
+    balloonLeafRadiusScale: 0.6,
     leaves: [
       {
         points: [
@@ -1002,6 +1011,7 @@ export const LEVELS: readonly LevelDef[] = [
     mouthRadius: 80,
     starRadius: 105,
     leafFriction: 0.35,
+    balloonPairCollide: false,
     ropeStiffness: 1,
     airDamping: 0.08,
     balloonLift: 6000,
@@ -1205,14 +1215,17 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     code: '1-6',
     steps: [
       { kind: 'cut', rope: 0 },
-      { kind: 'waitFor', cond: 's.stars[1].collected && s.stars[2].collected', maxMs: 6000 },
+      {
+        kind: 'waitFor',
+        cond: 's.stars[0].collected && s.stars[1].collected && s.stars[2].collected',
+        maxMs: 20000,
+      },
       { kind: 'popBalloon', balloon: 0 },
       { kind: 'popBalloon', balloon: 2 },
-      { kind: 'waitFor', cond: 's.stars[0].collected', maxMs: 6000 },
       { kind: 'popBalloon', balloon: 1 },
       { kind: 'wait', sec: 3 },
     ],
-    note: '切底绳 → 3 气球上升时与两片中葉碰撞并被夹口挤成竖列，托起糖果穿过夹口收左右星 (546,331)/(736,334)；收左右星后先戳破两侧气球 0/2（避免气球飞出屏幕上方），剩余中间气球继续把糖果托到顶星 (645,125)；收顶星后戳破气球 1，糖果落回底部碗叶向右滚进团仔嘴 (840,816)。',
+    note: '切底绳 → 3 气球上升挤入夹口：顶部气球被顶部小叶下沿挡住（不再穿叶），另两只沿叶墙顶帽滑到顶部小叶外侧继续上升，把糖果托过顶叶依次收 (546,331)/(736,334)/(645,125) 三星；三星齐后依次戳破 0/2/1 释放全部气球绳，糖果落回底部碗叶向右滚进团仔嘴 (840,816)。',
   },
   '1-7': {
     code: '1-7',
@@ -1230,12 +1243,8 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   },
   '1-8': {
     code: '1-8',
-    steps: [
-      { kind: 'popBalloon', balloon: 1 },
-      { kind: 'waitFor', cond: 's.candy.x >= 690 && s.candy.y >= 280', maxMs: 8000 },
-      { kind: 'popBalloon', balloon: 0 },
-    ],
-    note: '戳破右上托举气球（788,236）→ 木板右倾，糖果滑过 (681,235) 星并撞右侧气球柱（约 1.5s、x≥690,y≥280）；此时戳破左上托举气球（477,238），糖果在左右各 4 个锚定气球间弹跳，依次收 (538,315) 与 (721,383) 星，落进底部碗叶向右滚进团仔嘴（828,755）。',
+    steps: [{ kind: 'popBalloon', balloon: 1 }],
+    note: '戳破右上托举气球（788,236）→ 木板绕左端右倾，糖果沿板滚落收顶星；木板倾到约 0.505rad 从左侧托举气球滑落下坠，糖果在左右锚定气球柱间弹跳收其余两星，落进底部碗叶滚进团仔嘴（828,755）。',
   },
   '1-9': {
     code: '1-9',

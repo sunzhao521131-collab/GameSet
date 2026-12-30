@@ -44,7 +44,8 @@ import {
 
 // ---------- 物理与判定常量 ----------
 const FIXED_STEP = 1 / 120;
-const MAX_SUBSTEPS = 4;
+// dt 上限 0.05s = 6 个物理子步：低帧率/手机重渲染下也保持物理实时推进，避免演示与手动时序漂移
+const MAX_SUBSTEPS = 6;
 const GRAVITY = 1900;
 const ROPE_K = 180;
 const ROPE_C = 8;
@@ -61,11 +62,18 @@ const BALLOON_MAX_SPEED = 1900;
 const ANCHOR_REST = 0.82;
 const ANCHOR_MIN_BOUNCE = 240;
 const BALLOON_COOLDOWN = 0.06;
+// 锚定气球（1-8）：受浮力沿绳长圆摆动，强阻尼 + 限速避免绳端抖动；气球互撞软弹性
+const ANCHOR_AIR_DAMPING = 8;
+const ANCHOR_SPRING = 65;
+const ANCHOR_MAX_SPEED = 1200;
+const BALLOON_PAIR_REST = 0.15;
 
 // 绳吊木板 / 托举木板：等效角加速度 = PLANK_ACCEL / L * cos(自由端角度)
 const PLANK_ACCEL = 240;
 const PLANK_DAMP = 0.9;
 const PLANK_MAX_ANGLE = 1.5;
+// 1-8 托举木板：只破一侧托举气球后木板绕另一端倾斜，倾到该角度便从剩余气球上滑落
+const SUPPORT_SLIP_ANGLE = 0.505;
 const PLANK_REST = 0.06;
 const PLANK_FRICTION = 1.5;
 
@@ -97,7 +105,7 @@ const DEMO_LEAD_IN = 0;
 /** 动作后的短暂留白（对齐原 CDP 回归脚本每步后的 45ms 采样间隔） */
 const DEMO_ACTION_GAP = 0.05;
 const DEMO_GHOST_TIME = 0.38;
-const DEMO_MAX_IDLE = 30;
+const DEMO_MAX_IDLE = 60;
 const DEMO_POINTER_ID = 98765;
 const OUT_LEFT = -60;
 const OUT_RIGHT = STAGE_WIDTH + 60;
@@ -650,6 +658,8 @@ export class CandyRope implements GameModule {
   private roto: RotoRuntime | null = null;
   private discs: readonly DiscDef[] = [];
   private leafSegs: LeafSegment[] = [];
+  /** 气球碰撞通道：collide:false 但 balloonCollide:true 的叶子（1-6 顶部小叶）只进这里 */
+  private balloonLeafSegs: LeafSegment[] = [];
   private balloonCooldowns: number[] = [];
   private spareAvailable = false;
   private spareUsed = false;
@@ -1007,6 +1017,7 @@ export class CandyRope implements GameModule {
     this.balloons.length = 0;
     this.covers.length = 0;
     this.leafSegs.length = 0;
+    this.balloonLeafSegs.length = 0;
     this.balloonCooldowns.length = 0;
     this.roto = null;
     this.remnants.length = 0;
@@ -1972,8 +1983,15 @@ export class CandyRope implements GameModule {
 
     this.balloons = (def.balloons ?? []).map((b, index) => {
       const attach: 'candy' | 'anchor' = b.attach === 'anchor' ? 'anchor' : 'candy';
-      const initialRope =
-        b.rope ?? (attach === 'candy' ? Math.hypot(def.candy.x - b.x, def.candy.y - b.y) : 0);
+      let initialRope: number;
+      if (b.rope !== undefined) {
+        initialRope = b.rope;
+      } else if (attach === 'anchor') {
+        // 锚定气球绳长 = 初始位置到固定引脚的距离（最大长度圆约束）
+        initialRope = Math.hypot(b.x - (b.anchor?.x ?? b.x), b.y - (b.anchor?.y ?? b.y));
+      } else {
+        initialRope = Math.hypot(def.candy.x - b.x, def.candy.y - b.y);
+      }
       return {
         index,
         radius: b.radius ?? 40,
@@ -2042,8 +2060,11 @@ export class CandyRope implements GameModule {
       : null;
 
     const segs: LeafSegment[] = [];
+    const balloonSegs: LeafSegment[] = [];
     for (const leaf of def.leaves ?? []) {
-      if (leaf.collide === false) continue;
+      const candyCollide = leaf.collide !== false;
+      const balloonCollide = candyCollide || leaf.balloonCollide === true;
+      if (!candyCollide && !balloonCollide) continue;
       const pts = leaf.points;
       if (pts.length < 2) continue;
       const th = leaf.thickness ?? 26;
@@ -2062,10 +2083,13 @@ export class CandyRope implements GameModule {
           ay += r;
           by += r;
         }
-        segs.push({ ax, ay, bx, by, r });
+        const seg: LeafSegment = { ax, ay, bx, by, r };
+        if (candyCollide) segs.push(seg);
+        if (balloonCollide) balloonSegs.push(seg);
       }
     }
     this.leafSegs = segs;
+    this.balloonLeafSegs = balloonSegs;
     this.discs = def.discs ?? [];
 
     this.spareAvailable = def.spareBalloon === true;
@@ -2304,17 +2328,27 @@ export class CandyRope implements GameModule {
     c.x += c.vx * h;
     c.y += c.vy * h;
 
-    // 2. 动态气球积分（净升力向上）
+    // 2. 气球积分：动态气球受净升力；锚定气球以初始平衡位为弹簧支点（模拟绳+叶墙/木板平衡，
+    //    被糖果/木板/其他气球推开后会回到原位，保持 1:1 初始构图）
     const lift = this.level.balloonLift ?? 7600;
     const balloonAir = Math.exp(-0.12 * h);
+    const anchorAir = Math.exp(-ANCHOR_AIR_DAMPING * h);
     for (const b of this.balloons) {
-      if (!b.alive || b.attach === 'anchor') continue;
-      b.vy -= lift * h;
-      b.vx *= balloonAir;
-      b.vy *= balloonAir;
+      if (!b.alive) continue;
+      const isAnchor = b.attach === 'anchor';
+      if (isAnchor) {
+        b.vx += (b.baseX - b.x) * ANCHOR_SPRING * h;
+        b.vy += (b.baseY - b.y) * ANCHOR_SPRING * h;
+      } else {
+        b.vy -= lift * h;
+      }
+      const air = isAnchor ? anchorAir : balloonAir;
+      b.vx *= air;
+      b.vy *= air;
+      const maxSpeed = isAnchor ? ANCHOR_MAX_SPEED : BALLOON_MAX_SPEED;
       const bs2 = b.vx * b.vx + b.vy * b.vy;
-      if (bs2 > BALLOON_MAX_SPEED * BALLOON_MAX_SPEED) {
-        const inv = BALLOON_MAX_SPEED / Math.sqrt(bs2);
+      if (bs2 > maxSpeed * maxSpeed) {
+        const inv = maxSpeed / Math.sqrt(bs2);
         b.vx *= inv;
         b.vy *= inv;
       }
@@ -2322,11 +2356,12 @@ export class CandyRope implements GameModule {
       b.y += b.vy * h;
     }
 
-    // 3. 气球绳约束（不可伸长）+ 固定绳最大拉伸钳位
+    // 3. 气球绳约束（动态气球-糖果不可伸长；锚定气球-引脚最大长度圆）+ 固定绳最大拉伸钳位
     for (let iter = 0; iter < 3; iter++) {
       for (const b of this.balloons) {
-        if (!b.alive || b.attach === 'anchor') continue;
-        this.solveBalloonRope(b);
+        if (!b.alive) continue;
+        if (b.attach === 'anchor') this.solveAnchorRope(b);
+        else this.solveBalloonRope(b);
       }
       this.clampFixedRopes();
     }
@@ -2338,21 +2373,42 @@ export class CandyRope implements GameModule {
     this.collideDiscs(h);
     this.collideCovers(h);
     if (this.level.balloonCollideLeaves !== false) {
-      // 动态气球与障碍物：位置修正后再解一次气球绳，二次投影避免被绳拉穿/卡入叶面
-      for (let pass = 0; pass < 2; pass++) {
-        for (const b of this.balloons) {
-          if (!b.alive || b.attach === 'anchor') continue;
-          this.collideBalloonGeometry(b);
+      if (this.balloons.some((b) => b.alive && b.attach === 'anchor')) {
+        // 锚定气球（1-8）：气球互撞 → 绳约束 → 障碍物碰撞多轮迭代，防止被绳拉穿/嵌进旋转木板
+        for (let pass = 0; pass < 4; pass++) {
+          this.collideBalloonPairs();
+          for (const b of this.balloons) {
+            if (!b.alive) continue;
+            if (b.attach === 'anchor') this.solveAnchorRope(b);
+            else this.solveBalloonRope(b);
+          }
+          for (const b of this.balloons) {
+            if (!b.alive) continue;
+            this.collideBalloonGeometry(b);
+          }
         }
-        if (pass === 0) {
-          for (let iter = 0; iter < 2; iter++) {
-            for (const b of this.balloons) {
-              if (!b.alive || b.attach === 'anchor') continue;
-              this.solveBalloonRope(b);
+      } else {
+        // 动态气球（1-5/1-6/1-14/1-15）：沿用 2 轮几何 + 中间补解气球绳，并加入气球互撞（几何收尾不嵌叶）
+        this.collideBalloonPairs();
+        for (let pass = 0; pass < 2; pass++) {
+          for (const b of this.balloons) {
+            if (!b.alive || b.attach === 'anchor') continue;
+            this.collideBalloonGeometry(b);
+          }
+          if (pass === 0) {
+            for (let iter = 0; iter < 2; iter++) {
+              for (const b of this.balloons) {
+                if (!b.alive || b.attach === 'anchor') continue;
+                this.solveBalloonRope(b);
+              }
             }
+            this.collideBalloonPairs();
           }
         }
       }
+    } else {
+      // 1-7 保持原行为：气球不与叶片/木板碰撞，仅做气球互撞（单气球/备用球实际不重叠）
+      this.collideBalloonPairs();
     }
     this.checkCoverTouch();
 
@@ -2395,6 +2451,64 @@ export class CandyRope implements GameModule {
       c.vy += ny * j * invC;
       b.vx -= nx * j * invB;
       b.vy -= ny * j * invB;
+    }
+  }
+
+  /** 锚定气球绳：最大长度圆约束（超出则投影回圆上并去掉径向向外速度） */
+  private solveAnchorRope(b: BalloonRuntime): void {
+    const dx = b.x - b.anchorX;
+    const dy = b.y - b.anchorY;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= b.rope || dist < 1e-6) return;
+    const nx = dx / dist;
+    const ny = dy / dist;
+    b.x = b.anchorX + nx * b.rope;
+    b.y = b.anchorY + ny * b.rope;
+    const radial = b.vx * nx + b.vy * ny;
+    if (radial > 0) {
+      b.vx -= nx * radial;
+      b.vy -= ny * radial;
+    }
+  }
+
+  /** 所有存活气球两两圆碰撞（等质量均分位置修正 + 法向速度冲量，含锚定/动态/备用） */
+  private collideBalloonPairs(): void {
+    if (this.level.balloonPairCollide === false) return;
+    const list = this.balloons;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (!b.alive) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const minD = a.radius + b.radius;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const d = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (d > 1e-6) {
+          nx = dx / d;
+          ny = dy / d;
+        }
+        const half = (minD - d) * 0.5;
+        a.x -= nx * half;
+        a.y -= ny * half;
+        b.x += nx * half;
+        b.y += ny * half;
+        const rvx = b.vx - a.vx;
+        const rvy = b.vy - a.vy;
+        const vn = rvx * nx + rvy * ny;
+        if (vn < 0) {
+          const jImp = -(1 + BALLOON_PAIR_REST) * vn * 0.5;
+          a.vx -= nx * jImp;
+          a.vy -= ny * jImp;
+          b.vx += nx * jImp;
+          b.vy += ny * jImp;
+        }
+      }
     }
   }
 
@@ -2492,6 +2606,9 @@ export class CandyRope implements GameModule {
         p.y2 = p.pivotY;
         p.x1 = fx;
         p.y1 = fy;
+      }
+      if (p.supportBalloons && !p.knocked && p.rotating && Math.abs(p.angle) >= SUPPORT_SLIP_ANGLE) {
+        this.dropPlank(p);
       }
     }
   }
@@ -2828,11 +2945,12 @@ export class CandyRope implements GameModule {
     }
   }
 
-  /** 动态气球被叶片 / 木板 / 吊盖板 / 圆盘挡住（1-7 关闭；1-6 起启用） */
+  /** 气球被叶片 / 木板 / 吊盖板 / 圆盘挡住（动态与锚定气球共用；1-7 关闭） */
   private collideBalloonGeometry(b: BalloonRuntime): void {
     let x = b.x;
     let y = b.y;
-    for (const s of this.leafSegs) {
+    const leafR = b.radius * (this.level.balloonLeafRadiusScale ?? 1);
+    for (const s of this.balloonLeafSegs) {
       const dx = s.bx - s.ax;
       const dy = s.by - s.ay;
       const lenSq = dx * dx + dy * dy;
@@ -2844,7 +2962,7 @@ export class CandyRope implements GameModule {
       const qy = s.ay + dy * t;
       const ex = x - qx;
       const ey = y - qy;
-      const minD = b.radius + s.r;
+      const minD = leafR + s.r;
       const d2 = ex * ex + ey * ey;
       if (d2 >= minD * minD) continue;
       const d = Math.sqrt(d2);
@@ -2863,6 +2981,9 @@ export class CandyRope implements GameModule {
       }
     }
     for (const p of this.planks) {
+      // 脚本旋转/下落的木板不扫推锚定气球（1-8 托举木板下落时气球柱保持原位，避免被刚性木板扫飞）
+      if (p.rotating || p.falling) continue;
+      const ballR = b.radius * 0.9;
       const dx = p.x2 - p.x1;
       const dy = p.y2 - p.y1;
       const L = Math.hypot(dx, dy);
@@ -2884,7 +3005,7 @@ export class CandyRope implements GameModule {
       const da = along - qa;
       const db = perp - qb;
       const d2 = da * da + db * db;
-      if (d2 >= b.radius * b.radius) continue;
+      if (d2 >= ballR * ballR) continue;
       let push: number;
       let na = 0;
       let nb = 0;
@@ -2892,7 +3013,7 @@ export class CandyRope implements GameModule {
         const d = Math.sqrt(d2);
         na = da / d;
         nb = db / d;
-        push = b.radius - d;
+        push = ballR - d;
       } else {
         const penTop = perp + halfT;
         const penBottom = halfT - perp;
@@ -2902,26 +3023,40 @@ export class CandyRope implements GameModule {
         if (minPen === penTop) {
           na = 0;
           nb = -1;
-          push = penTop + b.radius;
+          push = penTop + ballR;
         } else if (minPen === penBottom) {
           na = 0;
           nb = 1;
-          push = penBottom + b.radius;
+          push = penBottom + ballR;
         } else if (minPen === penLeft) {
           na = -1;
           nb = 0;
-          push = penLeft + b.radius;
+          push = penLeft + ballR;
         } else {
           na = 1;
           nb = 0;
-          push = penRight + b.radius;
+          push = penRight + ballR;
         }
       }
       const wx = ux * na + nx * nb;
       const wy = uy * na + ny * nb;
       x += wx * push;
       y += wy * push;
-      const vn = b.vx * wx + b.vy * wy;
+      // 旋转/下落木板的接触点表面速度（气球被木板推开/带动，而不是被木板穿过）
+      const qx = cx + ux * qa + nx * qb;
+      const qy = cy + uy * qa + ny * qb;
+      let vpx = 0;
+      let vpy = 0;
+      if (p.falling) {
+        vpx = p.fallVx;
+        vpy = p.fallVy;
+      } else if (p.rotating && p.pivotSide !== 0) {
+        vpx = -p.omega * (qy - p.pivotY);
+        vpy = p.omega * (qx - p.pivotX);
+      }
+      const rvx = b.vx - vpx;
+      const rvy = b.vy - vpy;
+      const vn = rvx * wx + rvy * wy;
       if (vn < 0) {
         b.vx -= wx * vn;
         b.vy -= wy * vn;
