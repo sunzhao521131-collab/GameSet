@@ -1615,7 +1615,8 @@ export const LEVELS: readonly LevelDef[] = [
         "y2": 359.6,
         "ropes": [
           0
-        ]
+        ],
+        "minTime": 0.056
       },
       {
         "kind": "cut",
@@ -1626,7 +1627,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           1
         ],
-        "minTime": 1.37
+        "minTime": 1.392
       },
       {
         "kind": "cut",
@@ -1637,7 +1638,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           2
         ],
-        "minTime": 2.17
+        "minTime": 2.209
       }
     ],
     "candy": {
@@ -1653,7 +1654,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 367.8,
         "ay": 268.2,
-        "slack": 1.13
+        "slack": 1.1042
       },
       {
         "ax": 369.9,
@@ -1663,7 +1664,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 365.9,
         "ay": 680.3,
-        "slack": 1.17
+        "slack": 1.0803
       }
     ],
     "stars": [
@@ -1697,7 +1698,8 @@ export const LEVELS: readonly LevelDef[] = [
         "x2": 447.6,
         "y2": 829.7
       }
-    ]
+    ],
+    "ropeStiffness": 1.1071
   },
   {
     "id": 17,
@@ -1828,7 +1830,8 @@ export const LEVELS: readonly LevelDef[] = [
         "y2": 381.9,
         "ropes": [
           0
-        ]
+        ],
+        "minTime": 0
       },
       {
         "kind": "cut",
@@ -1839,7 +1842,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           3
         ],
-        "minTime": 0.512
+        "minTime": 0.59
       },
       {
         "kind": "cut",
@@ -1850,7 +1853,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           1
         ],
-        "minTime": 1.422
+        "minTime": 1.34
       },
       {
         "kind": "cut",
@@ -1861,7 +1864,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           2
         ],
-        "minTime": 2.513
+        "minTime": 2.573
       }
     ],
     "candy": {
@@ -2610,7 +2613,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           1
         ],
-        "minTime": 0
+        "minTime": 0.135
       },
       {
         "kind": "cut",
@@ -2622,7 +2625,7 @@ export const LEVELS: readonly LevelDef[] = [
           2,
           0
         ],
-        "minTime": 1.71
+        "minTime": 1.646
       },
       {
         "kind": "cut",
@@ -2633,11 +2636,12 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           3
         ],
-        "minTime": 2.08
+        "minTime": 1.858
       },
       {
         "kind": "pop",
-        "holdY": 250
+        "holdY": 242.3,
+        "minTime": 0.045
       },
       {
         "kind": "cut",
@@ -2648,7 +2652,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           4
         ],
-        "minTime": 4.34
+        "minTime": 4.055
       }
     ],
     "candy": {
@@ -2659,12 +2663,12 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 156.19,
         "ay": 219.325,
-        "slack": 1
+        "slack": 0.837
       },
       {
         "ax": 579.429,
         "ay": 219.506,
-        "slack": 1
+        "slack": 1.083
       }
     ],
     "stars": [
@@ -2730,7 +2734,11 @@ export const LEVELS: readonly LevelDef[] = [
         "r": 112.381,
         "kind": "rope"
       }
-    ]
+    ],
+    "ropeStretch": 1.1271,
+    "ropeStiffness": 0.96,
+    "ropeDamping": 0.9509,
+    "autoTriggerPad": 22.1859
   },
   {
     "id": 26,
@@ -4123,7 +4131,7 @@ export const LEVELS: readonly LevelDef[] = [
           0,
           2
         ],
-        "minTime": 0.01
+        "minTime": 0.072
       },
       {
         "kind": "cut",
@@ -4149,7 +4157,8 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         "kind": "pop",
-        "holdY": 300
+        "holdY": 300,
+        "minTime": 0.017
       },
       {
         "kind": "cut",
@@ -4173,13 +4182,13 @@ export const LEVELS: readonly LevelDef[] = [
         "ay": 576.454,
         "slack": 0.8,
         "stiffness": 1,
-        "stretch": 1
+        "stretch": 1.1239
       },
       {
         "ax": 567.238,
         "ay": 575.001,
         "slack": 0.8,
-        "stiffness": 1,
+        "stiffness": 1.0543,
         "stretch": 1
       },
       {
@@ -4192,9 +4201,9 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 563.81,
         "ay": 812.482,
-        "slack": 0.77,
+        "slack": 0.802,
         "stiffness": 1,
-        "stretch": 1
+        "stretch": 0.9311
       }
     ],
     "stars": [
@@ -4246,7 +4255,8 @@ export const LEVELS: readonly LevelDef[] = [
     "ropeStretch": 1.05,
     "ropeStiffness": 0.05,
     "spiderSpeed": 42,
-    "autoTriggerPad": 27
+    "autoTriggerPad": 27,
+    "ropeDamping": 1.154
   },
   {
     "id": 37,
@@ -5317,7 +5327,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 0.01
+        "minTime": 0.05
       },
       {
         "kind": "cut",
@@ -5366,7 +5376,7 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 586.095,
         "ay": 290.496,
-        "slack": 1
+        "slack": 0.88
       },
       {
         "ax": 159.619,
@@ -5555,13 +5565,13 @@ export const LEVELS: readonly LevelDef[] = [
         "kind": "cushion",
         "c": 2,
         "taps": 1,
-        "minTime": 0.82
+        "minTime": 0.817
       },
       {
         "kind": "cushion",
         "c": 1,
         "taps": 2,
-        "minTime": 0.85
+        "minTime": 0.852
       },
       {
         "kind": "cushion",
@@ -5578,13 +5588,13 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           0
         ],
-        "minTime": 0.22
+        "minTime": 0.224
       },
       {
         "kind": "cushion",
         "c": 2,
         "taps": 4,
-        "minTime": 1.74
+        "minTime": 1.679
       },
       {
         "kind": "cut",
@@ -5595,19 +5605,19 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           2
         ],
-        "minTime": 1.96
+        "minTime": 1.957
       },
       {
         "kind": "cushion",
         "c": 1,
         "taps": 3,
-        "minTime": 2.81
+        "minTime": 2.829
       },
       {
         "kind": "cushion",
         "c": 0,
         "taps": 2,
-        "minTime": 2.72
+        "minTime": 2.724
       },
       {
         "kind": "cut",
@@ -5624,13 +5634,13 @@ export const LEVELS: readonly LevelDef[] = [
         "kind": "cushion",
         "c": 1,
         "taps": 4,
-        "minTime": 2.45
+        "minTime": 2.443
       },
       {
         "kind": "cushion",
         "c": 2,
         "taps": 5,
-        "minTime": 3.37
+        "minTime": 3.373
       },
       {
         "kind": "cushion",
@@ -5647,7 +5657,7 @@ export const LEVELS: readonly LevelDef[] = [
         "ropes": [
           1
         ],
-        "minTime": 2.04
+        "minTime": 2.041
       }
     ],
     "candy": {
@@ -5658,12 +5668,12 @@ export const LEVELS: readonly LevelDef[] = [
       {
         "ax": 212.19,
         "ay": 526.888,
-        "slack": 1
+        "slack": 1.0001
       },
       {
         "ax": 519.81,
         "ay": 525.254,
-        "slack": 1
+        "slack": 0.9951
       }
     ],
     "stars": [
@@ -5716,9 +5726,9 @@ export const LEVELS: readonly LevelDef[] = [
       }
     ],
     "cushionPower": 1.22,
-    "ropeStiffness": 1.25,
+    "ropeStiffness": 1.2525,
     "ropeDamping": 1.62,
-    "autoTriggerPad": 8
+    "autoTriggerPad": 5.1275
   },
   {
     "id": 49,

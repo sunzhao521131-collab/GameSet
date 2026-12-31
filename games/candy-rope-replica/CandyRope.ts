@@ -2544,8 +2544,11 @@ export class CandyRope implements GameModule {
     this.sceneIndex = safeScene;
     this.requestedLevel = safeLevel;
     this.level = def;
-    this.cameraY = 0;
-    this.cameraX = 0;
+    // 初始镜头跟随糖果，避免滚动关开局糖果在画外
+    const worldWidth = def.worldWidth ?? STAGE_WIDTH;
+    const worldHeight = def.worldHeight ?? STAGE_HEIGHT;
+    this.cameraX = clamp(def.candy.x - STAGE_WIDTH * 0.5, 0, Math.max(0, worldWidth - STAGE_WIDTH));
+    this.cameraY = clamp(def.candy.y - STAGE_HEIGHT * 0.5, 0, Math.max(0, worldHeight - STAGE_HEIGHT));
     this.candy.x = def.candy.x;
     this.candy.y = def.candy.y;
     this.candy.vx = 0;
