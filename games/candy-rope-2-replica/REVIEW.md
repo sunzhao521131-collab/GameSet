@@ -489,4 +489,6 @@
   - [x] `SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 桌面 1280×720、手机竖屏 390×844、横屏 844×390 全部通过。
   - [x] `check:game --gate G1/G2/G4/G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 通过。
 - 近似/折中：同 `DESIGN.md` 第 21 轮清单（2-16 辅助红绳/视觉平台、2-19 平台视觉+固定木盘+水参数、2-24 平台视觉段+红绳延迟+气球参数、2-21 岩柱 565、2-9 喷壶缩短、2-6 左墙斜坡、2-11 多糖/气球 99）；未做真机触控/音频/性能测试，smoke 仅无头视口模拟。
-- 发布记录：待执行：提交后推送、Actions 部署、线上复验补记。
+- 发布记录：提交 `6358c63`（levels-ch2.ts v3 保真）与 `62a2ed4`（第21轮 DESIGN/REVIEW）已通过代理 7897 推送 `origin main`；GitHub Actions run `52975511750` completed success，Pages 部署完成。
+- 线上复验（2026-12-31，`.zcode/tmp/verify-levels.mjs`，CDP 9714）：第二章 2-1..2-24 `MODE=both` 4 批（2-1..6/2-7..12/2-13..18/2-19..24）均 12 PASS / 0 FAIL，合计 48/48 PASS；第一章抽查 1-1/1-13/1-17/1-21/1-24 `MODE=both` 10/10 PASS；problems 0。
+- 边界：未做真机触控/音频/性能测试（同前轮）。
