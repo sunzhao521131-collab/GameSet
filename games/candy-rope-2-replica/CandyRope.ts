@@ -1006,7 +1006,7 @@ export class CandyRope implements GameModule {
     // 首屏美术资源尚未就绪（弱网下常见）：保持加载画面，不推进开场倒计时/物理，等待图片到达
     if (this.phase === 'intro' && !this.loadingTimedOut && !isLevelArtSettled(this.level)) {
       this.loadingWait += d;
-      if (this.loadingWait < 12) {
+      if (this.loadingWait < 30) {
         this.syncView();
         this.renderer.draw(this.view);
         return;

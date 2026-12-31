@@ -406,7 +406,7 @@
   - `render.ts` 增加懒加载 + 失败重试：`LazyImage` 记录 `started/retries/failed`，首次需要时才发起请求，`onerror` 最多重试 3 次（350/700/1050ms 退避，并加 `?retry=N` 避免命中坏缓存）；`getArt`/`getFacility` 按需触发。
   - 每关只预加载必需资源：`preloadLevelArt(def)` / `isLevelArtSettled(def)` / `levelArtProgress(def)` 依据关卡 def 计算（背景、mascotIdle、星、糖，加上本关实际用到的 leafTex/leafWall、plank/plankRed、balloon、disc、blower、trackBug）；1-11 首屏从 17 张 3.12MB 降到 5 张约 0.77MB。其余表情/设施在首次绘制时懒加载，未到位时仍按原有逻辑回退到已加载的表情或程序化绘制。
   - `CanvasRenderer.draw` 增加加载中画面 `drawLoadingScreen(progress)`（天空/草坡渐变 + 圆角卡片 + 旋转圆环 + 进度条 + “美术资源加载中…”），当 `phase === 'intro'` 且本关资源未 settled 且未超时时只画加载画面。
-  - `CandyRope` 在 `loadLevel` 调 `preloadLevelArt(def)` 并重置加载计时；`update` 在 `intro` 且资源未 settled 时暂停开场倒计时与物理（`loadingWait < 12s`），保持加载画面并返回；超过 12s 置 `loadingTimedOut` 放行旧 fallback，保证离线也能玩；`DrawState` 增 `loadingTimedOut` 并在 `syncView` 同步。
+  - `CandyRope` 在 `loadLevel` 调 `preloadLevelArt(def)` 并重置加载计时；`update` 在 `intro` 且资源未 settled 时暂停开场倒计时与物理（`loadingWait < 30s`），保持加载画面并返回；超过 30s 置 `loadingTimedOut` 放行旧 fallback，保证离线也能玩；`DrawState` 增 `loadingTimedOut` 并在 `syncView` 同步。
 - 验证（ZCode，本地 dev :5173，CDP；截图存 `analysis/verify/loading-gate*/`，本地不提交）：
   - [x] 弱网模拟（`.zcode/tmp/verify-loading-gate.mjs`，CDP Fetch 拦截图片请求延迟 6s）：第 1 章 1-11 在资源未到位时点开始，500ms 截图 `1-11-loading-early.png` 为加载中卡片（`phase=intro`、`time=0`，无旧 fallback），资源到达后 intro 结束进入 playing，截图 `1-11-loaded-playing.png` 为正常 bg-slope 草坡 + 新团仔 + 星星/糖果；`problems=[]`。
   - [x] 全部图片失败模拟（`.zcode/tmp/verify-loading-fail.mjs`，Fetch.failRequest）：重试耗尽后不卡死，进入 playing 并走旧 fallback（截图 `fail-loaded-playing.png`）。
