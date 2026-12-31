@@ -1363,6 +1363,72 @@ export class CanvasRenderer {
     ctx.save();
     ctx.globalAlpha = alpha;
 
+    if (kind === 'wall' && leaf.centerline) {
+      // 倾斜叶墙（1-6 原版斜叶）：沿胶囊中轴线绘制圆头藤叶柱，中轴两端点 + 半径圆帽
+      const r = thickness / 2;
+      const ax = pts[0].x;
+      const ay = pts[0].y;
+      const bx = pts[1].x;
+      const by = pts[1].y;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len = Math.hypot(dx, dy) || 1;
+      const ang = Math.atan2(dy, dx);
+      const halfL = len / 2 + r;
+      const side = leaf.side ?? 1;
+      const wallImg = getFacility('leafWall');
+      ctx.save();
+      ctx.translate((ax + bx) / 2, (ay + by) / 2);
+      ctx.rotate(ang);
+      if (wallImg) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(20,46,16,0.30)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 5;
+        ctx.beginPath();
+        ctx.roundRect(-halfL, -r, halfL * 2, r * 2, r);
+        ctx.clip();
+        ctx.drawImage(wallImg, -halfL, -r, halfL * 2, r * 2);
+        ctx.restore();
+      } else {
+        const g = ctx.createLinearGradient(0, -r, 0, r);
+        g.addColorStop(0, '#4f9b37');
+        g.addColorStop(0.5, '#357a2b');
+        g.addColorStop(1, '#1e5320');
+        ctx.beginPath();
+        ctx.roundRect(-halfL, -r, halfL * 2, r * 2, r);
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.save();
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(36,86,32,0.42)';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        const step = Math.max(24, r * 0.85);
+        for (let x = -halfL + r * 0.7; x < halfL - r * 0.5; x += step) {
+          const wob = (hash01((x + index * 17) * 0.07, seed) - 0.5) * 8;
+          ctx.beginPath();
+          ctx.moveTo(x, -r + 4 + wob);
+          ctx.quadraticCurveTo(x + 8, 0, x - 2, r - 4 + wob);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      // 外侧叶缘高光（局部 +y 经旋转后对应世界左/下或左/上，由 side 选外侧）
+      ctx.strokeStyle = 'rgba(226,250,168,0.42)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const hy = -side * r * 0.78;
+      ctx.moveTo(-halfL + r * 0.95, hy);
+      ctx.lineTo(halfL - r * 0.95, hy);
+      ctx.stroke();
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
     if (kind === 'wall') {
       const side = leaf.side ?? 1;
       const x0 = pts[0].x;

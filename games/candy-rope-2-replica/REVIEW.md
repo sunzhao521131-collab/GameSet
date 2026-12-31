@@ -520,3 +520,38 @@
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过；`check:game --gate G1 --local/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过（0 失败 0 警告）。
 - **发布与线上复验**：提交 `d0552a5 feat(candy-rope-2-replica): 喷壶改为非拟人蓝色吹风壶（原版风格）`（`assets/facility-blower.png`、`DESIGN.md`、`REVIEW.md`）→ 直连 push `origin HEAD:main`，Actions run `52985136576` completed success；随后补提交 `fc47fb0 fix(candy-rope-2-replica): 弱网首屏等待超时放宽至30s，避免加载未完成提前回退旧画面`（`CandyRope.ts` 加载超时 12s→30s + 文档），Actions run `52985726672` completed success、Pages 部署完成。线上直连弱网环境（Chrome CDP 390×844，`.zcode/tmp/verify-online-r23.mjs`）：bundle `candy-rope-2-replica-mQNG7PXJ.js`、`?level=1-17&test` 首次验证因弱网加载超过 12s 触发 fallback 后把超时放宽至 30s 并重验；重验 ready 34.2s，点开始先显示加载中卡片，最终 `phase=playing`、`facility-blower-DvdvL7a8.png` 等 8 张必需精灵全部 200，截图 `analysis/verify/loading-gate/online-1-17-playing.png` 显示新非拟人蓝色吹风壶（左右两壶、无脸、同心圆壶身+短嘴）与正常绘本背景/团仔，`problems=[]`。
 - **说明**：WorkBuddy 登录态文件仍缺失，未调度 WorkBuddy（ZCode 直接实现/验证）；未做真机测试。
+
+
+## 第 24 轮 1-6 气球运动轨迹按原版通关录屏重做复核（2026-12-31，ZCode）
+
+- **反馈**：用户「割绳子2关卡，1-6的气球运动轨迹，和原版游戏的通关录屏差异太大了」+ 原版通关录屏截图（左右球在两片暗叶外侧、中球在夹口上方、糖果在夹口、两侧星带光效）。
+- **原版依据**（本地分析不提交）：`analysis/reference/bili-ch1.mp4` 1-6 段（76–101.5s，成功尝试约 87.6s 切绳）；4fps 抽帧 `analysis/verify/ref16-new/f_001..f_136.jpg`；时间线与逐帧红球像素测量 `analysis/verify/ref16-new/ORIGINAL-1-6-TIMELINE.md`（逻辑坐标 1280×900，±0.15s/±10px）。
+- **改动文件**（均在本游戏内，未改共享文件/其它关）：
+  - `CandyRope.ts`：`levelCameraBounds` 识别 `wall` 叶 `centerline` 模式；`balloonAir` 支持 `level.balloonDamping`（缺省 0.12 保持原行为）；叶段构建 `kind==='wall'` 时 `centerline` 不沿 `side` 水平挤出。
+  - `render.ts`：`drawLeaf` 新增 `kind==='wall' && leaf.centerline` 倾斜胶囊绿篱绘制分支（旋转的圆头胶囊 + `leafWall` 贴图裁剪/渐变叶脉 fallback + 外侧高光）。
+  - `levels.ts`：`LeafDef.centerline?: boolean`、`LevelDef.balloonDamping?: number`；1-6 夹口双叶改 2+2 条 centerline 胶囊（拟合 L06 暗叶轮廓），顶叶 `collide:true` 且 `thickness 24→56`，`starRadius 105→68`，`balloonLift 950→3000`、`balloonMass 0.3→1`、`balloonDamping: 9`，气球绳 `160/124/156`，新 hint 与 `LEVEL_SOLUTIONS['1-6']`（cut→waitFor 稳态→wait0.5→pop2→waitFor 左星+顶星→wait0.5→pop0→waitFor 右星→waitFor 回摆→pop1→wait3）。1-7 及 1-8/1-14/1-15 等参数未动。
+- **轨迹节点对照**（`node .zcode/tmp/traj16.mjs`，逻辑坐标；复刻取 `?level=1-6&test&layout=landscape` + 演示）：
+
+| 节点 | 原版录屏（±10px/±0.15s） | 第 24 轮复刻 |
+| --- | --- | --- |
+| 切绳后稳态 | +1.0s：糖果 (637,458)，左 (483,495)，中 (647,335)，右 (801,512) | +1.47s 达成：糖果 (646,484)，左 (490,500)，中 (650,360)，右 (806,500) |
+| 戳破右球 | +1.75s | ~2.0s（稳态后 wait 0.5） |
+| 左球沿叶爬升 | +2.75s 左 (466,305)、中钉 (645,262) | +3.0s 左 (466,393)→+3.3s 左 (488,256)，中钉 (638,267) |
+| 收左星 (546,331) | +3.25s 糖果 (539,339) | +3.27s 糖果 (585,379)（距星 56px 内） |
+| 顶叶左侧→顶星 (645,125) | +4.5s 左 (531,28) 糖果 (550,192)；+6.75s 糖果 (605,158) 收顶星 | +5.0s 左 (516,63) 糖果 (516,219)；+6.64s 糖果 (584,155) 收顶星；+7.0s 左 (577,-4) |
+| 戳破左球 | +8.4s（中球钉 (644,263)） | ~7.3s（中球钉 (638,267)） |
+| 单摆收右星 (736,334) | +9.0s (541,302)→+9.25s (612,402)→+9.75s (714,355) 收右星 | +7.6s (541,184)→+8.0s (557,383)→+8.3s (716,391) 收右星（距星 60px）→回摆 (582,379) |
+| 戳破中球 | +11.2s 糖果 (605,385) | ~9.55s 糖果 (~600,397) |
+| 落碗→进嘴→过关 | +12.0s (688,818) → +13.4s 过关 3★ | +10.03s (674,595) → +10.33s 过关 3★（10.3~10.9s，视点击实时） |
+
+- **本地验证**（ZCode 独立执行，dev :5173 + CDP，结果存 `analysis/verify/ref16-new/` 本地不提交）：
+  - [x] 轨迹对照：`node .zcode/tmp/traj16.mjs` → `last {t:10.33, phase:winOverlay, score:500, stars:[true,true,true]}`、problems 0。
+  - [x] `CODES=1-6 MODE=both node .zcode/tmp/verify-levels.mjs` → DEMO PASS 3★ 500 / IDLE PASS 0/3、problems 0。
+  - [x] 真实鼠标/手机触摸（`.zcode/tmp/balloon-verify.mjs --only 1-6`，SOL_OVERRIDE 同步新解法，独立端口 9716）：`1-6 manual mouse PASS`、`demo x2 PASS PASS`、`idle PASS`、`demo15 PASS`、`mobile touch PASS`（390×844 真触摸 3★）、`SUMMARY pass=5 fail=0`、problems 0。
+  - [x] 第一章 15 关演示回归（`CODES=1-1..1-15 MODE=demo`）→ **15/15 PASS 全 3★**、problems 0。
+  - [x] 共享物理回归（`MODE=both`）：1-5/1-6/1-7/1-8/1-14/1-15 → 12/12 PASS；单独复验 1-3/1-6/2-15 → 6/6 PASS；第二章 2-1..2-12 → 24/24 PASS；2-13..2-24 → 23/24 PASS，其中 2-15 IDLE 当轮因并行修 levels.ts 触发 dev HMR 刷新（state=null）失败，单独重测 2-15 both PASS（DEMO 3★ / IDLE 0/3），最终计 **48/48 PASS**，各批 problems 0。
+  - [x] 截图（`analysis/verify/ref16-new/r24-shots/`，本地不提交）：桌面 1280×900 `?layout=landscape` 与手机 390×844 在 t≈1.8/4.4/5.7s 及结算各一张，problems 0；目视：加厚顶叶与原版暗叶体量接近、倾斜叶墙（右叶上端朝外/下端朝内）兜住外球、糖果落在顶叶左尖、左球位于顶叶左上、中球钉在顶叶下、单摆/反弹正常。桌面横屏顶边对左球上缘有轻微裁切（左球 y≈-4，原版约 -7），手机竖屏左球在 HUD 下方可见。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- candy-rope-2-replica --build` 三视口通过；`check:game --gate G1 --local/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过（0 失败 0 警告）。
+- **已知偏差**：节奏比原版快约 3s（10.3~10.9s 对 13.4s；破左 ~7.3s 对 8.4s、落碗滚嘴约 0.7s 对原版约 2.2s）；单摆过程中中球会被拉离顶叶几像素到 (621..646,267..299)（原版基本不动）；左球爬升中段糖果 x 比原版偏左约 20px；顶星由顶叶左尖上方 ~(584,155) 采集（原版 ~(605,158)）。
+- **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy.mjs check` 与最小探测均失败），按工作流 8.8 降级由 ZCode 直接实现/验证；任务 `candy-rope-2-replica-1-6-traj` 标 failed，未调用付费模型。试过但回退的方案：顶叶左端上翘/下钩（糖果卡在叶侧或卡在叶顶被中绳压住）、气球顶部软边界 `balloonTopY`（糖果停在叶尖左侧够不到顶星）、较软/较长的中绳（单摆甩幅过大）。最终采用「斜叶 centerline 胶囊 + 顶叶加厚 56 + 左绳 156 + 中绳 124」实现原版三段式轨迹。
+- **发布记录**：见下方补记。

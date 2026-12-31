@@ -374,7 +374,7 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
     const th = (l.thickness ?? 26) / 2 + 10;
     for (const p of l.points) {
       add(p.x, p.y, th);
-      if (l.kind === 'wall') add(p.x + (l.side ?? 1) * (l.thickness ?? 26) / 2, p.y, th);
+      if (l.kind === 'wall' && !l.centerline) add(p.x + (l.side ?? 1) * (l.thickness ?? 26) / 2, p.y, th);
     }
   }
   for (const p of def.planks ?? []) {
@@ -2367,8 +2367,10 @@ export class CandyRope implements GameModule {
         let bx = pts[i + 1].x;
         let by = pts[i + 1].y;
         if (kind === 'wall') {
-          ax += side * r;
-          bx += side * r;
+          if (!leaf.centerline) {
+            ax += side * r;
+            bx += side * r;
+          }
         } else {
           ay += r;
           by += r;
@@ -2767,7 +2769,7 @@ export class CandyRope implements GameModule {
     // 2. 气球积分：动态气球受净升力；锚定气球以初始平衡位为弹簧支点（模拟绳+叶墙/木板平衡，
     //    被糖果/木板/其他气球推开后会回到原位，保持 1:1 初始构图）
     const lift = this.level.balloonLift ?? 7600;
-    const balloonAir = Math.exp(-0.12 * h);
+    const balloonAir = Math.exp(-(this.level.balloonDamping ?? 0.12) * h);
     const anchorAir = Math.exp(-ANCHOR_AIR_DAMPING * h);
     for (const b of this.balloons) {
       if (!b.alive) continue;

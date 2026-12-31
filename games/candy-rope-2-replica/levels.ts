@@ -96,6 +96,11 @@ export interface LeafDef {
   readonly kind?: 'leaf' | 'bowl' | 'wall';
   /** wall 的厚度方向：-1 向左、1 向右（默认 1） */
   readonly side?: -1 | 1;
+  /**
+   * wall 倾斜胶囊模式（默认 false）：points 作为胶囊中轴线两端点、thickness 为直径，
+   * 不再沿 side 水平挤出（1-6 原版斜叶：上端朝外、下端朝内，外侧气球被兜在叶外侧下方）
+   */
+  readonly centerline?: boolean;
   /** 是否参与碰撞（默认 true；纯背景叶设 false） */
   readonly collide?: boolean;
   /** 气球专用碰撞通道：collide:false 时仍让气球与该叶碰撞（不影响糖果路径，1-6 顶部小叶） */
@@ -271,6 +276,8 @@ export interface LevelDef {
   readonly plankAccelScale?: number;
   /** 气球净升力加速度（作用在 0.3 质量的气球上；默认 7600） */
   readonly balloonLift?: number;
+  /** 动态气球空气阻尼（1/s，默认 0.12；1-6 加大以贴合原版爬叶/单摆节奏） */
+  readonly balloonDamping?: number;
   /** 气球是否与叶片/木板碰撞（默认 true；1-7 关闭以保持既有 3★ 路径，仅做气球互撞） */
   readonly balloonCollideLeaves?: boolean;
   /** 气球与叶片/叶墙碰撞的有效半径倍率（默认 1；1-8 用 0.6 模拟软气球压墙，避免初始硬推跳变） */
@@ -628,7 +635,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 6,
     name: '复刻 1-6',
-    hint: '切掉底绳让气球托起糖果；等气球把糖果托过顶部小叶收齐三星，再依次戳破气球让糖果落回碗叶滚进团仔。',
+    hint: '切底绳让三只气球托起糖果：中气球进夹口、外气球被斜叶兜在外侧；先戳破右侧气球，左气球会沿斜叶外缘绕到顶部小叶左侧，带糖果收左星和顶星；再戳破左气球，糖果借中气球绳摆过去收右星；最后戳破中气球让糖果落进碗叶滚进团仔嘴。',
     holdUntilFirstCut: true,
     candy: { x: 644, y: 732 },
     ropes: [{ ax: 639, ay: 860, slack: 1 }],
@@ -639,10 +646,11 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     mouth: { x: 840, y: 816 },
     mouthRadius: 64,
-    starRadius: 105,
-    // 3 气球净升力约 1180px/s²、2 气球约 540px/s²、1 气球下沉约 400px/s²
-    balloonLift: 950,
+    starRadius: 68,
+    // 原版 1-6 节奏：切绳 ~1.2s 到稳态、破右后左球沿叶爬升 ~2s、总通关 ~13s
+    balloonLift: 3000,
     balloonMass: 1,
+    balloonDamping: 9,
     leaves: [
       {
         points: [
@@ -652,30 +660,55 @@ export const LEVELS: readonly LevelDef[] = [
           { x: 700, y: 186 },
           { x: 705, y: 230 },
         ],
-        thickness: 24,
+        thickness: 56,
         kind: 'leaf',
-        collide: false,
+        collide: true,
         balloonCollide: true,
         seed: 61,
       },
       {
+        // 原版斜叶（按 L06.png 暗叶轮廓拟合的双胶囊）：上端朝外、下端朝内，外气球被兜在外侧下方
         points: [
-          { x: 600, y: 500 },
-          { x: 600, y: 380 },
+          { x: 534, y: 436 },
+          { x: 582, y: 495 },
         ],
-        thickness: 90,
+        thickness: 59,
         kind: 'wall',
         side: -1,
+        centerline: true,
         seed: 63,
       },
       {
         points: [
-          { x: 700, y: 500 },
-          { x: 700, y: 380 },
+          { x: 561, y: 452 },
+          { x: 564, y: 467 },
         ],
-        thickness: 90,
+        thickness: 82,
+        kind: 'wall',
+        side: -1,
+        centerline: true,
+        seed: 63,
+      },
+      {
+        points: [
+          { x: 768, y: 437 },
+          { x: 738, y: 486 },
+        ],
+        thickness: 51,
         kind: 'wall',
         side: 1,
+        centerline: true,
+        seed: 64,
+      },
+      {
+        points: [
+          { x: 726, y: 445 },
+          { x: 713, y: 508 },
+        ],
+        thickness: 45,
+        kind: 'wall',
+        side: 1,
+        centerline: true,
         seed: 64,
       },
       {
@@ -695,9 +728,9 @@ export const LEVELS: readonly LevelDef[] = [
       },
     ],
     balloons: [
-      { x: 573, y: 583, radius: 40, attach: 'candy', rope: 165 },
+      { x: 573, y: 583, radius: 40, attach: 'candy', rope: 156 },
       { x: 644, y: 608, radius: 40, attach: 'candy', rope: 124 },
-      { x: 716, y: 584, radius: 40, attach: 'candy', rope: 165 },
+      { x: 716, y: 584, radius: 40, attach: 'candy', rope: 160 },
     ],
   },
 
@@ -1756,15 +1789,24 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
       { kind: 'cut', rope: 0 },
       {
         kind: 'waitFor',
-        cond: 's.stars[0].collected && s.stars[1].collected && s.stars[2].collected',
-        maxMs: 20000,
+        cond: 's.balloons[1].y <= 365 && s.balloons[0].x <= 505 && s.balloons[2].x >= 790 && s.candy.y <= 510',
+        maxMs: 8000,
       },
-      { kind: 'popBalloon', balloon: 0 },
+      { kind: 'wait', sec: 0.5 },
       { kind: 'popBalloon', balloon: 2 },
+      { kind: 'waitFor', cond: 's.stars[1].collected && s.stars[0].collected', maxMs: 12000 },
+      { kind: 'wait', sec: 0.5 },
+      { kind: 'popBalloon', balloon: 0 },
+      { kind: 'waitFor', cond: 's.stars[2].collected', maxMs: 8000 },
+      {
+        kind: 'waitFor',
+        cond: 's.stars[2].collected && s.candy.x >= 560 && s.candy.x <= 660 && s.candy.vx >= 0 && s.candy.y >= 300',
+        maxMs: 6000,
+      },
       { kind: 'popBalloon', balloon: 1 },
       { kind: 'wait', sec: 3 },
     ],
-    note: '切底绳 → 3 气球上升挤入夹口：顶部气球被顶部小叶下沿挡住（不再穿叶），另两只沿叶墙顶帽滑到顶部小叶外侧继续上升，把糖果托过顶叶依次收 (546,331)/(736,334)/(645,125) 三星；三星齐后依次戳破 0/2/1 释放全部气球绳，糖果落回底部碗叶向右滚进团仔嘴 (840,816)。',
+    note: '切底绳 → 约 1.5s 三球到位稳态：中球悬在夹口上方 (~648,350)、左右外球被斜叶兜在叶外侧下方 (~486,490)/(~804,503)、糖果在夹口 (~646,472)；戳破右球（index 2）→ 左球沿左斜叶外缘上升绕到顶叶左侧，把糖果拉过左星 (546,331) 再送上顶叶左上方收顶星 (645,125)（糖果 ~(588,153)，中球被加厚的顶叶下沿钉在 (~638,267)，左球停在 (~580,-5)）；戳破左球（index 0）→ 糖果只剩中球绳，从顶叶左侧滑落做单摆，右摆经过右星 (736,334) 收星后回摆；戳破中球（index 1）→ 糖果落碗叶滚进团仔嘴 (840,816)。',
   },
   '1-7': {
     code: '1-7',
