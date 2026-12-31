@@ -1080,7 +1080,7 @@ export class CanvasRenderer {
     this.drawFloats(ctx, state.floats);
     this.drawTrail(ctx, state);
     if (state.hintGuide && state.phase === 'playing') this.drawHintGuide(ctx, state);
-    if (state.tutorialGuide && state.phase === 'playing' && !state.hintGuide) {
+    if (state.tutorialGuide && (state.phase === 'playing' || state.phase === 'intro') && !state.hintGuide) {
       this.drawTutorialGuide(ctx, state);
     }
 
@@ -1092,7 +1092,7 @@ export class CanvasRenderer {
       ctx.fillRect(-40, -40, STAGE_WIDTH + 80, STAGE_HEIGHT + 80);
     }
 
-    if (state.banner) this.drawBanner(ctx, state.banner);
+    if (state.banner) this.drawBanner(ctx, state.banner, state);
     ctx.restore();
   }
 
@@ -3186,8 +3186,9 @@ export class CanvasRenderer {
     ctx.font = `800 24px ${FONT_STACK}`;
     const w = ctx.measureText(label).width + 40;
     const h = 46;
-    const x = Math.max(16, Math.min(STAGE_WIDTH - w - 16, px - w / 2));
-    const y = Math.max(16, Math.min(STAGE_HEIGHT - h - 16, py));
+    const l = this.layout;
+    const x = Math.max(l.viewX + 16, Math.min(l.viewX + l.viewW - w - 16, px - w / 2));
+    const y = Math.max(l.viewY + 16, Math.min(l.viewY + l.viewH - h - 16, py));
     ctx.globalAlpha = 0.94;
     ctx.fillStyle = 'rgba(46,28,12,0.84)';
     roundRectPath(ctx, x, y, w, h, 18);
@@ -3697,21 +3698,62 @@ export class CanvasRenderer {
 
   // ---------- 横幅 ----------
 
-  private drawBanner(ctx: CanvasRenderingContext2D, banner: Banner): void {
+  /** 按画布当前字号把文本逐字折行，适配不同视口下的提示卡宽度 */
+  private wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+    const lines: string[] = [];
+    let line = '';
+    for (const ch of text) {
+      if (ch === '\n') {
+        lines.push(line);
+        line = '';
+        continue;
+      }
+      const next = line + ch;
+      if (line && ctx.measureText(next).width > maxWidth) {
+        lines.push(line);
+        line = ch;
+      } else {
+        line = next;
+      }
+    }
+    if (line || lines.length === 0) lines.push(line);
+    return lines;
+  }
+
+  private drawBanner(ctx: CanvasRenderingContext2D, banner: Banner, state: DrawState): void {
     const fadeIn = Math.min(1, banner.age / 0.14);
     const fadeOut = Math.min(1, (banner.duration - banner.age) / 0.22);
     const alpha = clamp(Math.min(fadeIn, fadeOut), 0, 1);
     if (alpha <= 0.002) return;
+    const l = this.layout;
+    const cx = l.viewX + l.viewW / 2;
+    const guide = state.tutorialGuide;
+    const guideY = guide ? (guide.kind === 'cut' ? (guide.ay + guide.by) / 2 : guide.y) : null;
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
     if (banner.kind === 'intro') {
-      const cx = STAGE_WIDTH / 2;
-      const cy = 300;
-      const w = 560;
-      const h = 116;
+      const w = Math.min(560, l.viewW - 48);
+      ctx.font = `700 18px ${FONT_STACK}`;
+      const lines = this.wrapText(ctx, banner.sub, w - 56);
+      const lineH = 24;
+      const topPad = 30;
+      const titleH = 34;
+      const gap = 12;
+      const bottomPad = 26;
+      const h = topPad + titleH + gap + lines.length * lineH + bottomPad;
+      // 开场卡按可见窗口居中；有手势引导时避开手势指向的区域（竖屏上/下半区，横屏顶部/440 处）
+      let cy: number;
+      if (l.portrait) {
+        if (guideY === null) cy = l.viewY + l.viewH * 0.5;
+        else cy = guideY < l.viewY + l.viewH * 0.5 ? l.viewY + l.viewH * 0.78 : l.viewY + l.viewH * 0.24;
+      } else if (guideY === null) {
+        cy = 300;
+      } else {
+        cy = guideY < 340 ? 440 : 140;
+      }
       ctx.save();
       ctx.translate(cx, cy);
       const pop = 0.94 + 0.06 * easeOutCubic(Math.min(1, banner.age / 0.2));
@@ -3731,15 +3773,16 @@ export class CanvasRenderer {
       ctx.stroke();
       ctx.fillStyle = '#3a2a10';
       ctx.font = `800 32px ${FONT_STACK}`;
-      ctx.fillText(banner.title, 0, -18, w - 48);
+      ctx.fillText(banner.title, 0, -h / 2 + topPad + titleH / 2, w - 48);
       ctx.fillStyle = '#6b5528';
       ctx.font = `700 18px ${FONT_STACK}`;
-      ctx.fillText(banner.sub, 0, 28, w - 56);
+      for (let i = 0; i < lines.length; i++) {
+        ctx.fillText(lines[i], 0, -h / 2 + topPad + titleH + gap + lineH * (i + 0.5));
+      }
       ctx.restore();
     } else {
-      const cx = STAGE_WIDTH / 2;
-      const cy = 500;
-      const w = 460;
+      const cy = l.portrait ? l.viewY + l.viewH * 0.5 : 500;
+      const w = Math.min(460, l.viewW - 48);
       const h = 210;
       ctx.save();
       ctx.translate(cx, cy);

@@ -5381,7 +5381,8 @@ export class CandyRope implements GameModule {
       this.tutorialLabelView = '';
       return;
     }
-    if (this.phase !== 'playing' || this.menuOpen || this.paused || this.demoActive) {
+    // 开场提示阶段（intro）也显示手势引导，让玩家在点开始后的提示卡阶段就看到指向目标的手势
+    if ((this.phase !== 'playing' && this.phase !== 'intro') || this.menuOpen || this.paused || this.demoActive) {
       this.tutorialActive = false;
       this.tutorialGuideView = null;
       this.tutorialLabelView = '';
@@ -5404,7 +5405,7 @@ export class CandyRope implements GameModule {
           this.tutorialLabelView = '';
           return;
         }
-      } else if (this.physicsTime < this.tutorialStartAt) {
+      } else if (this.phase === 'playing' && this.physicsTime < this.tutorialStartAt) {
         this.tutorialGuideView = null;
         this.tutorialLabelView = '';
         return;
@@ -5573,7 +5574,7 @@ export class CandyRope implements GameModule {
       v.hintGuide = hintActive ? this.resolveHintGuide() : null;
     }
     const tutorialVisible =
-      this.phase === 'playing' &&
+      (this.phase === 'playing' || this.phase === 'intro') &&
       !this.menuOpen &&
       !this.paused &&
       !this.demoActive &&

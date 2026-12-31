@@ -556,3 +556,21 @@
 - **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy.mjs check` 与最小探测均失败），按工作流 8.8 降级由 ZCode 直接实现/验证；任务 `candy-rope-2-replica-1-6-traj` 标 failed，未调用付费模型。试过但回退的方案：顶叶左端上翘/下钩（糖果卡在叶侧或卡在叶顶被中绳压住）、气球顶部软边界 `balloonTopY`（糖果停在叶尖左侧够不到顶星）、较软/较长的中绳（单摆甩幅过大）。最终采用「斜叶 centerline 胶囊 + 顶叶加厚 56 + 左绳 156 + 中绳 124」实现原版三段式轨迹。
 - **发布记录**：见下方补记。
 - **发布与线上复验**：提交 `66df25e fix(candy-rope-2-replica): 1-6 气球轨迹按原版录屏重做（斜叶兜球/顶叶加厚/分段解法）`（`CandyRope.ts`、`levels.ts`、`render.ts`、`DESIGN.md`、`REVIEW.md`）→ push `origin HEAD:main`；GitHub Actions run `52994022957` completed success、Pages 部署完成。线上复验（`.zcode/tmp/verify-levels.mjs`，REPLICA_URL 指向 `https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，CDP 9712）：首轮 `DEMO 1-6` 因弱网加载门禁在 8s 等待窗内仍处 `intro` 报 `not playing`（已知启动加载竞态，非逻辑失败），`IDLE 1-6 PASS 0/3`；随后单独重跑 `MODE=demo` → `DEMO 1-6 PASS 3★ 500 winOverlay`、problems 0。线上 1-6 可玩且 3★ 通过。未做真机触控/音频/性能测试（390×844 触摸由本地 CDP 触摸模拟覆盖）。
+
+
+## 第 25 轮 1-5 开场手势与提示卡排版复核（2027-01-01，ZCode）
+
+- **反馈**：用户「1-5，这里最好用个手势指向气球引导点击气球，另外，这里的提示文案没显示好，有点偏」+ 手机竖屏 390×844 开场截图（提示卡偏左被裁、文案偏左、无手势）。
+- **根因**：① 教程手势只在 `playing` 阶段绘制/激活，开场 `intro`（1s）只画提示卡；② `drawBanner` 以固定世界坐标 `STAGE_WIDTH/2=640` 居中，竖屏可见窗口 `viewX=404..1004`（中心 704），卡片左偏 64 世界px（约 42 屏幕px）并被裁；长副文案用 `fillText maxWidth` 水平压缩不换行。
+- **修复**（`CandyRope.ts` + `render.ts`，不改物理/判定/关卡/素材）：
+  - `intro` 阶段允许 `tutorialGuide` 激活与绘制（`updateTutorial`/`syncView`/`draw`），手形+标签在开场提示卡阶段即出现，playing 后继续显示至完成（点破气球、划绳等）；`hintGuide` 与 demo 仍抑制教程手势。
+  - `drawBanner` 按 `this.layout` 可见窗口居中并限制宽度；开场副文案 `wrapText` 逐字换行、卡片高度自适应行数；开场卡根据手势位置避让（竖屏手势上半区→0.78 高度、否则 0.24，横屏 y<340→440 否则 140，无手势竖屏居中/横屏 300）；win/fail 横幅竖屏/横屏均按可见窗口居中。
+  - `drawTutorialCaption` 边界钳制改用可见窗口。
+- **本地验证**（dev :5173，截图 `analysis/verify/r25/` 本地不提交）：
+  - [x] 1-5 竖屏 390×844（清空 tutorials 存档）：开场（`phase=intro`）即显示手形指向气球 + 标签「点按气球」+ 居中提示卡（`1-5-portrait-intro.png`，卡片居中无裁切、文案居中）；进入 playing 手势保持（`1-5-portrait-tutorial.png`）；真实触摸点按气球 → 气球破、3★ 过关、`tutorialMastered=['5:balloon']`（`.zcode/tmp/tap15.mjs`）。
+  - [x] 1-5 桌面 1280×720 `?layout=landscape`：开场手势+卡片（卡片避让到 y=440，不遮手/球）`1-5-desktop-intro.png`；演示结算横幅居中 `1-5-desktop-win.png`；竖屏结算横幅居中 `1-5-portrait-win.png`。
+  - [x] 其他关开场回归截图：1-1 竖屏（划绳手势+底部居中卡）`1-1-portrait-intro.png`；1-6 竖屏（108 字长提示自动换 4 行居中）`1-6-portrait-intro.png`；1-10 竖屏（点 Roto 手势 + 顶部居中卡）`1-10-portrait-intro.png`；1-8 竖屏（无教程，卡片居中 2 行）`1-8-portrait-intro.png`；problems 0。
+  - [x] `CODES=1-1,1-5,1-6,1-7,1-10 MODE=both node .zcode/tmp/verify-levels.mjs` → 10/10 PASS（各关 DEMO 3★ 500 / IDLE 0/3）、problems 0。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`npm run smoke -- candy-rope-2-replica --build`（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过；`check:game --gate G4`、`--gate G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全通过（0 失败 0 警告）。
+- **说明**：WorkBuddy 登录态文件仍缺失（`workbuddy.mjs check` 显示不存在），ZCode 直接实现/验证，未占用/未调用付费模型。未做真机触控/音频/性能测试。
+- **发布记录**：见下方补记。

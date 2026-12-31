@@ -438,3 +438,15 @@
   - 提示文案改为新分段解法；`LEVEL_SOLUTIONS['1-6']` 重写：`cut rope0 → waitFor 稳态(balloons[1].y<=365 && balloons[0].x<=505 && balloons[2].x>=790 && candy.y<=510) → wait 0.5 → popBalloon 2 → waitFor 右星[1]+顶星[0] 已收 → wait 0.5 → popBalloon 0 → waitFor 右星[2] 已收 → waitFor 回摆(右星已收 && candy.x∈[560,660] && vx>=0 && y>=300) → popBalloon 1 → wait 3`。
 - 1-7 未改（仍走旧 `wall` 竖直挤出与 `balloonCollideLeaves:false`）；1-8/1-14/1-15 等其它气球关参数不变。
 - 已知偏差：节奏比原版快约 3s（10.3~10.9s 对 13.4s：破左提前到 ~7.3s、落碗滚嘴 ~0.7s 对原版 ~2.2s）；单摆中中球会被拉离顶叶几像素到 (621..646,267..299)（原版基本不动）；左球爬升中段糖果 x 比原版偏左 ~20px；左球停在 y≈-4 时桌面横屏顶边轻微裁到气球上缘、手机竖屏在 HUD 下方可见。详见 `REVIEW.md` 第 24 轮。
+
+
+## 第 25 轮 1-5 开场手势引导与提示卡排版修复（2027-01-01，ZCode）
+
+- 用户反馈：「1-5，这里最好用个手势指向气球引导点击气球，另外，这里的提示文案没显示好，有点偏」+ 手机竖屏 390×844 开场截图（复刻 1-5 卡片被左裁、文案偏左、无手势）。
+- 问题定位：
+  1. 手势引导只在 `playing` 阶段显示（`updateTutorial`/`syncView`/`draw` 均限定 phase==='playing'），开场 `intro`（1s）只显示提示卡，玩家点开始后在提示卡阶段看不到指向目标的手势。
+  2. `render.ts` `drawBanner` 固定以世界坐标 `STAGE_WIDTH/2 = 640` 居中：竖屏可见窗口 `viewX..viewX+viewW`（如 1-5 为 404..1004，中心 704）时开场卡整体左偏 64 世界px，左侧被裁、文案显得偏；长提示用 `fillText(..., maxWidth)` 横向压缩，错过换行。
+- 改动（`CandyRope.ts`、`render.ts`，仅渲染/引导层，不改物理/判定/关卡数据）：
+  - `CandyRope.ts`：`updateTutorial` 允许 `phase==='intro'` 激活并生成引导（`playing` 仍按 `tutorialStartAt/tutorialUntil`）；`syncView` 的 `tutorialVisible` 允许 `intro` 显示 `tutorialGuide/tutorialLabel`。
+  - `render.ts`：`draw()` 在 `intro` 也绘制 `tutorialGuide`（提示卡阶段即显示手形/划绳引导 + 标签；演示/提示按钮模式下仍隐藏）；`drawTutorialCaption` 钳制改用 `layout` 可见窗口；`drawBanner` 按 `layout` 可见窗口水平居中（`viewX + viewW/2`），开场副文案新增 `wrapText` 逐字自动换行并按行数自适应卡片高度；开场卡根据手势位置避让（竖屏：手势在上半区→卡片放 0.78 高度、否则 0.24；横屏：手势 y<340→440、否则 140；无手势时竖屏居中/横屏 300）；win/fail 横幅同步按可见窗口居中（竖屏 `viewY + viewH/2`，横屏 y=500），宽度受可见宽度约束。
+- 覆盖效果：1-5 竖屏开场提示卡居中、单行文案居中完整显示，手势在气球的指引在开场即出现（标签「点按气球」）；进入 playing 后手势持续到点破气球；1-1（划绳）、1-10（点 Roto）开场也带手势；1-6 长提示自动换行为 4 行居中；1-7（备用气球未就绪）/1-8（无教程）开场卡居中无手势；win 横幅竖屏居中。
