@@ -29,11 +29,15 @@ import {
   type CameraBounds,
   type CoverRuntime,
   type DrawState,
+  type ExtraCandyRuntime,
   type FlashKind,
   type FloatText,
   type HintGuide,
   type LevelStatus,
+  type LogRuntime,
+  type MoverRuntime,
   type Particle,
+  type PatrolRuntime,
   type Phase,
   type PlankRuntime,
   type Remnant,
@@ -68,6 +72,17 @@ const ANCHOR_AIR_DAMPING = 8;
 const ANCHOR_SPRING = 65;
 const ANCHOR_MAX_SPEED = 1200;
 const BALLOON_PAIR_REST = 0.15;
+
+// 第 2 章 v2：圆木盘质量（约 2.5×糖果）、碰撞与运动参数
+const LOG_MASS = 2.5;
+const LOG_REST = 0.05;
+const LOG_FRICTION = 0.35;
+const LOG_ROPE_K = 120;
+const LOG_ROPE_C = 10;
+const MOUTH_RED_FRICTION = 0.1;
+const MOUTH_RED_REST = 0.05;
+const DROP_CANDY_COOLDOWN = 0.15;
+const INFINITE_INVENTORY = 99;
 
 // 绳吊木板 / 托举木板：等效角加速度 = PLANK_ACCEL / L * cos(自由端角度)
 const PLANK_ACCEL = 240;
@@ -193,6 +208,14 @@ interface HintSnapshot {
   readonly covers: readonly { readonly active: boolean; readonly falling: boolean }[];
   readonly roto: { readonly carrying: boolean; readonly omFalling: boolean } | null;
   readonly ropes: readonly { readonly cut: boolean }[];
+  readonly redRopes: readonly { readonly active: boolean }[];
+  readonly mouth: { readonly x: number; readonly y: number };
+  readonly clovers: readonly { readonly collected: boolean }[];
+  readonly movers: readonly { readonly x: number; readonly y: number }[];
+  readonly logs: readonly { readonly x: number; readonly y: number; readonly vx: number; readonly vy: number }[];
+  readonly extraCandies: readonly { readonly x: number; readonly y: number }[];
+  readonly inventoryBalloons: number;
+  readonly balloonArmed: boolean;
   readonly spareAvailable: boolean;
   readonly spareUsed: boolean;
   readonly physicsTime: number;
@@ -381,6 +404,24 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
     if (rr.dudu) add(rr.dudu.x, rr.dudu.y, 44);
   }
   for (const c of def.clovers ?? []) add(c.x, c.y, 38);
+  for (const lg of def.logs ?? []) {
+    add(lg.x, lg.y, lg.r + 18);
+    if (lg.rope) add(lg.rope.ax, lg.rope.ay, 20);
+  }
+  for (const mv of def.movers ?? []) {
+    const r = (mv.radius ?? 55) + 18;
+    add(mv.x, mv.fromY - r, r);
+    add(mv.x, mv.toY + r, r);
+  }
+  for (const pt of def.patrols ?? []) {
+    for (const p of pt.path) add(p.x, p.y, (pt.radius ?? 26) + 24);
+  }
+  for (const h of def.balloonHints ?? []) add(h.x, h.y, 40);
+  for (const e of def.extraCandies ?? []) add(e.x, e.y, 44);
+  if (def.candySpawn) add(def.candySpawn.x, def.candySpawn.y, 44);
+  if (def.mouthMotion?.floorY !== undefined) {
+    add(def.mouth.x, def.mouthMotion.floorY, (def.mouthMotion.radius ?? 44) + 24);
+  }
   if (def.waterY !== undefined) {
     minY = Math.min(minY, def.waterY - 16);
     maxY = Math.max(maxY, Math.min(STAGE_HEIGHT, def.waterY + 120));
@@ -668,6 +709,7 @@ export class CandyRope implements GameModule {
   private readonly levelStat = createStat('关卡');
   private readonly attemptStat = createStat('尝试糖');
   private readonly starStat = createStat('糖星');
+  private readonly cloverStat = createStat('四叶草');
   private readonly scoreStat = createStat('得分');
   private readonly levelsBtn = document.createElement('button');
   private readonly propsBar = document.createElement('div');
@@ -684,6 +726,8 @@ export class CandyRope implements GameModule {
   private menuOpen = false;
 
   private readonly candy = { x: 0, y: 0, vx: 0, vy: 0, rot: 0 };
+  /** 运行时团仔位置（mouthMotion 启用时移动；否则固定在 def.mouth） */
+  private readonly mouth = { x: 0, y: 0, vx: 0, vy: 0, r: 44 };
   private level: LevelDef = levelById(1);
   private ropes: RopeRuntime[] = [];
   private stars: StarRuntime[] = [];
@@ -693,13 +737,30 @@ export class CandyRope implements GameModule {
   private blowers: BlowerState[] = [];
   private roto: RotoRuntime | null = null;
   private discs: readonly DiscDef[] = [];
+  private logs: LogRuntime[] = [];
+  private movers: MoverRuntime[] = [];
+  private patrols: PatrolRuntime[] = [];
+  private extraCandies: ExtraCandyRuntime[] = [];
   private leafSegs: LeafSegment[] = [];
   /** 气球碰撞通道：collide:false 但 balloonCollide:true 的叶子（1-6 顶部小叶）只进这里 */
   private balloonLeafSegs: LeafSegment[] = [];
+  private leafSegsBase: LeafSegment[] = [];
+  private balloonLeafSegsBase: LeafSegment[] = [];
+  private redRopeSegs: LeafSegment[] = [];
+  private activeRedRopes: boolean[] = [];
   private clovers: CloverRuntime[] = [];
   private balloonCooldowns: number[] = [];
   private spareAvailable = false;
   private spareUsed = false;
+  /** 库存气球剩余数量（99 = ∞） */
+  private inventoryBalloons = 0;
+  /** 库存漩涡糖剩余数量（99 = ∞） */
+  private inventoryCandies = 0;
+  private balloonArmed = false;
+  private dropCandyCooldownUntil = 0;
+  private pendingCandyDrop = false;
+  private pointerMoved = false;
+  private performedActions = new WeakSet<SolutionAction>();
   private requestedLevel: number | null = null;
   private physicsTime = 0;
   private awaitingFirstCut = false;
@@ -782,7 +843,9 @@ export class CandyRope implements GameModule {
   private lastLevelText = '';
   private lastAttemptText = '';
   private lastStarText = '';
+  private lastCloverText = '';
   private lastScoreText = '';
+  private lastSpareLabel = '';
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
@@ -793,10 +856,12 @@ export class CandyRope implements GameModule {
     document.documentElement.classList.toggle('cr-layout-landscape', forceLandscape);
 
     this.hudRow.className = 'cr-hud';
-    for (const stat of [this.levelStat, this.attemptStat, this.starStat, this.scoreStat]) {
+    for (const stat of [this.levelStat, this.attemptStat, this.starStat, this.cloverStat, this.scoreStat]) {
       stat.root.classList.add('cr-stat');
     }
     this.levelStat.root.classList.add('cr-stat-level');
+    this.cloverStat.root.classList.add('cr-stat-clover');
+    this.cloverStat.root.hidden = true;
     this.levelsBtn.type = 'button';
     this.levelsBtn.className = 'cr-levels-btn';
     this.levelsBtn.setAttribute('aria-label', '选择关卡');
@@ -806,6 +871,7 @@ export class CandyRope implements GameModule {
       this.levelStat.root,
       this.attemptStat.root,
       this.starStat.root,
+      this.cloverStat.root,
       this.scoreStat.root,
       this.levelsBtn,
     );
@@ -854,6 +920,13 @@ export class CandyRope implements GameModule {
       blowers: this.blowers,
       roto: null,
       discs: [],
+      mouthX: 0,
+      mouthY: 0,
+      redRopeActive: [],
+      logs: [],
+      extraCandyList: [],
+      patrols: [],
+      movers: [],
       spareAvailable: false,
       spareUsed: false,
       banner: null,
@@ -978,6 +1051,7 @@ export class CandyRope implements GameModule {
     if (this.menuOpen) this.closeLevels(false);
     // 策略：暂停即明确停止演示，恢复后不自动继续
     this.stopDemo('pause');
+    this.balloonArmed = false;
     this.paused = true;
     this.sfx.suspend();
     this.cancelPointer();
@@ -1004,6 +1078,7 @@ export class CandyRope implements GameModule {
     this.stopDemo('end');
     this.sfx.suspend();
     this.cancelPointer();
+    this.balloonArmed = false;
     this.phase = 'ended';
     this.banner = null;
     this.accumulator = 0;
@@ -1058,8 +1133,16 @@ export class CandyRope implements GameModule {
     this.blowers.length = 0;
     this.leafSegs.length = 0;
     this.balloonLeafSegs.length = 0;
+    this.leafSegsBase.length = 0;
+    this.balloonLeafSegsBase.length = 0;
+    this.redRopeSegs.length = 0;
+    this.activeRedRopes.length = 0;
     this.balloonCooldowns.length = 0;
     this.clovers.length = 0;
+    this.logs.length = 0;
+    this.movers.length = 0;
+    this.patrols.length = 0;
+    this.extraCandies.length = 0;
     this.roto = null;
     this.remnants.length = 0;
     this.particles.length = 0;
@@ -1116,11 +1199,18 @@ export class CandyRope implements GameModule {
     const hintActive = playing && !this.demoActive && this.hintLeft > 0;
     const solution = LEVEL_SOLUTIONS[this.level.code];
     const demoAvailable = Array.isArray(solution?.steps) && solution.steps.length > 0;
-    const spareShown = this.level.spareBalloon === true;
-    const spareDisabled = !playing || this.demoActive || !this.spareAvailable || this.spareUsed;
+    const invMode = (this.level.inventoryBalloons ?? 0) > 0;
+    const spareShown = this.level.spareBalloon === true || invMode;
+    const spareDisabled = invMode
+      ? !playing || this.demoActive || this.inventoryBalloons <= 0
+      : !playing || this.demoActive || !this.spareAvailable || this.spareUsed;
+    const spareUsedUi = invMode ? this.inventoryBalloons <= 0 : this.spareUsed;
+    const armedUi = invMode && this.balloonArmed;
     const key = `${playing ? 1 : 0}|${hintActive ? 1 : 0}|${spareShown ? 1 : 0}|${
       spareDisabled ? 1 : 0
-    }|${this.spareUsed ? 1 : 0}|${this.demoActive ? 1 : 0}|${demoAvailable ? 1 : 0}`;
+    }|${spareUsedUi ? 1 : 0}|${this.demoActive ? 1 : 0}|${demoAvailable ? 1 : 0}|${
+      invMode ? this.inventoryBalloons : -1
+    }|${armedUi ? 1 : 0}`;
     if (key === this.lastPropsUiKey) return;
     this.lastPropsUiKey = key;
 
@@ -1154,8 +1244,22 @@ export class CandyRope implements GameModule {
     this.spareBtn.hidden = !spareShown;
     this.spareBtn.style.display = spareShown ? '' : 'none';
     this.spareBtn.disabled = spareDisabled;
-    this.spareBtn.classList.toggle('is-used', this.spareUsed);
-    this.spareBtn.setAttribute('aria-pressed', 'false');
+    this.spareBtn.classList.toggle('is-used', spareUsedUi);
+    this.spareBtn.classList.toggle('is-armed', armedUi);
+    this.spareBtn.setAttribute('aria-pressed', armedUi ? 'true' : 'false');
+    const spareLabel = invMode
+      ? `气球 ${this.inventoryBalloons >= INFINITE_INVENTORY ? '∞' : `×${this.inventoryBalloons}`}`
+      : '备用气球';
+    if (spareLabel !== this.lastSpareLabel) {
+      this.lastSpareLabel = spareLabel;
+      this.spareBtn.innerHTML = `${BALLOON_ICON_SVG}<span class="cr-prop-label">${spareLabel}</span>`;
+    }
+    this.spareBtn.setAttribute(
+      'aria-label',
+      invMode
+        ? '气球：点按后选择糖果或可挂圆木盘放置气球'
+        : '备用气球：每局 1 个，点按挂到糖果上',
+    );
   }
 
   private readonly onHintBtnClick = (): void => {
@@ -1173,6 +1277,16 @@ export class CandyRope implements GameModule {
   private readonly onSpareBtnClick = (): void => {
     if (this.menuOpen || this.paused || this.phase !== 'playing') return;
     this.sfx.unlock();
+    const invMode = (this.level.inventoryBalloons ?? 0) > 0;
+    if (invMode) {
+      if (this.inventoryBalloons <= 0) return;
+      this.balloonArmed = !this.balloonArmed;
+      this.sfx.play('ui');
+      this.updatePropsUi();
+      this.syncView();
+      this.renderer.draw(this.view);
+      return;
+    }
     this.useSpare();
   };
 
@@ -1507,6 +1621,8 @@ export class CandyRope implements GameModule {
     }
     this.lastPointerX = x;
     this.lastPointerY = y;
+    this.pendingCandyDrop = this.inventoryCandies > 0;
+    this.pointerMoved = false;
     this.pushTrail(x, y);
     if (event.cancelable) event.preventDefault();
   };
@@ -1541,6 +1657,10 @@ export class CandyRope implements GameModule {
       // 已释放或环境不支持，忽略
     }
     this.activePointerId = null;
+    const shouldDrop = this.pendingCandyDrop && !this.pointerMoved && event.type !== 'pointercancel';
+    this.pendingCandyDrop = false;
+    this.pointerMoved = false;
+    if (shouldDrop) this.dropExtraCandy();
   };
 
   private cancelPointer(): void {
@@ -1553,6 +1673,8 @@ export class CandyRope implements GameModule {
       }
       this.activePointerId = null;
     }
+    this.pendingCandyDrop = false;
+    this.pointerMoved = false;
     this.trail.length = 0;
   }
 
@@ -1599,6 +1721,29 @@ export class CandyRope implements GameModule {
         return true;
       }
     }
+    if (this.balloonArmed) {
+      const cdx = x - this.candy.x;
+      const cdy = y - this.candy.y;
+      if (cdx * cdx + cdy * cdy <= 52 * 52) {
+        if (this.placeInventoryBalloon('candy')) return true;
+      }
+      for (let i = this.logs.length - 1; i >= 0; i--) {
+        const log = this.logs[i];
+        if (!log.balloonable) continue;
+        const r = log.r + 18;
+        const ldx = x - log.x;
+        const ldy = y - log.y;
+        if (ldx * ldx + ldy * ldy <= r * r) {
+          if (this.placeInventoryBalloon(i)) return true;
+        }
+      }
+      // 点击空白取消武装
+      this.balloonArmed = false;
+      this.updatePropsUi();
+      this.syncView();
+      this.renderer.draw(this.view);
+      return true;
+    }
     if (this.level.spareBalloon && this.spareAvailable && !this.spareUsed) {
       const dx = x - this.candy.x;
       const dy = y - this.candy.y;
@@ -1633,6 +1778,7 @@ export class CandyRope implements GameModule {
     const dy = y - this.lastPointerY;
     const minSwipe = Math.max(MIN_SWIPE, MIN_SWIPE_CSS / Math.max(scale, 1e-6));
     if (dx * dx + dy * dy < minSwipe * minSwipe) return;
+    this.pointerMoved = true;
     this.cutAlongSegment(this.lastPointerX, this.lastPointerY, x, y, scale);
     this.lastPointerX = x;
     this.lastPointerY = y;
@@ -1931,6 +2077,7 @@ export class CandyRope implements GameModule {
       alive: true,
       pop: 0,
       phase: this.balloons.length * 1.3,
+      targetLog: -1,
     };
     this.balloons.push(b);
     this.balloonCooldowns.push(0);
@@ -1974,6 +2121,18 @@ export class CandyRope implements GameModule {
     this.candy.vx = 0;
     this.candy.vy = 0;
     this.candy.rot = 0;
+    this.mouth.x = def.mouth.x;
+    this.mouth.y = def.mouth.y;
+    this.mouth.vx = 0;
+    this.mouth.vy = 0;
+    this.mouth.r = def.mouthMotion?.radius ?? 44;
+    this.balloonArmed = false;
+    this.inventoryBalloons = def.inventoryBalloons ?? 0;
+    this.inventoryCandies = def.inventoryCandies ?? 0;
+    this.dropCandyCooldownUntil = 0;
+    this.pendingCandyDrop = false;
+    this.pointerMoved = false;
+    this.performedActions = new WeakSet<SolutionAction>();
     this.physicsTime = 0;
     this.awaitingFirstCut = def.holdUntilFirstCut === true;
     this.pendingRopeReleases = [];
@@ -2044,14 +2203,41 @@ export class CandyRope implements GameModule {
       fallVy: 0,
     }));
 
+    this.logs = (def.logs ?? []).map((lg, index) => {
+      const rope = lg.rope ?? null;
+      const ropeAx = rope?.ax ?? 0;
+      const ropeAy = rope?.ay ?? 0;
+      const ropeLen = rope ? (rope.len ?? Math.hypot(lg.x - ropeAx, lg.y - ropeAy)) : 0;
+      return {
+        index,
+        r: lg.r,
+        fixed: lg.fixed === true,
+        buoyant: lg.buoyant === true,
+        balloonable: lg.balloonable === true,
+        ropeAx,
+        ropeAy,
+        ropeLen,
+        x: lg.x,
+        y: lg.y,
+        vx: 0,
+        vy: 0,
+        rot: 0,
+      };
+    });
+
     this.balloons = (def.balloons ?? []).map((b, index) => {
-      const attach: 'candy' | 'anchor' = b.attach === 'anchor' ? 'anchor' : 'candy';
+      const attach: 'candy' | 'anchor' | 'log' =
+        b.attach === 'anchor' ? 'anchor' : b.attach === 'log' ? 'log' : 'candy';
+      const targetLog = attach === 'log' ? (b.targetLog ?? -1) : -1;
       let initialRope: number;
       if (b.rope !== undefined) {
         initialRope = b.rope;
       } else if (attach === 'anchor') {
         // 锚定气球绳长 = 初始位置到固定引脚的距离（最大长度圆约束）
         initialRope = Math.hypot(b.x - (b.anchor?.x ?? b.x), b.y - (b.anchor?.y ?? b.y));
+      } else if (attach === 'log') {
+        const lg = this.logs[targetLog];
+        initialRope = lg ? Math.hypot(b.x - lg.x, b.y - lg.y) : 0;
       } else {
         initialRope = Math.hypot(def.candy.x - b.x, def.candy.y - b.y);
       }
@@ -2071,6 +2257,7 @@ export class CandyRope implements GameModule {
         alive: true,
         pop: 0,
         phase: index * 1.3,
+        targetLog,
       };
     });
     this.balloonCooldowns = this.balloons.map(() => 0);
@@ -2172,22 +2359,52 @@ export class CandyRope implements GameModule {
         if (balloonCollide) balloonSegs.push(seg);
       }
     }
-    for (const rr of def.redRopes ?? []) {
-      const seg: LeafSegment = {
-        ax: rr.ax,
-        ay: rr.ay,
-        bx: rr.bx,
-        by: rr.by,
-        r: rr.radius ?? 7,
-        friction: 0.04,
-        restitution: 0.05,
-      };
-      segs.push(seg);
-      balloonSegs.push(seg);
-    }
-    this.leafSegs = segs;
-    this.balloonLeafSegs = balloonSegs;
+    this.leafSegsBase = segs;
+    this.balloonLeafSegsBase = balloonSegs;
+    this.redRopeSegs = (def.redRopes ?? []).map((rr) => ({
+      ax: rr.ax,
+      ay: rr.ay,
+      bx: rr.bx,
+      by: rr.by,
+      r: rr.radius ?? 7,
+      friction: 0.04,
+      restitution: 0.05,
+    }));
+    this.activeRedRopes = (def.redRopes ?? []).map(() => false);
+    this.updateRedRopeActivity();
+    this.rebuildSegLists();
     this.discs = def.discs ?? [];
+
+    this.movers = (def.movers ?? []).map((mv, index) => ({
+      index,
+      x: mv.x,
+      r: mv.radius ?? 55,
+      fromY: mv.fromY,
+      toY: mv.toY,
+      startAt: mv.startAt,
+      duration: mv.duration,
+      y: mv.fromY,
+    }));
+    this.updateMovers();
+
+    this.patrols = (def.patrols ?? []).map((pt) => ({
+      path: pt.path,
+      speed: pt.speed,
+      radius: pt.radius ?? 26,
+      x: pt.path[0]?.x ?? 0,
+      y: pt.path[0]?.y ?? 0,
+      dirX: 1,
+      dirY: 0,
+    }));
+    this.updatePatrols();
+
+    this.extraCandies = (def.extraCandies ?? []).map((p) => ({
+      x: p.x,
+      y: p.y,
+      vx: 0,
+      vy: 0,
+      rot: 0,
+    }));
 
     this.spareAvailable = def.spareBalloon === true;
     this.spareUsed = false;
@@ -2293,8 +2510,9 @@ export class CandyRope implements GameModule {
     this.flash = 1;
     this.flashKind = 'win';
     this.shake = 0.25;
-    const mx = this.level.mouth.x;
-    const my = this.level.mouth.y;
+    this.balloonArmed = false;
+    const mx = this.mouth.x;
+    const my = this.mouth.y;
     this.spawnWinBurst(mx, my);
     if (gainedClear) this.spawnFloatText('+200', mx, my - 72);
     this.sfx.play('win');
@@ -2338,6 +2556,7 @@ export class CandyRope implements GameModule {
     this.phase = 'failOverlay';
     this.levelStatus = 'failed';
     this.sadTimer = 1.4;
+    this.balloonArmed = false;
     this.attempts = Math.max(0, this.attempts - 1);
     this.failTimer = this.attempts <= 0 ? EMPTY_TIME : FAIL_TIME;
     this.shake = 1;
@@ -2365,13 +2584,95 @@ export class CandyRope implements GameModule {
 
   // ---------- 物理 ----------
 
+  /** 按 physicsTime 更新红绳活跃窗口；活跃状态变化时重建 leafSegs / balloonLeafSegs */
+  private updateRedRopeActivity(): void {
+    const defs = this.level.redRopes ?? [];
+    if (this.activeRedRopes.length !== defs.length) {
+      this.activeRedRopes = defs.map(() => false);
+      this.rebuildSegLists();
+    }
+    let changed = false;
+    for (let i = 0; i < defs.length; i++) {
+      const rr = defs[i];
+      const from = rr.activeFrom ?? 0;
+      const until = rr.activeUntil ?? Infinity;
+      const on = this.physicsTime >= from && this.physicsTime < until;
+      if (this.activeRedRopes[i] !== on) {
+        this.activeRedRopes[i] = on;
+        changed = true;
+      }
+    }
+    if (changed) this.rebuildSegLists();
+  }
+
+  private rebuildSegLists(): void {
+    const activeSegs: LeafSegment[] = [];
+    for (let i = 0; i < this.redRopeSegs.length; i++) {
+      if (this.activeRedRopes[i]) activeSegs.push(this.redRopeSegs[i]);
+    }
+    this.leafSegs = [...this.leafSegsBase, ...activeSegs];
+    this.balloonLeafSegs = [...this.balloonLeafSegsBase, ...activeSegs];
+  }
+
+  private updateMovers(): void {
+    for (const mv of this.movers) {
+      const t =
+        mv.duration <= 1e-6 ? 1 : clamp((this.physicsTime - mv.startAt) / mv.duration, 0, 1);
+      const s = t * t * (3 - 2 * t);
+      mv.y = mv.fromY + (mv.toY - mv.fromY) * s;
+    }
+  }
+
+  private updatePatrols(): void {
+    for (const p of this.patrols) {
+      const pts = p.path;
+      if (pts.length < 2) {
+        p.x = pts[0]?.x ?? 0;
+        p.y = pts[0]?.y ?? 0;
+        continue;
+      }
+      let total = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+      }
+      if (total < 1e-6) {
+        p.x = pts[0].x;
+        p.y = pts[0].y;
+        continue;
+      }
+      let dist = ((this.physicsTime * p.speed) % total + total) % total;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const dx = pts[i + 1].x - pts[i].x;
+        const dy = pts[i + 1].y - pts[i].y;
+        const segLen = Math.hypot(dx, dy);
+        if (dist <= segLen || i === pts.length - 2) {
+          const t = segLen > 1e-6 ? clamp(dist / segLen, 0, 1) : 0;
+          p.x = pts[i].x + dx * t;
+          p.y = pts[i].y + dy * t;
+          const len = segLen || 1;
+          p.dirX = dx / len;
+          p.dirY = dy / len;
+          break;
+        }
+        dist -= segLen;
+      }
+    }
+  }
+
   private stepPhysics(h: number): void {
     if (this.awaitingFirstCut) {
       this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
       return;
     }
     const c = this.candy;
     this.physicsTime += h;
+    this.updateRedRopeActivity();
+    this.updateMovers();
+    this.updatePatrols();
+    this.updateMouth(h);
     if (this.pendingRopeReleases.length > 0) {
       const due = this.pendingRopeReleases.filter((r) => r.due <= this.physicsTime);
       if (due.length > 0) {
@@ -2471,14 +2772,15 @@ export class CandyRope implements GameModule {
       b.x += b.vx * h;
       b.y += b.vy * h;
     }
+    this.updateLogs(h);
 
-    // 3. 气球绳约束（动态气球-糖果不可伸长；锚定气球-引脚最大长度圆）+ 固定绳最大拉伸钳位
+    // 3. 气球绳约束（动态气球-糖果不可伸长；锚定气球-引脚最大长度圆；气球-圆木盘）+ 固定绳最大拉伸钳位
     for (let iter = 0; iter < 3; iter++) {
       for (const b of this.balloons) {
         if (!b.alive) continue;
-        if (b.attach === 'anchor') this.solveAnchorRope(b);
-        else this.solveBalloonRope(b);
+        this.solveBalloonAttach(b);
       }
+      this.solveLogRopes();
       this.clampFixedRopes();
     }
 
@@ -2487,7 +2789,10 @@ export class CandyRope implements GameModule {
     this.collideLeaves(h);
     this.collidePlanks(h);
     this.collideDiscs(h);
+    this.collideMovers(h);
     this.collideCovers(h);
+    this.collideLogsGeometry(h);
+    this.collideCandyLogs(h);
     if (this.level.balloonCollideLeaves !== false) {
       if (this.balloons.some((b) => b.alive && b.attach === 'anchor')) {
         // 锚定气球（1-8）：气球互撞 → 绳约束 → 障碍物碰撞多轮迭代，防止被绳拉穿/嵌进旋转木板
@@ -2495,9 +2800,9 @@ export class CandyRope implements GameModule {
           this.collideBalloonPairs();
           for (const b of this.balloons) {
             if (!b.alive) continue;
-            if (b.attach === 'anchor') this.solveAnchorRope(b);
-            else this.solveBalloonRope(b);
+            this.solveBalloonAttach(b);
           }
+          this.solveLogRopes();
           for (const b of this.balloons) {
             if (!b.alive) continue;
             this.collideBalloonGeometry(b);
@@ -2515,8 +2820,9 @@ export class CandyRope implements GameModule {
             for (let iter = 0; iter < 2; iter++) {
               for (const b of this.balloons) {
                 if (!b.alive || b.attach === 'anchor') continue;
-                this.solveBalloonRope(b);
+                this.solveBalloonAttach(b);
               }
+              this.solveLogRopes();
             }
             this.collideBalloonPairs();
           }
@@ -2527,6 +2833,7 @@ export class CandyRope implements GameModule {
       this.collideBalloonPairs();
     }
     this.checkCoverTouch();
+    this.updateExtraCandies(h);
 
     // 5. 糖星与胜负判定
     this.checkStarsAndOutcome();
@@ -2568,6 +2875,599 @@ export class CandyRope implements GameModule {
       b.vx -= nx * j * invB;
       b.vy -= ny * j * invB;
     }
+  }
+
+  private solveBalloonAttach(b: BalloonRuntime): void {
+    if (b.attach === 'anchor') this.solveAnchorRope(b);
+    else if (b.attach === 'log') this.solveLogBalloonRope(b);
+    else this.solveBalloonRope(b);
+  }
+
+  /** 圆木盘吊绳：最大长度圆约束（超出则拉回绳长并去掉径向向外速度） */
+  private solveLogRopes(): void {
+    for (const log of this.logs) {
+      if (log.fixed || log.ropeLen <= 0) continue;
+      const dx = log.x - log.ropeAx;
+      const dy = log.y - log.ropeAy;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= log.ropeLen || dist < 1e-6) continue;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      log.x = log.ropeAx + nx * log.ropeLen;
+      log.y = log.ropeAy + ny * log.ropeLen;
+      const radial = log.vx * nx + log.vy * ny;
+      if (radial > 0) {
+        log.vx -= nx * radial;
+        log.vy -= ny * radial;
+      }
+    }
+  }
+
+  /** 气球-圆木盘绳约束（圆木盘质量约 2.5×糖果；气球质量沿用 balloonMass） */
+  private solveLogBalloonRope(b: BalloonRuntime): void {
+    const log = this.logs[b.targetLog];
+    if (!log) return;
+    const dx = b.x - log.x;
+    const dy = b.y - log.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= b.rope || dist < 1e-6) return;
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const invL = log.fixed ? 0 : 1 / LOG_MASS;
+    const invB = 1 / (this.level.balloonMass ?? BALLOON_MASS);
+    const invSum = invL + invB;
+    if (invSum <= 1e-9) return;
+    const corr = (dist - b.rope) / invSum;
+    if (!log.fixed) {
+      log.x += nx * corr * invL;
+      log.y += ny * corr * invL;
+    }
+    b.x -= nx * corr * invB;
+    b.y -= ny * corr * invB;
+    const rvx = b.vx - log.vx;
+    const rvy = b.vy - log.vy;
+    const vn = rvx * nx + rvy * ny;
+    if (vn > 0) {
+      const j = vn / invSum;
+      if (!log.fixed) {
+        log.vx += nx * j * invL;
+        log.vy += ny * j * invL;
+      }
+      b.vx -= nx * j * invB;
+      b.vy -= ny * j * invB;
+    }
+  }
+
+  /** 可移动团仔：重力 / 水中上浮 / 红绳滑索 / 平台停住 */
+  private updateMouth(h: number): void {
+    const mm = this.level.mouthMotion;
+    if (!mm) return;
+    const m = this.mouth;
+    let ay = GRAVITY;
+    const waterY = this.level.waterY;
+    const inWater = mm.waterFloat === true && waterY !== undefined && m.y > waterY;
+    if (inWater) ay -= this.level.waterBuoyancy ?? 3200;
+    m.vy += ay * h;
+    const damping = inWater ? Math.max(this.level.waterDrag ?? 2.2, 2.0) : 0.08;
+    const air = Math.exp(-damping * h);
+    m.vx *= air;
+    m.vy *= air;
+    const sp2 = m.vx * m.vx + m.vy * m.vy;
+    if (sp2 > MAX_SPEED * MAX_SPEED) {
+      const inv = MAX_SPEED / Math.sqrt(sp2);
+      m.vx *= inv;
+      m.vy *= inv;
+    }
+    m.x += m.vx * h;
+    m.y += m.vy * h;
+    if (mm.supportRedRopes) {
+      for (let i = 0; i < this.redRopeSegs.length; i++) {
+        if (!this.activeRedRopes[i]) continue;
+        const s = this.redRopeSegs[i];
+        const dx = s.bx - s.ax;
+        const dy = s.by - s.ay;
+        const lenSq = dx * dx + dy * dy;
+        let t = 0;
+        if (lenSq > 1e-9) t = clamp(((m.x - s.ax) * dx + (m.y - s.ay) * dy) / lenSq, 0, 1);
+        const qx = s.ax + dx * t;
+        const qy = s.ay + dy * t;
+        const ex = m.x - qx;
+        const ey = m.y - qy;
+        const minD = m.r + s.r;
+        const d2 = ex * ex + ey * ey;
+        if (d2 >= minD * minD) continue;
+        const d = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (d > 1e-6) {
+          nx = ex / d;
+          ny = ey / d;
+        }
+        m.x = qx + nx * minD;
+        m.y = qy + ny * minD;
+        const vn = m.vx * nx + m.vy * ny;
+        if (vn < 0) {
+          m.vx -= nx * vn * (1 + MOUTH_RED_REST);
+          m.vy -= ny * vn * (1 + MOUTH_RED_REST);
+        }
+        const tx = -ny;
+        const ty = nx;
+        const vt = m.vx * tx + m.vy * ty;
+        const k = 1 - Math.exp(-MOUTH_RED_FRICTION * h);
+        m.vx -= tx * vt * k;
+        m.vy -= ty * vt * k;
+      }
+    }
+    if (mm.floorY !== undefined) {
+      const minY = mm.floorY - m.r;
+      if (m.y > minY) {
+        m.y = minY;
+        if (m.vy > 0) m.vy = 0;
+        m.vx *= Math.exp(-8 * h);
+      }
+    }
+  }
+
+  /** 动态圆木盘积分：重力 + 吊绳弹簧 + 浮力 + 阻尼 */
+  private updateLogs(h: number): void {
+    const waterY = this.level.waterY;
+    for (const log of this.logs) {
+      if (log.fixed) continue;
+      let ax = 0;
+      let ay = GRAVITY;
+      let drag = 0.1;
+      if (log.ropeLen > 0) {
+        const dx = log.x - log.ropeAx;
+        const dy = log.y - log.ropeAy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > log.ropeLen && dist > 1e-6) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const spring = LOG_ROPE_K * (dist - log.ropeLen);
+          ax -= nx * spring;
+          ay -= ny * spring;
+          const radial = log.vx * nx + log.vy * ny;
+          const damp = LOG_ROPE_C * radial;
+          ax -= nx * damp;
+          ay -= ny * damp;
+        }
+      }
+      if (log.buoyant && waterY !== undefined && log.y + log.r > waterY) {
+        const sub = clamp((log.y + log.r - waterY) / (2 * log.r), 0, 1);
+        const buoy = this.level.waterBuoyancy ?? 3200;
+        ay -= buoy * 1.4 * sub;
+        drag = Math.max(this.level.waterDrag ?? 2.2, 3.0);
+        ax -= log.vx * 2.5;
+      }
+      log.vx += ax * h;
+      log.vy += ay * h;
+      const air = Math.exp(-drag * h);
+      log.vx *= air;
+      log.vy *= air;
+      const sp2 = log.vx * log.vx + log.vy * log.vy;
+      if (sp2 > MAX_SPEED * MAX_SPEED) {
+        const inv = MAX_SPEED / Math.sqrt(sp2);
+        log.vx *= inv;
+        log.vy *= inv;
+      }
+      log.x += log.vx * h;
+      log.y += log.vy * h;
+      log.rot += (log.vx * h) / Math.max(20, log.r);
+    }
+  }
+
+  /** 糖果 vs 圆木盘：固定盘只推糖果；动态盘按质量比（2.5×糖果）互相推开并耦合速度 */
+  private collideCandyLogs(h: number): void {
+    if (this.logs.length === 0) return;
+    const c = this.candy;
+    for (const log of this.logs) {
+      const dx = c.x - log.x;
+      const dy = c.y - log.y;
+      const minD = CANDY_RADIUS + log.r;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= minD * minD) continue;
+      const d = Math.sqrt(d2);
+      let nx = 0;
+      let ny = -1;
+      if (d > 1e-6) {
+        nx = dx / d;
+        ny = dy / d;
+      }
+      const pen = minD - d;
+      if (log.fixed) {
+        c.x += nx * pen;
+        c.y += ny * pen;
+        const vn = c.vx * nx + c.vy * ny;
+        if (vn < 0) {
+          c.vx -= nx * vn * (1 + LOG_REST);
+          c.vy -= ny * vn * (1 + LOG_REST);
+        }
+        const tx = -ny;
+        const ty = nx;
+        const vt = c.vx * tx + c.vy * ty;
+        const k = 1 - Math.exp(-LOG_FRICTION * h);
+        c.vx -= tx * vt * k;
+        c.vy -= ty * vt * k;
+        continue;
+      }
+      const invC = 1;
+      const invL = 1 / LOG_MASS;
+      const invSum = invC + invL;
+      c.x += nx * pen * (invC / invSum);
+      c.y += ny * pen * (invC / invSum);
+      log.x -= nx * pen * (invL / invSum);
+      log.y -= ny * pen * (invL / invSum);
+      const rvx = c.vx - log.vx;
+      const rvy = c.vy - log.vy;
+      const vn = rvx * nx + rvy * ny;
+      if (vn < 0) {
+        const j = (-(1 + LOG_REST) * vn) / invSum;
+        c.vx += nx * j * invC;
+        c.vy += ny * j * invC;
+        log.vx -= nx * j * invL;
+        log.vy -= ny * j * invL;
+      }
+      const tx = -ny;
+      const ty = nx;
+      const rvt = (c.vx - log.vx) * tx + (c.vy - log.vy) * ty;
+      const k = 1 - Math.exp(-LOG_FRICTION * h);
+      const jt = (-rvt * k) / invSum;
+      c.vx += tx * jt * invC;
+      c.vy += ty * jt * invC;
+      log.vx -= tx * jt * invL;
+      log.vy -= ty * jt * invL;
+    }
+  }
+
+  /** 动态圆木盘 vs 活跃叶片/红绳线段、圆盘、升降圆木台 */
+  private collideLogsGeometry(h: number): void {
+    for (const log of this.logs) {
+      if (log.fixed) continue;
+      for (const s of this.leafSegs) {
+        const dx = s.bx - s.ax;
+        const dy = s.by - s.ay;
+        const lenSq = dx * dx + dy * dy;
+        let t = 0;
+        if (lenSq > 1e-9) t = clamp(((log.x - s.ax) * dx + (log.y - s.ay) * dy) / lenSq, 0, 1);
+        const qx = s.ax + dx * t;
+        const qy = s.ay + dy * t;
+        const ex = log.x - qx;
+        const ey = log.y - qy;
+        const minD = log.r + s.r;
+        const d2 = ex * ex + ey * ey;
+        if (d2 >= minD * minD) continue;
+        const d = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (d > 1e-6) {
+          nx = ex / d;
+          ny = ey / d;
+        }
+        log.x = qx + nx * minD;
+        log.y = qy + ny * minD;
+        const vn = log.vx * nx + log.vy * ny;
+        if (vn < 0) {
+          const rest = s.restitution ?? 0.05;
+          log.vx -= nx * vn * (1 + rest);
+          log.vy -= ny * vn * (1 + rest);
+        }
+        const tx = -ny;
+        const ty = nx;
+        const vt = log.vx * tx + log.vy * ty;
+        const k = 1 - Math.exp(-(s.friction ?? this.level.leafFriction ?? LOG_FRICTION) * h);
+        log.vx -= tx * vt * k;
+        log.vy -= ty * vt * k;
+      }
+      for (const d of this.discs) {
+        const dx = log.x - d.x;
+        const dy = log.y - d.y;
+        const minD = log.r + d.r;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const dist = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (dist > 1e-6) {
+          nx = dx / dist;
+          ny = dy / dist;
+        }
+        log.x = d.x + nx * minD;
+        log.y = d.y + ny * minD;
+        const vn = log.vx * nx + log.vy * ny;
+        if (vn < 0) {
+          const rest = d.restitution ?? 0.35;
+          log.vx -= nx * vn * (1 + rest);
+          log.vy -= ny * vn * (1 + rest);
+        }
+        const tx = -ny;
+        const ty = nx;
+        const vt = log.vx * tx + log.vy * ty;
+        const k = 1 - Math.exp(-(d.friction ?? LOG_FRICTION) * h);
+        log.vx -= tx * vt * k;
+        log.vy -= ty * vt * k;
+      }
+      for (const mv of this.movers) {
+        const dx = log.x - mv.x;
+        const dy = log.y - mv.y;
+        const minD = log.r + mv.r;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const dist = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (dist > 1e-6) {
+          nx = dx / dist;
+          ny = dy / dist;
+        }
+        log.x = mv.x + nx * minD;
+        log.y = mv.y + ny * minD;
+        const vn = log.vx * nx + log.vy * ny;
+        if (vn < 0) {
+          log.vx -= nx * vn * 1.05;
+          log.vy -= ny * vn * 1.05;
+        }
+      }
+    }
+  }
+
+  /** 糖果 vs 升降圆木台（实心圆，简单圆碰撞 + 低回弹 + 切向摩擦） */
+  private collideMovers(h: number): void {
+    if (this.movers.length === 0) return;
+    const c = this.candy;
+    for (let iter = 0; iter < 2; iter++) {
+      for (const mv of this.movers) {
+        const dx = c.x - mv.x;
+        const dy = c.y - mv.y;
+        const minD = mv.r + CANDY_RADIUS;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const dist = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (dist > 1e-6) {
+          nx = dx / dist;
+          ny = dy / dist;
+        }
+        c.x = mv.x + nx * minD;
+        c.y = mv.y + ny * minD;
+        const vn = c.vx * nx + c.vy * ny;
+        if (vn < 0) {
+          c.vx -= nx * vn * 1.05;
+          c.vy -= ny * vn * 1.05;
+        }
+        const tx = -ny;
+        const ty = nx;
+        const vt = c.vx * tx + c.vy * ty;
+        const k = 1 - Math.exp(-0.6 * h);
+        c.vx -= tx * vt * k;
+        c.vy -= ty * vt * k;
+      }
+    }
+  }
+
+  /** 额外糖果（2-22）：简单重力 + 空气阻尼 + 活跃叶片/红绳、圆木盘、升降台、圆盘碰撞 */
+  private updateExtraCandies(h: number): void {
+    const list = this.extraCandies;
+    if (list.length === 0) return;
+    const baseDamp = Math.max(this.level.airDamping ?? AIR_DAMPING, 0.25);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const e = list[i];
+      e.vy += GRAVITY * h;
+      const air = Math.exp(-baseDamp * h);
+      e.vx *= air;
+      e.vy *= air;
+      const sp2 = e.vx * e.vx + e.vy * e.vy;
+      if (sp2 > MAX_SPEED * MAX_SPEED) {
+        const inv = MAX_SPEED / Math.sqrt(sp2);
+        e.vx *= inv;
+        e.vy *= inv;
+      }
+      e.x += e.vx * h;
+      e.y += e.vy * h;
+      e.rot += (e.vx * h) / 90;
+      for (const s of this.leafSegs) {
+        const dx = s.bx - s.ax;
+        const dy = s.by - s.ay;
+        const lenSq = dx * dx + dy * dy;
+        let t = 0;
+        if (lenSq > 1e-9) t = clamp(((e.x - s.ax) * dx + (e.y - s.ay) * dy) / lenSq, 0, 1);
+        const qx = s.ax + dx * t;
+        const qy = s.ay + dy * t;
+        const ex = e.x - qx;
+        const ey = e.y - qy;
+        const minD = CANDY_RADIUS + s.r;
+        const d2 = ex * ex + ey * ey;
+        if (d2 >= minD * minD) continue;
+        const d = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (d > 1e-6) {
+          nx = ex / d;
+          ny = ey / d;
+        }
+        e.x = qx + nx * minD;
+        e.y = qy + ny * minD;
+        const vn = e.vx * nx + e.vy * ny;
+        if (vn < 0) {
+          const rest = s.restitution ?? LEAF_REST;
+          e.vx -= nx * vn * (1 + rest);
+          e.vy -= ny * vn * (1 + rest);
+        }
+        const tx = -ny;
+        const ty = nx;
+        const vt = e.vx * tx + e.vy * ty;
+        const k = 1 - Math.exp(-(s.friction ?? this.level.leafFriction ?? LEAF_FRICTION) * h);
+        e.vx -= tx * vt * k;
+        e.vy -= ty * vt * k;
+      }
+      for (const log of this.logs) {
+        const dx = e.x - log.x;
+        const dy = e.y - log.y;
+        const minD = CANDY_RADIUS + log.r;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const dist = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (dist > 1e-6) {
+          nx = dx / dist;
+          ny = dy / dist;
+        }
+        const pen = minD - dist;
+        e.x = log.x + nx * minD;
+        e.y = log.y + ny * minD;
+        const vn = e.vx * nx + e.vy * ny;
+        if (vn < 0) {
+          e.vx -= nx * vn * (1 + LOG_REST);
+          e.vy -= ny * vn * (1 + LOG_REST);
+        }
+        if (!log.fixed) {
+          log.x -= nx * pen * 0.15;
+          log.y -= ny * pen * 0.15;
+        }
+      }
+      for (const mv of this.movers) {
+        const dx = e.x - mv.x;
+        const dy = e.y - mv.y;
+        const minD = CANDY_RADIUS + mv.r;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const dist = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (dist > 1e-6) {
+          nx = dx / dist;
+          ny = dy / dist;
+        }
+        e.x = mv.x + nx * minD;
+        e.y = mv.y + ny * minD;
+        const vn = e.vx * nx + e.vy * ny;
+        if (vn < 0) {
+          e.vx -= nx * vn * 1.05;
+          e.vy -= ny * vn * 1.05;
+        }
+        const tx = -ny;
+        const ty = nx;
+        const vt = e.vx * tx + e.vy * ty;
+        const k = 1 - Math.exp(-0.5 * h);
+        e.vx -= tx * vt * k;
+        e.vy -= ty * vt * k;
+      }
+      for (const d of this.discs) {
+        const dx = e.x - d.x;
+        const dy = e.y - d.y;
+        const minD = CANDY_RADIUS + d.r;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const dist = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (dist > 1e-6) {
+          nx = dx / dist;
+          ny = dy / dist;
+        }
+        e.x = d.x + nx * minD;
+        e.y = d.y + ny * minD;
+        const vn = e.vx * nx + e.vy * ny;
+        if (vn < 0) {
+          const rest = d.restitution ?? 0.35;
+          e.vx -= nx * vn * (1 + rest);
+          e.vy -= ny * vn * (1 + rest);
+        }
+      }
+      if (e.y - CANDY_RADIUS > GROUND_Y || e.x < OUT_LEFT || e.x > OUT_RIGHT || e.y < OUT_TOP) {
+        list.splice(i, 1);
+      }
+    }
+  }
+
+  private markSolutionAction(kind: 'useBalloon' | 'dropCandy'): void {
+    const steps = LEVEL_SOLUTIONS[this.level.code]?.steps ?? [];
+    for (const step of steps) {
+      if (step.kind === kind && !this.performedActions.has(step)) {
+        this.performedActions.add(step);
+        return;
+      }
+    }
+  }
+
+  private dropExtraCandy(force = false): void {
+    if (this.inventoryCandies <= 0) return;
+    if (this.phase !== 'intro' && this.phase !== 'playing') return;
+    if (!force && this.physicsTime < this.dropCandyCooldownUntil) return;
+    const spawn = this.level.candySpawn ?? { x: 640, y: 90 };
+    this.extraCandies.push({ x: spawn.x, y: spawn.y, vx: 0, vy: 0, rot: 0 });
+    if (this.inventoryCandies < INFINITE_INVENTORY) this.inventoryCandies -= 1;
+    this.dropCandyCooldownUntil = this.physicsTime + DROP_CANDY_COOLDOWN;
+    this.markSolutionAction('dropCandy');
+    this.endIntro();
+    this.spawnPegBurst(spawn.x, spawn.y);
+    this.sfx.play('bounce');
+    this.updatePropsUi();
+    this.syncView();
+  }
+
+  private placeInventoryBalloon(target: 'candy' | number): boolean {
+    if (this.phase !== 'intro' && this.phase !== 'playing') return false;
+    if (this.inventoryBalloons <= 0) {
+      this.balloonArmed = false;
+      this.updatePropsUi();
+      return false;
+    }
+    let tx: number;
+    let ty: number;
+    let attach: 'spare' | 'log';
+    let targetLog = -1;
+    let rope = 132;
+    if (target === 'candy') {
+      tx = this.candy.x;
+      ty = this.candy.y;
+      attach = 'spare';
+    } else {
+      const log = this.logs[target];
+      if (!log || !log.balloonable) {
+        this.balloonArmed = false;
+        this.updatePropsUi();
+        return false;
+      }
+      tx = log.x;
+      ty = log.y;
+      attach = 'log';
+      targetLog = target;
+      rope = 120;
+    }
+    const bx = tx;
+    const by = ty - 120;
+    if (attach === 'log') rope = Math.hypot(bx - tx, by - ty);
+    const b: BalloonRuntime = {
+      index: this.balloons.length,
+      radius: 40,
+      attach,
+      anchorX: 0,
+      anchorY: 0,
+      rope,
+      baseX: bx,
+      baseY: by,
+      x: bx,
+      y: by,
+      vx: 0,
+      vy: 0,
+      alive: true,
+      pop: 0,
+      phase: this.balloons.length * 1.3,
+      targetLog,
+    };
+    this.balloons.push(b);
+    this.balloonCooldowns.push(0);
+    if (this.inventoryBalloons < INFINITE_INVENTORY) this.inventoryBalloons -= 1;
+    this.balloonArmed = false;
+    this.markSolutionAction('useBalloon');
+    this.endIntro();
+    this.sfx.play('bounce');
+    this.spawnPegBurst(bx, by + 20);
+    this.updatePropsUi();
+    this.syncView();
+    return true;
   }
 
   /** 锚定气球绳：最大长度圆约束（超出则投影回圆上并去掉径向向外速度） */
@@ -3283,6 +4183,7 @@ export class CandyRope implements GameModule {
       if (dx * dx + dy * dy > pickSq) continue;
       clover.collected = true;
       this.spawnFloatText('四叶草', clover.x, clover.y - 16);
+      this.updateHud();
     }
   }
 
@@ -3313,13 +4214,25 @@ export class CandyRope implements GameModule {
     const c = this.candy;
     this.collectStars(c.x, c.y);
     this.collectClovers(c.x, c.y);
+    for (const e of this.extraCandies) {
+      this.collectStars(e.x, e.y);
+      this.collectClovers(e.x, e.y);
+    }
 
     const mouthR = this.level.mouthRadius ?? MOUTH_RADIUS;
-    const mdx = c.x - this.level.mouth.x;
-    const mdy = c.y - this.level.mouth.y;
+    const mdx = c.x - this.mouth.x;
+    const mdy = c.y - this.mouth.y;
     if (mdx * mdx + mdy * mdy <= mouthR * mouthR) {
       this.win();
       return;
+    }
+    for (const e of this.extraCandies) {
+      const edx = e.x - this.mouth.x;
+      const edy = e.y - this.mouth.y;
+      if (edx * edx + edy * edy <= mouthR * mouthR) {
+        this.win();
+        return;
+      }
     }
     if (c.y + CANDY_RADIUS >= GROUND_Y) {
       this.fail('ground');
@@ -3644,6 +4557,14 @@ export class CandyRope implements GameModule {
       covers: this.covers.map((cv) => ({ active: cv.active, falling: cv.falling })),
       roto: this.roto ? { carrying: this.roto.carrying, omFalling: this.roto.omFalling } : null,
       ropes: this.ropes.map((r) => ({ cut: r.cut })),
+      redRopes: this.activeRedRopes.map((active) => ({ active })),
+      mouth: { x: this.mouth.x, y: this.mouth.y },
+      clovers: this.clovers.map((c) => ({ collected: c.collected })),
+      movers: this.movers.map((m) => ({ x: m.x, y: m.y })),
+      logs: this.logs.map((l) => ({ x: l.x, y: l.y, vx: l.vx, vy: l.vy })),
+      extraCandies: this.extraCandies.map((e) => ({ x: e.x, y: e.y })),
+      inventoryBalloons: this.inventoryBalloons,
+      balloonArmed: this.balloonArmed,
       spareAvailable: this.spareAvailable,
       spareUsed: this.spareUsed,
       physicsTime: this.physicsTime,
@@ -3696,6 +4617,9 @@ export class CandyRope implements GameModule {
         return !this.balloons.some((b) => b.attach === 'spare' && b.alive);
       case 'dropRoto':
         return !this.roto || !this.roto.carrying || this.roto.omFalling;
+      case 'useBalloon':
+      case 'dropCandy':
+        return this.performedActions.has(action);
       case 'wait':
       case 'waitFor':
         return false;
@@ -3778,6 +4702,20 @@ export class CandyRope implements GameModule {
           y: roto.y + roto.omNomDy,
           radius: 60,
         };
+      }
+      case 'useBalloon': {
+        if (this.inventoryBalloons <= 0) return null;
+        if (action.target === undefined || action.target === 'candy') {
+          return { kind: 'tap', ready, x: this.candy.x, y: this.candy.y, radius: 48 };
+        }
+        const log = this.logs[action.target];
+        if (!log || !log.balloonable) return null;
+        return { kind: 'tap', ready, x: log.x, y: log.y, radius: log.r + 18 };
+      }
+      case 'dropCandy': {
+        if (this.inventoryCandies <= 0) return null;
+        const spawn = this.level.candySpawn ?? { x: 640, y: 90 };
+        return { kind: 'tap', ready, x: spawn.x, y: spawn.y, radius: 48 };
       }
       default:
         return null;
@@ -3984,7 +4922,8 @@ export class CandyRope implements GameModule {
         step.kind === 'popSpare' ||
         step.kind === 'popCover' ||
         step.kind === 'dropRoto' ||
-        step.kind === 'useSpare';
+        step.kind === 'useSpare' ||
+        step.kind === 'useBalloon';
       this.demoRetries += 1;
       if (!tapLike || this.demoRetries > 4) {
         this.stopDemo('action-failed');
@@ -4085,6 +5024,36 @@ export class CandyRope implements GameModule {
         if (this.isHintActionDone(action)) return true;
         // 与玩家点击左下角「备用气球」按钮等价的 DOM 动作路径
         if (!this.spareBtn.disabled) this.spareBtn.click();
+        return this.isHintActionDone(action);
+      }
+      case 'useBalloon': {
+        if (this.isHintActionDone(action)) return true;
+        if (this.inventoryBalloons <= 0) return true;
+        if (!this.balloonArmed) {
+          if (!this.spareBtn.disabled) this.spareBtn.click();
+          else if (this.demoActive) this.onSpareBtnClick();
+          if (!this.balloonArmed) return false;
+        }
+        const target = action.target ?? 'candy';
+        if (target === 'candy') {
+          const p = this.demoTapPoint(this.candy.x, this.candy.y, 52, 'useBalloon:candy');
+          this.demoDispatchTap(p.x, p.y);
+        } else {
+          const log = this.logs[target];
+          if (!log || !log.balloonable) {
+            this.balloonArmed = false;
+            this.updatePropsUi();
+            return true;
+          }
+          const p = this.demoTapPoint(log.x, log.y, log.r + 18, `useBalloon:${target}`);
+          this.demoDispatchTap(p.x, p.y);
+        }
+        return this.isHintActionDone(action);
+      }
+      case 'dropCandy': {
+        if (this.isHintActionDone(action)) return true;
+        if (this.inventoryCandies <= 0) return true;
+        this.dropExtraCandy(true);
         return this.isHintActionDone(action);
       }
       case 'wait':
@@ -4560,6 +5529,13 @@ export class CandyRope implements GameModule {
     v.flash = this.flash;
     v.flashKind = this.flashKind;
     v.mouthEat = this.mouthEat;
+    v.mouthX = this.mouth.x;
+    v.mouthY = this.mouth.y;
+    v.redRopeActive = this.activeRedRopes;
+    v.logs = this.logs;
+    v.extraCandyList = this.extraCandies;
+    v.patrols = this.patrols;
+    v.movers = this.movers;
     v.sadTimer = this.sadTimer;
     v.pointerActive = this.activePointerId !== null;
 
@@ -4612,6 +5588,17 @@ export class CandyRope implements GameModule {
     if (force || starText !== this.lastStarText) {
       this.lastStarText = starText;
       this.starStat.set(starText);
+    }
+    const hasClovers = this.clovers.length > 0;
+    this.cloverStat.root.hidden = !hasClovers;
+    this.cloverStat.root.style.display = hasClovers ? '' : 'none';
+    if (hasClovers) {
+      const collectedClovers = this.clovers.reduce((n, c) => n + (c.collected ? 1 : 0), 0);
+      const cloverText = `${collectedClovers} / ${this.clovers.length}`;
+      if (force || cloverText !== this.lastCloverText) {
+        this.lastCloverText = cloverText;
+        this.cloverStat.set(cloverText);
+      }
     }
     const scoreText = String(this.score);
     if (force || scoreText !== this.lastScoreText) {

@@ -4,7 +4,7 @@
  * 全部程序化绘制（原创明亮森林 / 树屋 / 叶片 / 木板 / 气球 / 吊床 / Roto 轨道），
  * 无外部图片 / 字体 / 音频；静态背景缓存到离屏画布，每帧只画动态元素。
  */
-import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type DiscDef, type LeafDef, type LevelDef, type PlankKnockdownDef } from './levels';
+import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type DiscDef, type LeafDef, type LevelDef, type PlankKnockdownDef, type Vec2 } from './levels';
 
 /** 用户选定的关卡背景图：Vite 打包时 hash 处理，未就绪时回退到程序化背景 */
 const BG_SLOPE_URL = new URL('./assets/bg-slope.jpg', import.meta.url).href;
@@ -281,12 +281,14 @@ export interface PlankRuntime {
 export interface BalloonRuntime {
   readonly index: number;
   readonly radius: number;
-  readonly attach: 'candy' | 'anchor' | 'spare';
+  readonly attach: 'candy' | 'anchor' | 'spare' | 'log';
   readonly anchorX: number;
   readonly anchorY: number;
   readonly rope: number;
   readonly baseX: number;
   readonly baseY: number;
+  /** attach='log' 时目标圆木盘索引（否则 -1） */
+  readonly targetLog: number;
   x: number;
   y: number;
   vx: number;
@@ -294,6 +296,55 @@ export interface BalloonRuntime {
   alive: boolean;
   pop: number;
   phase: number;
+}
+
+/** 动态圆木盘运行时（位置/速度/吊绳/浮力） */
+export interface LogRuntime {
+  readonly index: number;
+  readonly r: number;
+  readonly fixed: boolean;
+  readonly buoyant: boolean;
+  readonly balloonable: boolean;
+  readonly ropeAx: number;
+  readonly ropeAy: number;
+  readonly ropeLen: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+}
+
+/** 额外糖果运行时（2-22 多糖果） */
+export interface ExtraCandyRuntime {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+}
+
+/** 螺旋桨小飞怪巡逻运行时（仅渲染） */
+export interface PatrolRuntime {
+  readonly path: readonly Vec2[];
+  readonly speed: number;
+  readonly radius: number;
+  x: number;
+  y: number;
+  dirX: number;
+  dirY: number;
+}
+
+/** 升降圆木台运行时 */
+export interface MoverRuntime {
+  readonly index: number;
+  readonly x: number;
+  readonly r: number;
+  readonly fromY: number;
+  readonly toY: number;
+  readonly startAt: number;
+  readonly duration: number;
+  y: number;
 }
 
 export interface CoverRuntime {
@@ -397,6 +448,15 @@ export interface DrawState {
   blowers: readonly BlowerRuntime[];
   roto: RotoRuntime | null;
   discs: readonly DiscDef[];
+  /** 运行时团仔嘴位置（mouthMotion 可移动） */
+  mouthX: number;
+  mouthY: number;
+  /** 红绳活跃状态（与 level.redRopes 同序） */
+  redRopeActive: readonly boolean[];
+  logs: readonly LogRuntime[];
+  extraCandyList: readonly ExtraCandyRuntime[];
+  patrols: readonly PatrolRuntime[];
+  movers: readonly MoverRuntime[];
   spareAvailable: boolean;
   spareUsed: boolean;
   banner: Banner | null;
@@ -784,6 +844,8 @@ export class CanvasRenderer {
     this.drawLeaves(ctx, state);
     this.drawPlanks(ctx, state);
     this.drawDiscs(ctx, state);
+    this.drawLogs(ctx, state);
+    this.drawMovers(ctx, state);
     this.drawBlowers(ctx, state);
     this.drawCovers(ctx, state);
     this.drawRemnants(ctx, state);
@@ -802,6 +864,8 @@ export class CanvasRenderer {
     }
 
     this.drawBalloons(ctx, state);
+    this.drawBalloonHints(ctx, state);
+    this.drawPatrols(ctx, state);
 
     for (const star of state.stars) {
       if (!star.collected) this.drawStar(ctx, star, state.time);
@@ -818,6 +882,11 @@ export class CanvasRenderer {
       this.drawSpareHint(ctx, state);
     }
     if (state.candyVisible) this.drawCandy(ctx, state);
+    if (state.candyVisible) {
+      for (const extra of state.extraCandyList) {
+        this.drawCandyAt(ctx, extra.x, extra.y, extra.rot);
+      }
+    }
 
     this.drawParticles(ctx, state.particles);
     this.drawFloats(ctx, state.floats);
@@ -2075,6 +2144,30 @@ export class CanvasRenderer {
       const time = state.time;
       if (b.attach === 'anchor') {
         this.drawSimpleRope(ctx, b.anchorX, b.anchorY, b.x, b.y + b.radius * 0.95);
+      } else if (b.attach === 'log') {
+        const log = state.logs[b.targetLog];
+        if (log) {
+          const col = ROPE_COLORS[0];
+          const sx = b.x;
+          const sy = b.y + b.radius * 0.95;
+          const ex = log.x;
+          const ey = log.y - log.r * 0.35;
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = col.outline;
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.strokeStyle = col.base;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.restore();
+        }
       } else if (state.candyVisible) {
         const col = ROPE_COLORS[0];
         ctx.save();
@@ -2282,12 +2375,14 @@ export class CanvasRenderer {
   }
 
   private drawCandy(ctx: CanvasRenderingContext2D, state: DrawState): void {
-    const x = state.candyX;
-    const y = state.candyY;
+    this.drawCandyAt(ctx, state.candyX, state.candyY, state.candyRot);
+  }
+
+  private drawCandyAt(ctx: CanvasRenderingContext2D, x: number, y: number, rot: number): void {
     const r = 27;
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(state.candyRot);
+    ctx.rotate(rot);
     // 柔光
     const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, 50);
     glow.addColorStop(0, 'rgba(255,170,80,0.34)');
@@ -2884,8 +2979,8 @@ export class CanvasRenderer {
   // ---------- 团仔（原创圆润绿色小生物） ----------
 
   private drawBuddy(ctx: CanvasRenderingContext2D, state: DrawState): void {
-    const mx = state.level.mouth.x;
-    const my = state.level.mouth.y;
+    const mx = state.mouthX;
+    const my = state.mouthY;
     const happy = state.levelStatus === 'won';
     const sad = state.levelStatus === 'failed' || state.sadTimer > 0;
     const dx = state.candyX - mx;
@@ -3470,6 +3565,235 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
+  // ---------- 第 2 章 v2：圆木盘 / 升降台 / 虚线圈 / 巡逻飞怪 ----------
+
+  private drawLogs(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    for (const log of state.logs) {
+      if (log.ropeLen > 0) {
+        this.drawSimpleRope(ctx, log.ropeAx, log.ropeAy, log.x, log.y);
+        this.drawAnchor(ctx, log.ropeAx, log.ropeAy, false);
+      }
+      ctx.save();
+      ctx.translate(log.x, log.y);
+      ctx.rotate(log.rot);
+      ctx.fillStyle = 'rgba(30,48,18,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(3, 6, log.r, log.r * 0.94, 0, 0, TAU);
+      ctx.fill();
+      this.drawWoodSlice(ctx, log.r, log.index + 1);
+      ctx.restore();
+    }
+  }
+
+  /** 原创圆木切片：树皮外圈 + 年轮 + 放射木纹 + 中心木结 */
+  private drawWoodSlice(ctx: CanvasRenderingContext2D, r: number, seed: number): void {
+    const outer = ctx.createLinearGradient(-r, -r, r, r);
+    outer.addColorStop(0, '#e8b877');
+    outer.addColorStop(0.5, '#c98a4c');
+    outer.addColorStop(1, '#7e4c22');
+    ctx.fillStyle = outer;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c14';
+    ctx.lineWidth = Math.max(3.5, r * 0.09);
+    ctx.stroke();
+
+    const innerR = r * 0.86;
+    const inner = ctx.createRadialGradient(-innerR * 0.25, -innerR * 0.3, innerR * 0.1, 0, 0, innerR);
+    inner.addColorStop(0, '#f4d39a');
+    inner.addColorStop(0.55, '#d9a261');
+    inner.addColorStop(1, '#a86a34');
+    ctx.fillStyle = inner;
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(92,53,24,0.7)';
+    ctx.lineWidth = Math.max(2, r * 0.045);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR - 1, 0, TAU);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(112,66,28,0.5)';
+    ctx.lineWidth = Math.max(1.6, r * 0.035);
+    for (let i = 1; i <= 4; i++) {
+      const rr = innerR * (0.2 + i * 0.19);
+      ctx.beginPath();
+      ctx.arc(-innerR * 0.06, -innerR * 0.05, rr, 0.3 + seed * 0.1, TAU - 0.5);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(120,72,30,0.28)';
+    ctx.lineWidth = Math.max(1.2, r * 0.025);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * TAU + hash01(i + seed, 3.7) * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * innerR * 0.35, Math.sin(a) * innerR * 0.35);
+      ctx.lineTo(Math.cos(a) * innerR * 0.92, Math.sin(a) * innerR * 0.92);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = '#8a5628';
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(3.5, r * 0.1), 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#4a2c14';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,246,214,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(-innerR * 0.36, -innerR * 0.4, innerR * 0.26, innerR * 0.12, -0.6, 0, TAU);
+    ctx.fill();
+  }
+
+  private drawMovers(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    for (const mv of state.movers) {
+      const r = mv.r;
+      const time = state.time;
+      ctx.save();
+      ctx.translate(mv.x, mv.y);
+      ctx.fillStyle = 'rgba(30,48,18,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(3, 6, r, r * 0.94, 0, 0, TAU);
+      ctx.fill();
+      this.drawWoodSlice(ctx, r, mv.index + 5);
+
+      // 白色圆头 + 顶部螺旋桨
+      const headY = -r - 26;
+      ctx.strokeStyle = '#4a2c14';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.7);
+      ctx.lineTo(0, headY + 14);
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(0, headY - 22);
+      const spin = Math.sin(time * 26 + mv.index) * 0.9;
+      ctx.rotate(spin);
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.strokeStyle = 'rgba(70,80,86,0.75)';
+      ctx.lineWidth = 2.5;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(side * 20, 0, 22, 7, side * 0.12, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.fillStyle = '#f7fbff';
+      ctx.strokeStyle = '#54606a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, headY, 17, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#54606a';
+      ctx.beginPath();
+      ctx.arc(0, headY, 5, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawBalloonHints(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const hints = state.level.balloonHints;
+    if (!hints || hints.length === 0) return;
+    for (const h of hints) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.86)';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([11, 10]);
+      ctx.lineDashOffset = (state.time * 18) % 21;
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, 34, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, 27, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawPatrols(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    for (const p of state.patrols) {
+      const time = state.time;
+      ctx.save();
+      if (p.path.length >= 2) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.setLineDash([12, 12]);
+        ctx.lineDashOffset = -((time * 24) % 24);
+        ctx.beginPath();
+        ctx.moveTo(p.path[0].x, p.path[0].y);
+        for (let i = 1; i < p.path.length; i++) ctx.lineTo(p.path[i].x, p.path[i].y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      const bob = Math.sin(time * 4.2 + p.x * 0.01) * 3;
+      const x = p.x;
+      const y = p.y + bob;
+      const r = p.radius;
+      ctx.fillStyle = 'rgba(30,48,18,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(x + 3, y + r + 8, r * 0.9, r * 0.3, 0, 0, TAU);
+      ctx.fill();
+      // 螺旋桨
+      ctx.save();
+      ctx.translate(x, y - r * 0.95);
+      const spin = Math.sin(time * 28 + p.x * 0.02) * 0.95;
+      ctx.rotate(spin);
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.strokeStyle = 'rgba(80,92,100,0.8)';
+      ctx.lineWidth = 2.6;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(side * r * 0.8, 0, r * 0.9, r * 0.28, side * 0.12, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+      // 白色圆头身体
+      const body = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.15, x, y, r);
+      body.addColorStop(0, '#ffffff');
+      body.addColorStop(0.65, '#eef4f8');
+      body.addColorStop(1, '#c7d3db');
+      ctx.fillStyle = body;
+      ctx.strokeStyle = '#56626b';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = '#56626b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x + side * r * 0.34, y - r * 0.08, r * 0.22, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#2b353c';
+        ctx.beginPath();
+        ctx.arc(
+          x + side * r * 0.34 + p.dirX * r * 0.08,
+          y - r * 0.06 + p.dirY * r * 0.06,
+          r * 0.11,
+          0,
+          TAU,
+        );
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
   // ---------- 第 2 章：水域 / 红绳嘟嘟 / 四叶草 ----------
 
   private drawWater(ctx: CanvasRenderingContext2D, state: DrawState): void {
@@ -3520,27 +3844,31 @@ export class CanvasRenderer {
   private drawRedRopes(ctx: CanvasRenderingContext2D, state: DrawState): void {
     const list = state.level.redRopes;
     if (!list || list.length === 0) return;
-    for (const rr of list) {
+    for (let ri = 0; ri < list.length; ri++) {
+      const rr = list[ri];
+      const active = state.redRopeActive[ri] !== false;
       ctx.save();
       ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(70,24,16,0.28)';
-      ctx.lineWidth = 13;
-      ctx.beginPath();
-      ctx.moveTo(rr.ax, rr.ay + 4);
-      ctx.lineTo(rr.bx, rr.by + 4);
-      ctx.stroke();
-      ctx.strokeStyle = '#b73222';
-      ctx.lineWidth = 9;
-      ctx.beginPath();
-      ctx.moveTo(rr.ax, rr.ay);
-      ctx.lineTo(rr.bx, rr.by);
-      ctx.stroke();
-      ctx.strokeStyle = '#f06648';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(rr.ax, rr.ay - 2);
-      ctx.lineTo(rr.bx, rr.by - 2);
-      ctx.stroke();
+      if (active) {
+        ctx.strokeStyle = 'rgba(70,24,16,0.28)';
+        ctx.lineWidth = 13;
+        ctx.beginPath();
+        ctx.moveTo(rr.ax, rr.ay + 4);
+        ctx.lineTo(rr.bx, rr.by + 4);
+        ctx.stroke();
+        ctx.strokeStyle = '#b73222';
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.moveTo(rr.ax, rr.ay);
+        ctx.lineTo(rr.bx, rr.by);
+        ctx.stroke();
+        ctx.strokeStyle = '#f06648';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(rr.ax, rr.ay - 2);
+        ctx.lineTo(rr.bx, rr.by - 2);
+        ctx.stroke();
+      }
       if (rr.dudu) {
       const dx = rr.dudu.x;
       const dy = rr.dudu.y;

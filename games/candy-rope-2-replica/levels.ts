@@ -36,6 +36,55 @@ export interface RedRopeDef {
   readonly radius?: number;
   /** 拉绳小怪嘟嘟的位置（默认 bx,by） */
   readonly dudu?: Vec2;
+  /** 活跃窗口起点（秒，相对 physicsTime；缺省 0） */
+  readonly activeFrom?: number;
+  /** 活跃窗口终点（秒，相对 physicsTime；缺省 ∞） */
+  readonly activeUntil?: number;
+}
+
+/** 可移动团仔（坐红绳滑索 / 水中上浮 / 落到平台） */
+export interface MouthMotionDef {
+  /** 与当前活跃红绳线段做圆-线段碰撞（低摩擦 0.1、低回弹 0.05） */
+  readonly supportRedRopes?: boolean;
+  /** 关卡有 waterY 时在水中上浮到水面附近 */
+  readonly waterFloat?: boolean;
+  /** 下落至此高度停住（团仔中心 y = floorY - radius） */
+  readonly floorY?: number;
+  /** 碰撞半径（默认 44） */
+  readonly radius?: number;
+}
+
+/** 动态圆木盘（可吊绳 / 浮水 / 被气球吊起 / 被糖果推动） */
+export interface LogDef {
+  readonly x: number;
+  readonly y: number;
+  readonly r: number;
+  /** 连到固定锚点 (ax,ay) 的吊绳（len 缺省为初始距离） */
+  readonly rope?: { readonly ax: number; readonly ay: number; readonly len?: number } | null;
+  /** 固定不动的圆木盘（只参与碰撞） */
+  readonly fixed?: boolean;
+  /** 浮于水面附近（需要关卡 waterY） */
+  readonly buoyant?: boolean;
+  /** 可被库存气球挂上（点击放置气球的目标） */
+  readonly balloonable?: boolean;
+}
+
+/** 白色螺旋桨小飞怪沿折线循环巡逻（仅渲染，不参与物理） */
+export interface PatrolDef {
+  readonly path: readonly Vec2[];
+  readonly speed: number;
+  readonly radius?: number;
+}
+
+/** 白色圆头螺旋桨升降圆木台（实心圆，参与糖果/额外糖果/日志碰撞） */
+export interface MoverDef {
+  readonly x: number;
+  readonly fromY: number;
+  readonly toY: number;
+  /** physicsTime >= startAt 起在 duration 秒内从 fromY 平滑移动到 toY */
+  readonly startAt: number;
+  readonly duration: number;
+  readonly radius?: number;
 }
 
 export interface LeafDef {
@@ -93,9 +142,12 @@ export interface BalloonDef {
   /**
    * candy = 动态气球，用绳吊着糖果；
    * anchor = 用绳拴在固定引脚/物块上的静态弹性气球（1-8，可戳破）；
-   * cover  = 1-9 木墩/木板联动气球（在 covers 里定义）
+   * cover  = 1-9 木墩/木板联动气球（在 covers 里定义）；
+   * log    = 用绳吊着 logs[targetLog] 的圆木盘（提供升力）
    */
-  readonly attach: 'candy' | 'anchor' | 'cover';
+  readonly attach: 'candy' | 'anchor' | 'cover' | 'log';
+  /** attach='log' 时目标圆木盘索引（logs 数组下标） */
+  readonly targetLog?: number;
   /** anchor：固定引脚坐标（画绳 + 碰撞绳长） */
   readonly anchor?: Vec2;
   /** candy：气球到糖果的绳长（默认初始距离） */
@@ -243,6 +295,24 @@ export interface LevelDef {
   readonly redRopes?: readonly RedRopeDef[];
   /** 第 2 章：四叶草收集物（仅收集展示，不计入糖星与过关） */
   readonly clovers?: readonly Vec2[];
+  /** 第 2 章：可移动团仔（坐红绳 / 水中上浮 / 平台） */
+  readonly mouthMotion?: MouthMotionDef;
+  /** 第 2 章：动态圆木盘 */
+  readonly logs?: readonly LogDef[];
+  /** 第 2 章：库存气球数量（99 表示 ∞） */
+  readonly inventoryBalloons?: number;
+  /** 第 2 章：白色虚线圈气球位提示（纯视觉） */
+  readonly balloonHints?: readonly Vec2[];
+  /** 第 2 章：额外糖果初始位置（2-22 多糖果下落） */
+  readonly extraCandies?: readonly Vec2[];
+  /** 第 2 章：库存漩涡糖数量（99 表示 ∞） */
+  readonly inventoryCandies?: number;
+  /** 第 2 章：投放额外糖果的出生点（默认 640,90） */
+  readonly candySpawn?: Vec2;
+  /** 第 2 章：螺旋桨小飞怪折线巡逻（仅渲染） */
+  readonly patrols?: readonly PatrolDef[];
+  /** 第 2 章：螺旋桨升降圆木台 */
+  readonly movers?: readonly MoverDef[];
   /** 第 2 章：水面高度 y；水面以下受浮力与强阻尼 */
   readonly waterY?: number;
   /** 水中净上浮加速度（默认 3200，扣除重力 1800 后净上浮 1400） */
@@ -1622,7 +1692,9 @@ export type SolutionAction =
   | { readonly kind: 'tapBlower'; readonly blower: number }
   | { readonly kind: 'popCover'; readonly cover: number }
   | { readonly kind: 'useSpare' }
+  | { readonly kind: 'useBalloon'; readonly target?: number | 'candy' }
   | { readonly kind: 'popSpare' }
+  | { readonly kind: 'dropCandy' }
   | { readonly kind: 'dropRoto'; readonly atX?: number }
   | { readonly kind: 'wait'; readonly sec: number }
   | { readonly kind: 'waitFor'; readonly cond: string; readonly maxMs?: number };
