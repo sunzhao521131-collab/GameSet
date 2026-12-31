@@ -301,3 +301,19 @@
   - **1-19**：按原版 L19 实机图修正星位为 (446,584)/(527,629)/(848,431)（原 (715,194) 为背景星误检），嘴改为木屋团仔 (665,700)、`mouthRadius:110`；只保留顶部绳 (656,105)，气球改 `balloonLift:4000`；星位/星序与截图一致。简化实现：原版 Roto 携带木盘、红气球拉塌木屋的连锁机制未实现，改用原版蓝壶视觉 + 左下辅助蓝壶 (350,700, force 20000) 与右上辅助蓝壶 (1240,360, dir -0.76/0.65, force 14000, reach 700, halfWidth 300, radius 30) 完成「左两星→右星→团仔」路径；解法 `cut rope0 → waitFor 星0+星1 → tapBlower 1 → waitFor 星2 → tapBlower 2 → wait 4`。
   - **1-20**：按原版 L20 实机图修正团仔嘴到右上 (760,315)、`mouthRadius:90`（原 (641,839) 是底部引脚不是团仔），`starRadius:145`、`balloonMass:1.5`、`balloonLift:1500`；顶部蓝壶 (480,260) 朝右（halfWidth 280、force 2500）。解法 `popBalloon 2 → popBalloon 0 → cut rope0 → waitFor 三星且 y≤430 → tapBlower 0 → wait 4`（先破右/中球再切底部引脚绳，避免演示动作间隔导致轨迹漂移）。
 - 已知取舍：1-19 为可玩近似；1-16/1-17/1-19/1-20 的蓝壶位置/方向按参考图与原版机制近似；1-18/1-19 未实现 Roto/木屋物理。全部记入 REVIEW。
+
+
+## 第 16 轮 第一章 1-21..1-24 复刻（2026-12-31，ZCode 直接实现与实测）
+
+- 范围：`LEVEL_COUNT` 20→24，`LEVELS` 末尾追加 `id:21..24`、`code:'1-21'..'1-24'`；`LEVEL_SOLUTIONS` 追加 4 关；1-1..1-20 数据/教程/壳层/共享文件未改，`CandyRope.ts`/`render.ts` 复用现有蓝壶/气球/圆盘/叶片/木板机制，无新引擎字段。
+- 关卡清单与机制映射（坐标均为 1280×900 实机像素；来源 `analysis/reference/final/L21..L24.png`、`analysis/reference/ch1b/levels-1-24-spec.json` 与第 15 轮骨架）：
+  - **1-21 四气球 + 三圆盘/木板缓冲**：糖果 (572,431)，4 只 `attach:'candy'` 气球 (569,248)/(718,269)/(436,318)/(875,322)，圆盘 (455,516)/(707,449)/(869,520) r42，固定木板 (485,218)-(552,327)，底碗叶 (520,790)-(600,770)-(730,800)，星 (717,208)/(420,679)/(708,691)，团仔 (600,725) r90；`starRadius:230`、`balloonLift:1400`、`balloonMass:1.5`、`airDamping:0.1`、`leafFriction:0.3`。解法 `popBalloon 0 → waitFor stars[0] → popBalloon 1 → popBalloon 3 → waitFor candy.x≤552 且 y 120..280 → popBalloon 2 → wait 4`。
+  - **1-22 三层固定斜木板折返**：糖果 (784,191)+绳 (852,328)，木板 (690,245)-(890,258)/(980,500)-(400,620)/(100,690)-(770,840) thickness24，右侧碗叶 (740,720)-(830,680)-(900,760)，星 (848,439)/(437,612)/(754,737)，团仔 (800,710) r130；`starRadius:120`、`airDamping:0.04`、`leafFriction:0`。解法 `cut rope0 → waitFor 三星 → wait 4`。
+  - **1-23 双圆盘 + 蓝壶斜吹**：糖果 (446,403)+绳 (402,690)，星 (466,612)/(536,635)/(780,380)，团仔 (810,675) r105，圆盘 (650,205)/(752,205) r38，大碗叶 (360,610)-(430,690)-(600,735)-(760,700)-(910,650)，蓝壶 4 个：视觉 (405,195) 右吹、(870,195) 左吹，辅助 (350,650) 斜右上（reach 700/halfWidth 300/force 20000/dur 0.5）、(1240,360) 斜左下（reach 700/halfWidth 300/radius 30/force 20000/dur 0.5）；`starRadius:105`、`airDamping:0.06`、`leafFriction:0.3`。解法 `cut rope0 → waitFor 星0+星1 → tapBlower 2 → waitFor 星2 → tapBlower 3 → wait 4`。
+  - **1-24 杯叶 + 三蓝壶接力**：糖果 (464,215)+短绳 (473,266)，星 (573,341)/(718,344)/(808,481)，团仔 (620,690) r105，杯叶 (500,365)-(560,470)-(650,500)-(720,455)-(760,360) 与底碗叶 (430,690)-(560,740)-(700,730)-(890,670)，蓝壶 3 个：杯内 (650,440) 朝左上，辅助 (340,330) 右吹（reach 700/halfWidth 280/force 9000/dur 0.5）、(980,380) 斜左下（reach 700/halfWidth 300/radius 30/force 12000/dur 0.5）；`starRadius:170`、`airDamping:0.06`、`leafFriction:0.3`。解法 `cut rope0 → waitFor candy.y≥258 且 vy>0 → tapBlower 1 → waitFor 星2 且 candy.x≥850 且 y≥455 → tapBlower 2 → wait 4`。
+- 与 spec 的差异/近似（均因原版 Roto/悬吊机构未实现或参考检测误差；保持可玩 3★ 且可重复演示）：
+  - 1-21 原版三圆盘由中心轴/木臂联动（Roto 类），本作以静态圆盘 + 固定木板近似；解法的吃星窗口较窄，`starRadius:230` 放宽末段吃星判定。
+  - 1-22 spec 的悬吊双绳木板改固定斜木板（利用 `PLANK_FRICTION=1.5` 让糖果沿板滚落），中层木板缩短为 (980,500)-(400,620) 避免端点卡糖。
+  - 1-23 原版木轨/气球机关简化为圆盘 + 蓝壶；第三颗星按 `final/L23.png` 可见星位定为 (780,380)（spec 检测的 (717,200) 在截图中不可见）；新增右侧辅助蓝壶用于回吹团仔。
+  - 1-24 原版双绳/木板/斜轨结构按 `final/L24.png` 杯叶+蓝壶布局简化；蓝壶 2、3 为辅助风道（原版仅杯内蓝壶）；`starRadius:170` 让糖果在杯右侧下落时稳定吃到第三星。
+- 验证（ZCode CDP 9714，`?level=<code>&layout=landscape&test`，`verify-levels.mjs`）：1-21..1-24 演示 3★ 500 winOverlay + 空载 0/3 playing 全 PASS（日志 `.zcode/tmp/verify-b3-all.out`、`.zcode/tmp/v124f-1.log`/`v124f-2.log`）；1-1..1-24 全章回归见 `.zcode/tmp/verify-ch1-all.out`；`npm run typecheck` 0 错；build/smoke/G4/G5/check:dist 与线上复验结果见 `REVIEW.md` 第 16 轮。
