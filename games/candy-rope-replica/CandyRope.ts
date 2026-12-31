@@ -3583,7 +3583,7 @@ export class CandyRope implements GameModule {
       return;
     }
     const worldWidth = this.level.worldWidth ?? STAGE_WIDTH;
-    if (c.x < (this.level.outLeft ?? OUT_LEFT) || c.x > worldWidth + 40 || c.y > (this.level.worldHeight ?? STAGE_HEIGHT) || c.y < OUT_TOP) {
+    if (c.x < OUT_LEFT || c.x > worldWidth + 40 || c.y > (this.level.worldHeight ?? STAGE_HEIGHT) || c.y < OUT_TOP) {
       this.fail('out');
     }
   }

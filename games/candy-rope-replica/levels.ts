@@ -209,8 +209,6 @@ export interface LevelDef {
   readonly bubbleDragX?: number;
   /** 糖泡接住糖果时保留的最大下坠速度（默认 300；1-21 按下坠冲量深潜取星） */
   readonly bubbleMomentum?: number;
-  /** 左边界出界判定（默认 -40；复刻 1-23 等摆荡关放宽避免过早判负） */
-  readonly outLeft?: number;
   /** 蜘蛛爬行速度（舞台像素/秒，默认 AUTO_SPIDER_SPEED） */
   readonly spiderSpeed?: number;
   /** 气垫吹气加速度倍率（默认 1；个别关卡调低便于控制） */
@@ -2363,69 +2361,69 @@ export const LEVELS: readonly LevelDef[] = [
     "hintGuide": [
       {
         "kind": "cut",
-        "x1": 487.4,
-        "y1": 469.5,
-        "x2": 483.9,
-        "y2": 577.4,
-        "ropes": [
-          3
-        ],
-        "minTime": 0
-      },
-      {
-        "kind": "cut",
-        "x1": 444.8,
-        "y1": 397.8,
-        "x2": 503.4,
-        "y2": 488.5,
+        "x1": 468.2,
+        "y1": 476.9,
+        "x2": 430.1,
+        "y2": 441.6,
         "ropes": [
           0
         ],
-        "minTime": 0.39
+        "minTime": 0.2
       },
       {
         "kind": "cut",
-        "x1": 235.3,
-        "y1": 577.3,
-        "x2": 231.8,
-        "y2": 469.3,
-        "ropes": [
-          2
-        ],
-        "minTime": 0.52
-      },
-      {
-        "kind": "cut",
-        "x1": 511,
-        "y1": 548.3,
-        "x2": 455.8,
-        "y2": 641.2,
-        "ropes": [
-          5
-        ],
-        "minTime": 0.72
-      },
-      {
-        "kind": "cut",
-        "x1": 262.5,
-        "y1": 639.7,
-        "x2": 206.2,
-        "y2": 547.5,
-        "ropes": [
-          4
-        ],
-        "minTime": 1.66
-      },
-      {
-        "kind": "cut",
-        "x1": 209.3,
-        "y1": 497.2,
-        "x2": 263.1,
-        "y2": 403.5,
+        "x1": 243.4,
+        "y1": 483.5,
+        "x2": 279.7,
+        "y2": 446.3,
         "ropes": [
           1
         ],
-        "minTime": 3.19
+        "minTime": 1
+      },
+      {
+        "kind": "cut",
+        "x1": 440.2,
+        "y1": 503.9,
+        "x2": 476.3,
+        "y2": 541.3,
+        "ropes": [
+          3
+        ],
+        "minTime": 2.4
+      },
+      {
+        "kind": "cut",
+        "x1": 234.8,
+        "y1": 549.3,
+        "x2": 233.1,
+        "y2": 497.3,
+        "ropes": [
+          2
+        ],
+        "minTime": 2.8
+      },
+      {
+        "kind": "cut",
+        "x1": 241.5,
+        "y1": 559.8,
+        "x2": 278.7,
+        "y2": 596.1,
+        "ropes": [
+          4
+        ],
+        "minTime": 5
+      },
+      {
+        "kind": "cut",
+        "x1": 438.1,
+        "y1": 597.2,
+        "x2": 474.9,
+        "y2": 560.4,
+        "ropes": [
+          5
+        ],
+        "minTime": 5
       }
     ],
     "candy": {
@@ -2505,11 +2503,10 @@ export const LEVELS: readonly LevelDef[] = [
         "y": 1027.813
       }
     ],
-    "ropeStretch": 2.5,
-    "ropeStiffness": 0.09,
-    "ropeDamping": 0.2,
-    "bubbleMomentum": 1000,
-    "outLeft": -260
+    "ropeStretch": 1.15,
+    "ropeStiffness": 0.5,
+    "ropeDamping": 1,
+    "bubbleMomentum": 1000
   },
   {
     "id": 24,
