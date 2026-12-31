@@ -25,6 +25,7 @@ import {
   sampleRope,
   type BalloonRuntime,
   type Banner,
+  type BlowerRuntime,
   type CameraBounds,
   type CoverRuntime,
   type DrawState,
@@ -203,6 +204,17 @@ interface LeafSegment {
   readonly bx: number;
   readonly by: number;
   readonly r: number;
+}
+
+interface BlowerState extends BlowerRuntime {
+  blowing: boolean;
+  readonly reach: number;
+  readonly halfWidth: number;
+  readonly force: number;
+  readonly duration: number;
+  blowUntil: number;
+  cooldownUntil: number;
+  tapped: boolean;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -655,6 +667,7 @@ export class CandyRope implements GameModule {
   private planks: PlankRuntime[] = [];
   private balloons: BalloonRuntime[] = [];
   private covers: CoverRuntime[] = [];
+  private blowers: BlowerState[] = [];
   private roto: RotoRuntime | null = null;
   private discs: readonly DiscDef[] = [];
   private leafSegs: LeafSegment[] = [];
@@ -813,6 +826,7 @@ export class CandyRope implements GameModule {
       planks: this.planks,
       balloons: this.balloons,
       covers: this.covers,
+      blowers: this.blowers,
       roto: null,
       discs: [],
       spareAvailable: false,
@@ -1016,6 +1030,7 @@ export class CandyRope implements GameModule {
     this.planks.length = 0;
     this.balloons.length = 0;
     this.covers.length = 0;
+    this.blowers.length = 0;
     this.leafSegs.length = 0;
     this.balloonLeafSegs.length = 0;
     this.balloonCooldowns.length = 0;
@@ -1530,6 +1545,13 @@ export class CandyRope implements GameModule {
         return true;
       }
     }
+    for (let i = 0; i < this.blowers.length; i++) {
+      const bl = this.blowers[i];
+      if (Math.hypot(x - bl.x, y - bl.y) <= bl.radius) {
+        this.tapBlower(i);
+        return true;
+      }
+    }
     for (const cover of this.covers) {
       if (!cover.active || cover.falling) continue;
       const dx = x - cover.balloon.x;
@@ -1560,6 +1582,15 @@ export class CandyRope implements GameModule {
       }
     }
     return false;
+  }
+
+  private tapBlower(index: number): void {
+    const bl = this.blowers[index];
+    if (!bl) return;
+    if (this.physicsTime < bl.cooldownUntil) return;
+    bl.blowUntil = this.physicsTime + bl.duration;
+    bl.cooldownUntil = bl.blowUntil + 0.25;
+    bl.tapped = true;
   }
 
   private processPointerSample(
@@ -2032,6 +2063,27 @@ export class CandyRope implements GameModule {
       logRot: 0,
     }));
 
+    this.blowers = (def.blowers ?? []).map((b) => {
+      const dx = b.dirX ?? 1;
+      const dy = b.dirY ?? 0;
+      const len = Math.hypot(dx, dy) || 1;
+      return {
+        x: b.x,
+        y: b.y,
+        dirX: dx / len,
+        dirY: dy / len,
+        radius: b.radius ?? 56,
+        blowing: false,
+        reach: b.reach ?? 620,
+        halfWidth: b.halfWidth ?? 150,
+        force: b.force ?? 3000,
+        duration: b.duration ?? 0.5,
+        blowUntil: -1,
+        cooldownUntil: -1,
+        tapped: false,
+      };
+    });
+
     const rd = def.roto ?? null;
     this.roto = rd
       ? {
@@ -2314,6 +2366,17 @@ export class CandyRope implements GameModule {
         ax -= nx * damp;
         ay -= ny * damp;
       }
+    }
+    for (const blower of this.blowers) {
+      if (this.physicsTime >= blower.blowUntil) continue;
+      const ox = c.x - (blower.x + blower.dirX * (blower.radius + 6));
+      const oy = c.y - (blower.y + blower.dirY * (blower.radius + 6));
+      const along = ox * blower.dirX + oy * blower.dirY;
+      if (along < 0 || along > blower.reach) continue;
+      const perp = Math.abs(ox * -blower.dirY + oy * blower.dirX);
+      if (perp > blower.halfWidth) continue;
+      ax += blower.dirX * blower.force;
+      ay += blower.dirY * blower.force;
     }
     c.vx += ax * h;
     c.vy += ay * h;
@@ -3550,6 +3613,10 @@ export class CandyRope implements GameModule {
         const b = this.balloons[action.balloon];
         return !b || !b.alive;
       }
+      case 'tapBlower': {
+        const bl = this.blowers[action.blower];
+        return !bl || bl.tapped;
+      }
       case 'popCover': {
         const cv = this.covers[action.cover];
         return !cv || !cv.active || cv.falling;
@@ -3607,6 +3674,11 @@ export class CandyRope implements GameModule {
         const b = this.balloons[action.balloon];
         if (!b || !b.alive) return null;
         return { kind: 'tap', ready, x: b.x, y: b.y, radius: b.radius };
+      }
+      case 'tapBlower': {
+        const bl = this.blowers[action.blower];
+        if (!bl) return null;
+        return { kind: 'tap', ready, x: bl.x, y: bl.y, radius: bl.radius };
       }
       case 'popCover': {
         const cv = this.covers[action.cover];
@@ -3839,6 +3911,7 @@ export class CandyRope implements GameModule {
       // 气球等动态目标可能短暂被相邻目标遮挡，下一帧重试（仍走真实指针输入）
       const tapLike =
         step.kind === 'popBalloon' ||
+        step.kind === 'tapBlower' ||
         step.kind === 'popSpare' ||
         step.kind === 'popCover' ||
         step.kind === 'dropRoto' ||
@@ -3860,7 +3933,9 @@ export class CandyRope implements GameModule {
           ? `cutPlank:${step.plank}.${step.side}`
           : step.kind === 'popBalloon'
             ? `popBalloon:${step.balloon}`
-            : step.kind === 'popCover'
+            : step.kind === 'tapBlower'
+              ? `tapBlower:${step.blower}`
+              : step.kind === 'popCover'
               ? `popCover:${step.cover}`
               : step.kind,
     );
@@ -3898,6 +3973,13 @@ export class CandyRope implements GameModule {
         const b = this.balloons[action.balloon];
         if (!b || !b.alive) return true;
         const p = this.demoTapPoint(b.x, b.y, b.radius + 18, `balloon:${action.balloon}`);
+        this.demoDispatchTap(p.x, p.y);
+        return this.isHintActionDone(action);
+      }
+      case 'tapBlower': {
+        const bl = this.blowers[action.blower];
+        if (!bl) return true;
+        const p = this.demoTapPoint(bl.x, bl.y, bl.radius, `blower:${action.blower}`);
         this.demoDispatchTap(p.x, p.y);
         return this.isHintActionDone(action);
       }
@@ -4064,6 +4146,9 @@ export class CandyRope implements GameModule {
 
   /** 划绳起止点不得落在可点对象上（pointerdown 会先走 handleTap 命中判定） */
   private demoTapHit(x: number, y: number): boolean {
+    for (const bl of this.blowers) {
+      if (Math.hypot(x - bl.x, y - bl.y) <= bl.radius) return true;
+    }
     for (const b of this.balloons) {
       if (!b.alive) continue;
       if (Math.hypot(x - b.x, y - b.y) <= b.radius + 18) return true;
@@ -4097,6 +4182,12 @@ export class CandyRope implements GameModule {
         return target === 'roto';
       }
     }
+    for (let i = 0; i < this.blowers.length; i++) {
+      const bl = this.blowers[i];
+      if (Math.hypot(x - bl.x, y - bl.y) <= bl.radius) {
+        return target === `blower:${i}`;
+      }
+    }
     for (let i = this.covers.length - 1; i >= 0; i--) {
       const cv = this.covers[i];
       if (!cv.active || cv.falling) continue;
@@ -4120,6 +4211,7 @@ export class CandyRope implements GameModule {
   /** 在目标命中圆内找能按 handleTap 优先级命中目标的落点 */
   private demoTapPoint(tx: number, ty: number, hitR: number, target: string): { x: number; y: number } {
     const rivals: { x: number; y: number; r: number }[] = [];
+    for (const bl of this.blowers) rivals.push({ x: bl.x, y: bl.y, r: bl.radius });
     for (const b of this.balloons) {
       if (b.alive) rivals.push({ x: b.x, y: b.y, r: b.radius + 18 });
     }
@@ -4382,6 +4474,8 @@ export class CandyRope implements GameModule {
     v.planks = this.planks;
     v.balloons = this.balloons;
     v.covers = this.covers;
+    for (const b of this.blowers) b.blowing = this.physicsTime < b.blowUntil;
+    v.blowers = this.blowers;
     v.roto = this.roto;
     v.discs = this.discs;
     v.spareAvailable = this.level.spareBalloon === true && this.spareAvailable;

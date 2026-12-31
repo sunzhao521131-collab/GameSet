@@ -367,6 +367,15 @@ export type HintGuide =
       readonly radius: number;
     };
 
+export interface BlowerRuntime {
+  readonly x: number;
+  readonly y: number;
+  readonly dirX: number;
+  readonly dirY: number;
+  readonly radius: number;
+  readonly blowing: boolean;
+}
+
 export interface DrawState {
   level: LevelDef;
   candyX: number;
@@ -384,6 +393,7 @@ export interface DrawState {
   planks: readonly PlankRuntime[];
   balloons: readonly BalloonRuntime[];
   covers: readonly CoverRuntime[];
+  blowers: readonly BlowerRuntime[];
   roto: RotoRuntime | null;
   discs: readonly DiscDef[];
   spareAvailable: boolean;
@@ -771,6 +781,7 @@ export class CanvasRenderer {
     this.drawLeaves(ctx, state);
     this.drawPlanks(ctx, state);
     this.drawDiscs(ctx, state);
+    this.drawBlowers(ctx, state);
     this.drawCovers(ctx, state);
     this.drawRemnants(ctx, state);
     this.drawRopes(ctx, state);
@@ -1547,6 +1558,123 @@ export class CanvasRenderer {
   }
 
   // ---------- 1-9 木墩 + 木板 + 气球吊盖 ----------
+
+  private drawBlowers(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    for (const b of state.blowers) {
+      const ang = Math.atan2(b.dirY, b.dirX);
+      const r = b.radius;
+      // 蓝壶脚下的叶片托座
+      ctx.save();
+      ctx.translate(b.x, b.y + r * 0.72);
+      const pad = ctx.createLinearGradient(0, -14, 0, 20);
+      pad.addColorStop(0, '#4ea85a');
+      pad.addColorStop(1, '#1f6b3d');
+      ctx.fillStyle = pad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.5, r * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(12,52,35,0.55)';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.restore();
+
+      // 吹风气流
+      if (b.blowing) {
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(ang);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 5; i++) {
+          const ph = (state.time * 2.2 + i * 0.23) % 1;
+          const yy = (i - 2) * 22 + Math.sin(state.time * 9 + i) * 5;
+          const x0 = r * 1.15 + ph * 70;
+          const len = 70 + ph * 150;
+          ctx.strokeStyle = `rgba(232,250,255,${((1 - ph) * 0.68).toFixed(3)})`;
+          ctx.lineWidth = 7 - i * 0.6;
+          ctx.beginPath();
+          ctx.moveTo(x0, yy);
+          ctx.quadraticCurveTo(x0 + len * 0.5, yy - 10, x0 + len, yy + 4);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 壶身
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      const body = ctx.createLinearGradient(-r * 0.7, -r * 0.8, r * 0.7, r * 0.85);
+      body.addColorStop(0, '#8ec7ff');
+      body.addColorStop(0.45, '#4a8fe6');
+      body.addColorStop(1, '#2a5bb5');
+      ctx.fillStyle = body;
+      ctx.strokeStyle = '#183a7a';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 肚皮高光
+      ctx.fillStyle = 'rgba(190,225,255,0.5)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.22, -r * 0.26, r * 0.42, r * 0.3, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      // 壶嘴（朝吹风方向）
+      ctx.rotate(ang);
+      const spout = ctx.createLinearGradient(r * 0.55, 0, r * 1.45, 0);
+      spout.addColorStop(0, '#4a8fe6');
+      spout.addColorStop(1, '#7ab6f5');
+      ctx.fillStyle = spout;
+      ctx.strokeStyle = '#183a7a';
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.42, -r * 0.33);
+      ctx.lineTo(r * 1.26, -r * 0.48);
+      ctx.quadraticCurveTo(r * 1.55, -r * 0.2, r * 1.52, 0);
+      ctx.quadraticCurveTo(r * 1.55, r * 0.2, r * 1.26, r * 0.48);
+      ctx.lineTo(r * 0.42, r * 0.33);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#cfe8ff';
+      ctx.beginPath();
+      ctx.ellipse(r * 1.42, 0, r * 0.1, r * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // 眼睛与腮红
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      const eyeX = -b.dirX * r * 0.08 + 4;
+      const eyeY = -r * 0.14;
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = '#183a7a';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(eyeX - 13, eyeY, 10, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(eyeX + 13, eyeY, 10, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#16305e';
+      ctx.beginPath();
+      ctx.arc(eyeX - 11 + b.dirX * 3, eyeY + 2 + b.dirY * 2, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(eyeX + 15 + b.dirX * 3, eyeY + 2 + b.dirY * 2, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,150,170,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.5, r * 0.28, 10, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(r * 0.5, r * 0.28, 10, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
 
   private drawCovers(ctx: CanvasRenderingContext2D, state: DrawState): void {
     for (const cover of state.covers) {

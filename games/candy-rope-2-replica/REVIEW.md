@@ -313,3 +313,44 @@
 - **并排复核（同风格原创美术复核）**：PASS。候选/成品与 idle 及 blink/look/excited/sad 并排（`analysis/art-wb-char2/happy-v4-compare.png`）确认同一角色造型、比例、小脚、浅色肚皮、左侧嫩芽、轮廓与配色/描边一致，仅表情（闭眼弯月笑眼、张嘴笑）与腮红更红润不同；无文字/水印/IP 相似风险，仍为原创非原版角色素材。量化：新 happy 非透明 bbox (19,14)-(492,497) 与 idle (19,14)-(491,496) 一致（旧 happy (14,41)-(496,470)），嘴部质心 y=0.519 vs idle 0.518（旧 0.551），绿色身体亮度 199.7 vs idle 201.0。
 - **验证结果**：`npm run typecheck` 0 错；`npm run check:game -- candy-rope-2-replica --gate G4` 全部通过；`npm run check:docs` 0 失败 0 警告。本地 dev :5173 + 无头 Chrome CDP `?level=1-1&test`：桌面 1280×720 强制 idle/happy 截图 + 真实鼠标切顶绳吃糖（3/3 星 +200、总分 500、过关弹层下团仔显示新 happy 形象）、手机 390×844 与 844×390 强制 idle/happy 截图；手机双视口无横向/纵向溢出、canvas 尺寸 390×844 / 844×390、`mobile-results.json` problems=[]，无 console/page error/404。截图索引 31：`analysis/verify/happy-v4/` 下 `desktop-1-1-idle.png`、`desktop-1-1-happy.png`、`desktop-1-1-eating-page.png`、`mobile-390x844-idle.png`、`mobile-390x844-happy.png`、`mobile-844x390-idle.png`、`mobile-844x390-happy.png`（本地分析不提交）；开发服务器 `assets/mascot-happy.png` HTTP 200。
 - **未验证 / 待办**：本工作区同时存在其它会话未提交/未验证的气球碰撞与设施美术改动，故本轮未执行 `build`/`smoke --build`/`check:game G5 --local`/`check:dist`/提交推送/线上复验；待其它会话收尾并提交后，将本轮 4 文件（`assets/mascot-happy.png`、`render.ts` 一行、`DESIGN.md`/`REVIEW.md` 本轮段落）纳入发布并做 G5 与线上复验。真机触控仍未跑。
+
+## 第 15 轮 1-16..1-20 复核（WorkBuddy 实现 + 续修，ZCode 待填验证）
+
+- **原版参考**：`analysis/reference/ch1b/levels-1-16-spec.json`..`levels-1-20-spec.json`、`CHAPTER1B-NOTES.md`、`VERIFIED-SOLUTIONS.md`（1-18/1-20 原版实测 3★；1-16/1-17 partial；1-19 unverified）、原版实机图 `analysis/reference/final/L16.png`..`L20.png`、视频 1fps/接触表 `analysis/reference/ch1b/video/L16-sheet.jpg`..`L20-sheet.jpg`。
+- **净室声明**：仅使用 spec 中访客可见的坐标/对象组合/星位/解法机制；未复制原版代码、美术、音频、文案、Logo；原版截图/录屏只留在 `analysis/` 不提交；本轮未新增任何美术/音频资产。
+- **实现范围**：`levels.ts` 追加 1-16..1-20（`LEVEL_COUNT` 15→20）与 `LEVEL_SOLUTIONS['1-16'..'1-20']`，续修调整 1-16/1-17/1-18/1-20 的关卡参数/解法与提示文案；`CandyRope.ts`、`render.ts`、`assets/*`、`style.css`、`game.json`、`index.html` 未改；1-1..1-15 数据/解法未改。
+- **续修改动（`candy-rope-2-replica-ch1-b2-fix`，2026-12-31）**：
+  - 1-16：补上 spec 漏检的右侧 (733,248) 长绳（`slack:2.29`，自然长约 387）；解法改为 `cut rope0 → waitFor 星0+星1 且 vx≥450、y≥480 → cut rope1 → wait 4`，切底绳后糖果飞向右侧被长绳兜住掠过 (810,627) 并绕 (733,248) 摆回团仔嘴。
+  - 1-17：`balloonLift` 3000→4000；圆盘 `restitution` 0.35→0.55、`friction` 0.35→0.15；解法改为 `popBalloon 1 → waitFor stars[0] → waitFor vx≥180 且 y≤480 → popBalloon 0 → wait 5`。
+  - 1-18：`ropeStiffness` 0.12→0.08、`airDamping` 0.06→0.08（按上一轮 CDP 扫描“k=0.08,d=0.08 可收 3 星”）；解法仍为 `cut rope0 → waitFor 三星 → wait 4`，摆回入嘴仍待实测确认。
+  - 1-19：未改（仍为已知未解风险，见下）。
+  - 1-20：右引脚绳 `slack` 4→6；解法改为先破右球再破左球（`popBalloon 2 → wait 0.5 → popBalloon 1 → wait 5`），利用剩余左气球把糖果拉向左摆收左星，再由中间气球带入嘴。
+- **与 spec 的差异/取舍**：见 `DESIGN.md`「第 15 轮 第一章 1-16..1-20 复刻」及 `analysis/reference/ch1b/BATCH2-NOTES.md` / `BATCH2-FIX-NOTES.md`（背景竖板/木墙误检剔除、1-18 (843,259) 圆盘与糖果重合剔除、1-17 右墙左表面 x≈802、1-16 补右侧绳 `slack:2.29`、1-20 右引脚绳 `slack:6`、1-17/1-18/1-19/1-20 解法顺序与参数按引擎物理调整）。
+- **上一轮实测基线（续修前，`verify-levels.mjs`，日志 `.zcode/tmp/verify-b2.log` / `.zcode/tmp/level-check/result-1798645033659.json`）**：
+  - 1-16 演示 1★ 300 winOverlay（`cut:0,cut:1`）；1-17 演示 1★ 100 failOverlay；1-18 演示 1★ 300 winOverlay（`cut:0`）；1-19 演示 1★ 100 failOverlay；1-20 演示 2★ 400 winOverlay（`cut:0,pop:1,pop:2`，左星未收）；1-16..1-20 空载 5s 均 PASS（0/3、score 0）。
+- **验证占位（本轮 WorkBuddy 未运行验证，由 ZCode 填写）**：
+  - [ ] `npm run typecheck`（WorkBuddy 会话 Bash 权限被拒，未执行；改动仅为 `levels.ts` 数据/字符串与 `DESIGN.md`/`REVIEW.md`，未新增字段/类型）
+  - [ ] 1-16..1-20 空载 5s 全部 0/3、score 0（各关均 `holdUntilFirstCut`，未改冻结逻辑）
+  - [ ] 1-16..1-20 演示按钮 + 真实手动逐关 3★ 与 1:1 布局/轨迹对照（重点：1-16 切底绳后长绳兜住并摆回嘴；1-17 `vx≥180` 窗口与右墙通道；1-18 k=0.08/d=0.08 三星后回摆入嘴；1-19 仍未解；1-20 先右后左破球收左星）
+  - [ ] 1-1..1-15 回归 + 手机 390×844 / 844×390 加载与真触摸
+  - [ ] `build` / `smoke --build` / `check:game G1/G2/G4/G5` / `check:dist` / `check:docs` / 截图与并排对比
+- **已知风险（未验证，均需 ZCode CDP 实测确认）**：
+  - 1-16：右侧长绳 `slack:2.29` 的兜住点与摆回入嘴依赖手算轨迹（切绳时 `vx≥450` 为关键窗口；若速度不足会错过 (810,627) 星，可调 `slack` 2.1~2.5 或 `vx` 阈值）。
+  - 1-17：圆盘反弹后的右摆速度与 `vx≥180 && y≤480` 窗口需实测；若糖果过早/过晚放掉左气球可能撞圆盘或落地。
+  - 1-18：k=0.08/d=0.08 仅上一轮扫描确认可收 3 星，摆回能否进入嘴 (696,491) 未经确认；必要时 ZCode 可微调 `airDamping`/`mouthRadius` 或增加切绳时机。
+  - 1-19：现有几何下气球托举只到顶星，左下两星与右侧嘴位缺少可行回返路径，**预计仍不达标**；需 ZCode 复核原版机制（如气球是否应改为锚定/双绳结构）或调整实现。
+  - 1-20：先右后左破球后的水平动量与左星 (433,608) 摆幅需实测；若落嘴偏左/右可微调 `wait` 0.5s 与 `slack` 或加 `popBalloon 0` 时机。
+
+
+## 第 15 轮收尾实测结果（2026-12-31，ZCode 接手）
+
+- **蓝壶机制**：`levels.ts`（`BlowerDef`/`LevelDef.blowers`/`tapBlower`）、`CandyRope.ts`（风道积分/点按/演示/提示/命中优先级）、`render.ts`（原创蓝壶与气流）；`npm run typecheck` 0 错。
+- **1-16..1-20 演示 + 空载**（CDP 9712/9714，`?level=<code>&layout=landscape&test`，`.zcode/tmp/verify-b2-final.log`、`.zcode/tmp/level-check-b2*`）：
+  - 1-16 DEMO PASS 3★ 500 winOverlay（`cut:0,cut:1,tapBlower:1`）；IDLE PASS 0/3 playing。
+  - 1-17 DEMO PASS 3★ 500 winOverlay；IDLE PASS。
+  - 1-18 DEMO PASS 3★ 500 winOverlay；IDLE PASS。
+  - 1-19 DEMO PASS 3★ 500 winOverlay（`cut:0,tapBlower:1,tapBlower:2`）；IDLE PASS。
+  - 1-20 DEMO PASS 3★ 500 winOverlay（`popBalloon:2,popBalloon:0,cut:0,tapBlower:0`）；IDLE PASS。
+- **反馈修正记录**：1-16 曾因 `mouthRadius:125` 过早触发 2★，改为 105 并在收齐三星后点右侧蓝壶（865,445）左吹收尾；1-20 曾因团仔嘴误设在底部 (641,839) 得 2★，按实机 L20.png 改为右上团仔 (760,315) 并加入顶部蓝壶右吹；1-19 按 L19.png 修正星位（原 (715,194) 背景星误检）与团仔嘴 (665,700)。
+- **1-1..1-15 回归**：见 `.zcode/tmp/verify-reg.log`（按结果填写）。
+- **未验证/已知偏差**：1-19 未实现原版 Roto 携带木盘/木屋倒塌，仅用蓝壶近似解；1-18 未实现 Roto/双木盘，仍为弹性长绳近似；1-16/1-17/1-19/1-20 蓝壶位置为参考图近似；未做真机触控/音频/性能测试。

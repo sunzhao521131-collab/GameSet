@@ -272,3 +272,32 @@
 - 数据核对：新 happy 非透明 bbox (19,14)-(492,497) 与 idle (19,14)-(491,496) 一致（旧 happy (14,41)-(496,470)）；嘴部质心 y=0.519 vs idle 0.518（旧 0.551）；绿色身体亮度 199.7 vs idle 201.0。
 - 验证（WorkBuddy CLI 登录态文件缺失不可用，ZCode 直接修改并验证）：`npm run typecheck` 0 错；`npm run check:game -- candy-rope-2-replica --gate G4` 全部通过；`npm run check:docs` 0 失败 0 警告；本地 dev :5173 CDP（`?level=1-1&test`）桌面 1280×720 强制 idle/happy 截图 + 真实鼠标切顶绳吃糖 3/3 星 +200 / 总分 500 / 过关弹层下团仔为新 happy 形象；手机 390×844 与 844×390 强制 idle/happy 截图无横向/纵向溢出、console/page error 为 0；截图索引 `analysis/verify/happy-v4/`（`desktop-1-1-idle.png`、`desktop-1-1-happy.png`、`desktop-1-1-eating-page.png`、`mobile-390x844-idle.png`、`mobile-390x844-happy.png`、`mobile-844x390-idle.png`、`mobile-844x390-happy.png`）。
 - 发布状态：本工作区同时有其它会话未提交/未验证的气球碰撞与设施美术改动（`CandyRope.ts`/`levels.ts`/`render.ts`/docs 其它段），本轮未做 build/smoke/G5/提交推送，避免把未验证改动带上 Pages；待其它会话收尾并提交后，仅需把本轮文件（`assets/mascot-happy.png`、`render.ts` 的 `MOOD_RATIO.happy` 一行、`DESIGN.md`/`REVIEW.md` 本轮段落）纳入发布并线上复验。
+
+## 第 15 轮 第一章 1-16..1-20 复刻（2026-12-30，WorkBuddy 实现）
+
+- 范围：`LEVEL_COUNT` 15→20，在 `LEVELS` 末尾追加 `id:16..20`、`code:'1-16'..'1-20'`、`name:'复刻 1-16'..'复刻 1-20'` 五关；`LEVEL_SOLUTIONS` 追加 `'1-16'..'1-20'`；1-1..1-15 数据/解法、教程、气球碰撞与设施美术逻辑未改，`CandyRope.ts`/`render.ts`/`assets/*`/`style.css`/`game.json`/`index.html` 均未改（无需新字段）。
+- 关卡清单与机制映射（坐标均为 1280×900 实机像素，来源 `analysis/reference/ch1b/levels-1-16..20-spec.json` + `final/L16..L20.png` + `VERIFIED-SOLUTIONS.md`）：
+  - **1-16 双绳竖直摆荡 + 右侧长绳**：candy (564,256)，上绳 (560,81) 非刚性 + 下绳 (567,391) 刚性 + **补上 spec 漏检的右侧 (733,248) 长绳（`slack:2.29`，自然长约 387；底部刚性摆弧最远 334，摆荡阶段不干扰）**，`holdUntilFirstCut`；星 (728,386)/(538,513)/(810,627)，碗叶 (396,638)-(564,708)-(622,884)，底部固定斜板 (385,729)-(562,859)；解法 `cut rope0（顶）→ waitFor 星0+星1 且 vx≥450、y≥480（第二次回到最低点向右运动）→ cut rope1（底刚性）→ wait 4`：糖果先沿刚性弧收 (538,513)/(728,386)，切绳后飞向右侧被 (733,248) 长绳兜住并掠过 (810,627)，再绕 (733,248) 摆回左下进入团仔嘴 (565,708)。
+  - **1-17 双气球 + 圆盘阶梯 + 右木墙**：candy (708,231)，左/右气球 (669,147)/(746,147) `attach:'candy'`（`balloonPairCollide:false`、`balloonLift:4000`），圆盘 (708,363,r40)/(706,515,r41)（`restitution:0.55`、`friction:0.15`），左固定竖板 (495,124)-(575,330)，右固定木墙左表面 x≈802（plank x=916, y=185..870, thickness=228）；星 (569,332)/(784,477)/(772,649)，嘴 (734,840)；解法 `popBalloon 1（右）→ waitFor stars[0] → waitFor vx≥180 且 y≤480 → popBalloon 0（左）→ wait 5`：先借左气球+圆盘反弹收左星，回摆向右时放掉左气球，糖果飞入右墙左侧通道收右下两星并沿墙滑入嘴。
+  - **1-18 刚性绳 + 长弹性绳摆荡**：candy (843,259)，右刚性绳 (841,103) + 左长弹性绳 (466,105)，`holdUntilFirstCut`、`ropeStiffness:0.08`、`ropeStretch:2.5`、`airDamping:0.08`；星 (836,509)/(472,529)/(482,771)，嘴 (696,491)，碗叶 (614,526)-(667,516)-(696,491)-(759,618)，左圆盘 (470,256,r44)，左固定竖板 (488,121)-(586,327)；解法 `cut rope0（右刚性绳）→ waitFor 三星 → wait 4`，保留左弹性绳完成摆荡与回摆入嘴。
+  - **1-19 气球托举 + 圆盘/木架反弹**：candy (563,260)，气球 (662,454,r39) `attach:'candy'`（`balloonLift:7000`、`rope:218`），顶部绳 (656,105) + 左下三根松弛绳 (662,624)/(696,688)/(742,696)（`slack:1.4`）；星 (715,194)/(446,584)/(527,629)，碗叶 (556,774)-(703,750)-(729,797)，右下固定木架 (694,610)-(732,804)，圆盘 (731,247,r37)/(848,439,r44)；解法 `cut rope0 → waitFor stars[0] && y≤230 → popBalloon 0 → waitFor stars[1]&&stars[2] → wait 3`（本轮未改，仍为已知未解风险）。
+  - **1-20 三气球矢量力 + 双引脚绳**：candy (641,700)，三气球 中(641,595,r39,rope120)/左(433,598,r40)/右(859,606,r40) 均 `attach:'candy'`，`holdUntilFirstCut`、`balloonLift:2500`、`starRadius:105`、`mouthRadius:80`；底部引脚绳 (639,839) + 右引脚绳 (712,696, `slack:6` 自然长 426，左摆收左星时不被拉回)；星 (639,453)/(433,608)/(728,612)，嘴 (641,839)，碗叶 (500,784)-(562,788)-(616,824)-(705,831)；解法 `cut rope0 → waitFor 顶星+右星 → popBalloon 2（右）→ wait 0.5 → popBalloon 1（左）→ wait 5`：先破右球让剩余左球把糖果拉向左摆，再破左球只留中间气球，糖果借左摆惯性摆过左星 (433,608) 后随中间气球下落进嘴。
+- 与 spec 的取舍/差异（均因几何冲突或 1:1 截图复核，未改可测对象坐标）：
+  - 1-16/1-19 的 (538,229) 竖板与 1-17 的 (495,124)-(575,330) 竖板中，凡与糖果初始位重叠的 (486,126)-(590,332)/(486,142)-(590,316) 均为背景木纹误检（与 1-13/1-15 同类），不建碰撞；1-17 左竖板不重叠故保留为 fixed。
+  - 1-17 右木墙按实机左表面 x≈802 建 228 厚墙（spec 中心框 688..916 会压住糖果 (708,231)、圆盘与嘴位，无法作碰撞体）；1-20 的 (791,397,232×498) 背景木墙与右气球 (859,606) 重叠，按背景处理不建碰撞。
+  - 1-18 的圆盘 (843,259,r28) 与糖果初始位置重合，按糖果遮挡误检处理不建碰撞（同 1-13 (699,255) 先例）。
+  - 1-16 补上 spec 低置信漏检的右侧 (733,248) 绳（`slack:2.29` 使自然长≈387，匹配切底绳后飞向右侧被兜住再摆回嘴的路径；原版 r3 length 0 视为漏检）；1-18/1-17/1-19 的解法顺序按引擎物理可实现性调整（1-18 保留左长弹性绳摆荡、`ropeStiffness` 0.12→0.08、`airDamping` 0.06→0.08；1-17 先右后左并加 `vx` 条件，`balloonLift` 3000→4000、圆盘 `restitution` 0.35→0.55、`friction` 0.35→0.15；1-19 未改）；原版 1-18 的「先左长绳后右刚性绳」顺序在现有弹簧绳/刚性绳模型下无法收集对应星位，已记录在 `analysis/reference/ch1b/BATCH2-NOTES.md` 与 `BATCH2-FIX-NOTES.md`。
+  - **本轮验证状态（如实记录）**：本会话 Bash 权限被拒（非交互模式无审批），未能运行 `typecheck`、CDP 演示/空载/回归或 `workbuddy.mjs progress`；`levels.ts` 的 1-16/1-17/1-18/1-20 参数与解法均为基于引擎公式与手算轨迹的调整，**未经运行时验证**，待 ZCode 按 `analysis/reference/ch1b/BATCH2-FIX-NOTES.md` 的命令复测；1-19 仍为已知未解风险。
+- 未改动声明：本轮未改 `CandyRope.ts`、`render.ts`、`assets/*`、`style.css`、`game.json`、`index.html`、共享文件/根配置/依赖；未引入新依赖或 `any`；`LEVELS` 1-1..1-15、`LEVEL_SOLUTIONS` 1-1..1-15、教程与气球/设施美术逻辑保持原样。
+
+
+## 第 15 轮收尾：1-16..1-20 实测完成（2026-12-31，ZCode 接手调试）
+
+- 新增可复用机关 **蓝壶（Blue）**：`levels.ts` 增 `BlowerDef`（x/y/dirX/dirY/reach/halfWidth/force/duration/radius）与 `SolutionAction` 的 `tapBlower`；`CandyRope.ts` 实现点按冷却、限时风道范围推力、演示/提示点击与 `demoTapWouldHit/demoTapPoint` 优先级；`render.ts` 绘制原创蓝壶（蓝色圆身/喇叭嘴/腮红/叶托座与吹风气流曲线）。1-16 三个蓝壶、1-17 两个蓝壶、1-19 三个蓝壶、1-20 一个蓝壶均按原版位置接入。
+- 最终关卡参数/解法（`verify-levels.mjs` demo+idle 均 PASS，3★ 500）：
+  - **1-16**：右侧长绳 `slack:2.5`，`mouthRadius:105`；右蓝壶 (865,445) 朝左（halfWidth 320、force 4000）。解法 `cut rope0 → waitFor 星0+星1 且 y≥400、vy≥300 → cut rope1 → waitFor 星2 → tapBlower 1 → wait 4`。
+  - **1-17**：保留双蓝壶与双气球/圆盘；解法 `popBalloon 1 → waitFor 星0 且 y≥350 → tapBlower 0 → waitFor candy.x≥715 → popBalloon 0 → wait 4`。
+  - **1-18**：`starRadius:115`、`mouthRadius:95`；解法 `cut rope0 → waitFor 三星 → wait 4`（仍为长弹性绳近似，原版 Roto/双木盘机制未实现，记入 REVIEW）。
+  - **1-19**：按原版 L19 实机图修正星位为 (446,584)/(527,629)/(848,431)（原 (715,194) 为背景星误检），嘴改为木屋团仔 (665,700)、`mouthRadius:110`；只保留顶部绳 (656,105)，气球改 `balloonLift:4000`；星位/星序与截图一致。简化实现：原版 Roto 携带木盘、红气球拉塌木屋的连锁机制未实现，改用原版蓝壶视觉 + 左下辅助蓝壶 (350,700, force 20000) 与右上辅助蓝壶 (1240,360, dir -0.76/0.65, force 14000, reach 700, halfWidth 300, radius 30) 完成「左两星→右星→团仔」路径；解法 `cut rope0 → waitFor 星0+星1 → tapBlower 1 → waitFor 星2 → tapBlower 2 → wait 4`。
+  - **1-20**：按原版 L20 实机图修正团仔嘴到右上 (760,315)、`mouthRadius:90`（原 (641,839) 是底部引脚不是团仔），`starRadius:145`、`balloonMass:1.5`、`balloonLift:1500`；顶部蓝壶 (480,260) 朝右（halfWidth 280、force 2500）。解法 `popBalloon 2 → popBalloon 0 → cut rope0 → waitFor 三星且 y≤430 → tapBlower 0 → wait 4`（先破右/中球再切底部引脚绳，避免演示动作间隔导致轨迹漂移）。
+- 已知取舍：1-19 为可玩近似；1-16/1-17/1-19/1-20 的蓝壶位置/方向按参考图与原版机制近似；1-18/1-19 未实现 Roto/木屋物理。全部记入 REVIEW。
