@@ -412,3 +412,12 @@
   - [x] 全部图片失败模拟（`.zcode/tmp/verify-loading-fail.mjs`，Fetch.failRequest）：重试耗尽后不卡死，进入 playing 并走旧 fallback（截图 `fail-loaded-playing.png`）。
   - [x] 既有 1-16/1-17/1-19/1-24 三视口验证（`.zcode/tmp/verify-blower-art.mjs`）仍全部 playing、`problems=[]`，懒加载未破坏原有表现。
   - [x] 构建与门禁：见 `REVIEW.md` 第 22 轮。
+
+
+## 第 23 轮 喷壶按原版风格重做：非拟人蓝色吹风壶（2026-12-31，ZCode 生成资产/接入/验证）
+
+- 用户反馈：「我就想要原版游戏风格的喷壶就行，不要做成拟人风格的，太花哨了」并附原版截图（蓝色圆形吹风壶：无五官、同心圆壶身/通气孔、短粗壶嘴、深蓝粗描边，置于深绿叶托座上）。第 18/19 轮带眼睛/腮红/微笑/小脚的拟人精灵作废。
+- 新资产覆盖 `assets/facility-blower.png`（512×512 RGBA，194,204 字节，透明底，bbox (23,49)-(488,462)）：非拟人蓝色吹风壶——圆滚滚蓝色壶身（中心浅蓝→外圈宝蓝的同心圆层次）、下部一圈 6 个深蓝小通气圆孔、右侧水平短粗喇叭形喷气嘴（加厚圆环出风口）、顶部小圆形凸起盖帽；深蓝粗描边、简洁赛璐璐蓝渐变与少量高光，无眼睛/嘴巴/腮红/手脚/花纹/文字/水印。
+- 来源：WorkbuddyUse `workbuddy-image.mjs generate --model hy-image-3.5-official --resolution 2K --aspect-ratio 1:1` 纯原创文字 brief（`.zcode/tmp/prompt-blower-r23.md`）生成 2 个非拟人候选（无 `--image` 参考图；未用原版截图垫图/描摹）：`r23/blower-try5.png`（风囊喷壶，taskId `mmt_01MB68T9VDZZ87W71WBRN8CRRA`，4.06 Credits）与 `r23/blower-try6.png`（圆球喷壶，taskId `mmt_01MB68VNGK87JSD5NG2Z1X6KYM`，4.06 Credits），合计 8.12 Credits；候选/预览 `analysis/art-wb-blower/r23/`（gitignored，不提交）。PIL `key_white_flex` 白底 flood-fill 抠除 + 软边 + 预乘 LANCZOS 居中缩放 512×512（`.zcode/tmp/process-blower-r23.py`）。选型 try5：同心圆壶身+通气孔+水平短嘴与所要求原版风格一致、无拟人五官、轮廓干净；筛选结论 PASS（无文字/水印/Logo/版权形象，未复制原版素材）。
+- 接入：沿用 `render.ts` 第 18 轮 `FACILITY_URLS.blower` + `drawBlowers` 精灵路径（`flip = b.dirX < 0 ? -1 : 1`、倾斜限 ±0.62 rad、`size = r * 3.4`、锚点 `(-0.5, -0.55)`、程序化 fallback）；无代码改动，未改关卡几何/碰撞/数值/风道逻辑。
+- 验证（ZCode，本地 dev :5173（经 localhost 访问），CDP `.zcode/tmp/verify-blower-art.mjs`，截图 `analysis/verify/blower-art/` 本地不提交）：手机 390×844 1-17/1-16/1-19/1-24、手机 844×390 1-17、桌面 1280×720 默认 1-17 与 `?layout=landscape` 1-19/1-24；`facility-blower.png` 304 加载，`problems=[]`；非拟人新壶在水平对吹/斜向/半径 30 小壶上均与叶片托座、气流方向一致，无裁切/无破图。检查与发布结果见 `REVIEW.md` 第 23 轮。
