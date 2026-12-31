@@ -340,3 +340,12 @@
   - 未实现：嘟嘟动态拉/收红绳与绳上滑索、团仔坐红绳换层、可吊圆木板/气球库存与 ∞ 道具、2-22 多糖果、2-5/2-15/2-23 螺旋桨 Roto 巡逻/升降吊盘、2-9 蓝壶收集、2-21 碗槽挡路木盘、四叶草 HUD 第四徽章；原版后半依赖付费/无限气球的关卡改为无道具红绳滑轨解。
   - 视觉仍使用第 1 章森林背景（未替换沙漠峡谷主题），红绳/四叶草/水域/嘟嘟为新增原创矢量绘制；2-14 水下遮罩与气泡已实现。
 - 验证（ZCode CDP 9714，`.zcode/tmp/vch2-all2.out`）：2-1..2-24 演示 3★ 500 winOverlay 24/24 PASS，空载 0/3 playing 24/24 PASS，problems 0。第 1 章 1-1..1-24 在引擎新增字段后的回归结果见 REVIEW 第 17 轮。
+
+
+## 第 18 轮 蓝壶（喷壶）美术素材重设计（2026-12-31，ZCode 生成资产/接入/验证）
+
+- 用户反馈：「喷壶的美术素材不太好看，继续设计下」。原蓝壶为程序化蓝色圆球壶身 + 三角形壶嘴 + 圆眼腮红，在第 1 章 1-16/1-17/1-19/1-20/1-23/1-24 中观感偏简单，与第 14 轮已升级绘本风的木板/气球/叶墙/圆盘设施不统一。
+- 新增原创设施精灵 `assets/facility-blower.png`（512×512 RGBA，221,708 字节，透明底，bbox (18,43)-(493,468)）：天蓝色陶瓷喷壶小精灵——壶盖/壶钮、圆润壶身、侧把手、朝右壶嘴、大眼高光+腮红+微笑、底部小脚，深棕粗描边 + 柔和明暗/高光，与既有设施同风格。仅借鉴「明亮卡通森林 + 粗描边 + 柔和体积感」抽象风格，未使用原版参考图/截图/垫图。
+- 来源：WorkbuddyUse `workbuddy-image.mjs generate --model hy-image-3.5-official --resolution 2K --aspect-ratio 1:1` 纯原创文字 brief 生成 2 个候选（无 `--image` 参考图）：`blower-try1.png`（陶瓷喷壶小怪兽，taskId `mmt_01MB5B5F86EGH1NSSP45K7TT6Y`）与 `blower-try2.png`（圆瓶喷壶小精灵，taskId `mmt_01MB5B6BAPB2032P4W1RHYT9J9`），各 4.06 Credits，合计 8.12；候选与处理预览 `analysis/art-wb-blower/`（gitignored，不提交）。PIL `key_white_flex` 白底 flood-fill 抠除 + 软边 + 预乘 LANCZOS 居中缩放 512×512（脚本 `.zcode/tmp/process-blower-art.py`）。选型 try1：喷壶造型完整、深棕描边与绘本质感同木板/气球/叶墙一致、小尺寸仍清晰可读；筛选结论 PASS（无文字/水印/Logo/版权形象，未复制原版素材）。
+- `render.ts` 接入：`FACILITY_URLS` 增加 `blower: new URL('./assets/facility-blower.png', import.meta.url).href`；`drawBlowers` 保留叶片托座与气流粒子/风道绘制，壶身与眼睛改为精灵绘制——按 `b.dirX < 0 ? -1 : 1` 水平翻转（壶嘴朝吹风方向），倾斜角由 `atan2(b.dirY, |b.dirX|)` 计算并限制在 ±0.62 rad，`size = r * 3.4`，`ctx.drawImage(blowerSprite, -size*0.5, -size*0.55, size, size)` 使壶身与叶片托座对齐；精灵未加载或 `naturalWidth === 0` 时回退原程序化蓝色圆壶绘制。未改任何关卡几何/碰撞/数值/风道逻辑。
+- 验证（ZCode，本地 dev :5173，CDP 脚本 `.zcode/tmp/verify-blower-art.mjs`，截图 `analysis/verify/blower-art/` 本地不提交）：手机 390×844 1-17（2 壶，水平对吹）/1-16（3 壶含斜向）/1-19（3 壶含斜向与半径 30 小壶）/1-24（3 壶含斜向与半径 30 小壶），手机 844×390 1-17，桌面 1280×720 默认 1-17 与 `?layout=landscape` 1-19/1-24；精灵资源 `facility-blower.png` 200/304 加载，`problems=[]`（console/page error/HTTP≥400 为 0）；截图确认翻转方向与壶嘴/气流一致、倾斜后壶身与叶片托座贴合、脸部清晰可读、无裁切。检查与发布结果见 `REVIEW.md` 第 18 轮。

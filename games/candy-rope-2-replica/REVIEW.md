@@ -110,6 +110,7 @@
 - 第 4 轮关卡背景并排复核与对比度量化（截图索引 19、20）：PASS。`bg-slope.jpg` 为原创明亮草坡（开阔草坡+左右树屋树+浅青天空+暖白光束+垂藤大叶+简化草叶前景），与原版树屋/森林背景在造型、构图与植被细节上明显不同，非原版素材；背景铺满 1280×900 舞台且三视口比例一致无变形，未压暗/描边（10 关前景对比度中位数 1.23–2.10，接近原程序化背景 1.46–1.87；加 ≤0.10 暗层反而降至 1.467）；CDP 拦截 `*bg-slope*` 时自动回退程序化背景、画面正常可玩；Network `assets/bg-slope-DpPHjhh6.jpg` 200，无 console/page error/404。
 - 第 5 轮团仔表情与绳子单色并排复核（截图索引 22、23、24）：PASS。4 张新表情仅以自有 `mascot-idle.png` 为参考图生成，与原画风/造型/描边一致、六态总览一致、无文字/水印/版权形象，与原版角色明显区分；6 态切换及动作在桌面 1280×720 与手机 390×844 / 844×390 均正常，新图均 200、阻断图片请求时回退 idle/happy/程序化绘制无破图（`anim-fallback-1-1.png`）。`ROPE_COLORS` 收敛为单元素棕色，`FIBER_COLORS` 与 `spawnFiberBurst` 同步棕色，锚点按钮统一蓝色；`ropes-1-4.png`/`ropes-1-7.png`/`ropes-1-8.png` 与 grep 确认手绳/木板吊绳/气球绳/断绳残影/纤维粒子全部无绿色。
 - 第 7 轮素材色调一致性复核（用户反馈「吃糖后角色颜色整体变深、不符合原来的角色色调，希望前后一致，只有改动表情和动作」；截图索引 25）：PASS。根因为第 1 轮早期生成的 `mascot-happy.png` 偏深偏青绿（不透明像素 avgRGB (125.6, 189.8, 100.9)、lum 160.5，与 idle avgRGB (174.2, 202.8, 111.9)、lum 183.9 差 23.4），其余 4 张表情 lum 180.8~185.2 与 idle 一致。AI 重生成连续 `IMAGE_DOWNLOAD_FAILED` 超时，改为确定性 LAB 色彩迁移（`analysis/art-wb-char2/regrade-happy.py`，按身体绿像素 LAB 均值/标准差对齐 idle，仅改 RGB），输出 `analysis/art-wb-char2/mascot-happy-regraded.png` 替换 `assets/mascot-happy.png`；无新增 AI 生成 / Credits，未引入新依赖。调色后 avgRGB (176.5, 201.5, 108.1)、lum 183.4，与 idle 差 0.5（<3）；6 态 lum 180.8~185.2 全部一致，alpha 通道与 bbox (12,39)-(498,472) 与旧 happy 完全一致（512×512 RGBA，optimize PNG 155,623 字节），开心闭眼弧线/张嘴/腮红/深棕描边/果冻高光与旧帧姿势保留，`MOOD_RATIO.happy=0.548` 与 `render.ts` 未改。视觉对照 `happy-before-after.png`（idle/旧 happy/调色后 happy）身体由深青绿回到 idle 明亮黄绿，真实切绳吃糖/待机/过关截图与手机双视口无变深、偏青、闪烁、跳位、破图或嘴部偏移；渲染画布 idle vs happy 表情区平均亮度 177.3 vs 175.9（差 1.4），`assets/mascot-happy-BfYPssAB.png` 200、console/page error/404 = 0，桌面 10 关回归 10/10 全 3 星。仍与原版角色明显不同，无描摹/抠图/复用，待发布后线上复验。
+- 第 18 轮蓝壶精灵并排复核（用户反馈「喷壶的美术素材不太好看，继续设计下」；本地截图 `analysis/verify/blower-art/`）：PASS。`assets/facility-blower.png` 由 WorkbuddyUse `hy-image-3.5-official` 纯原创文字 brief 生成 2 个候选后选 try1（无原版参考图/垫图/截图，未上传第三方 IP 图），PIL 白底 flood-fill 抠底 + 预乘 LANCZOS 512×512；成品为天蓝陶瓷喷壶小精灵（壶盖/壶钮、把手、壶嘴、大眼高光/腮红/微笑、小脚、深棕粗描边+柔和体积感），与第 14 轮木板/气球/叶墙/圆盘同属明亮绘本风，与原版蓝壶机关在轮廓、配色分区与造型上明显不同，无文字/水印/Logo/版权形象，不构成描摹或复用；测试页 1-16/1-17/1-19/1-24 桌面与手机双视口显示翻转/倾斜/小半径壶均正常、无破图、无 console/page error，精灵加载失败时回退原程序化蓝壶绘制。
 - 修改记录：并排检查角色轮廓、UI 与文案与原版明显区分；未出现「越看越像」资产；无描摹、抠图、自动矢量化、把原版截图当图生图底图，也没有原版截图/录屏帧/素材进入项目。
 - [x] 气质与可读性相近，但不会被误认成原版、同 IP 或同款标题
 - [x] 角色 / 敌人 / 道具轮廓、UI、图标、配色结构、文案与原版明显不同
@@ -413,3 +414,16 @@
 - 第一章线上抽查（`.zcode/tmp/online-ch1-spot.out` + 单关重跑）：1-1/1-21/1-24 直接 PASS；1-6/1-13/1-17 首轮遇相同启动点击竞态 `not playing`，逐关重测（`.zcode/tmp/online-rerun-*.out`）全部 2 PASS / 0 FAIL。
 - 手机验证边界：仅 smoke 的无头 Chrome 视口（390×844、844×390）通过；未做真机触控/音频/性能测试。
 - 诚实说明：第 2 章当前为简化无道具滑轨版，与真正 1:1 复刻仍有上列多项机关/布局偏差；第 1 章 1-21..1-24 也保留了已记录的简化偏差。
+
+
+## 第 18 轮 蓝壶（喷壶）美术素材重设计复核（2026-12-31，ZCode）
+
+- **反馈**：用户「喷壶的美术素材不太好看，继续设计下」；原蓝壶为程序化蓝色圆球壶身 + 三角形壶嘴 + 圆眼腮红，在第 1 章含蓝壶的 1-16/1-17/1-19/1-20/1-23/1-24 中与第 14 轮已升级绘本风的木板/气球/叶墙/圆盘不统一。
+- **资产**：新增 `games/candy-rope-2-replica/assets/facility-blower.png`（512×512 RGBA，221,708 字节，透明底，bbox (18,43)-(493,468)）：天蓝色陶瓷喷壶小精灵（壶盖/壶钮、圆润壶身、侧把手、朝右壶嘴、大眼高光+腮红+微笑、小脚、深棕粗描边+柔和明暗/高光）。
+- **来源与合规**：WorkbuddyUse `workbuddy-image.mjs generate --model hy-image-3.5-official --resolution 2K --aspect-ratio 1:1` 纯原创文字 brief 生成 2 个候选（无 `--image` 参考图/垫图）：`blower-try1.png`（陶瓷喷壶小怪兽，taskId `mmt_01MB5B5F86EGH1NSSP45K7TT6Y`，4.06 Credits）与 `blower-try2.png`（圆瓶喷壶小精灵，taskId `mmt_01MB5B6BAPB2032P4W1RHYT9J9`，4.06 Credits），合计 8.12 Credits；候选与预览 `analysis/art-wb-blower/`（gitignored，不提交）。PIL `key_white_flex` 白底 flood-fill 抠除 + 软边 + 预乘 LANCZOS 居中缩放 512×512（`.zcode/tmp/process-blower-art.py`）。选型 try1；筛选结论 PASS（无文字/水印/Logo/版权形象；与原版素材明显不同；未上传原版截图/录屏帧/第三方 IP 图）。
+- **接入**：`render.ts` `FACILITY_URLS` 增 `blower` 精灵；`drawBlowers` 保留叶片托座与气流粒子/风道绘制，壶身+眼睛改精灵绘制：`flip = b.dirX < 0 ? -1 : 1` 水平翻转使壶嘴朝吹风方向，倾斜角 `atan2(b.dirY, |b.dirX|)` 限制 ±0.62 rad，`size = r * 3.4`，绘制于 `(-size*0.5, -size*0.55, size, size)`；未加载/`naturalWidth === 0` 时回退原程序化蓝壶绘制。未改关卡几何/碰撞/数值/风道逻辑，未改共享文件。
+- **本地验证**（dev :5173，CDP 脚本 `.zcode/tmp/verify-blower-art.mjs`，截图 `analysis/verify/blower-art/` 本地不提交）：
+  - [x] 手机 390×844：1-17（2 壶水平对吹，`view=[285,-317,781,1689]`）、1-16（3 壶）、1-19（3 壶含斜向+半径 30）、1-24（3 壶含斜向+半径 30）；手机 844×390：1-17；桌面 1280×720 默认 1-17 与 `?layout=landscape` 1-19/1-24。
+  - [x] 精灵资源 `facility-blower.png` 加载成功（304/200），`problems=[]`（console error/page exception/HTTP≥400 为 0）；截图确认水平翻转与壶嘴/气流方向一致、斜向/小半径壶倾斜后与叶片托座贴合、脸部清晰、无裁切/无破图。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`、`check:game --gate G1 --local/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 结果见发布记录。
+  - [ ] 提交推送 / 线上复验（待完成后补充）。

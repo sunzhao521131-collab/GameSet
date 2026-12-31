@@ -39,7 +39,7 @@ function getArt(key: ArtKey): HTMLImageElement | null {
   return img && img.complete && img.naturalWidth > 0 ? img : null;
 }
 
-/** 第 14 轮：关卡设施原创精灵图（木板 / 叶片纹理 / 叶墙 / 气球 / 木桩切片），未就绪时回退程序化绘制 */
+/** 第 14/18 轮：关卡设施原创精灵图（木板 / 叶片纹理 / 叶墙 / 气球 / 木桩切片 / 喷壶），未就绪时回退程序化绘制 */
 const FACILITY_URLS = {
   plank: new URL('./assets/facility-plank.png', import.meta.url).href,
   plankRed: new URL('./assets/facility-plank-red.png', import.meta.url).href,
@@ -47,6 +47,7 @@ const FACILITY_URLS = {
   leafWall: new URL('./assets/facility-leaf-wall.png', import.meta.url).href,
   balloon: new URL('./assets/facility-balloon.png', import.meta.url).href,
   disc: new URL('./assets/facility-disc.png', import.meta.url).href,
+  blower: new URL('./assets/facility-blower.png', import.meta.url).href,
 } as const;
 
 type FacilityKey = keyof typeof FACILITY_URLS;
@@ -1603,80 +1604,98 @@ export class CanvasRenderer {
         ctx.restore();
       }
 
-      // 壶身
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      const body = ctx.createLinearGradient(-r * 0.7, -r * 0.8, r * 0.7, r * 0.85);
-      body.addColorStop(0, '#8ec7ff');
-      body.addColorStop(0.45, '#4a8fe6');
-      body.addColorStop(1, '#2a5bb5');
-      ctx.fillStyle = body;
-      ctx.strokeStyle = '#183a7a';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // 肚皮高光
-      ctx.fillStyle = 'rgba(190,225,255,0.5)';
-      ctx.beginPath();
-      ctx.ellipse(-r * 0.22, -r * 0.26, r * 0.42, r * 0.3, -0.5, 0, Math.PI * 2);
-      ctx.fill();
-      // 壶嘴（朝吹风方向）
-      ctx.rotate(ang);
-      const spout = ctx.createLinearGradient(r * 0.55, 0, r * 1.45, 0);
-      spout.addColorStop(0, '#4a8fe6');
-      spout.addColorStop(1, '#7ab6f5');
-      ctx.fillStyle = spout;
-      ctx.strokeStyle = '#183a7a';
-      ctx.lineWidth = 5.5;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.42, -r * 0.33);
-      ctx.lineTo(r * 1.26, -r * 0.48);
-      ctx.quadraticCurveTo(r * 1.55, -r * 0.2, r * 1.52, 0);
-      ctx.quadraticCurveTo(r * 1.55, r * 0.2, r * 1.26, r * 0.48);
-      ctx.lineTo(r * 0.42, r * 0.33);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#cfe8ff';
-      ctx.beginPath();
-      ctx.ellipse(r * 1.42, 0, r * 0.1, r * 0.38, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      const blowerSprite = getFacility('blower');
+      if (blowerSprite) {
+        // 第 18 轮：原创喷壶精灵（壶嘴朝右），按吹风方向水平翻转并限制倾斜角，保持脸部可读
+        const flip = b.dirX < 0 ? -1 : 1;
+        const rawTilt =
+          flip < 0
+            ? -Math.atan2(b.dirY, Math.max(0.0001, -b.dirX))
+            : Math.atan2(b.dirY, Math.max(0.0001, b.dirX));
+        const tilt = Math.max(-0.62, Math.min(0.62, rawTilt));
+        const size = r * 3.4;
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(tilt);
+        ctx.scale(flip, 1);
+        ctx.drawImage(blowerSprite, -size * 0.5, -size * 0.55, size, size);
+        ctx.restore();
+      } else {
+        // 程序化 fallback：蓝色圆壶身 + 壶嘴 + 眼睛
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        const body = ctx.createLinearGradient(-r * 0.7, -r * 0.8, r * 0.7, r * 0.85);
+        body.addColorStop(0, '#8ec7ff');
+        body.addColorStop(0.45, '#4a8fe6');
+        body.addColorStop(1, '#2a5bb5');
+        ctx.fillStyle = body;
+        ctx.strokeStyle = '#183a7a';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // 肚皮高光
+        ctx.fillStyle = 'rgba(190,225,255,0.5)';
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.22, -r * 0.26, r * 0.42, r * 0.3, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        // 壶嘴（朝吹风方向）
+        ctx.rotate(ang);
+        const spout = ctx.createLinearGradient(r * 0.55, 0, r * 1.45, 0);
+        spout.addColorStop(0, '#4a8fe6');
+        spout.addColorStop(1, '#7ab6f5');
+        ctx.fillStyle = spout;
+        ctx.strokeStyle = '#183a7a';
+        ctx.lineWidth = 5.5;
+        ctx.beginPath();
+        ctx.moveTo(r * 0.42, -r * 0.33);
+        ctx.lineTo(r * 1.26, -r * 0.48);
+        ctx.quadraticCurveTo(r * 1.55, -r * 0.2, r * 1.52, 0);
+        ctx.quadraticCurveTo(r * 1.55, r * 0.2, r * 1.26, r * 0.48);
+        ctx.lineTo(r * 0.42, r * 0.33);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#cfe8ff';
+        ctx.beginPath();
+        ctx.ellipse(r * 1.42, 0, r * 0.1, r * 0.38, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
 
-      // 眼睛与腮红
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      const eyeX = -b.dirX * r * 0.08 + 4;
-      const eyeY = -r * 0.14;
-      ctx.fillStyle = '#fff';
-      ctx.strokeStyle = '#183a7a';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.ellipse(eyeX - 13, eyeY, 10, 13, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(eyeX + 13, eyeY, 10, 13, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#16305e';
-      ctx.beginPath();
-      ctx.arc(eyeX - 11 + b.dirX * 3, eyeY + 2 + b.dirY * 2, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(eyeX + 15 + b.dirX * 3, eyeY + 2 + b.dirY * 2, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,150,170,0.55)';
-      ctx.beginPath();
-      ctx.ellipse(-r * 0.5, r * 0.28, 10, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(r * 0.5, r * 0.28, 10, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+        // 眼睛与腮红
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        const eyeX = -b.dirX * r * 0.08 + 4;
+        const eyeY = -r * 0.14;
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = '#183a7a';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(eyeX - 13, eyeY, 10, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(eyeX + 13, eyeY, 10, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#16305e';
+        ctx.beginPath();
+        ctx.arc(eyeX - 11 + b.dirX * 3, eyeY + 2 + b.dirY * 2, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(eyeX + 15 + b.dirX * 3, eyeY + 2 + b.dirY * 2, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,150,170,0.55)';
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.5, r * 0.28, 10, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(r * 0.5, r * 0.28, 10, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
   }
 
