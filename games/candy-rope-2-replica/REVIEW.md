@@ -474,3 +474,19 @@
 - GitHub Actions：run `52943496984` completed success，Pages 部署完成。
 - 线上复验（第二章）：2-1..2-24 `MODE=both` 47 PASS / 1 FAIL，唯一 FAIL 为 2-1 DEMO 首次加载启动点击竞态 `not playing`；单独重测 2-1（`.zcode/tmp/online-ch2v2-21.out`）DEMO 3★500 + IDLE PASS，即线上第二章 24 关全部可玩且演示 3★。
 - 线上复验（第一章抽查）：1-1/1-13/1-17/1-21/1-24 `MODE=both` 10 PASS / 0 FAIL（`.zcode/tmp/online-ch1v2-spot.out`）。
+
+## 第 21 轮 第二章 v3 保真复核与发布（2026-12-31）
+
+- 实现范围：仅 `levels-ch2.ts`（commit `6358c63`，+73/-58），恢复 7 关原版布局与机关方向；引擎 `CandyRope.ts`/`render.ts`/`levels.ts` 未改动，关卡清单与近似清单见 `DESIGN.md` 第 21 轮。
+- 独立验证（ZCode，标准脚本 `.zcode/tmp/verify-levels.mjs`，CDP 9714，dev 5173 重启后）：
+  - [x] 第二章 `MODE=both` 分 4 批各 6 关（2-1..6 / 2-7..12 / 2-13..18 / 2-19..24）均 12 PASS / 0 FAIL，合计 48/48 PASS。
+  - [x] 第一章抽查 1-1/1-13/1-17/1-21/1-24 `MODE=both` 10/10 PASS。
+  - 说明：WorkBuddy 自测第一章时用了错误脚本，已由 ZCode 标准脚本复验替代。
+- 手机竖屏 390×844 playing 截图：7 个改动关（2-6/2-9/2-11/2-16/2-19/2-21/2-24）存于 `analysis/verify/ch2v3/`，0 控制台错误；已人工查看 2-24/2-16/2-19/2-6，布局元素齐全，2-16 辅助红绳在下半屏可见。
+- 门禁：
+  - [x] `npm run typecheck` 通过。
+  - [x] `SITE_REPO=GameSet npm run build` 通过。
+  - [x] `SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 桌面 1280×720、手机竖屏 390×844、横屏 844×390 全部通过。
+  - [x] `check:game --gate G1/G2/G4/G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 通过。
+- 近似/折中：同 `DESIGN.md` 第 21 轮清单（2-16 辅助红绳/视觉平台、2-19 平台视觉+固定木盘+水参数、2-24 平台视觉段+红绳延迟+气球参数、2-21 岩柱 565、2-9 喷壶缩短、2-6 左墙斜坡、2-11 多糖/气球 99）；未做真机触控/音频/性能测试，smoke 仅无头视口模拟。
+- 发布记录：待执行：提交后推送、Actions 部署、线上复验补记。
