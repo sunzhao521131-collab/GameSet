@@ -317,3 +317,10 @@
   - 1-23 原版木轨/气球机关简化为圆盘 + 蓝壶；第三颗星按 `final/L23.png` 可见星位定为 (780,380)（spec 检测的 (717,200) 在截图中不可见）；新增右侧辅助蓝壶用于回吹团仔。
   - 1-24 原版双绳/木板/斜轨结构按 `final/L24.png` 杯叶+蓝壶布局简化；蓝壶 2、3 为辅助风道（原版仅杯内蓝壶）；`starRadius:170` 让糖果在杯右侧下落时稳定吃到第三星。
 - 验证（ZCode CDP 9714，`?level=<code>&layout=landscape&test`，`verify-levels.mjs`）：1-21..1-24 演示 3★ 500 winOverlay + 空载 0/3 playing 全 PASS（日志 `.zcode/tmp/verify-b3-all.out`、`.zcode/tmp/v124f-1.log`/`v124f-2.log`）；1-1..1-24 全章回归见 `.zcode/tmp/verify-ch1-all.out`；`npm run typecheck` 0 错；build/smoke/G4/G5/check:dist 与线上复验结果见 `REVIEW.md` 第 16 轮。
+
+## 第 17 轮 手机竖屏相机取景边界修复（2026-12-31，ZCode）
+
+- 用户反馈：手机上玩关卡显示不完整（截图 1-17 左侧蓝壶被屏幕左边缘裁掉一半、关卡右侧/左侧内容贴边）。
+- 根因：`CandyRope.ts` `levelCameraBounds(def)`（竖屏相机取景包围盒）统计了 candy/mouth/stars/ropes/leaves/planks/balloons/covers/discs/roto，但**没有统计 `blowers`（蓝壶）**；1-16/1-17/1-19/1-20/1-23/1-24 的蓝壶（尤其 1-17 左侧 (405,495) 与 1-19/1-23 右侧 (1240,360)）落在取景框外被裁切。竖屏相机 `computeLayout` 按 bounds+22px padding 取景，bounds 缺蓝壶时只会按其它对象中心取景。
+- 修复：`levelCameraBounds` 增加 `for (const b of def.blowers ?? []) add(b.x, b.y, (b.radius ?? 56) * 1.6 + 8);`（蓝壶壶身 r + 壶嘴延伸 1.55r + 叶片托座 1.5r，取 1.6r+8 含安全余量）；未改任何关卡坐标/物理/数值/其它绘制。
+- 验证：`npm run typecheck` 0 错；本地 390×844 竖屏（hotfix 干净工作区、dev :5199、`?level=1-17&test`）CDP 检查（`.zcode/tmp/verify-hotfix-mobile.mjs`，截图 `games/candy-rope-2-replica/analysis/verify/mobile-camera/1-17-mobile-390x844.png`，本地不提交）：1-17 `view=[285,-317,781,1689]`、两个蓝壶 `fit=true`，画面四个蓝壶/木板/星星/团仔完整无裁切；全 24 关中含蓝壶的 1-16/1-17/1-19/1-20/1-23/1-24 共 6 关逐关检查 `ALL_FIT true`（1-19/1-23 右侧 (1240,360) 蓝壶也进入取景）。检查：typecheck、build、smoke --build、G1/G2/G4/G5 --local、check:dist、check:docs 全通过；发布与线上复验见 `REVIEW.md` 第 17 轮。

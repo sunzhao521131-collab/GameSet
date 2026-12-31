@@ -380,3 +380,12 @@
 - 提交：`72b7acb feat(candy-rope-2-replica): 复刻第一章 1-21..1-24 并补齐24关；演示/空载与全章回归通过`（仅 `games/candy-rope-2-replica/{levels.ts,game.json,DESIGN.md,REVIEW.md}`）；推送 `origin HEAD:main`；GitHub Actions run `52904782296` 构建+Pages 部署成功。
 - 线上复验（`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，CDP 9714，`.zcode/tmp/online-b3.out` + `.zcode/tmp/online-b3-rerun.log`）：1-22/1-23/1-24 演示 3★500 + 空载 PASS；1-21 演示首次遇开始点击竞态 `phase=ready`，重测通过（DEMO 3★500 + IDLE PASS）。即线上 1-21..1-24 全部可玩且演示 3★。
 - 手机验证边界：smoke 的无头 Chrome 视口（390×844、844×390）通过；未做真机触控/音频/性能测试。
+
+## 第 17 轮 手机竖屏相机取景边界修复复核（2026-12-31，ZCode）
+
+- **反馈**：用户真机截图显示 1-17 竖屏左侧蓝壶被裁切（「手机上玩关卡显示没完整」），关卡内容未完整落在手机屏幕内。
+- **根因**：`games/candy-rope-2-replica/CandyRope.ts` 的 `levelCameraBounds(def)` 未统计 `def.blowers`，而竖屏相机 `computeLayout` 以该包围盒 + 22px padding 取景；1-17 左侧蓝壶 (405,495) 及 1-19/1-23 右侧蓝壶 (1240,360) 等落在取景框外被裁。
+- **修复**：`levelCameraBounds` 增加蓝壶包围范围 `add(b.x, b.y, (b.radius ?? 56) * 1.6 + 8)`（覆盖壶身 r、壶嘴 1.55r、叶片托座 1.5r）；仅改 `CandyRope.ts` 1 处（+2 行）与文档，不改关卡数据/物理/碰撞/绘制/共享文件。
+- **验证**：390×844 竖屏 CDP（干净 hotfix 工作区 dev :5199，`?level=1-17&test`，`.zcode/tmp/verify-hotfix-mobile.mjs`）：1-17 `view=[285,-317,781,1689]`、两蓝壶 `fit=true`，截图 `games/candy-rope-2-replica/analysis/verify/mobile-camera/1-17-mobile-390x844.png` 显示左蓝壶/右蓝壶/木板/星星/团仔完整；逐关检查全 24 关中含蓝壶的 1-16/1-17/1-19/1-20/1-23/1-24 共 6 关 `ALL_FIT true`（`blowers` 全部在 `viewX..viewX+viewW` / `viewY..viewY+viewH` 内）。未在真机重跑（真机复验靠线上页面）；真机触控/音频/性能仍未验证。
+- **检查**：`npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`（desktop/mobile-portrait/mobile-landscape）、`check:game --gate G1 --local/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过（见本轮 handoff/日志）。
+- **发布**：commit + push `origin HEAD:main` + Actions Pages 部署 + 线上复验（记录待补/见 SESSION/commit）。

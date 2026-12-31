@@ -362,6 +362,8 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
     add(c.balloon.x, c.balloon.y, (c.balloon.radius ?? 40) + 18);
   }
   for (const d of def.discs ?? []) add(d.x, d.y, d.r + 18);
+  // 蓝壶（Blue）：壶身半径 r + 壶嘴延伸 1.55r + 脚下叶片托座 1.5r，取 1.6r+8 保证竖屏取景不被裁切
+  for (const b of def.blowers ?? []) add(b.x, b.y, (b.radius ?? 56) * 1.6 + 8);
   if (def.roto) {
     const r = def.roto;
     const top = r.trackY - 80;
