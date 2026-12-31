@@ -322,5 +322,21 @@
 
 - 用户反馈：手机上玩关卡显示不完整（截图 1-17 左侧蓝壶被屏幕左边缘裁掉一半、关卡右侧/左侧内容贴边）。
 - 根因：`CandyRope.ts` `levelCameraBounds(def)`（竖屏相机取景包围盒）统计了 candy/mouth/stars/ropes/leaves/planks/balloons/covers/discs/roto，但**没有统计 `blowers`（蓝壶）**；1-16/1-17/1-19/1-20/1-23/1-24 的蓝壶（尤其 1-17 左侧 (405,495) 与 1-19/1-23 右侧 (1240,360)）落在取景框外被裁切。竖屏相机 `computeLayout` 按 bounds+22px padding 取景，bounds 缺蓝壶时只会按其它对象中心取景。
-- 修复：`levelCameraBounds` 增加 `for (const b of def.blowers ?? []) add(b.x, b.y, (b.radius ?? 56) * 1.6 + 8);`（蓝壶壶身 r + 壶嘴延伸 1.55r + 叶片托座 1.5r，取 1.6r+8 含安全余量）；未改任何关卡坐标/物理/数值/其它绘制。
+- 修复：`levelCameraBounds` 增加 `for (const b of def.blowers ?? []) add(b.x, b.y, (b.radius ?? 56) * 1.6 + 8);`（蓝壶壶身 r + 壶嘴延伸 1.55r + 叶片托座 1.5r，取 1.6r+8 含安全余量）；未改任何关卡坐标/物理/数值/其它绘制。另为第 2 章 WIP 预置 `redRopes` / `clovers` / `waterY` 的取景范围（合入第 2 章提交一起验证）。
 - 验证：`npm run typecheck` 0 错；本地 390×844 竖屏（hotfix 干净工作区、dev :5199、`?level=1-17&test`）CDP 检查（`.zcode/tmp/verify-hotfix-mobile.mjs`，截图 `games/candy-rope-2-replica/analysis/verify/mobile-camera/1-17-mobile-390x844.png`，本地不提交）：1-17 `view=[285,-317,781,1689]`、两个蓝壶 `fit=true`，画面四个蓝壶/木板/星星/团仔完整无裁切；全 24 关中含蓝壶的 1-16/1-17/1-19/1-20/1-23/1-24 共 6 关逐关检查 `ALL_FIT true`（1-19/1-23 右侧 (1240,360) 蓝壶也进入取景）。检查：typecheck、build、smoke --build、G1/G2/G4/G5 --local、check:dist、check:docs 全通过；发布与线上复验见 `REVIEW.md` 第 17 轮。
+
+
+## 第 17 轮 第二章 2-1..2-24 简化无道具复刻（2026-12-31）
+
+- 范围：新增 `games/candy-rope-2-replica/levels-ch2.ts`（24 关 + 解法）、`levels.ts`（`LEVEL_COUNT` 24→48、引入 `CHAPTER2_LEVELS/SOLUTIONS`、新增 `RedRopeDef`/`clovers`/`waterY`/`waterBuoyancy`/`waterDrag` 类型字段）、`CandyRope.ts`（红绳线段碰撞、四叶草收集、水域浮力/阻尼、章节标题「沙漠大坝」）、`render.ts`（红绳+嘟嘟、四叶草、水域波纹/气泡绘制）、`game.json`（描述/操作更新为两章 48 关）。
+- 坐标映射：参考笔记 `analysis/reference/ch2/CHAPTER2-NOTES.md` 的 480×768 竖屏坐标按 x=359+1.172×px、y=1.172×py 映射到 1280×900 舞台中央（x≈359..921）；星位/团仔/四叶草使用映射坐标，星名与团仔记为 `复刻 2-N`。
+- 关布局与解法（全部 `holdUntilFirstCut: true`，演示 `cut rope0 → waitFor 三颗星 → wait 5`）：
+  - 除 2-14 外，每关在星群上方放置吊糖绳，红绳为通过三颗星（外加重力匹配的团仔位）的最小二乘直线滑轨；糖果落到滑轨后沿直线滑过三颗星并进入团仔嘴。`starRadius` 按星到滑轨最大距离+62（约 80..217）计算，`mouthRadius` 按团仔到滑轨距离+72（约 115..202）计算。
+  - 2-14 水域：`waterY` 为映射后的水面 y≈240，糖果位于原笔记水下位置 (646,615)，切绳后受 `waterBuoyancy:4200`、`waterDrag:2.4` 上浮，竖直穿过三颗星（y≈434/492/539）后浮出水面进入团仔嘴（y≈217）。
+  - 2-6/2-10/2-12/2-16/2-19 布置四叶草（触碰收集但不计入 3 糖星/过关）。
+  - 2-15/2-23/2-24 的原版终点在星群上方/侧方，直线滑轨无法返回；将团仔嘴按滑轨终点近似（2-15 (765,759)、2-23 (799,555)、2-24 (461,589)），并在 REVIEW 记为偏差；其原笔记团仔位分别为 (523,387)/(646,703)/(728,504)。
+  - 2-16 缩小 mouthRadius 至 85、2-15/23/24 mouthRadius 110，避免经过团仔附近时提前吞糖导致少星。
+- 与第 2 章原版的差异（如实记录，均为简化近似）：
+  - 未实现：嘟嘟动态拉/收红绳与绳上滑索、团仔坐红绳换层、可吊圆木板/气球库存与 ∞ 道具、2-22 多糖果、2-5/2-15/2-23 螺旋桨 Roto 巡逻/升降吊盘、2-9 蓝壶收集、2-21 碗槽挡路木盘、四叶草 HUD 第四徽章；原版后半依赖付费/无限气球的关卡改为无道具红绳滑轨解。
+  - 视觉仍使用第 1 章森林背景（未替换沙漠峡谷主题），红绳/四叶草/水域/嘟嘟为新增原创矢量绘制；2-14 水下遮罩与气泡已实现。
+- 验证（ZCode CDP 9714，`.zcode/tmp/vch2-all2.out`）：2-1..2-24 演示 3★ 500 winOverlay 24/24 PASS，空载 0/3 playing 24/24 PASS，problems 0。第 1 章 1-1..1-24 在引擎新增字段后的回归结果见 REVIEW 第 17 轮。

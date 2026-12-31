@@ -402,6 +402,7 @@ export interface DrawState {
   phase: Phase;
   levelStatus: LevelStatus;
   levelStars: number;
+  clovers: readonly { readonly x: number; readonly y: number; readonly collected: boolean; readonly phase: number }[];
   attempts: number;
   time: number;
   shake: number;
@@ -778,6 +779,7 @@ export class CanvasRenderer {
     }
 
     this.drawBackdrop(ctx, state.time);
+    this.drawWater(ctx, state);
     this.drawLeaves(ctx, state);
     this.drawPlanks(ctx, state);
     this.drawDiscs(ctx, state);
@@ -785,6 +787,7 @@ export class CanvasRenderer {
     this.drawCovers(ctx, state);
     this.drawRemnants(ctx, state);
     this.drawRopes(ctx, state);
+    this.drawRedRopes(ctx, state);
 
     for (const rope of state.ropes) {
       const dx = state.candyX - rope.ax;
@@ -802,6 +805,7 @@ export class CanvasRenderer {
     for (const star of state.stars) {
       if (!star.collected) this.drawStar(ctx, star, state.time);
     }
+    this.drawClovers(ctx, state);
 
     if (state.roto) {
       this.drawRoto(ctx, state, state.roto);
@@ -3445,5 +3449,165 @@ export class CanvasRenderer {
       ctx.restore();
     }
     ctx.restore();
+  }
+
+  // ---------- 第 2 章：水域 / 红绳嘟嘟 / 四叶草 ----------
+
+  private drawWater(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const wy = state.level.waterY;
+    if (wy === undefined) return;
+    const top = Math.max(0, wy);
+    const g = ctx.createLinearGradient(0, top, 0, STAGE_HEIGHT);
+    g.addColorStop(0, 'rgba(76,170,214,0.34)');
+    g.addColorStop(0.35, 'rgba(42,126,186,0.42)');
+    g.addColorStop(1, 'rgba(18,74,128,0.58)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, top, STAGE_WIDTH, STAGE_HEIGHT - top);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, top);
+    for (let x = 0; x <= STAGE_WIDTH; x += 32) {
+      const y = top + Math.sin(x * 0.018 + state.time * 1.7) * 5 + Math.sin(x * 0.041 - state.time * 1.1) * 2.2;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(STAGE_WIDTH, top + 18);
+    ctx.lineTo(0, top + 18);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(150,224,242,0.36)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(226,250,255,0.72)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let x = 0; x <= STAGE_WIDTH; x += 28) {
+      const y = top + Math.sin(x * 0.018 + state.time * 1.7) * 5 + Math.sin(x * 0.041 - state.time * 1.1) * 2.2;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    for (let i = 0; i < 14; i++) {
+      const bx = ((i * 197 + 83) % 1240) + 20;
+      const speed = 34 + (i % 4) * 12;
+      const by = STAGE_HEIGHT - ((state.time * speed + i * 131) % Math.max(40, STAGE_HEIGHT - top));
+      const r = 3.5 + (i % 3) * 2;
+      ctx.beginPath();
+      ctx.arc(bx, by, r, 0, TAU);
+      ctx.strokeStyle = 'rgba(220,248,255,0.5)';
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawRedRopes(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const list = state.level.redRopes;
+    if (!list || list.length === 0) return;
+    for (const rr of list) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(70,24,16,0.28)';
+      ctx.lineWidth = 13;
+      ctx.beginPath();
+      ctx.moveTo(rr.ax, rr.ay + 4);
+      ctx.lineTo(rr.bx, rr.by + 4);
+      ctx.stroke();
+      ctx.strokeStyle = '#b73222';
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(rr.ax, rr.ay);
+      ctx.lineTo(rr.bx, rr.by);
+      ctx.stroke();
+      ctx.strokeStyle = '#f06648';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(rr.ax, rr.ay - 2);
+      ctx.lineTo(rr.bx, rr.by - 2);
+      ctx.stroke();
+      if (rr.dudu) {
+      const dx = rr.dudu.x;
+      const dy = rr.dudu.y;
+      ctx.translate(dx, dy);
+      const bob = Math.sin(state.time * 3.1 + rr.ax * 0.01) * 3;
+      ctx.fillStyle = 'rgba(30,18,10,0.2)';
+      ctx.beginPath();
+      ctx.ellipse(0, 28, 24, 7, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#e85a32';
+      ctx.beginPath();
+      ctx.ellipse(0, bob, 26, 24, 0, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = '#7c2a14';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = '#ffb48a';
+      ctx.beginPath();
+      ctx.ellipse(0, 4 + bob, 12, 10, 0, 0, TAU);
+      ctx.fill();
+      for (const sx of [-1, 1]) {
+        ctx.fillStyle = '#fffbe8';
+        ctx.beginPath();
+        ctx.ellipse(sx * 9, -6 + bob, 7.5, 8.5, 0, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#2c1e1a';
+        ctx.beginPath();
+        ctx.arc(sx * 9 + 1, -5 + bob, 3.6, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(sx * 9 + 2.4, -6.5 + bob, 1.2, 0, TAU);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#7c2a14';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 5 + bob, 5, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawClovers(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    for (const c of state.clovers) {
+      if (c.collected) continue;
+      ctx.save();
+      ctx.translate(c.x, c.y + Math.sin(state.time * 2.4 + c.phase) * 4);
+      ctx.rotate(Math.sin(state.time * 1.3 + c.phase) * 0.12);
+      ctx.fillStyle = 'rgba(20,60,24,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(0, 20, 24, 7, 0, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = '#237a32';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 2);
+      ctx.quadraticCurveTo(7, 18, 1, 28);
+      ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2 + Math.PI / 4;
+        const lx = Math.cos(ang) * 14;
+        const ly = Math.sin(ang) * 14;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#3fbf4d';
+        ctx.strokeStyle = '#1c5c26';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 15, 12, 0, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(180,255,160,0.55)';
+        ctx.beginPath();
+        ctx.ellipse(-4, -4, 6, 4, -0.4, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#ffe36a';
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 }

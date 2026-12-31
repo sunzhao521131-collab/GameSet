@@ -10,6 +10,8 @@
  * LEVEL_SOLUTIONS 给出每关可重复回放的操作序列（CDP 实测脚本用）。
  */
 
+import { CHAPTER2_LEVELS, CHAPTER2_SOLUTIONS } from './levels-ch2';
+
 export interface Vec2 {
   readonly x: number;
   readonly y: number;
@@ -22,6 +24,18 @@ export interface RopeDef {
   readonly slack?: number;
   /** 不可伸长刚性约束绳（1-4 下绳：糖果绕引脚沿圆弧摆荡，而非松弛直落） */
   readonly rigid?: boolean;
+}
+
+/** 第 2 章红绳：嘟嘟拉直的绷紧红绳，可作滑轨/挡板（静态线段碰撞） */
+export interface RedRopeDef {
+  readonly ax: number;
+  readonly ay: number;
+  readonly bx: number;
+  readonly by: number;
+  /** 碰撞厚度半径（默认 7） */
+  readonly radius?: number;
+  /** 拉绳小怪嘟嘟的位置（默认 bx,by） */
+  readonly dudu?: Vec2;
 }
 
 export interface LeafDef {
@@ -225,6 +239,16 @@ export interface LevelDef {
     /** 物理时间延迟（秒，默认 0；1-13 用固定延迟消除输入延迟对摆幅的影响） */
     readonly delay?: number;
   }[];
+  /** 第 2 章：红绳滑轨/挡板（静态线段碰撞，带嘟嘟外观） */
+  readonly redRopes?: readonly RedRopeDef[];
+  /** 第 2 章：四叶草收集物（仅收集展示，不计入糖星与过关） */
+  readonly clovers?: readonly Vec2[];
+  /** 第 2 章：水面高度 y；水面以下受浮力与强阻尼 */
+  readonly waterY?: number;
+  /** 水中净上浮加速度（默认 3200，扣除重力 1800 后净上浮 1400） */
+  readonly waterBuoyancy?: number;
+  /** 水中阻尼（默认 2.2，覆盖空气阻尼） */
+  readonly waterDrag?: number;
   /** 双绳初始静力平衡保持：首次输入前冻结糖果，避免弹簧求解器在刚性绳切向重力下自走（1-11） */
   readonly holdUntilFirstCut?: boolean;
 }
@@ -238,7 +262,7 @@ export const SCENES_PER_LEVEL = 1;
 /** 每关糖星数 */
 export const STARS_PER_LEVEL = 3;
 /** 全部关卡数 */
-export const LEVEL_COUNT = 24;
+export const LEVEL_COUNT = 48;
 export const TOTAL_LEVELS = LEVEL_COUNT;
 export const LEVELS_PER_CHAPTER = LEVEL_COUNT;
 
@@ -1545,6 +1569,7 @@ export const LEVELS: readonly LevelDef[] = [
       },
     ],
   },
+  ...CHAPTER2_LEVELS,
 ];
 
 export const LEVEL_NAMES: readonly string[] = LEVELS.map((level) => level.name);
@@ -1892,4 +1917,5 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     ],
     note: '切顶部绳，糖果下落到约 (464,270) 时点左蓝壶 (340,330) 向右吹，穿过 (573,341)/(718,344) 两星并落进杯叶减速，越过右壁时收 (808,481) 星；再点右蓝壶 (980,380) 斜向左下吹回团仔嘴 (620,690)。',
   },
+  ...CHAPTER2_SOLUTIONS,
 };

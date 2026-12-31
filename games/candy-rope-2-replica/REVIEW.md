@@ -385,7 +385,22 @@
 
 - **反馈**：用户真机截图显示 1-17 竖屏左侧蓝壶被裁切（「手机上玩关卡显示没完整」），关卡内容未完整落在手机屏幕内。
 - **根因**：`games/candy-rope-2-replica/CandyRope.ts` 的 `levelCameraBounds(def)` 未统计 `def.blowers`，而竖屏相机 `computeLayout` 以该包围盒 + 22px padding 取景；1-17 左侧蓝壶 (405,495) 及 1-19/1-23 右侧蓝壶 (1240,360) 等落在取景框外被裁。
-- **修复**：`levelCameraBounds` 增加蓝壶包围范围 `add(b.x, b.y, (b.radius ?? 56) * 1.6 + 8)`（覆盖壶身 r、壶嘴 1.55r、叶片托座 1.5r）；仅改 `CandyRope.ts` 1 处（+2 行）与文档，不改关卡数据/物理/碰撞/绘制/共享文件。
+- **修复**：`levelCameraBounds` 增加蓝壶包围范围 `add(b.x, b.y, (b.radius ?? 56) * 1.6 + 8)`（覆盖壶身 r、壶嘴 1.55r、叶片托座 1.5r）；另为主工作区第 2 章 WIP 预置 `redRopes`/`clovers`/`waterY` 取景范围（随第 2 章提交一起验证）；仅改 `CandyRope.ts` 1 处（+2 行，另 WIP 预置）与文档，不改关卡数据/物理/碰撞/绘制/共享文件。
 - **验证**：390×844 竖屏 CDP（干净 hotfix 工作区 dev :5199，`?level=1-17&test`，`.zcode/tmp/verify-hotfix-mobile.mjs`）：1-17 `view=[285,-317,781,1689]`、两蓝壶 `fit=true`，截图 `games/candy-rope-2-replica/analysis/verify/mobile-camera/1-17-mobile-390x844.png` 显示左蓝壶/右蓝壶/木板/星星/团仔完整；逐关检查全 24 关中含蓝壶的 1-16/1-17/1-19/1-20/1-23/1-24 共 6 关 `ALL_FIT true`（`blowers` 全部在 `viewX..viewX+viewW` / `viewY..viewY+viewH` 内）。未在真机重跑（真机复验靠线上页面）；真机触控/音频/性能仍未验证。
-- **检查**：`npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`（desktop/mobile-portrait/mobile-landscape）、`check:game --gate G1 --local/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过（见本轮 handoff/日志）。
-- **发布**：commit + push `origin HEAD:main` + Actions Pages 部署 + 线上复验（记录待补/见 SESSION/commit）。
+- **检查**：`npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`（desktop/mobile-portrait/mobile-landscape）、`check:game --gate G1 --local/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过（干净 hotfix worktree）。
+- **发布**：提交 `070b087` → push `origin HEAD:main` 成功；GitHub Actions run `52908367031` completed success，Pages 部署完成。
+- **线上复验**：Chrome 走代理 7897 + CDP（`.zcode/tmp/verify-online-hotfix.mjs`）打开线上 `?level=1-17&test` 390×844：线上 bundle `candy-rope-2-replica-C9je-G23.js`、`phase=playing`、`portrait=true`、`view=[285,-317,781,1689]`、两蓝壶 `fit=true`、`problems=[]`；截图 `games/candy-rope-2-replica/analysis/verify/mobile-camera/online-1-17-mobile-390x844.png` 显示左右蓝壶/木板/星星/团仔完整无裁切。
+
+
+## 第 17 轮 第二章 2-1..2-24 验证与发布（2026-12-31）
+
+- 机制复核：`CandyRope.ts` 红绳管线以 `LeafSegment` 加入 `leafSegs`，半径默认 7、摩擦 0.04、回弹 0.05；水域在 y>waterY 时叠加上浮加速度（默认 3200，2-14 为 4200）与强阻尼（默认 2.2，2-14 为 2.4）；四叶草收集半径 62，仅提示不加分不影响过关；`render.ts` 水波纹/气泡、红绳+嘟嘟（仅 `dudu` 字段存在时绘制嘟嘟，滑轨段仅画红绳）、四叶草绘制均为原创矢量。
+- 关卡数据复核（映射自 `analysis/reference/ch2/CHAPTER2-NOTES.md` 480×768 竖屏坐标）：2-1..2-24 星位/团仔/四叶草按 x=359+1.172×px、y=1.172×py 放到 1280×900 舞台中央；每关糖位改为星群上方以配合直线滑轨；2-14 保留水下糖位并靠浮力上浮穿过三星；2-15/2-23/2-24 团仔位改为滑轨终点（原笔记团仔位分别 (523,387)/(646,703)/(728,504)，新位 (765,759)/(799,555)/(461,589)），属明显布局偏差。
+- 已知偏差（与第 2 章原版相比）：**本轮为简化无道具滑轨版，不是完整 1:1 机关复刻**——嘟嘟动态红绳/团仔坐绳/可吊圆木板/∞ 道具/多糖果 2-22/螺旋桨巡逻与升降/蓝壶收集/碗槽挡板/四叶草 HUD 徽章均未实现；背景仍为森林主题；2-15/23/24 团仔位改动；2-14 简化为单绳+浮力上浮。后续若要真正 1:1，需要按原版逐关实现对应机关与布局。
+- 验证（CDP 9714）：
+  - [x] 2-1..2-24 演示 3★ 500 winOverlay 24/24 PASS；空载 0/3 playing 24/24 PASS（`.zcode/tmp/vch2-all2.out`，48 PASS / 0 FAIL，problems 0）。
+  - [x] 1-1..1-24 引擎改动后回归：48 PASS / 0 FAIL，problems 0（`.zcode/tmp/verify-ch1-after-ch2.out`；每关演示 3★ 500 + 空载 0/3）。
+  - [x] `npm run typecheck` 0 错。
+  - [x] `SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390 全通过）、`check:game --gate G1 --local/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过。
+  - [ ] 提交推送 / 线上复验（见第 17 轮发布记录）。
+- 手机验证边界：仅 smoke 视口（390×844、844×390），未做真机触控/音频/性能测试。

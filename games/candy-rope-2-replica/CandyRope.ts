@@ -116,7 +116,7 @@ const CONFETTI_COLORS = [0, 1, 2, 3, 5] as const;
 const TAU = Math.PI * 2;
 
 // 选关弹层：第 1 章 × 10 关（中性章节名）
-const CHAPTER_TITLES = ['林间树屋'] as const;
+const CHAPTER_TITLES = ['林间树屋', '沙漠大坝'] as const;
 const GRID_ICON_SVG =
   '<svg class="cr-levels-btn-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">' +
   '<rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.4" fill="currentColor"/>' +
@@ -204,6 +204,15 @@ interface LeafSegment {
   readonly bx: number;
   readonly by: number;
   readonly r: number;
+  readonly friction?: number;
+  readonly restitution?: number;
+}
+
+interface CloverRuntime {
+  readonly x: number;
+  readonly y: number;
+  collected: boolean;
+  readonly phase: number;
 }
 
 interface BlowerState extends BlowerRuntime {
@@ -364,6 +373,18 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
   for (const d of def.discs ?? []) add(d.x, d.y, d.r + 18);
   // 蓝壶（Blue）：壶身半径 r + 壶嘴延伸 1.55r + 脚下叶片托座 1.5r，取 1.6r+8 保证竖屏取景不被裁切
   for (const b of def.blowers ?? []) add(b.x, b.y, (b.radius ?? 56) * 1.6 + 8);
+  // 第 2 章：红绳滑轨/嘟嘟、四叶草、水面线也纳入竖屏取景
+  for (const rr of def.redRopes ?? []) {
+    const th = (rr.radius ?? 7) + 18;
+    add(rr.ax, rr.ay, th);
+    add(rr.bx, rr.by, th);
+    if (rr.dudu) add(rr.dudu.x, rr.dudu.y, 44);
+  }
+  for (const c of def.clovers ?? []) add(c.x, c.y, 38);
+  if (def.waterY !== undefined) {
+    minY = Math.min(minY, def.waterY - 16);
+    maxY = Math.max(maxY, Math.min(STAGE_HEIGHT, def.waterY + 120));
+  }
   if (def.roto) {
     const r = def.roto;
     const top = r.trackY - 80;
@@ -675,6 +696,7 @@ export class CandyRope implements GameModule {
   private leafSegs: LeafSegment[] = [];
   /** 气球碰撞通道：collide:false 但 balloonCollide:true 的叶子（1-6 顶部小叶）只进这里 */
   private balloonLeafSegs: LeafSegment[] = [];
+  private clovers: CloverRuntime[] = [];
   private balloonCooldowns: number[] = [];
   private spareAvailable = false;
   private spareUsed = false;
@@ -821,6 +843,7 @@ export class CandyRope implements GameModule {
       candyVisible: true,
       ropes: this.ropes,
       stars: this.stars,
+      clovers: this.clovers,
       remnants: this.remnants,
       particles: this.particles,
       floats: this.floats,
@@ -1036,6 +1059,7 @@ export class CandyRope implements GameModule {
     this.leafSegs.length = 0;
     this.balloonLeafSegs.length = 0;
     this.balloonCooldowns.length = 0;
+    this.clovers.length = 0;
     this.roto = null;
     this.remnants.length = 0;
     this.particles.length = 0;
@@ -1980,6 +2004,12 @@ export class CandyRope implements GameModule {
       collected: false,
       phase: index * 1.7,
     }));
+    this.clovers = (def.clovers ?? []).map((c, index) => ({
+      x: c.x,
+      y: c.y,
+      collected: false,
+      phase: index * 1.3,
+    }));
 
     this.planks = (def.planks ?? []).map((p, index) => ({
       index,
@@ -2141,6 +2171,19 @@ export class CandyRope implements GameModule {
         if (candyCollide) segs.push(seg);
         if (balloonCollide) balloonSegs.push(seg);
       }
+    }
+    for (const rr of def.redRopes ?? []) {
+      const seg: LeafSegment = {
+        ax: rr.ax,
+        ay: rr.ay,
+        bx: rr.bx,
+        by: rr.by,
+        r: rr.radius ?? 7,
+        friction: 0.04,
+        restitution: 0.05,
+      };
+      segs.push(seg);
+      balloonSegs.push(seg);
     }
     this.leafSegs = segs;
     this.balloonLeafSegs = balloonSegs;
@@ -2380,12 +2423,20 @@ export class CandyRope implements GameModule {
       ax += blower.dirX * blower.force;
       ay += blower.dirY * blower.force;
     }
+    const waterY = this.level.waterY;
+    const inWater = waterY !== undefined && c.y > waterY;
+    if (inWater) ay -= this.level.waterBuoyancy ?? 3200;
     c.vx += ax * h;
     c.vy += ay * h;
     // 撞倒木板后，糖果的摆动能量被撞击与刚性绳摩擦快速吸收，停在摆弧底部附近等待切下绳
     const rigidAfterKnock =
       this.planks.some((p) => p.knocked) && this.ropes.some((r) => !r.cut && r.rigid);
-    const damping = rigidAfterKnock ? 3.5 : (this.level.airDamping ?? AIR_DAMPING);
+    const baseDamp = this.level.airDamping ?? AIR_DAMPING;
+    const damping = rigidAfterKnock
+      ? 3.5
+      : inWater
+        ? Math.max(this.level.waterDrag ?? 2.2, baseDamp)
+        : baseDamp;
     const air = Math.exp(-damping * h);
     c.vx *= air;
     c.vy *= air;
@@ -2782,13 +2833,15 @@ export class CandyRope implements GameModule {
       c.y = qy + ny * minD;
       const vn = c.vx * nx + c.vy * ny;
       if (vn < 0) {
-        c.vx -= nx * vn * (1 + LEAF_REST);
-        c.vy -= ny * vn * (1 + LEAF_REST);
+        const rest = s.restitution ?? LEAF_REST;
+        c.vx -= nx * vn * (1 + rest);
+        c.vy -= ny * vn * (1 + rest);
       }
       const tx = -ny;
       const ty = nx;
       const vt = c.vx * tx + c.vy * ty;
-      const k = 1 - Math.exp(-(this.level.leafFriction ?? LEAF_FRICTION) * h);
+      const segFriction = s.friction ?? this.level.leafFriction ?? LEAF_FRICTION;
+      const k = 1 - Math.exp(-segFriction * h);
       c.vx -= tx * vt * k;
       c.vy -= ty * vt * k;
     }
@@ -3220,6 +3273,19 @@ export class CandyRope implements GameModule {
     }
   }
 
+  private collectClovers(x: number, y: number): void {
+    const pickR = 62;
+    const pickSq = pickR * pickR;
+    for (const clover of this.clovers) {
+      if (clover.collected) continue;
+      const dx = x - clover.x;
+      const dy = y - clover.y;
+      if (dx * dx + dy * dy > pickSq) continue;
+      clover.collected = true;
+      this.spawnFloatText('四叶草', clover.x, clover.y - 16);
+    }
+  }
+
   private checkStarsAndOutcome(): void {
     const roto = this.roto;
     if (roto) {
@@ -3246,6 +3312,7 @@ export class CandyRope implements GameModule {
 
     const c = this.candy;
     this.collectStars(c.x, c.y);
+    this.collectClovers(c.x, c.y);
 
     const mouthR = this.level.mouthRadius ?? MOUTH_RADIUS;
     const mdx = c.x - this.level.mouth.x;
@@ -4486,6 +4553,7 @@ export class CandyRope implements GameModule {
     v.phase = this.phase;
     v.levelStatus = this.levelStatus;
     v.levelStars = this.sceneCollected;
+    v.clovers = this.clovers;
     v.attempts = this.attempts;
     v.time = this.time;
     v.shake = this.shake;
