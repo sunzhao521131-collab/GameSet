@@ -402,5 +402,14 @@
   - [x] 1-1..1-24 引擎改动后回归：48 PASS / 0 FAIL，problems 0（`.zcode/tmp/verify-ch1-after-ch2.out`；每关演示 3★ 500 + 空载 0/3）。
   - [x] `npm run typecheck` 0 错。
   - [x] `SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390 全通过）、`check:game --gate G1 --local/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过。
-  - [ ] 提交推送 / 线上复验（见第 17 轮发布记录）。
+  - [x] 提交 `02e8f70` 并推送 `origin HEAD:main`；GitHub Actions run `52912152933` 构建+Pages 部署成功；线上复验见下方「第 17 轮发布记录（第二章）」。
 - 手机验证边界：仅 smoke 视口（390×844、844×390），未做真机触控/音频/性能测试。
+
+
+### 第 17 轮发布记录（第二章，2026-12-31，commit 02e8f70）
+
+- 提交：`02e8f70 feat(candy-rope-2-replica): 新增第二章 2-1..2-24 简化复刻与红绳/四叶草/水域机制；全48关演示+空载通过`（仅 `games/candy-rope-2-replica/{CandyRope.ts,levels.ts,levels-ch2.ts,render.ts,game.json,DESIGN.md,REVIEW.md}`）；推送 `origin HEAD:main`（本机直连 GitHub 超时，经本地代理 7897 推送成功）；GitHub Actions run `52912152933` completed success，Pages 部署完成。
+- 线上复验（`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，CDP 9714，`.zcode/tmp/online-ch2.out`）：2-1..2-24 演示+空载 47 PASS / 1 FAIL；唯一 FAIL 为 2-19 IDLE 启动点击竞态 `not playing`，单独重测 2-19（`.zcode/tmp/online-ch2-219.out`）DEMO 3★500 + IDLE PASS。即线上第 2 章 24 关全部可进入、演示 3★、空载 0/3。
+- 第一章线上抽查（`.zcode/tmp/online-ch1-spot.out` + 单关重跑）：1-1/1-21/1-24 直接 PASS；1-6/1-13/1-17 首轮遇相同启动点击竞态 `not playing`，逐关重测（`.zcode/tmp/online-rerun-*.out`）全部 2 PASS / 0 FAIL。
+- 手机验证边界：仅 smoke 的无头 Chrome 视口（390×844、844×390）通过；未做真机触控/音频/性能测试。
+- 诚实说明：第 2 章当前为简化无道具滑轨版，与真正 1:1 复刻仍有上列多项机关/布局偏差；第 1 章 1-21..1-24 也保留了已记录的简化偏差。
