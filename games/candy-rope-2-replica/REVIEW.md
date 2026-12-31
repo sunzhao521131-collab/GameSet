@@ -503,5 +503,6 @@
   - [x] 弱网模拟（图片请求延迟 6s）：1-11 点开始后先显示加载中卡片（`phase=intro`、`time=0`，截图 `1-11-loading-early.png`），资源到位后正常进入 playing，截图 `1-11-loaded-playing.png` 为正常绘本背景/团仔/糖星；`problems=[]`。
   - [x] 图片全失败模拟：重试耗尽后进入 playing 并走旧 fallback，不卡死（`fail-loaded-playing.png`）。
   - [x] 1-16/1-17/1-19/1-24 三视口回归（`.zcode/tmp/verify-blower-art.mjs`）全部 playing、`problems=[]`。
-  - [ ] 构建与门禁（待跑完补充）；[ ] 发布与线上复验（待完成后补充）。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过；`check:game --gate G1 --local/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过（0 失败 0 警告）。
+- **发布与线上复验**：提交 `b7ad2c6 fix(candy-rope-2-replica): 首屏美术懒加载+重试+加载中提示，修复弱网进入关卡显示旧fallback`（`render.ts`、`CandyRope.ts`、`DESIGN.md`、`REVIEW.md`）→ 直连 push `origin HEAD:main` 成功；GitHub Actions run `52983068342` completed success、Pages 部署完成。线上直连弱网环境（Chrome CDP 390×844，`.zcode/tmp/verify-online-loading.mjs`）：bundle `candy-rope-2-replica-CIY_xelE.js`；`?level=1-11&test` 在 13.2s 才 ready、图片慢速加载条件下，点开始后先显示加载中卡片（`phase=intro`、`time=0`，截图 `analysis/verify/loading-gate/online-1-11-early.png`），随后本关 5 张必需精灵 `bg-slope/mascot-idle/star/candy/facility-leaf` 全部 200、进入 playing，截图 `online-1-11-playing.png` 为正常绘本背景+新团仔+星星/糖果，无旧 fallback，`problems=[]`（console/page error/HTTP≥400/图片失败均为 0）。
 - **说明**：本轮未调度 WorkBuddy（`workbuddy.mjs check` 显示 CLI 登录态文件仍不存在，按 8.8 降级由 ZCode 直接实现/验证；未调用付费模型）；未做真机测试。
