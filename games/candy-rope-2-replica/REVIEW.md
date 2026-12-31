@@ -492,3 +492,16 @@
 - 发布记录：提交 `6358c63`（levels-ch2.ts v3 保真）与 `62a2ed4`（第21轮 DESIGN/REVIEW）已通过代理 7897 推送 `origin main`；GitHub Actions run `52975511750` completed success，Pages 部署完成。
 - 线上复验（2026-12-31，`.zcode/tmp/verify-levels.mjs`，CDP 9714）：第二章 2-1..2-24 `MODE=both` 4 批（2-1..6/2-7..12/2-13..18/2-19..24）均 12 PASS / 0 FAIL，合计 48/48 PASS；第一章抽查 1-1/1-13/1-17/1-21/1-24 `MODE=both` 10/10 PASS；problems 0。
 - 边界：未做真机触控/音频/性能测试（同前轮）。
+
+
+## 第 22 轮 首次进入关卡资源加载复核（2026-12-31，ZCode）
+
+- **反馈**：用户「怎么我刚进入游戏是这样」+ 手机截图（第 1 章 1-11）：画面为旧程序化背景/团仔 fallback（暴眼大嘴团仔、竖绿茎、无 bg-slope 绘本背景），非最新选定美术。
+- **根因定位**：截图与 `render.ts` 的 fallback 绘制一致（bg-slope 未加载 → 程序化背景；mascotIdle 未加载 → 程序化团仔）。模块加载即触发全部 17 张图片（约 3.12MB）预加载，弱网/超时失败时没有加载中提示、没有重试、也不等待，`intro` 结束直接进入 fallback；且首屏下载了当前关用不到的团仔 5 种表情和多数设施精灵。
+- **修复**：`render.ts` 改为懒加载 + 最多 3 次退避重试（`?retry=N`）；新增 `preloadLevelArt` / `isLevelArtSettled` / `levelArtProgress` 按关卡只等待首屏必需精灵；`CanvasRenderer.draw` 在 `intro` 且资源未就绪时画加载中卡片+进度条；`CandyRope.update` 在资源未 settled 时暂停开场/物理（≤12s），超时后放行 fallback。仅改 `render.ts` 与 `CandyRope.ts`，不改共享文件/关卡/碰撞/数值。
+- **本地验证**（dev :5173，CDP，截图 `analysis/verify/loading-gate/` 与 `loading-gate-fail/` 本地不提交）：
+  - [x] 弱网模拟（图片请求延迟 6s）：1-11 点开始后先显示加载中卡片（`phase=intro`、`time=0`，截图 `1-11-loading-early.png`），资源到位后正常进入 playing，截图 `1-11-loaded-playing.png` 为正常绘本背景/团仔/糖星；`problems=[]`。
+  - [x] 图片全失败模拟：重试耗尽后进入 playing 并走旧 fallback，不卡死（`fail-loaded-playing.png`）。
+  - [x] 1-16/1-17/1-19/1-24 三视口回归（`.zcode/tmp/verify-blower-art.mjs`）全部 playing、`problems=[]`。
+  - [ ] 构建与门禁（待跑完补充）；[ ] 发布与线上复验（待完成后补充）。
+- **说明**：本轮未调度 WorkBuddy（`workbuddy.mjs check` 显示 CLI 登录态文件仍不存在，按 8.8 降级由 ZCode 直接实现/验证；未调用付费模型）；未做真机测试。

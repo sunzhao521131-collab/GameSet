@@ -396,3 +396,19 @@
   - 2-9 喷壶缩短为 `0.12s×2200`，演示气球沿斜红绳，`x>683` 时破掉让糖果落下收底星。
   - 2-6 左墙 `-10→-30`、斜坡 `[[-50,322],[170,530]]` 以避免绳端 V 形夹住糖果。
 - 其余未改关卡沿用第 20 轮偏差说明；v3 未改引擎。验证与发布记录见 `REVIEW.md` 第 21 轮。
+
+
+## 第 22 轮 首次进入关卡美术资源加载与弱网 fallback 修复（2026-12-31，ZCode）
+
+- 用户反馈「怎么我刚进入游戏是这样」并附手机截图：第 1 章 1-11 显示旧程序化背景（无 bg-slope 的云朵草坡树屋）与旧程序化团仔（暴眼大嘴青蛙脸）、绿色竖茎等 fallback，而不是已选定的绘本风美术。说明进入关卡时图片资源尚未加载完成或请求失败，渲染回退到程序化绘制且没有加载中提示。
+- 根因：`render.ts` 模块加载时无条件 `new Image()` 并设 `src` 预加载全部 17 张图片（约 3.12MB：bg 232KB + 6 张团仔表情约 1.3MB + 7 张设施约 1.35MB + 星/糖/轨道虫），弱网/中国移动网络访问 GitHub Pages 时图片晚到或超时失败；同时游戏在开场 `intro` 阶段不等待资源、也无失败重试和加载中界面，用户点开始后会直接看到旧程序化 fallback。另外 `src` 一次性触发全部下载，首屏无关素材挤占带宽。
+- 修复（仅 `render.ts` + `CandyRope.ts`，未改共享文件/关卡/物理/关卡数值）：
+  - `render.ts` 增加懒加载 + 失败重试：`LazyImage` 记录 `started/retries/failed`，首次需要时才发起请求，`onerror` 最多重试 3 次（350/700/1050ms 退避，并加 `?retry=N` 避免命中坏缓存）；`getArt`/`getFacility` 按需触发。
+  - 每关只预加载必需资源：`preloadLevelArt(def)` / `isLevelArtSettled(def)` / `levelArtProgress(def)` 依据关卡 def 计算（背景、mascotIdle、星、糖，加上本关实际用到的 leafTex/leafWall、plank/plankRed、balloon、disc、blower、trackBug）；1-11 首屏从 17 张 3.12MB 降到 5 张约 0.77MB。其余表情/设施在首次绘制时懒加载，未到位时仍按原有逻辑回退到已加载的表情或程序化绘制。
+  - `CanvasRenderer.draw` 增加加载中画面 `drawLoadingScreen(progress)`（天空/草坡渐变 + 圆角卡片 + 旋转圆环 + 进度条 + “美术资源加载中…”），当 `phase === 'intro'` 且本关资源未 settled 且未超时时只画加载画面。
+  - `CandyRope` 在 `loadLevel` 调 `preloadLevelArt(def)` 并重置加载计时；`update` 在 `intro` 且资源未 settled 时暂停开场倒计时与物理（`loadingWait < 12s`），保持加载画面并返回；超过 12s 置 `loadingTimedOut` 放行旧 fallback，保证离线也能玩；`DrawState` 增 `loadingTimedOut` 并在 `syncView` 同步。
+- 验证（ZCode，本地 dev :5173，CDP；截图存 `analysis/verify/loading-gate*/`，本地不提交）：
+  - [x] 弱网模拟（`.zcode/tmp/verify-loading-gate.mjs`，CDP Fetch 拦截图片请求延迟 6s）：第 1 章 1-11 在资源未到位时点开始，500ms 截图 `1-11-loading-early.png` 为加载中卡片（`phase=intro`、`time=0`，无旧 fallback），资源到达后 intro 结束进入 playing，截图 `1-11-loaded-playing.png` 为正常 bg-slope 草坡 + 新团仔 + 星星/糖果；`problems=[]`。
+  - [x] 全部图片失败模拟（`.zcode/tmp/verify-loading-fail.mjs`，Fetch.failRequest）：重试耗尽后不卡死，进入 playing 并走旧 fallback（截图 `fail-loaded-playing.png`）。
+  - [x] 既有 1-16/1-17/1-19/1-24 三视口验证（`.zcode/tmp/verify-blower-art.mjs`）仍全部 playing、`problems=[]`，懒加载未破坏原有表现。
+  - [x] 构建与门禁：见 `REVIEW.md` 第 22 轮。

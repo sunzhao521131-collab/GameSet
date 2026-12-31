@@ -45,6 +45,8 @@ import {
   type RotoRuntime,
   type StarRuntime,
   type TrailPoint,
+  isLevelArtSettled,
+  preloadLevelArt,
 } from './render';
 
 // ---------- 物理与判定常量 ----------
@@ -792,6 +794,9 @@ export class CandyRope implements GameModule {
   private time = 0;
   private accumulator = 0;
   private introTimer = 0;
+  /** 第 20 轮：关卡首屏美术资源未就绪时暂停开场倒计时并显示加载画面，超时后放行 fallback */
+  private loadingWait = 0;
+  private loadingTimedOut = false;
   private winTimer = 0;
   private failTimer = 0;
   /** 失败后失落表情窗（1.4s，纯视觉，跨自动重开延续，不改判定/物理时序） */
@@ -930,6 +935,7 @@ export class CandyRope implements GameModule {
       spareAvailable: false,
       spareUsed: false,
       banner: null,
+      loadingTimedOut: false,
       phase: 'ready',
       levelStatus: 'playing',
       levelStars: 0,
@@ -997,6 +1003,16 @@ export class CandyRope implements GameModule {
   update(dt: number, _time: number): void {
     if (this.menuOpen) return;
     const d = Math.min(Math.max(dt, 0), 0.05);
+    // 首屏美术资源尚未就绪（弱网下常见）：保持加载画面，不推进开场倒计时/物理，等待图片到达
+    if (this.phase === 'intro' && !this.loadingTimedOut && !isLevelArtSettled(this.level)) {
+      this.loadingWait += d;
+      if (this.loadingWait < 12) {
+        this.syncView();
+        this.renderer.draw(this.view);
+        return;
+      }
+      this.loadingTimedOut = true;
+    }
     this.time += d;
     if (this.sadTimer > 0) this.sadTimer = Math.max(0, this.sadTimer - d);
     this.updateEffects(d);
@@ -2111,6 +2127,9 @@ export class CandyRope implements GameModule {
     this.levelIndex = safeLevel;
     this.requestedLevel = safeLevel;
     this.level = def;
+    this.loadingWait = 0;
+    this.loadingTimedOut = false;
+    preloadLevelArt(def);
     this.renderer.setLevelBounds(levelCameraBounds(def));
     if (options.remember !== false && this.progress.lastPlayed !== safeLevel) {
       this.progress.lastPlayed = safeLevel;
@@ -5519,6 +5538,7 @@ export class CandyRope implements GameModule {
     v.spareAvailable = this.level.spareBalloon === true && this.spareAvailable;
     v.spareUsed = this.spareUsed;
     v.banner = this.banner;
+    v.loadingTimedOut = this.loadingTimedOut;
     v.phase = this.phase;
     v.levelStatus = this.levelStatus;
     v.levelStars = this.sceneCollected;

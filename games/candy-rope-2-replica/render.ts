@@ -6,11 +6,53 @@
  */
 import { GROUND_Y, STAGE_HEIGHT, STAGE_WIDTH, type DiscDef, type LeafDef, type LevelDef, type PlankKnockdownDef, type Vec2 } from './levels';
 
+/**
+ * 第 20 轮：图片懒加载 + 失败重试。全量 17 张精灵约 3.1MB，首屏只加载当前关必需资源，
+ * 避免弱网下进入关卡时图片尚未到达而长时间显示旧程序化 fallback。
+ */
+interface LazyImage {
+  img: HTMLImageElement;
+  url: string;
+  started: boolean;
+  retries: number;
+  failed: boolean;
+}
+const IMAGE_MAX_RETRIES = 3;
+
+function createLazyImage(url: string): LazyImage {
+  const img = new Image();
+  img.decoding = 'async';
+  return { img, url, started: false, retries: 0, failed: false };
+}
+
+function isImageReady(img: HTMLImageElement): boolean {
+  return img.complete && img.naturalWidth > 0;
+}
+
+function ensureLazyImage(entry: LazyImage): void {
+  if (entry.started || entry.failed || isImageReady(entry.img)) return;
+  entry.started = true;
+  const attempt = entry.retries;
+  const src = attempt === 0 ? entry.url : `${entry.url}${entry.url.includes('?') ? '&' : '?'}retry=${attempt}`;
+  entry.img.onload = () => {
+    entry.started = false;
+  };
+  entry.img.onerror = () => {
+    entry.started = false;
+    if (entry.retries < IMAGE_MAX_RETRIES) {
+      entry.retries += 1;
+      setTimeout(() => ensureLazyImage(entry), 350 * entry.retries);
+    } else {
+      entry.failed = true;
+    }
+  };
+  entry.img.src = src;
+}
+
 /** 用户选定的关卡背景图：Vite 打包时 hash 处理，未就绪时回退到程序化背景 */
 const BG_SLOPE_URL = new URL('./assets/bg-slope.jpg', import.meta.url).href;
-const bgSlopeImage = new Image();
-bgSlopeImage.decoding = 'async';
-bgSlopeImage.src = BG_SLOPE_URL;
+const bgSlopeEntry = createLazyImage(BG_SLOPE_URL);
+const bgSlopeImage = bgSlopeEntry.img;
 
 /** 原创角色/道具精灵图：Vite 打包时 hash 处理，未就绪时回退到程序化绘制 */
 const ART_URLS = {
@@ -26,17 +68,19 @@ const ART_URLS = {
 } as const;
 
 type ArtKey = keyof typeof ART_URLS;
+const artEntries = {} as Record<ArtKey, LazyImage>;
 const artImages = {} as Record<ArtKey, HTMLImageElement>;
 for (const key of Object.keys(ART_URLS) as ArtKey[]) {
-  const img = new Image();
-  img.decoding = 'async';
-  img.src = ART_URLS[key];
-  artImages[key] = img;
+  const entry = createLazyImage(ART_URLS[key]);
+  artEntries[key] = entry;
+  artImages[key] = entry.img;
 }
 
 function getArt(key: ArtKey): HTMLImageElement | null {
+  const entry = artEntries[key];
+  ensureLazyImage(entry);
   const img = artImages[key];
-  return img && img.complete && img.naturalWidth > 0 ? img : null;
+  return img && isImageReady(img) ? img : null;
 }
 
 /** 第 14/18 轮：关卡设施原创精灵图（木板 / 叶片纹理 / 叶墙 / 气球 / 木桩切片 / 喷壶），未就绪时回退程序化绘制 */
@@ -51,17 +95,75 @@ const FACILITY_URLS = {
 } as const;
 
 type FacilityKey = keyof typeof FACILITY_URLS;
+const facilityEntries = {} as Record<FacilityKey, LazyImage>;
 const facilityImages = {} as Record<FacilityKey, HTMLImageElement>;
 for (const key of Object.keys(FACILITY_URLS) as FacilityKey[]) {
-  const img = new Image();
-  img.decoding = 'async';
-  img.src = FACILITY_URLS[key];
-  facilityImages[key] = img;
+  const entry = createLazyImage(FACILITY_URLS[key]);
+  facilityEntries[key] = entry;
+  facilityImages[key] = entry.img;
 }
 
 function getFacility(key: FacilityKey): HTMLImageElement | null {
+  const entry = facilityEntries[key];
+  ensureLazyImage(entry);
   const img = facilityImages[key];
-  return img && img.complete && img.naturalWidth > 0 ? img : null;
+  return img && isImageReady(img) ? img : null;
+}
+
+/** 当前关首屏必需的美术资源（背景、团仔待机、星、糖及本关用到的设施精灵） */
+function levelFacilityKeys(def: LevelDef): FacilityKey[] {
+  const keys: FacilityKey[] = [];
+  if (def.leaves && def.leaves.length > 0) {
+    keys.push('leafTex');
+    if (def.leaves.some((leaf) => leaf.kind === 'wall')) keys.push('leafWall');
+  }
+  if (def.planks && def.planks.length > 0) {
+    keys.push('plank');
+    if (def.planks.some((plank) => plank.color === 'red')) keys.push('plankRed');
+  }
+  if ((def.balloons && def.balloons.length > 0) || def.spareBalloon || (def.inventoryBalloons ?? 0) > 0) {
+    keys.push('balloon');
+  }
+  if (
+    (def.discs && def.discs.length > 0) ||
+    (def.covers && def.covers.length > 0) ||
+    (def.logs && def.logs.length > 0)
+  ) {
+    keys.push('disc');
+  }
+  if (def.blowers && def.blowers.length > 0) keys.push('blower');
+  return keys;
+}
+
+function requiredLevelEntries(def: LevelDef): LazyImage[] {
+  const entries: LazyImage[] = [
+    bgSlopeEntry,
+    artEntries.mascotIdle,
+    artEntries.star,
+    artEntries.candy,
+  ];
+  if (def.roto || (def.patrols && def.patrols.length > 0)) entries.push(artEntries.trackBug);
+  for (const key of levelFacilityKeys(def)) entries.push(facilityEntries[key]);
+  for (const entry of entries) ensureLazyImage(entry);
+  return entries;
+}
+
+/** 关卡切入时预加载本关必需图片（其余表情/设施在首次绘制时按需懒加载） */
+export function preloadLevelArt(def: LevelDef): void {
+  requiredLevelEntries(def);
+}
+
+/** 本关首屏资源是否已全部加载完成或重试失败（失败后回退程序化绘制，不再阻塞） */
+export function isLevelArtSettled(def: LevelDef): boolean {
+  return requiredLevelEntries(def).every((entry) => isImageReady(entry.img) || entry.failed);
+}
+
+/** 本关首屏资源加载进度（0..1），用于加载中提示条 */
+export function levelArtProgress(def: LevelDef): number {
+  const entries = requiredLevelEntries(def);
+  if (entries.length === 0) return 1;
+  const done = entries.filter((entry) => isImageReady(entry.img) || entry.failed).length;
+  return done / entries.length;
 }
 
 type CreatureMood = 'idle' | 'blink' | 'look' | 'excited' | 'happy' | 'sad';
@@ -460,6 +562,8 @@ export interface DrawState {
   spareAvailable: boolean;
   spareUsed: boolean;
   banner: Banner | null;
+  /** 第 20 轮：首屏资源等待超时后放行程序化 fallback，避免一直停在加载画面 */
+  loadingTimedOut: boolean;
   phase: Phase;
   levelStatus: LevelStatus;
   levelStars: number;
@@ -817,7 +921,91 @@ export class CanvasRenderer {
     return this.layout;
   }
 
+  /** 第 20 轮：首屏资源尚未就绪时显示加载中画面，避免进入关卡先闪出旧程序化 fallback */
+  private drawLoadingScreen(progress: number): void {
+    const ctx = this.c2d;
+    const dpr = this.dpr;
+    const w = this.canvas.width / dpr;
+    const h = this.canvas.height / dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#a9e0f4');
+    bg.addColorStop(0.55, '#d7f0c3');
+    bg.addColorStop(1, '#6fb75a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(96, 168, 88, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.28, h * 0.96, w * 0.55, h * 0.18, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(126, 190, 105, 0.5)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.78, h * 0.99, w * 0.5, h * 0.17, 0, 0, TAU);
+    ctx.fill();
+
+    const cx = w / 2;
+    const cy = h / 2 - 8;
+    const cardW = Math.min(236, w * 0.72);
+    const cardH = 128;
+    ctx.save();
+    roundRectPath(ctx, cx - cardW / 2, cy - cardH / 2 + 8, cardW, cardH, 22);
+    ctx.fillStyle = 'rgba(28, 78, 46, 0.18)';
+    ctx.fill();
+    roundRectPath(ctx, cx - cardW / 2, cy - cardH / 2, cardW, cardH, 22);
+    const cardGrad = ctx.createLinearGradient(0, cy - cardH / 2, 0, cy + cardH / 2);
+    cardGrad.addColorStop(0, '#fffdf2');
+    cardGrad.addColorStop(1, '#f5e9c8');
+    ctx.fillStyle = cardGrad;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#6b4a2b';
+    ctx.stroke();
+    ctx.restore();
+
+    const spin = (performance.now() / 1000) * 3.6;
+    const ringR = 22;
+    ctx.save();
+    ctx.translate(cx, cy - 24);
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(107, 74, 43, 0.18)';
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = '#2f8a56';
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, spin, spin + Math.PI * 1.35);
+    ctx.stroke();
+    ctx.restore();
+
+    const barW = cardW - 56;
+    const barH = 10;
+    const barX = cx - barW / 2;
+    const barY = cy + 16;
+    ctx.save();
+    roundRectPath(ctx, barX, barY, barW, barH, 5);
+    ctx.fillStyle = 'rgba(107, 74, 43, 0.16)';
+    ctx.fill();
+    const clamped = Math.max(0, Math.min(1, progress));
+    if (clamped > 0) {
+      roundRectPath(ctx, barX, barY, Math.max(barH, barW * clamped), barH, 5);
+      ctx.fillStyle = '#3b9b63';
+      ctx.fill();
+    }
+    ctx.fillStyle = '#4a3a25';
+    ctx.font = `700 13px ${FONT_STACK}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('美术资源加载中…', cx, cy + 42);
+    ctx.restore();
+  }
+
   draw(state: DrawState): void {
+    if (state.phase === 'intro' && !state.loadingTimedOut && !isLevelArtSettled(state.level)) {
+      this.drawLoadingScreen(levelArtProgress(state.level));
+      return;
+    }
     const ctx = this.c2d;
     const layout = this.layout;
     const dpr = this.dpr;
