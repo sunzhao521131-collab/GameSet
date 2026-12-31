@@ -574,3 +574,4 @@
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`npm run smoke -- candy-rope-2-replica --build`（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过；`check:game --gate G4`、`--gate G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全通过（0 失败 0 警告）。
 - **说明**：WorkBuddy 登录态文件仍缺失（`workbuddy.mjs check` 显示不存在），ZCode 直接实现/验证，未占用/未调用付费模型。未做真机触控/音频/性能测试。
 - **发布记录**：见下方补记。
+- **发布与线上复验**：代码+文档提交本地 `7fad03d`（`CandyRope.ts`、`render.ts`、`DESIGN.md`、`REVIEW.md`），因 `github.com:443` 间歇不可达，改用 GitHub API（`gh api` 创建 blob/tree/commit 并更新 `refs/heads/main`，树内容与本地 `7fad03d` 完全一致）发布为远端 `aff055e`；GitHub Actions run `52997514183` completed success、Pages 部署完成。线上复验（`.zcode/tmp/verify-levels.mjs`，REPLICA_URL 指向线上 Pages，CDP 9712）：首轮 `DEMO 1-5` 因弱网首开在等待窗内仍处 ready 报 not playing（已知加载竞态）、`IDLE 1-5 PASS 0/3`；缓存后单独重跑 `MODE=demo` → `DEMO 1-5 PASS 3★ 500 winOverlay`、problems 0。
