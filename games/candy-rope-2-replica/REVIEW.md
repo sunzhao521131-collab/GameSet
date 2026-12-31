@@ -575,3 +575,43 @@
 - **说明**：WorkBuddy 登录态文件仍缺失（`workbuddy.mjs check` 显示不存在），ZCode 直接实现/验证，未占用/未调用付费模型。未做真机触控/音频/性能测试。
 - **发布记录**：见下方补记。
 - **发布与线上复验**：代码+文档提交本地 `7fad03d`（`CandyRope.ts`、`render.ts`、`DESIGN.md`、`REVIEW.md`），因 `github.com:443` 间歇不可达，改用 GitHub API（`gh api` 创建 blob/tree/commit 并更新 `refs/heads/main`，树内容与本地 `7fad03d` 完全一致）发布为远端 `aff055e`；GitHub Actions run `52997514183` completed success、Pages 部署完成。线上复验（`.zcode/tmp/verify-levels.mjs`，REPLICA_URL 指向线上 Pages，CDP 9712）：首轮 `DEMO 1-5` 因弱网首开在等待窗内仍处 ready 报 not playing（已知加载竞态）、`IDLE 1-5 PASS 0/3`；缓存后单独重跑 `MODE=demo` → `DEMO 1-5 PASS 3★ 500 winOverlay`、problems 0。
+
+
+
+## 第 26 轮 2-21 按攻略录屏重做复核（2027-01-01，ZCode）
+
+- **反馈与范围**：用户提供攻略录屏 `https://www.bilibili.com/video/BV17u411T7vP/`（割绳子2通关视频攻略，15P：1P 森林 1-20、2P 森林神秘 21-24、3P 沙漠大坝 2-20、4P 神秘 21-24、5-14P 第 3-6 章+神秘、15P 总结），要求结合录屏逐个关卡修复。本轮先修第 2 章神秘关 **2-21**（此前复刻是简化版：无木盘漂带/中段穿柱托举/斜板右滑/右绳收星落嘴流程）；其余已实现 48 关按录屏逐个核对留待后续轮次（2-22 右侧岩壁+漩涡多糖果、2-23 顶部螺旋桨吊板+斜红绳差异最大），第 3-6 章当前游戏尚未实现。
+- **原版依据**（本地 `analysis/reference/guide/p04.mp4` 第 4P 2-21 段；抽帧 `analysis/reference/guide/full/p04-2-21-trace.jpg`、`2-21-events.jpg`、`p04-2-21-cut.jpg`、`p04-t28.8..33.0`，均不提交）：
+  - 布局（视频像素→世界 x=359+1.4724nx, y=1.4724ny-173.7）：顶部斜板叶 [[550,88],[745,71]] 厚 62；装饰石柱 (582,366)-(589,568)/(697,362)-(700,568) 厚 22；左红绳 (436,536)-(565,506) 左端嘟嘟，右红绳 (701,500)-(852,533) 右端嘟嘟；木盘 (514,473)/(757,478) 吊在糖果下方并搭在红绳上；初始气球 (635,203)+糖果 (640,307)；三星 (466,499)/(636,413)/(813,498)；团仔嘴 (820,778)；碗叶谷底 x≈630。
+  - 流程：开场气球+糖果（被木盘牵带）向左漂到左石柱旁 → 戳破气球，糖果落到左红绳向左滑收左星 → 从左端嘟嘟掉进碗底滚到中部 → 底部点库存气球再点糖果挂球 → 气球竖直穿过两石柱收中星 → 顶到斜板下沿向右滑 → 戳破气球，糖果落到右红绳向右滑收右星 → 从右端嘟嘟附近掉进团仔嘴 3★。
+- **改动**（`levels-ch2.ts` 2-21 重写 + `levels.ts`/`CandyRope.ts`/`render.ts` 可选字段，缺省均保持旧行为）：
+  - 关卡数据：新 bowl 谷底 x≈630；initialVelocity(-35,34)；初始气球 lift 6333（近中性悬停漂移）；balloonLift 6700；左绳 friction 3.5；右绳 friction 7 + collideUntil 0.8（碰撞段在嘟嘟前收住，绘制仍到嘟嘟）；木盘 fixed:true、collide:false、candyRope 200/207；balloonHints (636,658)；hint/note 改写为实际流程。
+  - 引擎：`LevelDef.initialVelocity`；`BalloonDef.lift`/`BalloonRuntime.lift`（`b.vy -= (b.lift ?? lift)*h`）；`LogDef.collide`（false 跳过与糖果/额外糖果碰撞）；`LogDef.candyRope` + `LogRuntime.candyRopeLen` + `render.drawLogs` 画吊绳（仅开场气球仍存活时绘制，气球破后隐藏）；`RedRopeDef.friction`（滑绳摩擦可配）；`RedRopeDef.collideUntil`（碰撞段按比例截短，`redRopeSegs` 计算）。
+  - 解法 `LEVEL_SOLUTIONS['2-21']`：waitFor candy.x<=570 → wait 0.4 → popBalloon 0 → waitFor 左星 → waitFor 碗底(x580..670,y>730,|vx|<30) → useBalloon candy → waitFor 中星 → waitFor candy.x>=705 && y<=380 → popBalloon 1 → waitFor 右星 → wait 3.5。
+- **节点对照（原版 vs 复刻 demo `traj21`）**：
+
+  | 阶段 | 原版（guide 4P 2-21） | 复刻（demo，physicsTime） |
+  | --- | --- | --- |
+  | 初始 | 气球 (635,203)、糖果 (640,307) | 同 |
+  | 左漂停靠 | 漂到左石柱旁 ~(565,357)，约 3.5s | candy (567,357) / balloon (568,253)，t≈3.9s |
+  | 破初始气球→左星 | 落左红绳向左滑过左星 (466,499) | pop t≈4.3s；左星 t≈5.3s（糖果 ~(504,485)） |
+  | 落碗滚中 | 从左端嘟嘟掉落碗底滚到中部 | 落碗 t≈6.7s (378,676)；t≈9.2s 停稳于 (642,780) |
+  | 托举收中星 | 底部挂球托糖穿两石柱收中星 (636,413) | 挂球 t≈9.4s（糖 ~(638,778)/球 ~(638,658)）；中星 t≈12.0s（糖果 ~(661,387)） |
+  | 斜板右滑→破球 | 气球顶斜板下沿向右滑到 ~(708,158) 破球 | 气球 t≈12.6s 接触斜板；t≈14.6s 滑到 (705,198) 破球（糖果 ~(705,330)） |
+  | 右红绳→右星 | 落到右红绳向右滑过右星 (813,498) | 落绳 t≈15.4s (756,477)；右星 t≈15.9s (783,483) |
+  | 掉嘴过关 | 右端嘟嘟附近掉下进嘴 (820,778)，约 32.5-33s | 离绳 t≈16.9s (837,496) → 进嘴，winOverlay 3★ 500，t≈17.52s |
+
+- **验证**：
+  - [x] `DEMO=1 DUR=25 node .zcode/tmp/traj21.mjs` → winOverlay 3★ score 500 / collected 3 / t=17.52s，problems 0（`.zcode/tmp/traj21-demo.log`）。
+  - [x] `CODES=2-21 MODE=both node .zcode/tmp/verify-levels.mjs` → DEMO 2-21 PASS 3 500 winOverlay；IDLE 2-21 PASS 0 0 playing；problems 0。
+  - [x] 真实输入（`.zcode/tmp/verify-2-21-manual.mjs`）：桌面 1280×900 真实鼠标、手机 390×844 真实触摸、手机横屏 844×390 真实触摸均 3★ 500 winOverlay、problems 0；截图 `analysis/verify/r26/2-21-{desktop,mobile,mobile-land}-{intro,drift,bowl,lift,slab,win}.png`（本地）。操作走真实点击：点初始气球 → 点左下角「气球 ∞」按钮 → 点糖果挂球 → 点库存气球。
+  - [x] 回归（共享物理/引擎字段）：第一章 1-1..1-24 `MODE=both` 48/48 PASS；第二章 2-1..2-24 `MODE=both` 48/48 PASS（日志 `.zcode/tmp/reg-r26-ch1a/ch1b/ch2a/ch2b.log`，全部 problems 0；2-21 在隐藏吊绳改动后再跑仍 PASS 3★ / IDLE 0/3）。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过；`check:game --gate G1 --local/G2/G4/G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
+- **已知偏差**（相对原版录屏）：
+  1. 两只木盘为固定视觉（`fixed:true, collide:false`）+ 开场吊绳，不随红绳滑动/掉落到碗底；原版开场木盘随糖果牵带沿红绳滑到两端，气球破后掉入碗底并排在团仔左侧。气球破后吊绳隐藏。
+  2. 整体节奏比原版快：复刻 demo 17.5s 对原版 2-21 段约 30s（原版托举约 10s、左漂约 3.5s；复刻托举约 3s、左漂 4s）；节点顺序与位置一致，速度偏快。
+  3. 右红绳碰撞在 80% 处截止（视觉仍画到右端嘟嘟），近似原版在右端附近脱离落嘴；落嘴位置 x≈850-870（嘴心 820，mouthRadius 70 捕获）。
+  4. 石柱为纯装饰（collide:false），糖果/气球从两柱间通道穿过，位置一致但无柱体碰撞；托举段糖果 x≈660 比原版中线略偏右约 15-20px；气球绳长 132 比原版（约 170）短，破球时气球 y≈198（原版 ~158）。
+  5. 爬升/斜板滑行速度与气球微摆为近似，未逐帧复刻原版漂浮轨迹。
+- **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy.mjs check` 显示 `workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型。尝试但回退的方案：木盘绳弹簧/刚性约束物理（失稳、木盘被甩飞/滑出碗外）、右绳 friction 12 + 全长碰撞（糖果从右端甩出 x≈915 错过嘴并滑出碗右缘）→ 改 friction 7 + collideUntil 0.8，碗谷底 x660→x630 对准石柱通道。
+- **发布记录**：见下方补记。

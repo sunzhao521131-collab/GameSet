@@ -387,6 +387,8 @@ export interface BalloonRuntime {
   readonly anchorX: number;
   readonly anchorY: number;
   readonly rope: number;
+  /** 单个气球净升力覆盖（未设时用关卡 balloonLift） */
+  readonly lift?: number;
   readonly baseX: number;
   readonly baseY: number;
   /** attach='log' 时目标圆木盘索引（否则 -1） */
@@ -407,9 +409,12 @@ export interface LogRuntime {
   readonly fixed: boolean;
   readonly buoyant: boolean;
   readonly balloonable: boolean;
+  readonly collide: boolean;
   readonly ropeAx: number;
   readonly ropeAy: number;
   readonly ropeLen: number;
+  /** 与糖果相连的弹性棕绳自然长度（0 表示无） */
+  readonly candyRopeLen: number;
   x: number;
   y: number;
   vx: number;
@@ -3869,6 +3874,15 @@ export class CanvasRenderer {
       if (log.ropeLen > 0) {
         this.drawSimpleRope(ctx, log.ropeAx, log.ropeAy, log.x, log.y);
         this.drawAnchor(ctx, log.ropeAx, log.ropeAy, false);
+      }
+      // 吊绳只在开场气球仍存活时显示（气球破后木盘已脱落，避免在底部/托举阶段拖出长线）
+      if (log.candyRopeLen > 0 && (state.balloons.length === 0 || state.balloons[0]?.alive === true)) {
+        const dx = log.x - state.candyX;
+        const dy = log.y - state.candyY;
+        const d = Math.hypot(dx, dy) || 1;
+        const sx = state.candyX + (dx / d) * 23;
+        const sy = state.candyY + (dy / d) * 23;
+        this.drawSimpleRope(ctx, sx, sy, log.x, log.y);
       }
       ctx.save();
       ctx.translate(log.x, log.y);

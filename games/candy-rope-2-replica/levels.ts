@@ -34,6 +34,10 @@ export interface RedRopeDef {
   readonly by: number;
   /** 碰撞厚度半径（默认 7） */
   readonly radius?: number;
+  /** 切向摩擦（1/s，默认 0.04；2-21 加大让糖果沿红绳慢滑） */
+  readonly friction?: number;
+  /** 碰撞有效段占整条绳的比例（0~1，默认 1；2-21 右绳碰撞在嘟嘟前收住让糖落到团仔嘴里，绘制仍画满整条） */
+  readonly collideUntil?: number;
   /** 拉绳小怪嘟嘟的位置（默认 bx,by） */
   readonly dudu?: Vec2;
   /** 活跃窗口起点（秒，相对 physicsTime；缺省 0） */
@@ -67,6 +71,10 @@ export interface LogDef {
   readonly buoyant?: boolean;
   /** 可被库存气球挂上（点击放置气球的目标） */
   readonly balloonable?: boolean;
+  /** 与糖果相连的棕绳长度（>0 时在木盘与糖果间绘制吊绳；2-21 木盘吊在糖果下方） */
+  readonly candyRope?: number;
+  /** 是否与糖果/额外糖果碰撞（默认 true；2-21 固定木盘仅作视觉与吊绳端点） */
+  readonly collide?: boolean;
 }
 
 /** 白色螺旋桨小飞怪沿折线循环巡逻（仅渲染，不参与物理） */
@@ -157,6 +165,8 @@ export interface BalloonDef {
   readonly anchor?: Vec2;
   /** candy：气球到糖果的绳长（默认初始距离） */
   readonly rope?: number;
+  /** 单个气球净升力覆盖（默认取关卡 balloonLift；2-21 开场气球近中性浮力） */
+  readonly lift?: number;
   /** anchor 气球弹性恢复系数（默认取关卡 anchorRest，否则 0.82） */
   readonly rest?: number;
 }
@@ -328,6 +338,8 @@ export interface LevelDef {
   readonly waterDrag?: number;
   /** 双绳初始静力平衡保持：首次输入前冻结糖果，避免弹簧求解器在刚性绳切向重力下自走（1-11） */
   readonly holdUntilFirstCut?: boolean;
+  /** 开场初速度（px/s）：同时施加给糖果与随糖果漂浮的气球（2-21 开场被木盘牵带左移） */
+  readonly initialVelocity?: Vec2;
 }
 
 export const STAGE_WIDTH = 1280;

@@ -2137,8 +2137,8 @@ export class CandyRope implements GameModule {
     }
     this.candy.x = def.candy.x;
     this.candy.y = def.candy.y;
-    this.candy.vx = 0;
-    this.candy.vy = 0;
+    this.candy.vx = def.initialVelocity?.x ?? 0;
+    this.candy.vy = def.initialVelocity?.y ?? 0;
     this.candy.rot = 0;
     this.mouth.x = def.mouth.x;
     this.mouth.y = def.mouth.y;
@@ -2233,9 +2233,11 @@ export class CandyRope implements GameModule {
         fixed: lg.fixed === true,
         buoyant: lg.buoyant === true,
         balloonable: lg.balloonable === true,
+        collide: lg.collide !== false,
         ropeAx,
         ropeAy,
         ropeLen,
+        candyRopeLen: lg.candyRope ?? 0,
         x: lg.x,
         y: lg.y,
         vx: 0,
@@ -2267,6 +2269,7 @@ export class CandyRope implements GameModule {
         anchorX: b.anchor?.x ?? 0,
         anchorY: b.anchor?.y ?? 0,
         rope: initialRope,
+        ...(b.lift !== undefined ? { lift: b.lift } : {}),
         baseX: b.x,
         baseY: b.y,
         x: b.x,
@@ -2280,6 +2283,13 @@ export class CandyRope implements GameModule {
       };
     });
     this.balloonCooldowns = this.balloons.map(() => 0);
+    if (def.initialVelocity) {
+      for (const b of this.balloons) {
+        if (b.attach === 'anchor') continue;
+        b.vx = def.initialVelocity.x;
+        b.vy = def.initialVelocity.y;
+      }
+    }
 
     this.covers = (def.covers ?? []).map((cv, index) => ({
       index,
@@ -2382,15 +2392,18 @@ export class CandyRope implements GameModule {
     }
     this.leafSegsBase = segs;
     this.balloonLeafSegsBase = balloonSegs;
-    this.redRopeSegs = (def.redRopes ?? []).map((rr) => ({
-      ax: rr.ax,
-      ay: rr.ay,
-      bx: rr.bx,
-      by: rr.by,
-      r: rr.radius ?? 7,
-      friction: 0.04,
-      restitution: 0.05,
-    }));
+    this.redRopeSegs = (def.redRopes ?? []).map((rr) => {
+      const f = clamp(rr.collideUntil ?? 1, 0, 1);
+      return {
+        ax: rr.ax,
+        ay: rr.ay,
+        bx: rr.ax + (rr.bx - rr.ax) * f,
+        by: rr.ay + (rr.by - rr.ay) * f,
+        r: rr.radius ?? 7,
+        friction: rr.friction ?? 0.04,
+        restitution: 0.05,
+      };
+    });
     this.activeRedRopes = (def.redRopes ?? []).map(() => false);
     this.updateRedRopeActivity();
     this.rebuildSegLists();
@@ -2778,7 +2791,7 @@ export class CandyRope implements GameModule {
         b.vx += (b.baseX - b.x) * ANCHOR_SPRING * h;
         b.vy += (b.baseY - b.y) * ANCHOR_SPRING * h;
       } else {
-        b.vy -= lift * h;
+        b.vy -= (b.lift ?? lift) * h;
       }
       const air = isAnchor ? anchorAir : balloonAir;
       b.vx *= air;
@@ -3082,6 +3095,7 @@ export class CandyRope implements GameModule {
     if (this.logs.length === 0) return;
     const c = this.candy;
     for (const log of this.logs) {
+      if (log.collide === false) continue;
       const dx = c.x - log.x;
       const dy = c.y - log.y;
       const minD = CANDY_RADIUS + log.r;
@@ -3322,6 +3336,7 @@ export class CandyRope implements GameModule {
         e.vy -= ty * vt * k;
       }
       for (const log of this.logs) {
+        if (log.collide === false) continue;
         const dx = e.x - log.x;
         const dy = e.y - log.y;
         const minD = CANDY_RADIUS + log.r;

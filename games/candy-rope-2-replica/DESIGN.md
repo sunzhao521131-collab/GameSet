@@ -450,3 +450,14 @@
   - `CandyRope.ts`：`updateTutorial` 允许 `phase==='intro'` 激活并生成引导（`playing` 仍按 `tutorialStartAt/tutorialUntil`）；`syncView` 的 `tutorialVisible` 允许 `intro` 显示 `tutorialGuide/tutorialLabel`。
   - `render.ts`：`draw()` 在 `intro` 也绘制 `tutorialGuide`（提示卡阶段即显示手形/划绳引导 + 标签；演示/提示按钮模式下仍隐藏）；`drawTutorialCaption` 钳制改用 `layout` 可见窗口；`drawBanner` 按 `layout` 可见窗口水平居中（`viewX + viewW/2`），开场副文案新增 `wrapText` 逐字自动换行并按行数自适应卡片高度；开场卡根据手势位置避让（竖屏：手势在上半区→卡片放 0.78 高度、否则 0.24；横屏：手势 y<340→440、否则 140；无手势时竖屏居中/横屏 300）；win/fail 横幅同步按可见窗口居中（竖屏 `viewY + viewH/2`，横屏 y=500），宽度受可见宽度约束。
 - 覆盖效果：1-5 竖屏开场提示卡居中、单行文案居中完整显示，手势在气球的指引在开场即出现（标签「点按气球」）；进入 playing 后手势持续到点破气球；1-1（划绳）、1-10（点 Roto）开场也带手势；1-6 长提示自动换行为 4 行居中；1-7（备用气球未就绪）/1-8（无教程）开场卡居中无手势；win 横幅竖屏居中。
+
+
+
+## 第 26 轮 2-21 按攻略录屏重做（2027-01-01，ZCode）
+
+- 依据：用户提供攻略录屏 `BV17u411T7vP` 第 4P（第 2 章神秘关）2-21 段；抽帧分析见 `analysis/reference/guide/full/p04-2-21-trace.jpg`、`2-21-events.jpg`、`p04-t28.8..33.0`（本地分析产物，不提交）。原版机制：初始气球+糖果总成被木盘牵带向左漂到左壁旁 → 戳破初始气球，糖果落到左红绳向左滑收左星、从左端嘟嘟掉入碗底滚到中部 → 在底部用库存气球挂糖，竖直穿过两根石柱收中星 → 气球顶到上方斜板下沿向右滑 → 戳破气球，糖果落到右红绳向右滑收右星、从右端掉进团仔嘴。
+- 关卡数据（`levels-ch2.ts` 2-21）：重写 candy(640,307)、初始气球(635,203,lift 6333)、三星 (466,499)/(636,413)/(813,498)、嘴(820,778,r70)、starRadius 52、airDamping 0.45、leafFriction 5.0、balloonLift 6700、initialVelocity(-35,34)、inventoryBalloons 99、balloonHints(636,658)；顶部斜板叶 [[550,88],[745,71]] 厚 62；两根装饰石柱 (582,366)-(589,568)/(697,362)-(700,568) 厚 22（collide:false）；碗叶谷底移到 x≈630；左红绳 (436,536)-(565,506) friction 3.5，右红绳 (701,500)-(852,533) friction 7 + collideUntil 0.8；木盘改固定视觉 (514,473)/(757,478) r40，candyRope 200/207。
+- 引擎最小扩展（全部可选，缺省保持旧行为）：`LevelDef.initialVelocity`（载入时给糖果与非锚定气球初速度）；`BalloonDef.lift`（单球升力覆盖 `BalloonRuntime.lift`）；`LogDef.collide`（false 时跳过与糖果/额外糖果碰撞）；`LogDef.candyRope`（渲染糖果-木盘吊绳）；`RedRopeDef.friction`（替代原固定 0.04 滑绳摩擦）；`RedRopeDef.collideUntil`（碰撞段按比例截短，绘制仍画整条）；`render.ts` `LogRuntime.candyRopeLen` + `drawLogs` 画吊绳。
+- 解法 `LEVEL_SOLUTIONS['2-21']`：waitFor candy.x<=570 → wait 0.4 → popBalloon 0 → waitFor 左星 → waitFor 碗底 (x 580..670,y>730,|vx|<30) → useBalloon candy → waitFor 中星 → waitFor candy.x>=705 && y<=380 → popBalloon 1 → waitFor 右星 → wait 3.5；hint/note 同步为实际流程。
+- 吊绳绘制由 `render.ts` 控制：仅当开场气球（balloons[0]）仍存活时在木盘与糖果间画吊绳，气球破后隐藏，避免糖果落碗/托举阶段拖出跨屏长线。
+- 验证与已知偏差见 `REVIEW.md` 第 26 轮。
