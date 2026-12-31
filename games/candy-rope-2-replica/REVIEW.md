@@ -371,3 +371,12 @@
   - [x] 手机视口检查：见下方发布记录（smoke 390×844 与 844×390、本地 CDP 截图）。
   - [x] 发布流水线：typecheck / build / smoke --build / check:game G4、G5 --local / check:dist / 提交推送 / 线上复验（见下方发布记录）。
 - 未验证/已知偏差：1-21/1-22 原版 Roto/悬吊木板未实现；1-23/1-24 辅助蓝壶为可见额外蓝壶；1-23 第三星与 spec 的 (717,200) 不同（按截图修正）；真实手机触控/音频/性能未真机测试；1-18/1-19 的 Roto/木屋简化偏差仍存在。
+
+
+### 第 16 轮发布记录（2026-12-31，commit 72b7acb）
+
+- 全章回归（`.zcode/tmp/verify-ch1-all.out`，CDP 9714）：1-1..1-24 演示+空载 47 PASS / 1 FAIL；唯一 FAIL 为 1-13 演示 `phase=ready`（首关开始点击竞态，非关卡逻辑），单独复测 1-13（CDP 9712，`.zcode/tmp/v113-recheck.log`）DEMO PASS 3★500 + IDLE PASS；1-21..1-24 全部 DEMO 3★500 + IDLE 0/3 PASS。
+- 发布前检查全部通过：`npm run typecheck`（0 错）、`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390 全通过）、`check:game --gate G1 --local` / `G2` / `G4` / `G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs`。
+- 提交：`72b7acb feat(candy-rope-2-replica): 复刻第一章 1-21..1-24 并补齐24关；演示/空载与全章回归通过`（仅 `games/candy-rope-2-replica/{levels.ts,game.json,DESIGN.md,REVIEW.md}`）；推送 `origin HEAD:main`；GitHub Actions run `52904782296` 构建+Pages 部署成功。
+- 线上复验（`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，CDP 9714，`.zcode/tmp/online-b3.out` + `.zcode/tmp/online-b3-rerun.log`）：1-22/1-23/1-24 演示 3★500 + 空载 PASS；1-21 演示首次遇开始点击竞态 `phase=ready`，重测通过（DEMO 3★500 + IDLE PASS）。即线上 1-21..1-24 全部可玩且演示 3★。
+- 手机验证边界：smoke 的无头 Chrome 视口（390×844、844×390）通过；未做真机触控/音频/性能测试。
