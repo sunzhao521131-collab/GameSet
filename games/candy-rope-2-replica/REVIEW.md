@@ -614,4 +614,5 @@
   4. 石柱为纯装饰（collide:false），糖果/气球从两柱间通道穿过，位置一致但无柱体碰撞；托举段糖果 x≈660 比原版中线略偏右约 15-20px；气球绳长 132 比原版（约 170）短，破球时气球 y≈198（原版 ~158）。
   5. 爬升/斜板滑行速度与气球微摆为近似，未逐帧复刻原版漂浮轨迹。
 - **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy.mjs check` 显示 `workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型。尝试但回退的方案：木盘绳弹簧/刚性约束物理（失稳、木盘被甩飞/滑出碗外）、右绳 friction 12 + 全长碰撞（糖果从右端甩出 x≈915 错过嘴并滑出碗右缘）→ 改 friction 7 + collideUntil 0.8，碗谷底 x660→x630 对准石柱通道。
-- **发布记录**：见下方补记。
+- **发布记录**：本地提交 `a07ebd4`（`CandyRope.ts`、`levels.ts`、`levels-ch2.ts`、`render.ts`、`DESIGN.md`、`REVIEW.md`），因本地分支历史与远端 main 分叉，改用 GitHub API 按同内容发布为远端 `cab5b406`；GitHub Actions run `53008642281`（build + deploy-pages）completed success。
+- **发布与线上复验**：线上复验（`.zcode/tmp/verify-levels.mjs`，REPLICA_URL 指向 `https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，CDP 9712）：`DEMO 2-21 PASS 3★ 500 winOverlay`、`IDLE 2-21 PASS 0/3`、problems 0，一次通过。线上 2-21 可玩且 3★ 通关。未做真机触控/音频/性能测试（390×844 与 844×390 触摸由本地 CDP 触摸模拟覆盖）。
