@@ -358,3 +358,22 @@
 - 来源：WorkbuddyUse `workbuddy-image.mjs generate --model hy-image-3.5-official --resolution 2K --aspect-ratio 1:1` 纯原创文字 brief 生成 2 个新候选（无 `--image` 参考图）：`r19/blower-try3.png`（风壶小精灵，taskId `mmt_01MB5C2FNYB4AH00FRHZSVXZ1Q`，4.06 Credits）与 `r19/blower-try4.png`（圆墩墩吹风小怪兽喷壶，taskId `mmt_01MB5C3NNP8BMS40CWVVR9ZTGK`，4.06 Credits），合计 8.12 Credits；候选/预览 `analysis/art-wb-blower/r19/`（gitignored，不提交），prompt 记录 `.zcode/tmp/prompt-blower-r19.md`。PIL `key_white_flex` 白底 flood-fill 抠除 + 软边 + 预乘 LANCZOS 居中缩放 512×512（`.zcode/tmp/process-blower-r19.py`）。选型 try3：轮廓圆润干净、小尺寸可读、无把手更像吹风壶/喷壶而非茶壶，且与团仔/设施风格统一；筛选结论 PASS（无文字/水印/Logo/版权形象，未复制原版素材）。
 - 接入：`render.ts` 无需改动（第 18 轮 `FACILITY_URLS.blower` + `drawBlowers` 精灵路径与程序化 fallback 保留）；新精灵沿用 `flip = b.dirX < 0 ? -1 : 1` 水平翻转、倾斜角限 ±0.62 rad、`size = r * 3.4`、锚点 `(-0.5, -0.55)`，新 bbox 底部略低/顶部风阀略高，实机截图与叶片托座、气流方向对齐。
 - 验证（ZCode，本地 dev :5173，CDP `.zcode/tmp/verify-blower-art.mjs`，截图 `analysis/verify/blower-art/` 本地不提交）：手机 390×844 1-17/1-16/1-19/1-24、手机 844×390 1-17、桌面 1280×720 默认 1-17 与 `?layout=landscape` 1-19/1-24；`facility-blower.png` 304 加载，`problems=[]`；新风壶在水平对吹/斜向/小半径 30 蓝壶上均清晰贴合、无裁切/无破图。检查与发布结果见 `REVIEW.md` 第 19 轮。
+
+## 第 20 轮 第二章 2-1..2-24 机制 1:1 复刻 v2（2026-12-31）
+
+- 目标与范围：在第 17 轮「简化无道具滑轨版」基础上，按原版机关重写第二章 24 关并补齐对应引擎机制；提交 `c16e604`（引擎 v2：`levels.ts`/`CandyRope.ts`/`render.ts`）、`5633086`（关卡数据：`levels-ch2.ts`）、`873cbbe`（2-22/2-23 保真度微调）。未改共享文件与依赖。
+- 引擎 v2 新增机制（`c16e604`）：
+  - `RedRopeDef` 增 `activeFrom`/`activeUntil` 阶段红绳（嘟嘟拉/收，按 `physicsTime` 生效窗口重建碰撞与绘制）。
+  - `MouthMotionDef`：`supportRedRopes` 团仔坐红绳滑索、`waterFloat` 水中上浮、`floorY` 平台停住。
+  - `LogDef` 动态圆木盘：吊绳、浮水 `buoyant`、`balloonable`、与糖果/叶片/`discs`/`movers` 碰撞、年轮木纹原创渲染；`BalloonDef` 增 `attach:'log'`/`targetLog` 实现气球吊圆木盘。
+  - `LevelDef.inventoryBalloons`（99=∞）与 `balloonHints` 白色虚线圈，复用 HUD 气球按钮（点击武装→点糖/可挂圆木盘，1-7 备用气球逻辑保留）；四叶草 HUD 统计「四叶草 x/y」。
+  - `extraCandies`/`inventoryCandies`（99=∞）/`candySpawn` + 空白点击投放额外糖果（2-22）；`patrols` 白色螺旋桨飞怪沿折线巡逻（仅渲染 + 白色虚线路径）；`movers` 白色圆头螺旋桨升降圆木台（实心圆碰撞）。
+  - `SolutionAction` 增 `useBalloon(target)`/`dropCandy`；`HintSnapshot` 增 `redRopes/active`、`mouth`、`clovers`、`logs`、`extraCandies`、`inventoryBalloons`、`balloonArmed`、`movers` 等。
+- 坐标映射：`levels-ch2.ts` 按 `analysis/reference/ch2/CHAPTER2-NOTES.md` 480×768 手机坐标 `W(px,py)=(359+1.172px, 1.172py)` 映射到 1280×900 舞台；逐关加入原版岩台/红绳+嘟嘟/圆木盘/气球/水域/四叶草/蓝壶/升降台/多糖果。
+- 关卡清单与玩法覆盖：
+  - 2-1 红绳滑轨；2-2 上下红绳接力；2-3 自带红气球+斜红绳；2-4 团仔坐红绳换层；2-5 团仔滑索+Roto 巡逻；2-6 圆木盘+库存气球+蓝壶+四叶草+红绳；2-7 双蓝壶+红气球+库存气球；2-8 双钉双绳+气球+虚线圈。
+  - 2-9 浮台+蓝壶+气球+虚线圈；2-10 团仔滑索+四叶草+虚线圈；2-11 三嘟嘟红绳网；2-12 自带气球+四斜坡+四叶草+4 虚线圈；2-13 双圆木盘各挂气球+双竖红绳；2-14 水域+团仔水浮+三底绳；2-15 水域+双蓝壶+浮水+Roto 巡逻+气球；2-16 水域+三绳+蓝壶+水下四叶草。
+  - 2-17 圆木盘+V 形红绳+弧岩；2-18 斜红绳+气球；2-19 水域+4 个浮水圆木盘+红绳+四叶草+团仔水浮；2-20 3 个气球吊糖+V 双红绳；2-21 自带气球+两圆木盘+竖岩柱+碗槽+两侧红绳+库存气球；2-22 多糖果投放+左侧浮岩+顶部绳链+右壁三嘟嘟；2-23 升降吊台+双圆木盘+三角岩+斜红绳+气球；2-24 长红绳近似+蓝壶+虚线圈+库存气球。
+- 保真度微调（`873cbbe`）：2-22 三星恢复原版 `W(50,265)/W(290,465)/W(50,610)`（世界约 (418,311)/(699,545)/(418,715)），补左侧浮岩与碗槽导流、顶部绳链/三嘟嘟/多糖果；2-23 三星恢复原版 `W(160,400)/W(360,460)/W(150,505)`、团仔 `W(245,600)`（`mouthRadius:80`）、mover 行程 `W(245,115→285)`，补双圆木盘/三角岩/长斜红绳；2-22/2-23 单关与全 24 关复验通过。
+- 净室说明：所有岩台、圆木盘、水纹、气球、红绳、四叶草、巡逻飞怪、升降台均为程序化原创矢量，未复制原版素材、角色或文案。
+- 验证结果、已知偏差与发布记录见 `REVIEW.md` 第 20 轮。

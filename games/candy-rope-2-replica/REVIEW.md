@@ -441,3 +441,34 @@
   - [x] 手机 390×844 1-17/1-16/1-19/1-24、手机 844×390 1-17、桌面 1280×720 默认 1-17 与 `?layout=landscape` 1-19/1-24 截图；`facility-blower.png` 304 加载，`problems=[]`；水平对吹/斜向/半径 30 小壶均翻转/倾斜/贴合正常、脸部清晰、无裁切/无破图。
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）、`check:game --gate G1 --local/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过（0 失败 0 警告）。
 - **发布与线上复验**：提交 `c653356 feat(candy-rope-2-replica): 喷壶精灵二次迭代为简洁蓝色风壶小精灵`（仅 `assets/facility-blower.png`、`DESIGN.md`、`REVIEW.md`）→ 经本地代理 7897 push `origin HEAD:main`；GitHub Actions run `52915784571` completed success、Pages 部署完成。线上（Chrome 走代理 7897 + CDP，`.zcode/tmp/verify-online-blower.mjs`）：bundle `candy-rope-2-replica-DFaNn9A8.js`、精灵 `facility-blower-Bq_yiahF.png` 200；390×844 的 1-17（`view=[285,-317,781,1689]`，2 壶）与 1-16（3 壶）、1280×720 `?layout=landscape` 的 1-19/1-24（各 3 壶）均 `phase=playing`，截图 `analysis/verify/blower-art/online-*.png` 显示新一轮风壶小精灵渲染正常，`problems=[]`（console/page error/HTTP≥400 为 0）。
+
+## 第 20 轮 第二章 2-1..2-24 机制 1:1 复刻 v2 复核（2026-12-31）
+
+- 实现提交：`c16e604`（引擎 v2：`levels.ts`/`CandyRope.ts`/`render.ts`）、`5633086`（`levels-ch2.ts` 24 关重写）、`873cbbe`（2-22/2-23 保真度微调）；本轮 ZCode 独立验收。
+- 机制复核（`c16e604`）：
+  - [x] `RedRopeDef.activeFrom`/`activeUntil` 阶段红绳按 `physicsTime` 生效窗口重建碰撞与绘制（嘟嘟拉/收）；`MouthMotionDef` 支持 `supportRedRopes` 坐红绳滑索、`waterFloat` 水中上浮、`floorY` 平台停住。
+  - [x] `LogDef` 动态圆木盘（吊绳、`buoyant`、`balloonable`、与糖果/叶片/`discs`/`movers` 碰撞、年轮木纹原创渲染）；`BalloonDef.attach:'log'`/`targetLog` 气球吊圆木盘。
+  - [x] `inventoryBalloons`（99=∞）与 `balloonHints` 白色虚线圈、复用 HUD 气球按钮（点击武装→点糖/可挂圆木盘，1-7 备用气球逻辑保留）；四叶草 HUD「四叶草 x/y」统计。
+  - [x] `extraCandies`/`inventoryCandies`（99=∞）/`candySpawn` + 空白点击投放额外糖果（2-22）；`patrols` 白色螺旋桨飞怪沿折线巡逻（仅渲染 + 白色虚线路径）；`movers` 白色圆头螺旋桨升降圆木台（实心圆碰撞）；`SolutionAction` 增 `useBalloon(target)`/`dropCandy`；`HintSnapshot` 增 `redRopes/active`、`mouth`、`clovers`、`logs`、`extraCandies`、`inventoryBalloons`、`balloonArmed`、`movers` 等。
+- 关卡数据与保真度复核：
+  - [x] `levels-ch2.ts` 按 `CHAPTER2-NOTES.md` 480×768 手机坐标 `W(px,py)=(359+1.172px,1.172py)` 映射 1280×900；2-1..2-24 逐关覆盖红绳滑轨/接力、团仔滑索与换层、圆木盘与气球吊盘、库存气球与虚线圈、水域上浮、四叶草、蓝壶、多糖果、巡逻与升降台（清单见 `DESIGN.md` 第 20 轮）。
+  - [x] `873cbbe` 保真度微调：2-22 三星恢复 `W(50,265)/W(290,465)/W(50,610)`（世界约 (418,311)/(699,545)/(418,715)）、左侧浮岩与碗槽导流、顶部绳链/三嘟嘟/多糖果；2-23 三星恢复 `W(160,400)/W(360,460)/W(150,505)`、团仔 `W(245,600)`（`mouthRadius:80`）、mover 行程 `W(245,115→285)`、双圆木盘/三角岩/长斜红绳；单关与全 24 关复验通过。
+- 独立验证结果（ZCode）：
+  - [x] `npm run typecheck` 0 错。
+  - [x] 2-1..2-24 `MODE=both` 48 PASS / 0 FAIL，problems 0（24 DEMO 全部 3★ 500 winOverlay + 24 IDLE 0/3 playing，`.zcode/tmp/vch2v2-final.out`）。
+  - [x] 第 1 章 1-1..1-24 全章回归 `MODE=both` 48 PASS / 0 FAIL，problems 0（`.zcode/tmp/vch1v2-all.out`）。
+  - [x] 手机竖屏 390×844 截图抽查 2-6/2-13/2-14/2-15/2-19/2-21/2-22/2-23/2-24（`analysis/verify/ch2v2/`）：无 console/page error，元素均在取景内。
+  - [x] 真实点击抽验：2-8 HUD 气球按钮→点糖（×1 扣减、气球挂糖）；2-6 气球→圆木盘（首次切绳后圆木盘被吊起）；2-22 空白点击新增额外糖果；2-15 蓝壶点击 `blowing=true`；2-14 切三绳后团仔 y 352→169 上浮并 3★ 过关。
+  - [x] 发布流水线：`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390 全通过）、`check:game --gate G1/G2/G4/G5 --local`、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过（日志 `.zcode/tmp/build-ch2v2.log`、`smoke-ch2v2.log`、`g1..g5-ch2v2.log`、`dist-ch2v2.log`）。
+- 已知偏差与边界（如实记录，未隐藏）：
+  - **2-24 仍为 `5633086` 基线近似**：主红绳被改为较平的右上滑轨（原版是左下嘟嘟斜拉右上悬空台的长红绳）；蓝壶放在左上而非原版团仔平台下方；三星聚在右上（原版 `95,480/395,460/330,255` 分散）；演示未使用库存气球。原因：WorkBuddy DeepSeek 免费额度用尽且禁止付费兜底，未继续微调。
+  - 其余关卡近似：2-6 红绳缩短为右侧一段；2-9 红绳缩短；2-11 红绳网改为一条主滑绳+辅助网绳；2-16 加左侧挡墙并把右侧平台下沉为水底台；2-19 中间平台右移且加强水拖拽/浮力；2-21 两竖岩柱缩短；2-22 右侧三嘟嘟短红绳为装饰未实际拉绳（多糖果走浮岩导流）；2-23 用 `airDamping:4.5` 调稳；部分关卡星星/平台坐标有 ±10~40px 微调以便物理路径可复现。
+  - 2-14 因 `holdUntilFirstCut`，团仔上浮在首次切绳后才发生（原版开场即上浮）。
+  - 动态圆木盘/额外糖果为简化物理（未做互相碰撞/转动惯量）；巡逻飞怪仅渲染；升降台单向。
+  - 验证边界：仅无头 Chrome 视口/真实点击模拟与截图，未做真机触控/音频/性能测试。
+- 净室说明：所有岩台/圆木盘/水纹/气球/红绳/四叶草/巡逻飞怪/升降台均为程序化原创矢量，未复制原版素材/角色/文案。
+
+### 第 20 轮发布记录（待发布后补充）
+
+- 待推送提交：`c16e604`（引擎 v2）、`5633086`（第二章 24 关重写）、`873cbbe`（2-22/2-23 保真度微调）。
+- 推送、Actions 与线上复验结果待发布后补充。
