@@ -2979,6 +2979,11 @@ export class CandyRope implements GameModule {
 
   // ---------- 物理 ----------
 
+  /** 糖果是否仍被未切断的绳子拴住：此时指针只用于划绳，不触发超能力牵引 */
+  private hasAttachedRope(): boolean {
+    return this.ropes.some((rope) => !rope.cut);
+  }
+
   private stepPhysics(h: number): void {
     const c = this.candy;
     const prevX = c.x;
@@ -3002,14 +3007,16 @@ export class CandyRope implements GameModule {
     }
     // 复刻：糖果边缘碰到虚线感应圈 → 生成一根新绳（蜘蛛开始爬行）
     this.triggerAutoRopes();
-    // 复刻 1-14 superpower 近似：按住指针时减弱重力并施加强吸引力，使糖果跟随手指上升/移动
+    // 复刻 1-14 superpower 近似：仅在糖果脱绳（全部绳子切断）后按住指针时减弱重力并施加强吸引力，
+    // 避免划绳时被拉走；脱绳后按住可让糖果跟随手指上升/移动
     let superActive = false;
     let superAx = 0;
     let superAy = 0;
     if (
       this.level.special === 'superpower' &&
       this.activePointerId !== null &&
-      !this.handGrabbing
+      !this.handGrabbing &&
+      !this.hasAttachedRope()
     ) {
       const targetX = clamp(this.lastPointerX, 0, this.level.worldWidth ?? STAGE_WIDTH);
       const targetY = clamp(this.lastPointerY, 0, this.level.worldHeight ?? STAGE_HEIGHT);
@@ -4017,7 +4024,8 @@ export class CandyRope implements GameModule {
       this.phase === 'playing' &&
       this.level.special === 'superpower' &&
       this.activePointerId !== null &&
-      !this.handGrabbing;
+      !this.handGrabbing &&
+      !this.hasAttachedRope();
     v.superpowerActive = superpowerActive;
     v.superpowerX = clamp(this.lastPointerX, 0, this.level.worldWidth ?? STAGE_WIDTH);
     v.superpowerY = clamp(this.lastPointerY, 0, this.level.worldHeight ?? STAGE_HEIGHT);

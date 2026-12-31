@@ -1382,7 +1382,7 @@ export const LEVELS: readonly LevelDef[] = [
     "chapter": 1,
     "index": 14,
     "name": "复刻 1-14",
-    "hint": "按住并拖动，用牵引力把糖果带过障碍。靠近虚线圆圈会出现新的绳锚。",
+    "hint": "先划断绳子；糖果脱绳后按住并拖动，用牵引力把它带过障碍。靠近虚线圆圈会出现新的绳锚。",
     "hintGuide": [
       {
         "kind": "cut",
