@@ -663,4 +663,4 @@
   4. 碰撞用顶/底缘细胶囊折线近似月牙草叶轮廓，气球贴叶稳态在叶下缘下方约 9px（由轮廓/接触半径近似导致）；第 27 轮草块美术平滑描边为视觉改动，不改碰撞 data。
   5. 手势整体覆盖气球/糖果较多（尤其手机竖屏），但真实点按气球仍可触发（三视口实测通过）。
 - **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型。与并行第 27 轮草块美术优化共享工作区（共用 `render.ts`、`DESIGN.md`、`REVIEW.md`、`SESSION.md`），本轮不修改/不提交 `assets/facility-leaf.jpg` 等第 27 轮资产。
-- **发布记录**：（待发布后补）
+- **发布记录**：本地提交 `56b0ba6`（并行第 27 轮草块美术：`render.ts` 合并保留本轮 `thicknessProfile` 渲染、`assets/facility-leaf.jpg`、第 27 轮文档）+ `7560943`（本轮：`CandyRope.ts`、`levels.ts`、`DESIGN.md`、`REVIEW.md`）；GitHub API 发布远端 main `3c4beb1`（第 27 轮）→ `8838539`（本轮，远端树同时含两轮内容：`CandyRope.ts`/`levels.ts`/`render.ts`/`assets/facility-leaf.jpg`/`DESIGN.md`/`REVIEW.md`）；GitHub Actions run `53081297283`（build + deploy-pages）completed success。线上复验（`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，CDP 9712）：首轮 DEMO 1-5 因首屏加载竞态停在 `phase ready` FAIL，重跑 `DEMO 1-5 PASS 3★ 500 winOverlay`、`IDLE 1-5 PASS 0/3`，problems 0；线上 1-5 可玩且 3★ 通关。未做真机触控/音频/性能测试（390×844 与 844×390 触摸由本地 CDP 触摸模拟覆盖）。
