@@ -861,7 +861,7 @@
 - **说明**：WorkBuddy 任务 `candy-rope-2-replica-1-8-star-r39`（`deepseek-v4.1-flash`）启动时共享登录态失效（401，not_logged_in，全部账号不可调用），按工作流 8.8 降级由 ZCode 直接完成并验证；未调用付费模型；左星 B 下移 43 世界单位以在默认接触半径内被糖果碰到；未做真机触控/真实音频测试。
 
 
-## 第 40 轮 1-9 气球场记复刻复核（2027-01-01，ZCode）
+## 第 40 轮 1-9 气球吊木板与撞落木墩复刻复核（2027-01-01，ZCode）
 
 - **用户反馈**：「这是1-9的原版游戏截图，现在我割了绳子但糖果却会把气球撞破，这在原版游戏里面是不会出现的，你继续复刻这个关卡」。
 - **原版核对**：p01.mp4 1-9 约 188.5–203s，4fps 帧 `analysis/reference/guide/r40-1-9/hi/`：h_003 初始布局（3 绳、气球绳连木板右端、木墩压木板盖住团仔）；h_010–h_021 切上两绳后弹性摆动；h_025 糖果经过气球附近但气球完好；h_026/h_029 糖果撞落圆木墩向左滚出；h_030/h_036/h_041 气球拉木板竖起露团仔；h_044/h_045 糖果入嘴 3★ 过关、气球才破。
@@ -874,5 +874,5 @@
   - [x] 回归：`CODES=1-9,1-8,1-7,1-6,1-5 MODE=both node .zcode/tmp/verify-levels.mjs` 全 PASS、problems 0（`.zcode/tmp/r40-verify-levels.log`）；`verify-1-7-r36.mjs` 三视口 89/89 PASS（`.zcode/tmp/r40-reg-1-7.log`）；`verify-1-8-r38.mjs` 三视口 102/102 PASS（`.zcode/tmp/r40-reg-1-8.log`）；
   - [x] `SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- candy-rope-2-replica --build` 三视口（1280×720、390×844、844×390）通过（`.zcode/tmp/r40-build.log`、`.zcode/tmp/r40-smoke.log`）；
   - [x] `npm run check:docs` 0 失败 0 警告；`check:game --gate G1 --local / G2 / G4 / G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过（`.zcode/tmp/r40-*.log`）；
-  - [ ] 待发布：提交推送 / Pages 部署 / 线上复验。
+  - [x] 发布：remote `main` 提交 `e0df3c7e719e27c1e63b629011ef895929b72d95`（`levels.ts`/`CandyRope.ts`/`render.ts`/`DESIGN.md`/`REVIEW.md`），Pages run `53131127547` success；线上 `https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/` 复验：`verify-1-9-r40.mjs` 三视口 81/81 PASS、problems 0（`.zcode/tmp/r40-online-1-9.log`，线上截图 `analysis/verify/r40-1-9/online/`）；`verify-levels.mjs` 1-9/1-8/1-7/1-6/1-5 DEMO+IDLE 全 PASS、problems 0（`.zcode/tmp/r40-online-levels.log`）。
 - **说明**：WorkBuddy 任务 `candy-rope-2-replica-1-9-r40`（`deepseek-v4.1-flash`）启动时共享登录态失效（401，自动标 failed），按工作流 8.8 降级由 ZCode 直接完成并验证；未调用付费模型。保留玩家点按气球的旧兜底（正常割绳流程不触发），糖果摆荡永远不会破气球；原版过关瞬间气球破裂庆祝暂未做（保持气球完好）；弹性绳初始静置会有轻微松弛下垂（不影响操作/判星公式）；未做真机触控/真实音频测试。
