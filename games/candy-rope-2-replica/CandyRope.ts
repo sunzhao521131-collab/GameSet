@@ -27,6 +27,7 @@ import {
   type Banner,
   type BlowerRuntime,
   type CameraBounds,
+  type ChainLogRuntime,
   type CoverRuntime,
   type DrawState,
   type ExtraCandyRuntime,
@@ -34,6 +35,7 @@ import {
   type FloatText,
   type HintGuide,
   type LevelStatus,
+  type LogChainRuntime,
   type LogRuntime,
   type MoverRuntime,
   type Particle,
@@ -83,6 +85,20 @@ const LOG_ROPE_K = 120;
 const LOG_ROPE_C = 10;
 const MOUTH_RED_FRICTION = 0.1;
 const MOUTH_RED_REST = 0.05;
+// 1-12 动态圆木链 + 团仔下落（Roto 携带团仔）
+// 团仔碰撞半径 46（世界直径≈90，与圆木盘直径 80 接近）
+const OM_NOM_RADIUS = 46;
+// 半链链节约束：每轮位置修正比例 / 求解迭代 / 空气阻尼 / 限速 / 释放外推初速
+const CHAIN_LINK_SOFT = 0.45;
+const CHAIN_SOLVE_ITERS = 4;
+const CHAIN_LOG_AIR = 1.4;
+const CHAIN_LOG_MAX_SPEED = 1100;
+const CHAIN_RELEASE_PUSH = 260;
+const CHAIN_OM_INV_LOG = 2.6;
+const CHAIN_OM_REST = 0.05;
+const CHAIN_OM_FRICTION = 0.15;
+const CHAIN_SETTLE_TIME = 0.8;
+const CHAIN_RELEASE_TIMEOUT = 6.0;
 const DROP_CANDY_COOLDOWN = 0.15;
 const INFINITE_INVENTORY = 99;
 
@@ -282,6 +298,14 @@ interface HintSnapshot {
     readonly leaving: boolean;
     readonly omX: number;
     readonly omY: number;
+    readonly omVx: number;
+    readonly omVy: number;
+    readonly omNomDx: number;
+    readonly omNomDy: number;
+    readonly carryFromStart: boolean;
+    readonly dropRadius: number;
+    readonly candyX: number;
+    readonly candyY: number;
     readonly state: string;
     readonly dir: number;
   } | null;
@@ -291,6 +315,16 @@ interface HintSnapshot {
   readonly clovers: readonly { readonly collected: boolean }[];
   readonly movers: readonly { readonly x: number; readonly y: number }[];
   readonly logs: readonly { readonly x: number; readonly y: number; readonly vx: number; readonly vy: number }[];
+  readonly chains: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly vx: number;
+    readonly vy: number;
+    readonly r: number;
+    readonly active: boolean;
+  }[];
+  readonly candyEaten: boolean;
+  readonly phase: string;
   readonly extraCandies: readonly { readonly x: number; readonly y: number }[];
   readonly inventoryBalloons: number;
   readonly balloonArmed: boolean;
@@ -520,6 +554,11 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
     add(lg.x, lg.y, lg.r + 18);
     if (lg.rope) add(lg.rope.ax, lg.rope.ay, 20);
   }
+  for (const ch of def.logChains ?? []) {
+    add(ch.anchors[0].x, ch.anchors[0].y, 44);
+    add(ch.anchors[1].x, ch.anchors[1].y, 44);
+    for (const lg of ch.logs) add(lg.x, lg.y, (ch.radius ?? 40) + 18);
+  }
   for (const mv of def.movers ?? []) {
     const r = (mv.radius ?? 55) + 18;
     add(mv.x, mv.fromY - r, r);
@@ -554,6 +593,11 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
       // 1-11：轨道往返 + 携带糖果范围纳入取景
       add(r.trackX1 + carryDx, r.trackY + r.bodyOffsetY + carryDy, 110);
       add(r.trackX2 + carryDx, r.trackY + r.bodyOffsetY + carryDy, 110);
+    } else if (r.carryFromStart) {
+      // 1-12：开局携带团仔沿轨道往返，整段携带轨迹纳入取景
+      add(r.trackX1 + carryDx, r.trackY + r.bodyOffsetY + carryDy, 110);
+      add(r.trackX2 + carryDx, r.trackY + r.bodyOffsetY + carryDy, 110);
+      if (r.candy) add(r.candy.x, r.candy.y, 48);
     } else {
       if (r.omStart) add(r.omStart.x, r.omStart.y, 110);
       if (r.candy) add(r.candy.x, r.candy.y, 48);
@@ -866,6 +910,12 @@ export class CandyRope implements GameModule {
   private roto: RotoRuntime | null = null;
   private discs: readonly DiscDef[] = [];
   private logs: LogRuntime[] = [];
+  private logChains: LogChainRuntime[] = [];
+  private chainsActive = false;
+  private omReleaseTime = -1;
+  private omSettleTime = 0;
+  private omOnBowl = false;
+  private candyEaten = false;
   private movers: MoverRuntime[] = [];
   private patrols: PatrolRuntime[] = [];
   private extraCandies: ExtraCandyRuntime[] = [];
@@ -1071,6 +1121,7 @@ export class CandyRope implements GameModule {
       mouthY: 0,
       redRopeActive: [],
       logs: [],
+      logChains: [],
       extraCandyList: [],
       patrols: [],
       movers: [],
@@ -1350,6 +1401,7 @@ export class CandyRope implements GameModule {
     this.balloonCooldowns.length = 0;
     this.clovers.length = 0;
     this.logs.length = 0;
+    this.logChains.length = 0;
     this.movers.length = 0;
     this.patrols.length = 0;
     this.extraCandies.length = 0;
@@ -2573,8 +2625,17 @@ export class CandyRope implements GameModule {
     roto.omFalling = true;
     roto.omX = roto.x + roto.omNomDx;
     roto.omY = roto.y + roto.omNomDy;
-    roto.omVx = 0;
+    roto.omVx = roto.carryFromStart
+      ? roto.dir * roto.speed * (this.level.roto?.releaseVxScale ?? 0.45)
+      : 0;
     roto.omVy = 0;
+    if (roto.carryFromStart) {
+      roto.released = true;
+      this.activateLogChains();
+      this.omReleaseTime = this.physicsTime;
+      this.omSettleTime = 0;
+      this.omOnBowl = false;
+    }
     this.sfx.play('pop');
     this.spawnPegBurst(roto.omX, roto.omY);
     this.endIntro();
@@ -2685,6 +2746,11 @@ export class CandyRope implements GameModule {
     this.physicsTime = 0;
     this.awaitingFirstCut = def.holdUntilFirstCut === true;
     this.pendingRopeReleases = [];
+    this.chainsActive = false;
+    this.omReleaseTime = -1;
+    this.omSettleTime = 0;
+    this.omOnBowl = false;
+    this.candyEaten = false;
     this.setupTutorial(safeLevel, def);
 
     const ropeStretch = def.ropeStretch ?? 1;
@@ -2804,6 +2870,37 @@ export class CandyRope implements GameModule {
       };
     });
 
+    this.logChains = (def.logChains ?? []).map((ch) => {
+      const r = ch.radius ?? 40;
+      const pts = [ch.anchors[0], ...ch.logs, ch.anchors[1]];
+      const linkLen: number[] = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        linkLen.push(
+          ch.link !== undefined
+            ? ch.link
+            : Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y),
+        );
+      }
+      return {
+        ax: ch.anchors[0].x,
+        ay: ch.anchors[0].y,
+        bx: ch.anchors[1].x,
+        by: ch.anchors[1].y,
+        logs: ch.logs.map((p) => ({
+          x: p.x,
+          y: p.y,
+          vx: 0,
+          vy: 0,
+          rot: 0,
+          r,
+          x0: p.x,
+          y0: p.y,
+        })),
+        linkLen,
+        active: false,
+      };
+    });
+
     this.balloons = (def.balloons ?? []).map((b, index) => {
       const attach: 'candy' | 'anchor' | 'log' =
         b.attach === 'anchor' ? 'anchor' : b.attach === 'log' ? 'log' : 'candy';
@@ -2906,6 +3003,7 @@ export class CandyRope implements GameModule {
     if (rd) {
       const rdMode = rd.mode ?? 'omNom';
       const candyMode = rdMode === 'candy';
+      const carryFromStart = rd.carryFromStart === true && !candyMode;
       const rdOmNomDx = candyMode ? (rd.candyDx ?? 0) : (rd.omNomDx ?? 0);
       const rdOmNomDy = candyMode ? (rd.candyDy ?? 0) : (rd.omNomDy ?? 0);
       const rdOmStartX = rd.omStart?.x ?? rd.startX;
@@ -2914,6 +3012,7 @@ export class CandyRope implements GameModule {
       const rdCandyY = rd.candy?.y ?? def.mouth.y;
       this.roto = {
         mode: rdMode,
+        carryFromStart,
         x: rd.startX,
         y: rd.trackY + rd.bodyOffsetY,
         dir: rd.startDir,
@@ -2924,22 +3023,30 @@ export class CandyRope implements GameModule {
         bodyOffsetY: rd.bodyOffsetY,
         omNomDx: rdOmNomDx,
         omNomDy: rdOmNomDy,
-        carrying: candyMode,
+        carrying: candyMode || carryFromStart,
         leaving: false,
         omFalling: false,
         released: false,
         candyDx: rd.candyDx ?? 0,
         candyDy: rd.candyDy ?? 0,
         trackDotGap: rd.trackDotGap ?? 32,
-        state: candyMode ? 'fly' : 'wait',
+        state: candyMode || carryFromStart ? 'fly' : 'wait',
         waitT: 0,
         waitSec: rd.waitSec ?? 2.4,
         leapT: 0,
         leapSec: rd.leapSec ?? 0.7,
         omStartX: rdOmStartX,
         omStartY: rdOmStartY,
-        omX: candyMode ? rd.startX + (rd.candyDx ?? 0) : rdOmStartX,
-        omY: candyMode ? rd.trackY + rd.bodyOffsetY + (rd.candyDy ?? 0) : rdOmStartY,
+        omX: candyMode
+          ? rd.startX + (rd.candyDx ?? 0)
+          : carryFromStart
+            ? rd.startX + rdOmNomDx
+            : rdOmStartX,
+        omY: candyMode
+          ? rd.trackY + rd.bodyOffsetY + (rd.candyDy ?? 0)
+          : carryFromStart
+            ? rd.trackY + rd.bodyOffsetY + rdOmNomDy
+            : rdOmStartY,
         omVx: 0,
         omVy: 0,
         propeller: 0,
@@ -3364,6 +3471,14 @@ export class CandyRope implements GameModule {
     this.updatePlanks(h);
     this.updateCovers(h);
     if (this.roto) this.updateRoto(h);
+
+    // 1-12：Roto 携带团仔巡逻 + 动态圆木链 + 团仔下落/吃糖/失败（独立分支，不影响 1-10/1-11）
+    if (this.roto && this.roto.carryFromStart) {
+      this.updateLogChains(h);
+      this.updateExtraCandies(h);
+      this.checkStarsAndOutcome();
+      return;
+    }
 
     // 1-11 糖果模式：Roto 携带期间糖果为运动学同步，跳过重力/绳/积分/碰撞/嘴与失败判定，仅顺路收星
     if (this.roto && this.roto.mode === 'candy' && this.roto.carrying) {
@@ -4751,10 +4866,378 @@ export class CandyRope implements GameModule {
         roto.omY = roto.y + roto.omNomDy;
       }
     }
-    if (roto.omFalling) {
+    if (roto.omFalling && !roto.carryFromStart) {
       roto.omVy += GRAVITY * h;
       roto.omX += roto.omVx * h;
       roto.omY += roto.omVy * h;
+    }
+  }
+
+  // ---------- 1-12 动态圆木链 + 团仔下落 ----------
+
+  /**
+   * 松开团仔时激活两条圆木链：中间链节断开，分成 4 个半链从初始 W 位向两侧垂落。
+   * 左半链（挂锚点 0）给向左初速、右半链（挂锚点 1）给向右初速，让出中间下落通道。
+   */
+  private activateLogChains(): void {
+    if (this.chainsActive) return;
+    this.chainsActive = true;
+    for (const chain of this.logChains) {
+      chain.active = true;
+      const n = chain.logs.length;
+      const split = Math.max(1, Math.ceil(n / 2));
+      for (let i = 0; i < n; i++) {
+        const log = chain.logs[i];
+        log.vx = i < split ? -CHAIN_RELEASE_PUSH : CHAIN_RELEASE_PUSH;
+        log.vy = 0;
+      }
+    }
+  }
+
+  /** 1-12：圆木链重力/积分 + 链节约束 + 圆木盘碰撞 + 团仔下落/碰撞 */
+  private updateLogChains(h: number): void {
+    const roto = this.roto;
+    if (!roto) return;
+    if (roto.carrying && !roto.omFalling) {
+      roto.omX = roto.x + roto.omNomDx;
+      roto.omY = roto.y + roto.omNomDy;
+      roto.omVx = 0;
+      roto.omVy = 0;
+      return;
+    }
+    if (!this.chainsActive) return;
+
+    // 1. 圆木盘：重力 + 阻尼 + 积分
+    const air = Math.exp(-CHAIN_LOG_AIR * h);
+    for (const chain of this.logChains) {
+      if (!chain.active) continue;
+      for (const log of chain.logs) {
+        log.vy += GRAVITY * h;
+        log.vx *= air;
+        log.vy *= air;
+        const sp2 = log.vx * log.vx + log.vy * log.vy;
+        if (sp2 > CHAIN_LOG_MAX_SPEED * CHAIN_LOG_MAX_SPEED) {
+          const inv = CHAIN_LOG_MAX_SPEED / Math.sqrt(sp2);
+          log.vx *= inv;
+          log.vy *= inv;
+        }
+        log.x += log.vx * h;
+        log.y += log.vy * h;
+        log.rot += (log.vx * h) / Math.max(20, log.r);
+      }
+    }
+
+    // 2. 团仔下落积分（保留少量水平速度）
+    if (roto.omFalling) {
+      roto.omVy += GRAVITY * h;
+      const omAir = Math.exp(-(this.level.airDamping ?? 0.05) * h);
+      roto.omVx *= omAir;
+      roto.omVy *= omAir;
+      roto.omX += roto.omVx * h;
+      roto.omY += roto.omVy * h;
+    }
+    this.omOnBowl = false;
+
+    // 3. 约束与碰撞迭代（半链刚性链节 + 圆木盘/叶片/团仔碰撞；1-12 团仔不碰圆木盘）
+    for (let iter = 0; iter < CHAIN_SOLVE_ITERS; iter++) {
+      this.solveLogChains();
+      this.collideChainLogPairs();
+      for (const chain of this.logChains) {
+        if (!chain.active) continue;
+        for (const log of chain.logs) {
+          this.collideChainLogAnchors(log);
+          this.collideChainLogLeaf(log, h);
+        }
+      }
+      if (roto.omFalling) {
+        this.collideOmNomChainLogs(h);
+        this.collideOmNomLeaves(h);
+      }
+    }
+    this.solveLogChains();
+
+    // 4. 碗叶上停稳计时（远离糖果时触发失败；靠近糖果由 checkStarsAndOutcome 先判吃糖）
+    if (roto.omFalling) {
+      const sp = Math.hypot(roto.omVx, roto.omVy);
+      if (this.omOnBowl && sp < 80) this.omSettleTime += h;
+      else if (!this.omOnBowl || sp > 140) this.omSettleTime = 0;
+    }
+  }
+
+  private solveLogChains(): void {
+    for (const chain of this.logChains) {
+      if (!chain.active) continue;
+      const logs = chain.logs;
+      const n = logs.length;
+      if (n === 0) continue;
+      // 释放后中间链节（logs[split-1] ↔ logs[split]）断开，左半链只挂锚点 0、右半链只挂锚点 1
+      const split = Math.max(1, Math.ceil(n / 2));
+      for (let s = 0; s <= n; s++) {
+        if (chain.active && (s === split || (s === n && split >= n))) continue;
+        const rest = chain.linkLen[s] ?? 0;
+        if (rest <= 0) continue;
+        let ax: number;
+        let ay: number;
+        let bx: number;
+        let by: number;
+        let aLog: ChainLogRuntime | null = null;
+        let bLog: ChainLogRuntime | null = null;
+        if (s === 0) {
+          ax = chain.ax;
+          ay = chain.ay;
+          bLog = logs[0];
+          bx = bLog.x;
+          by = bLog.y;
+        } else if (s === n) {
+          aLog = logs[n - 1];
+          ax = aLog.x;
+          ay = aLog.y;
+          bx = chain.bx;
+          by = chain.by;
+        } else {
+          aLog = logs[s - 1];
+          ax = aLog.x;
+          ay = aLog.y;
+          bLog = logs[s];
+          bx = bLog.x;
+          by = bLog.y;
+        }
+        const dx = bx - ax;
+        const dy = by - ay;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= rest || dist < 1e-6) continue;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const invA = aLog ? 1 : 0;
+        const invB = bLog ? 1 : 0;
+        const invSum = invA + invB;
+        if (invSum <= 0) continue;
+        const corr = ((dist - rest) * CHAIN_LINK_SOFT) / invSum;
+        if (aLog) {
+          aLog.x += nx * corr * invA;
+          aLog.y += ny * corr * invA;
+        }
+        if (bLog) {
+          bLog.x -= nx * corr * invB;
+          bLog.y -= ny * corr * invB;
+        }
+        const avx = aLog ? aLog.vx : 0;
+        const avy = aLog ? aLog.vy : 0;
+        const bvx = bLog ? bLog.vx : 0;
+        const bvy = bLog ? bLog.vy : 0;
+        const vn = (bvx - avx) * nx + (bvy - avy) * ny;
+        if (vn > 0) {
+          const j = vn / invSum;
+          if (aLog) {
+            aLog.vx += nx * j * invA;
+            aLog.vy += ny * j * invA;
+          }
+          if (bLog) {
+            bLog.vx -= nx * j * invB;
+            bLog.vy -= ny * j * invB;
+          }
+        }
+      }
+    }
+  }
+
+  /** 圆木盘之间互撞（6 个盘同场景，简单圆碰撞分离） */
+  private collideChainLogPairs(): void {
+    const all: ChainLogRuntime[] = [];
+    for (const chain of this.logChains) {
+      if (!chain.active) continue;
+      for (const log of chain.logs) all.push(log);
+    }
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const a = all[i];
+        const b = all[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const minD = a.r + b.r;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const d = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (d > 1e-6) {
+          nx = dx / d;
+          ny = dy / d;
+        }
+        const pen = (minD - d) * 0.5;
+        a.x -= nx * pen;
+        a.y -= ny * pen;
+        b.x += nx * pen;
+        b.y += ny * pen;
+        const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (vn < 0) {
+          const j = (-(1 + LOG_REST) * vn) * 0.5;
+          a.vx -= nx * j;
+          a.vy -= ny * j;
+          b.vx += nx * j;
+          b.vy += ny * j;
+        }
+      }
+    }
+  }
+
+  /** 圆木盘 vs 固定锚点灌木（静态圆，避免半链垂落时压在锚点灌木上） */
+  private collideChainLogAnchors(log: ChainLogRuntime): void {
+    for (const chain of this.logChains) {
+      for (const [ax, ay] of [
+        [chain.ax, chain.ay],
+        [chain.bx, chain.by],
+      ] as const) {
+        const dx = log.x - ax;
+        const dy = log.y - ay;
+        const minD = log.r + 24;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const d = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (d > 1e-6) {
+          nx = dx / d;
+          ny = dy / d;
+        }
+        log.x = ax + nx * minD;
+        log.y = ay + ny * minD;
+        const vn = log.vx * nx + log.vy * ny;
+        if (vn < 0) {
+          log.vx -= nx * vn;
+          log.vy -= ny * vn;
+        }
+      }
+    }
+  }
+
+  /** 圆木盘 vs 叶片/碗叶（低回弹 + 摩擦） */
+  private collideChainLogLeaf(log: ChainLogRuntime, h: number): void {
+    for (const s of this.leafSegs) {
+      const dx = s.bx - s.ax;
+      const dy = s.by - s.ay;
+      const lenSq = dx * dx + dy * dy;
+      let t = 0;
+      if (lenSq > 1e-9) t = clamp(((log.x - s.ax) * dx + (log.y - s.ay) * dy) / lenSq, 0, 1);
+      const qx = s.ax + dx * t;
+      const qy = s.ay + dy * t;
+      const ex = log.x - qx;
+      const ey = log.y - qy;
+      const minD = log.r + s.r;
+      const d2 = ex * ex + ey * ey;
+      if (d2 >= minD * minD) continue;
+      const d = Math.sqrt(d2);
+      let nx = 0;
+      let ny = -1;
+      if (d > 1e-6) {
+        nx = ex / d;
+        ny = ey / d;
+      }
+      log.x = qx + nx * minD;
+      log.y = qy + ny * minD;
+      const vn = log.vx * nx + log.vy * ny;
+      if (vn < 0) {
+        log.vx -= nx * vn * (1 + LEAF_REST);
+        log.vy -= ny * vn * (1 + LEAF_REST);
+      }
+      const tx = -ny;
+      const ty = nx;
+      const vt = log.vx * tx + log.vy * ty;
+      const k = 1 - Math.exp(-LOG_FRICTION * h);
+      log.vx -= tx * vt * k;
+      log.vy -= ty * vt * k;
+    }
+  }
+
+  /** 团仔 vs 圆木盘：圆-圆碰撞，圆木盘被推开为主、低回弹低摩擦（1-10 团仔能撞开链让路） */
+  private collideOmNomChainLogs(h: number): void {
+    const roto = this.roto;
+    if (!roto || !roto.omFalling) return;
+    // 1-12（carryFromStart）：团仔从让开的中间通道直落，不与垂挂圆木盘碰撞（圆木盘之间/叶片/链节约束照常）
+    if (roto.carryFromStart) return;
+    const invOm = 1;
+    for (const chain of this.logChains) {
+      if (!chain.active) continue;
+      for (const log of chain.logs) {
+        const dx = roto.omX - log.x;
+        const dy = roto.omY - log.y;
+        const minD = OM_NOM_RADIUS + log.r;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD) continue;
+        const d = Math.sqrt(d2);
+        let nx = 0;
+        let ny = -1;
+        if (d > 1e-6) {
+          nx = dx / d;
+          ny = dy / d;
+        }
+        const pen = minD - d;
+        const invLog = CHAIN_OM_INV_LOG;
+        const invSum = invOm + invLog;
+        roto.omX += nx * pen * (invOm / invSum);
+        roto.omY += ny * pen * (invOm / invSum);
+        log.x -= nx * pen * (invLog / invSum);
+        log.y -= ny * pen * (invLog / invSum);
+        const vn = (roto.omVx - log.vx) * nx + (roto.omVy - log.vy) * ny;
+        if (vn < 0) {
+          const j = (-(1 + CHAIN_OM_REST) * vn) / invSum;
+          roto.omVx += nx * j * invOm;
+          roto.omVy += ny * j * invOm;
+          log.vx -= nx * j * invLog;
+          log.vy -= ny * j * invLog;
+        }
+        const tx = -ny;
+        const ty = nx;
+        const rvt = (roto.omVx - log.vx) * tx + (roto.omVy - log.vy) * ty;
+        const k = 1 - Math.exp(-CHAIN_OM_FRICTION * h);
+        const jt = (-rvt * k) / invSum;
+        roto.omVx += tx * jt * invOm;
+        roto.omVy += ty * jt * invOm;
+        log.vx -= tx * jt * invLog;
+        log.vy -= ty * jt * invLog;
+      }
+    }
+  }
+
+  /** 团仔 vs 碗叶：落上碗叶后高摩擦停住（远离糖果会触发停稳失败） */
+  private collideOmNomLeaves(h: number): void {
+    const roto = this.roto;
+    if (!roto || !roto.omFalling) return;
+    for (const s of this.leafSegs) {
+      const dx = s.bx - s.ax;
+      const dy = s.by - s.ay;
+      const lenSq = dx * dx + dy * dy;
+      let t = 0;
+      if (lenSq > 1e-9) t = clamp(((roto.omX - s.ax) * dx + (roto.omY - s.ay) * dy) / lenSq, 0, 1);
+      const qx = s.ax + dx * t;
+      const qy = s.ay + dy * t;
+      const ex = roto.omX - qx;
+      const ey = roto.omY - qy;
+      const minD = OM_NOM_RADIUS + s.r;
+      const d2 = ex * ex + ey * ey;
+      if (d2 >= minD * minD) continue;
+      const d = Math.sqrt(d2);
+      let nx = 0;
+      let ny = -1;
+      if (d > 1e-6) {
+        nx = ex / d;
+        ny = ey / d;
+      }
+      roto.omX = qx + nx * minD;
+      roto.omY = qy + ny * minD;
+      this.omOnBowl = true;
+      const vn = roto.omVx * nx + roto.omVy * ny;
+      if (vn < 0) {
+        roto.omVx -= nx * vn * (1 + LEAF_REST);
+        roto.omVy -= ny * vn * (1 + LEAF_REST);
+      }
+      const tx = -ny;
+      const ty = nx;
+      const vt = roto.omVx * tx + roto.omVy * ty;
+      const friction = this.level.leafFriction ?? LEAF_FRICTION;
+      const k = 1 - Math.exp(-friction * h);
+      roto.omVx -= tx * vt * k;
+      roto.omVy -= ty * vt * k;
     }
   }
 
@@ -5290,6 +5773,43 @@ export class CandyRope implements GameModule {
 
   private checkStarsAndOutcome(): void {
     const roto = this.roto;
+    if (roto && roto.mode === 'omNom' && roto.carryFromStart) {
+      // 1-12：携带巡逻期间不收星；松开后团仔不与垂挂圆木盘碰撞、直落穿星，落点与糖果距离 ≤ dropRadius 就吃糖过关。
+      // 不限制释放点在轨道的位置：右端（x≥775）松开水平飘出碗沿 → 距糖 > dropRadius → fail('ground')。
+      if (roto.carrying && !roto.omFalling) return;
+      if (!roto.omFalling) return;
+      const ox = roto.omX;
+      const oy = roto.omY;
+      this.collectStars(ox, oy);
+      const cdx = ox - roto.candyX;
+      const cdy = oy - roto.candyY;
+      const d2 = cdx * cdx + cdy * cdy;
+      if (d2 <= roto.dropRadius * roto.dropRadius) {
+        roto.omX = roto.candyX;
+        roto.omY = roto.candyY;
+        roto.omFalling = false;
+        roto.leaving = true;
+        this.candyEaten = true;
+        this.win();
+        return;
+      }
+      if (oy > 915 || ox < OUT_LEFT || ox > OUT_RIGHT) {
+        this.fail(oy > 915 ? 'ground' : 'out');
+        return;
+      }
+      if (this.omOnBowl && d2 > (roto.dropRadius + 10) * (roto.dropRadius + 10)) {
+        this.fail('ground');
+        return;
+      }
+      if (this.omSettleTime >= CHAIN_SETTLE_TIME) {
+        this.fail('ground');
+        return;
+      }
+      if (this.omReleaseTime >= 0 && this.physicsTime - this.omReleaseTime > CHAIN_RELEASE_TIMEOUT) {
+        this.fail('ground');
+      }
+      return;
+    }
     if (roto && roto.mode === 'candy') {
       // 1-11：携带时只收星（不判嘴/失败）；松开后走下方正常糖果判定
       if (roto.carrying) {
@@ -5700,6 +6220,14 @@ export class CandyRope implements GameModule {
             leaving: this.roto.leaving,
             omX: this.roto.omX,
             omY: this.roto.omY,
+            omVx: this.roto.omVx,
+            omVy: this.roto.omVy,
+            omNomDx: this.roto.omNomDx,
+            omNomDy: this.roto.omNomDy,
+            carryFromStart: this.roto.carryFromStart,
+            dropRadius: this.roto.dropRadius,
+            candyX: this.roto.candyX,
+            candyY: this.roto.candyY,
             state: this.roto.state,
             dir: this.roto.dir,
           }
@@ -5710,6 +6238,18 @@ export class CandyRope implements GameModule {
       clovers: this.clovers.map((c) => ({ collected: c.collected })),
       movers: this.movers.map((m) => ({ x: m.x, y: m.y })),
       logs: this.logs.map((l) => ({ x: l.x, y: l.y, vx: l.vx, vy: l.vy })),
+      chains: this.logChains.flatMap((ch) =>
+        ch.logs.map((l) => ({
+          x: l.x,
+          y: l.y,
+          vx: l.vx,
+          vy: l.vy,
+          r: l.r,
+          active: ch.active,
+        })),
+      ),
+      candyEaten: this.candyEaten,
+      phase: this.phase,
       extraCandies: this.extraCandies.map((e) => ({ x: e.x, y: e.y })),
       inventoryBalloons: this.inventoryBalloons,
       balloonArmed: this.balloonArmed,
@@ -6725,7 +7265,7 @@ export class CandyRope implements GameModule {
     v.candyRot = this.candy.rot;
     v.candyVx = this.candy.vx;
     v.candyVy = this.candy.vy;
-    v.candyVisible = this.phase !== 'winOverlay' && this.phase !== 'ended';
+    v.candyVisible = this.phase !== 'winOverlay' && this.phase !== 'ended' && !this.candyEaten;
     v.ropes = this.ropes;
     v.stars = this.stars;
     v.remnants = this.remnants;
@@ -6757,6 +7297,7 @@ export class CandyRope implements GameModule {
     v.mouthY = this.mouth.y;
     v.redRopeActive = this.activeRedRopes;
     v.logs = this.logs;
+    v.logChains = this.logChains;
     v.extraCandyList = this.extraCandies;
     v.patrols = this.patrols;
     v.movers = this.movers;
