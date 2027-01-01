@@ -253,6 +253,62 @@ const ITEM_TIP_HAND_SVG =
 
 type FailReason = 'ground' | 'out';
 
+/** 1-14 专用：双气球+糖果+双圆木盘悬挂摆动状态 */
+interface Swing14Runtime {
+  phase: 'idle' | 'drift' | 'hover' | 'fall' | 'failed';
+  t: number;
+  fallT: number;
+  remain: number;
+  targetMouth: boolean;
+  remStartX: number;
+  remStartY: number;
+  logs: {
+    x0: number;
+    y0: number;
+    rx: number;
+    ry: number;
+    r: number;
+    t: number;
+    settled: boolean;
+  }[];
+}
+
+interface Cradle15DebrisRuntime {
+  kind: 'board' | 'column' | 'hinge';
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot0: number;
+  rot: number;
+  restX: number;
+  restY: number;
+  restRot: number;
+  t: number;
+  settled: boolean;
+}
+
+interface Cradle15Runtime {
+  stage: 'idle' | 'swing' | 'release' | 'ride' | 'won' | 'failed';
+  ropesCut: [boolean, boolean];
+  pivotX: number;
+  pivotY: number;
+  delta: number;
+  swingFrom: number;
+  swingTo: number;
+  swingT: number;
+  broken: boolean;
+  omX: number;
+  omY: number;
+  cutRope: number;
+  releasePts: { x: number; y: number }[];
+  releaseT: number;
+  rideT: number;
+  debris: Cradle15DebrisRuntime[];
+}
+
 interface Progress {
   version: 2;
   unlocked: number;
@@ -265,6 +321,15 @@ interface Progress {
 interface HintSnapshot {
   readonly candy: { readonly x: number; readonly y: number; readonly vx: number; readonly vy: number };
   readonly stars: readonly { readonly collected: boolean }[];
+  readonly swingPhase: number;
+  readonly swingLog: readonly { readonly x: number; readonly y: number }[];
+  readonly cradle: {
+    readonly ropesCut: readonly boolean[];
+    readonly stage: string;
+    readonly omX: number;
+    readonly omY: number;
+    readonly broken: boolean;
+  } | null;
   readonly planks: readonly {
     readonly knocked: boolean;
     readonly settled: boolean;
@@ -289,7 +354,7 @@ interface HintSnapshot {
   }[];
   readonly covers: readonly { readonly active: boolean; readonly falling: boolean }[];
   readonly roto: {
-    readonly mode: 'omNom' | 'candy';
+    readonly mode: 'omNom' | 'candy' | 'carrier';
     readonly x: number;
     readonly y: number;
     readonly carrying: boolean;
@@ -308,6 +373,10 @@ interface HintSnapshot {
     readonly candyY: number;
     readonly state: string;
     readonly dir: number;
+    readonly toFlying: boolean;
+    readonly logX: number;
+    readonly logY: number;
+    readonly logHeld: boolean;
   } | null;
   readonly ropes: readonly { readonly cut: boolean }[];
   readonly redRopes: readonly { readonly active: boolean }[];
@@ -910,6 +979,8 @@ export class CandyRope implements GameModule {
   private roto: RotoRuntime | null = null;
   private discs: readonly DiscDef[] = [];
   private logs: LogRuntime[] = [];
+  private swing14: Swing14Runtime | null = null;
+  private cradle15: Cradle15Runtime | null = null;
   private logChains: LogChainRuntime[] = [];
   private chainsActive = false;
   private omReleaseTime = -1;
@@ -2204,7 +2275,18 @@ export class CandyRope implements GameModule {
 
   /** 点按命中：Roto/团仔 → 吊盖气球 → 红气球 → 1-7 糖果挂备用气球 */
   private handleTap(x: number, y: number): boolean {
+    if (this.level.code === '1-15' && this.cradle15) {
+      if (this.tryCutCradle15At(x, y)) return true;
+    }
     const roto = this.roto;
+    if (roto && roto.mode === 'carrier' && roto.state === 'wait') {
+      const hitBody = (x - roto.x) * (x - roto.x) + (y - roto.y) * (y - roto.y) <= 82 * 82;
+      const hitLog = (x - roto.logX) * (x - roto.logX) + (y - roto.logY) * (y - roto.logY) <= 78 * 78;
+      if (hitBody || hitLog) {
+        this.dropRoto();
+        return true;
+      }
+    }
     if (roto && roto.carrying && !roto.omFalling) {
       const bx = roto.x;
       const by = roto.y;
@@ -2355,6 +2437,9 @@ export class CandyRope implements GameModule {
   }
 
   private cutAlongSegment(x0: number, y0: number, x1: number, y1: number, scale: number): void {
+    if (this.level.code === '1-15' && this.cradle15) {
+      this.cradle15CutAlong(x0, y0, x1, y1);
+    }
     const cutTolerance = Math.max(CUT_TOLERANCE, CUT_TOLERANCE_CSS / Math.max(scale, 1e-6));
     const tolSq = cutTolerance * cutTolerance;
     for (const rope of this.ropes) {
@@ -2557,7 +2642,441 @@ export class CandyRope implements GameModule {
     plank.omega = plank.omega !== 0 ? plank.omega : 0.8;
   }
 
+  /** 1-14：点破红气球。第一次：剩余气球牵糖果沿弧线荡过三星并悬停；第二次：糖果落向团仔嘴。 */
+  private popBalloon14(index: number): void {
+    const st = this.swing14;
+    const def = this.level.swing14;
+    const b = this.balloons[index];
+    if (!st || !def || !b || !b.alive) return;
+    this.awaitingFirstCut = false;
+    b.alive = false;
+    b.pop = 1;
+    this.spawnBalloonBurst(b.x, b.y);
+    this.sfx.play('pop');
+    this.endIntro();
+    if (st.phase === 'idle') {
+      st.remain = index === 0 ? 1 : 0;
+      const rem = this.balloons[st.remain];
+      st.remStartX = rem ? rem.x : this.candy.x + def.balloonOffset.x;
+      st.remStartY = rem ? rem.y : this.candy.y + def.balloonOffset.y;
+      st.phase = 'drift';
+      st.t = 0;
+      for (const lg of st.logs) {
+        lg.t = 0;
+        lg.settled = false;
+      }
+    } else if (st.phase === 'drift' || st.phase === 'hover') {
+      const c = this.candy;
+      const mx = this.mouth.x;
+      const my = this.mouth.y;
+      const late = st.phase === 'hover' || st.t / def.pathSec >= 0.98;
+      st.targetMouth = late;
+      if (late) {
+        const dx = mx - c.x;
+        const dy = my - c.y;
+        const d = Math.hypot(dx, dy) || 1;
+        c.vx = (dx / d) * 320;
+        c.vy = (dy / d) * 320;
+      } else {
+        c.vx *= 0.35;
+        c.vy = 0;
+      }
+      st.phase = 'fall';
+      st.fallT = 0;
+    }
+    this.updatePropsUi();
+    this.syncView();
+  }
+
+  private sampleSwing14Path(
+    points: readonly { readonly x: number; readonly y: number }[],
+    f: number,
+  ): { x: number; y: number } {
+    const n = points.length;
+    if (n === 0) return { x: 0, y: 0 };
+    if (n === 1) return { x: points[0].x, y: points[0].y };
+    const s = clamp(f, 0, 1) * (n - 1);
+    const seg = Math.min(n - 2, Math.floor(s));
+    const u = s - seg;
+    const p0 = points[Math.max(0, seg - 1)];
+    const p1 = points[seg];
+    const p2 = points[seg + 1];
+    const p3 = points[Math.min(n - 1, seg + 2)];
+    const u2 = u * u;
+    const u3 = u2 * u;
+    const x =
+      0.5 *
+      (2 * p1.x +
+        (-p0.x + p2.x) * u +
+        (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u2 +
+        (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u3);
+    const y =
+      0.5 *
+      (2 * p1.y +
+        (-p0.y + p2.y) * u +
+        (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u2 +
+        (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u3);
+    return { x, y };
+  }
+
+  /** 1-14 专用轻量状态机（不影响其他关卡气球物理） */
+  private updateSwing14(h: number): void {
+    const st = this.swing14;
+    const def = this.level.swing14;
+    if (!st || !def) return;
+    const c = this.candy;
+    const rem = this.balloons[st.remain];
+    const off = def.balloonOffset;
+    if (st.phase === 'idle') {
+      c.x = def.candyStart.x;
+      c.y = def.candyStart.y;
+      c.vx = 0;
+      c.vy = 0;
+      return;
+    }
+    if (st.phase === 'drift') {
+      st.t += h;
+      const f = clamp(st.t / def.pathSec, 0, 1);
+      const e = f * f * (3 - 2 * f);
+      const p = this.sampleSwing14Path(def.path, e);
+      const px = c.x;
+      const py = c.y;
+      c.x = p.x;
+      c.y = p.y;
+      c.vx = (c.x - px) / h;
+      c.vy = (c.y - py) / h;
+      c.rot += c.vx * h * 0.004;
+      if (rem && rem.alive) {
+        const k = clamp(st.t / 0.3, 0, 1);
+        const ke = k * k * (3 - 2 * k);
+        const tx = c.x + off.x;
+        const ty = c.y + off.y;
+        rem.x = st.remStartX + (tx - st.remStartX) * ke;
+        rem.y = st.remStartY + (ty - st.remStartY) * ke;
+        rem.vx = 0;
+        rem.vy = 0;
+      }
+      this.collectStars(c.x, c.y);
+      if (f >= 1) st.phase = 'hover';
+    } else if (st.phase === 'hover') {
+      c.x = def.hover.x;
+      c.y = def.hover.y;
+      c.vx = 0;
+      c.vy = 0;
+      if (rem && rem.alive) {
+        rem.x = c.x + off.x;
+        rem.y = c.y + off.y;
+        rem.vx = 0;
+        rem.vy = 0;
+      }
+      this.collectStars(c.x, c.y);
+    } else if (st.phase === 'fall') {
+      st.fallT += h;
+      c.vy += GRAVITY * h;
+      if (st.targetMouth) {
+        const dx = this.mouth.x - c.x;
+        const dy = this.mouth.y - c.y;
+        const d = Math.hypot(dx, dy) || 1;
+        c.vx += (dx / d) * 1400 * h;
+        c.vy += (dy / d) * 700 * h;
+      }
+      c.vx *= 1 - 0.6 * h;
+      c.vy *= 1 - 0.15 * h;
+      c.x += c.vx * h;
+      c.y += c.vy * h;
+      c.rot += c.vx * h * 0.004;
+      this.collectStars(c.x, c.y);
+      const mouthR = this.level.mouthRadius ?? 80;
+      if (st.fallT >= 0.12 && Math.hypot(c.x - this.mouth.x, c.y - this.mouth.y) <= mouthR) {
+        this.candyEaten = true;
+        st.phase = 'failed';
+        this.win();
+      } else if (c.y > 980 || st.fallT > 4) {
+        st.phase = 'failed';
+        this.fail('ground');
+      }
+    }
+    // 圆木盘：第一次点破后一只落到底部大波浪叶左段，另一只滚落右侧
+    if (st.phase !== 'failed') {
+      for (let i = 0; i < st.logs.length; i++) {
+        const lg = st.logs[i];
+        const rt = this.logs[i];
+        if (!rt || lg.settled) continue;
+        lg.t = Math.min(1, lg.t + h / 1.1);
+        const f = lg.t;
+        const e = f * f;
+        rt.x = lg.x0 + (lg.rx - lg.x0) * e;
+        rt.y = lg.y0 + (lg.ry - lg.y0) * e;
+        rt.rot = e * (i === 0 ? -0.55 : 1.3);
+        rt.vx = ((lg.rx - lg.x0) * 2 * f) / 1.1;
+        rt.vy = ((lg.ry - lg.y0) * 2 * f) / 1.1;
+        if (lg.t >= 1) lg.settled = true;
+      }
+    }
+  }
+
+  private rotateAbout(
+    px: number,
+    py: number,
+    cx: number,
+    cy: number,
+    ang: number,
+  ): { x: number; y: number } {
+    const dx = px - cx;
+    const dy = py - cy;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    return { x: cx + dx * c - dy * s, y: cy + dx * s + dy * c };
+  }
+
+  /** 1-15：未切吊绳当前线段（随吊椅摆动旋转）；已切/解体返回 null */
+  private cradle15RopeSegment(
+    index: number,
+  ): { ax: number; ay: number; bx: number; by: number } | null {
+    const st = this.cradle15;
+    const def = this.level.cradle15;
+    if (!st || !def || st.broken || st.ropesCut[index]) return null;
+    const a = def.anchors[index];
+    const e = def.ropeEnds[index];
+    const p =
+      st.delta === 0 ? e : this.rotateAbout(e.x, e.y, st.pivotX, st.pivotY, st.delta);
+    return { ax: a.x, ay: a.y, bx: p.x, by: p.y };
+  }
+
+  private tryCutCradle15At(x: number, y: number): boolean {
+    const st = this.cradle15;
+    if (!st || st.broken) return false;
+    for (let i = 0; i < 2; i++) {
+      const seg = this.cradle15RopeSegment(i);
+      if (!seg) continue;
+      const dx = seg.bx - seg.ax;
+      const dy = seg.by - seg.ay;
+      const len2 = dx * dx + dy * dy || 1;
+      const t = clamp(((x - seg.ax) * dx + (y - seg.ay) * dy) / len2, 0, 1);
+      const px = seg.ax + dx * t;
+      const py = seg.ay + dy * t;
+      const ex = x - px;
+      const ey = y - py;
+      if (ex * ex + ey * ey <= 26 * 26) {
+        this.cutCradle15(i);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private cradle15CutAlong(x0: number, y0: number, x1: number, y1: number): void {
+    const st = this.cradle15;
+    if (!st || st.broken) return;
+    const tol = 30;
+    for (let i = 0; i < 2; i++) {
+      const seg = this.cradle15RopeSegment(i);
+      if (!seg) continue;
+      closestSegSeg(seg.ax, seg.ay, seg.bx, seg.by, x0, y0, x1, y1, this.closest);
+      if (this.closest.d2 <= tol * tol) this.cutCradle15(i);
+    }
+  }
+
+  /** 1-15：真实输入切吊绳。第一刀 → 绕另一锚点摆动；第二刀 → 吊椅解体、团仔释放 */
+  private cutCradle15(index: number): void {
+    const st = this.cradle15;
+    const def = this.level.cradle15;
+    if (!st || !def || st.broken || st.stage === 'won' || st.stage === 'failed') return;
+    if (index !== 0 && index !== 1) return;
+    if (st.ropesCut[index]) return;
+    this.awaitingFirstCut = false;
+    st.ropesCut[index] = true;
+    this.endIntro();
+    this.sfx.play('cut');
+    const anchor = def.anchors[index];
+    const end = def.ropeEnds[index];
+    this.spawnPegBurst((anchor.x + end.x) / 2, (anchor.y + end.y) / 2);
+    if (st.stage === 'idle') {
+      const pivotIdx = index === 0 ? 1 : 0;
+      const piv = def.anchors[pivotIdx];
+      st.pivotX = piv.x;
+      st.pivotY = piv.y;
+      st.delta = 0;
+      st.swingFrom = 0;
+      const star = this.stars[def.starsForCut[index]];
+      if (star) {
+        const a0 = Math.atan2(def.omStart.y - piv.y, def.omStart.x - piv.x);
+        const a1 = Math.atan2(star.y - piv.y, star.x - piv.x);
+        let d = a1 - a0;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        st.swingTo = d;
+      } else {
+        st.swingTo = 0;
+      }
+      st.swingT = 0;
+      st.cutRope = index;
+      st.omX = def.omStart.x;
+      st.omY = def.omStart.y;
+      st.stage = 'swing';
+    } else if (st.stage === 'swing') {
+      st.stage = 'release';
+      st.broken = true;
+      st.releaseT = 0;
+      const pts: { x: number; y: number }[] = [{ x: st.omX, y: st.omY }];
+      for (const idx of [def.starsForCut[0], def.starsForCut[1]]) {
+        const star = this.stars[idx];
+        if (star && !star.collected) pts.push({ x: star.x, y: star.y });
+      }
+      for (const p of def.releasePath) pts.push({ x: p.x, y: p.y });
+      st.releasePts = pts;
+      const rot = st.delta;
+      const px = st.pivotX;
+      const py = st.pivotY;
+      const pieces: { kind: 'board' | 'column' | 'hinge'; lx: number; ly: number; w: number; h: number }[] =
+        [];
+      const b = def.board;
+      pieces.push({
+        kind: 'board',
+        lx: (b.x1 + b.x2) / 2,
+        ly: (b.y1 + b.y2) / 2,
+        w: Math.abs(b.x2 - b.x1),
+        h: b.thickness,
+      });
+      for (const col of def.columns) {
+        pieces.push({
+          kind: 'column',
+          lx: col.x,
+          ly: (col.y1 + col.y2) / 2,
+          w: col.width,
+          h: Math.abs(col.y2 - col.y1),
+        });
+      }
+      pieces.push({ kind: 'hinge', lx: def.columns[0]?.x ?? 572, ly: 446, w: 30, h: 30 });
+      pieces.push({ kind: 'hinge', lx: def.columns[1]?.x ?? 733, ly: 446, w: 30, h: 30 });
+      st.debris = pieces.map((p, i) => {
+        const w = this.rotateAbout(p.lx, p.ly, px, py, rot);
+        const rest = def.debrisRest[i] ?? { x: 785, y: 715, rot: 0.2 };
+        return {
+          kind: p.kind,
+          x0: w.x,
+          y0: w.y,
+          x: w.x,
+          y: w.y,
+          w: p.w,
+          h: p.h,
+          rot0: rot,
+          rot,
+          restX: rest.x,
+          restY: rest.y,
+          restRot: rest.rot,
+          t: 0,
+          settled: false,
+        };
+      });
+    }
+    this.syncView();
+  }
+
+  private updateCradleDebris(h: number): void {
+    const st = this.cradle15;
+    if (!st) return;
+    for (const d of st.debris) {
+      if (d.settled) continue;
+      d.t = Math.min(1, d.t + h / 0.9);
+      const e = d.t * d.t;
+      d.x = d.x0 + (d.restX - d.x0) * e;
+      d.y = d.y0 + (d.restY - d.y0) * e;
+      d.rot = d.rot0 + (d.restRot - d.rot0) * e;
+      if (d.t >= 1) d.settled = true;
+    }
+  }
+
+  /** 1-15 专用轻量状态机（不影响其他关卡物理/绳索/气球） */
+  private updateCradle15(h: number): void {
+    const st = this.cradle15;
+    const def = this.level.cradle15;
+    if (!st || !def) return;
+    const c = this.candy;
+    const home = this.level.candy;
+    if (!this.candyEaten) {
+      c.x = home.x;
+      c.y = home.y;
+      c.vx = 0;
+      c.vy = 0;
+    }
+    if (st.stage === 'idle') {
+      st.omX = def.omStart.x;
+      st.omY = def.omStart.y;
+      st.delta = 0;
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      return;
+    }
+    if (st.stage === 'swing') {
+      st.swingT = Math.min(def.swingSec, st.swingT + h);
+      const f = clamp(st.swingT / def.swingSec, 0, 1);
+      const e = 1 - Math.pow(1 - f, 3);
+      st.delta = st.swingFrom + (st.swingTo - st.swingFrom) * e;
+      const p = this.rotateAbout(def.omStart.x, def.omStart.y, st.pivotX, st.pivotY, st.delta);
+      st.omX = p.x;
+      st.omY = p.y;
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      this.collectStars(st.omX, st.omY);
+      return;
+    }
+    if (st.stage === 'release') {
+      st.releaseT = Math.min(def.releaseSec, st.releaseT + h);
+      const f = clamp(st.releaseT / def.releaseSec, 0, 1);
+      const e = f * f * (3 - 2 * f);
+      const p = this.sampleSwing14Path(st.releasePts, e);
+      st.omX = p.x;
+      st.omY = p.y;
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      this.collectStars(st.omX, st.omY);
+      this.updateCradleDebris(h);
+      if (f > 0.55) {
+        for (const bl of this.blowers) bl.blowUntil = Math.max(bl.blowUntil, this.physicsTime + 0.25);
+      }
+      if (f >= 1) {
+        st.stage = 'ride';
+        st.rideT = 0;
+      }
+      return;
+    }
+    if (st.stage === 'ride') {
+      st.rideT = Math.min(def.rideSec, st.rideT + h);
+      const f = clamp(st.rideT / def.rideSec, 0, 1);
+      const p = this.sampleSwing14Path(def.ridePath, f);
+      st.omX = p.x;
+      st.omY = p.y;
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      this.collectStars(st.omX, st.omY);
+      this.updateCradleDebris(h);
+      for (const bl of this.blowers) bl.blowUntil = Math.max(bl.blowUntil, this.physicsTime + 0.3);
+      const mouthR = this.level.mouthRadius ?? 90;
+      const dist = Math.hypot(st.omX - home.x, st.omY - home.y);
+      if ((f > 0.4 && dist <= mouthR) || f >= 1) {
+        st.omX = home.x;
+        st.omY = home.y;
+        this.mouth.x = home.x;
+        this.mouth.y = home.y;
+        this.candyEaten = true;
+        st.stage = 'won';
+        this.win();
+      }
+      return;
+    }
+    if (st.stage === 'won') {
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      this.updateCradleDebris(h);
+    }
+  }
+
   private popBalloonAt(index: number): void {
+    if (this.level.code === '1-14' && this.swing14) {
+      this.popBalloon14(index);
+      return;
+    }
     const b = this.balloons[index];
     if (!b || !b.alive) return;
     this.awaitingFirstCut = false;
@@ -2603,7 +3122,18 @@ export class CandyRope implements GameModule {
 
   private dropRoto(): void {
     const roto = this.roto;
-    if (!roto || !roto.carrying) return;
+    if (!roto) return;
+    if (roto.mode === 'carrier') {
+      if (roto.state !== 'wait') return;
+      roto.state = 'toLog';
+      roto.carrierT = 0;
+      roto.toFlying = true;
+      this.sfx.play('bounce');
+      this.endIntro();
+      this.syncView();
+      return;
+    }
+    if (!roto.carrying) return;
     if (roto.mode === 'candy') {
       if (roto.released) return;
       // 1-11：松开糖果，保留当前偏移位置与 Roto 当时水平速度，进入正常重力 + 双绳物理
@@ -2938,6 +3468,84 @@ export class CandyRope implements GameModule {
       };
     });
     this.balloonCooldowns = this.balloons.map(() => 0);
+    if (def.swing14) {
+      this.logs = def.swing14.logs.map((lg, index) => ({
+        index,
+        r: lg.r,
+        fixed: false,
+        buoyant: false,
+        balloonable: false,
+        collide: false,
+        ropeAx: 0,
+        ropeAy: 0,
+        ropeLen: 0,
+        candyRopeLen: 0,
+        x: lg.x,
+        y: lg.y,
+        vx: 0,
+        vy: 0,
+        rot: 0,
+      }));
+      this.swing14 = {
+        phase: 'idle',
+        t: 0,
+        fallT: 0,
+        remain: -1,
+        targetMouth: false,
+        remStartX: 0,
+        remStartY: 0,
+        logs: def.swing14.logs.map((lg) => ({
+          x0: lg.x,
+          y0: lg.y,
+          rx: lg.rest.x,
+          ry: lg.rest.y,
+          r: lg.r,
+          t: 0,
+          settled: false,
+        })),
+      };
+      this.balloons.forEach((b, index) => {
+        const bd = def.balloons?.[index];
+        if (!bd) return;
+        b.x = bd.x;
+        b.y = bd.y;
+        b.vx = 0;
+        b.vy = 0;
+        b.alive = true;
+        b.pop = 0;
+      });
+      this.candy.x = def.swing14.candyStart.x;
+      this.candy.y = def.swing14.candyStart.y;
+    } else {
+      this.swing14 = null;
+    }
+    if (def.cradle15) {
+      const cd = def.cradle15;
+      this.cradle15 = {
+        stage: 'idle',
+        ropesCut: [false, false],
+        pivotX: 0,
+        pivotY: 0,
+        delta: 0,
+        swingFrom: 0,
+        swingTo: 0,
+        swingT: 0,
+        broken: false,
+        omX: cd.omStart.x,
+        omY: cd.omStart.y,
+        cutRope: -1,
+        releasePts: [],
+        releaseT: 0,
+        rideT: 0,
+        debris: [],
+      };
+      this.mouth.x = cd.omStart.x;
+      this.mouth.y = cd.omStart.y;
+      this.candy.x = def.candy.x;
+      this.candy.y = def.candy.y;
+    } else {
+      this.cradle15 = null;
+    }
     if (def.initialVelocity) {
       for (const b of this.balloons) {
         if (b.attach === 'anchor') continue;
@@ -3053,6 +3661,23 @@ export class CandyRope implements GameModule {
         dropRadius: rd.dropRadius ?? 48,
         candyX: rdCandyX,
         candyY: rdCandyY,
+        carrierPath: rd.carrierPath ? rd.carrierPath.map((p) => ({ x: p.x, y: p.y })) : [],
+        carrierGrabX: rd.carrierGrab?.x ?? rd.startX,
+        carrierGrabY: rd.carrierGrab?.y ?? rd.trackY + rd.bodyOffsetY,
+        carrierEndX: rd.carrierEnd?.x ?? rd.startX,
+        carrierEndY: rd.carrierEnd?.y ?? rd.trackY + rd.bodyOffsetY,
+        carrierEndCtrlX: rd.carrierEndCtrl?.x ?? rd.startX,
+        carrierEndCtrlY: rd.carrierEndCtrl?.y ?? rd.trackY + rd.bodyOffsetY,
+        carrierFlySec: rd.carrierFlySec ?? 0.9,
+        carrierReturnSec: rd.carrierReturnSec ?? 0.8,
+        carrierT: 0,
+        toFlying: false,
+        logX: rd.carrierGrab?.x ?? rd.startX,
+        logY: rd.carrierGrab?.y ?? rd.trackY + rd.bodyOffsetY,
+        logR: rd.carrierLogRadius ?? 44,
+        logRot: 0,
+        logHeld: false,
+        logCarryDy: rd.carrierLogCarryDy ?? 50,
       };
       if (candyMode) {
         // 1-11：开局糖果即被 Roto 抓在正下方，随 Roto 沿轨道移动
@@ -3440,11 +4065,29 @@ export class CandyRope implements GameModule {
   }
 
   private stepPhysics(h: number): void {
+    // 1-15：悬吊木椅 + 两绳可切 + U 形叶滑道专用状态机（独立分支，不影响其他关卡）
+    if (this.level.code === '1-15' && this.cradle15) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateCradle15(h);
+      return;
+    }
     if (this.awaitingFirstCut) {
       this.physicsTime += h;
       this.updateRedRopeActivity();
       this.updateMovers();
       this.updatePatrols();
+      return;
+    }
+    // 1-14：双气球+糖果+双圆木盘专用悬挂摆动（独立分支，不影响其他关卡）
+    if (this.level.code === '1-14' && this.swing14) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateSwing14(h);
       return;
     }
     const c = this.candy;
@@ -3471,6 +4114,15 @@ export class CandyRope implements GameModule {
     this.updatePlanks(h);
     this.updateCovers(h);
     if (this.roto) this.updateRoto(h);
+
+    // 1-13 carrier：抓走圆木前糖果静止悬吊在初始位（不参与重力/碰撞），点按后飞行阶段同样保持
+    if (this.roto && this.roto.mode === 'carrier' && !this.roto.released) {
+      c.x = this.roto.candyX;
+      c.y = this.roto.candyY;
+      c.vx = 0;
+      c.vy = 0;
+      return;
+    }
 
     // 1-12：Roto 携带团仔巡逻 + 动态圆木链 + 团仔下落/吃糖/失败（独立分支，不影响 1-10/1-11）
     if (this.roto && this.roto.carryFromStart) {
@@ -4806,6 +5458,62 @@ export class CandyRope implements GameModule {
   private updateRoto(h: number): void {
     const roto = this.roto;
     if (!roto) return;
+    if (roto.mode === 'carrier') {
+      if (roto.state === 'toLog') {
+        roto.carrierT = Math.min(1, roto.carrierT + h / Math.max(0.05, roto.carrierFlySec));
+        const e = roto.carrierT * roto.carrierT * (3 - 2 * roto.carrierT);
+        const p0 = roto.carrierPath[0] ?? { x: roto.x, y: roto.y };
+        const p1 = roto.carrierPath[1] ?? p0;
+        const p2 = roto.carrierPath[2] ?? { x: roto.carrierGrabX, y: roto.carrierGrabY };
+        const u = 1 - e;
+        roto.x = u * u * p0.x + 2 * u * e * p1.x + e * e * p2.x;
+        roto.y = u * u * p0.y + 2 * u * e * p1.y + e * e * p2.y;
+        if (roto.carrierT >= 1) {
+          roto.x = roto.carrierGrabX;
+          roto.y = roto.carrierGrabY - roto.logCarryDy;
+          roto.state = 'toEnd';
+          roto.carrierT = 0;
+          roto.toFlying = false;
+          roto.carrying = true;
+          roto.logHeld = true;
+          roto.logX = roto.carrierGrabX;
+          roto.logY = roto.carrierGrabY;
+          roto.released = true;
+          this.candy.x = roto.candyX;
+          this.candy.y = roto.candyY;
+          this.candy.vx = this.level.roto?.carrierReleaseVx ?? -450;
+          this.candy.vy = this.level.roto?.carrierReleaseVy ?? 0;
+          this.sfx.play('bounce');
+        }
+      } else if (roto.state === 'toEnd') {
+        roto.carrierT = Math.min(1, roto.carrierT + h / Math.max(0.05, roto.carrierReturnSec));
+        const e = roto.carrierT * roto.carrierT * (3 - 2 * roto.carrierT);
+        const sx = roto.carrierGrabX;
+        const sy = roto.carrierGrabY - roto.logCarryDy;
+        const u = 1 - e;
+        roto.x = u * u * sx + 2 * u * e * roto.carrierEndCtrlX + e * e * roto.carrierEndX;
+        roto.y = u * u * sy + 2 * u * e * roto.carrierEndCtrlY + e * e * roto.carrierEndY;
+        if (roto.carrierT >= 1) {
+          roto.x = roto.carrierEndX;
+          roto.y = roto.carrierEndY;
+          roto.state = 'hold';
+          roto.carrierT = 0;
+        }
+      } else if (roto.state === 'hold') {
+        roto.x = roto.carrierEndX;
+        roto.y = roto.carrierEndY + Math.sin(this.physicsTime * 3.2) * 4;
+      }
+      if (roto.logHeld) {
+        roto.logX = roto.x;
+        roto.logY = roto.y + roto.logCarryDy;
+        roto.logRot += h * 2.4;
+      }
+      roto.omX = this.mouth.x;
+      roto.omY = this.mouth.y;
+      roto.omVx = 0;
+      roto.omVy = 0;
+      return;
+    }
     roto.y = roto.trackY + roto.bodyOffsetY;
     if (roto.mode === 'candy') {
       // 1-11：携带/空载都沿轨道往返；携带时糖果由 stepPhysics 同步到正下方
@@ -5817,7 +6525,7 @@ export class CandyRope implements GameModule {
         this.collectClovers(this.candy.x, this.candy.y);
         return;
       }
-    } else if (roto) {
+    } else if (roto && roto.mode === 'omNom') {
       // 1-10：悬挂携带时由团仔实体位置自动收星；投放后下落收剩余星并判定进碗/落地
       if (roto.carrying && !roto.omFalling) {
         this.collectStars(roto.omX, roto.omY);
@@ -5862,6 +6570,7 @@ export class CandyRope implements GameModule {
       const mdx = c.x - this.mouth.x;
       const mdy = c.y - this.mouth.y;
       if (mdx * mdx + mdy * mdy <= mouthR * mouthR) {
+        if (roto && roto.mode === 'carrier') this.candyEaten = true;
         this.win();
         return;
       }
@@ -6172,6 +6881,27 @@ export class CandyRope implements GameModule {
     return {
       candy: { x: this.candy.x, y: this.candy.y, vx: this.candy.vx, vy: this.candy.vy },
       stars: this.stars.map((s) => ({ collected: s.collected })),
+      swingPhase: !this.swing14
+        ? 0
+        : this.swing14.phase === 'idle'
+          ? 0
+          : this.swing14.phase === 'drift'
+            ? 0.5
+            : this.swing14.phase === 'hover'
+              ? 1
+              : this.swing14.phase === 'fall'
+                ? 2
+                : 3,
+      swingLog: this.swing14 ? this.logs.map((l) => ({ x: l.x, y: l.y })) : [],
+      cradle: this.cradle15
+        ? {
+            ropesCut: this.cradle15.ropesCut,
+            stage: this.cradle15.stage,
+            omX: this.cradle15.omX,
+            omY: this.cradle15.omY,
+            broken: this.cradle15.broken,
+          }
+        : null,
       planks: this.planks.map((p) => ({
         knocked: p.knocked,
         settled: p.settled,
@@ -6230,6 +6960,10 @@ export class CandyRope implements GameModule {
             candyY: this.roto.candyY,
             state: this.roto.state,
             dir: this.roto.dir,
+            toFlying: this.roto.toFlying,
+            logX: this.roto.logX,
+            logY: this.roto.logY,
+            logHeld: this.roto.logHeld,
           }
         : null,
       ropes: this.ropes.map((r) => ({ cut: r.cut })),
@@ -6287,6 +7021,10 @@ export class CandyRope implements GameModule {
           ? p.leftCut || !p.leftPeg
           : p.rightCut || !p.rightPeg;
       }
+      case 'cutCradle': {
+        const st = this.cradle15;
+        return !st || st.ropesCut[action.rope] === true;
+      }
       case 'popBalloon': {
         const b = this.balloons[action.balloon];
         return !b || !b.alive;
@@ -6304,6 +7042,9 @@ export class CandyRope implements GameModule {
       case 'popSpare':
         return !this.balloons.some((b) => b.attach === 'spare' && b.alive);
       case 'dropRoto':
+        if (this.roto && this.roto.mode === 'carrier') {
+          return this.roto.state !== 'wait';
+        }
         if (this.roto && this.roto.mode === 'candy') {
           return !this.roto.carrying || this.roto.released;
         }
@@ -6354,6 +7095,21 @@ export class CandyRope implements GameModule {
           l0: 0,
         };
       }
+      case 'cutCradle': {
+        const st = this.cradle15;
+        if (!st || st.ropesCut[action.rope]) return null;
+        const seg = this.cradle15RopeSegment(action.rope);
+        if (!seg) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: seg.ax,
+          ay: seg.ay,
+          bx: seg.bx,
+          by: seg.by,
+          l0: 0,
+        };
+      }
       case 'popBalloon': {
         const b = this.balloons[action.balloon];
         if (!b || !b.alive) return null;
@@ -6385,6 +7141,10 @@ export class CandyRope implements GameModule {
       }
       case 'dropRoto': {
         const roto = this.roto;
+        if (roto && roto.mode === 'carrier') {
+          if (roto.state !== 'wait') return null;
+          return { kind: 'tap', ready, x: roto.x, y: roto.y, radius: 74 };
+        }
         if (!roto || !roto.carrying || roto.omFalling) return null;
         return {
           kind: 'tap',
@@ -6668,6 +7428,24 @@ export class CandyRope implements GameModule {
         }
         return false;
       }
+      case 'cutCradle': {
+        const st = this.cradle15;
+        if (!st || st.ropesCut[action.rope]) return true;
+        const seg = this.cradle15RopeSegment(action.rope);
+        if (!seg) return true;
+        const tx = seg.bx - seg.ax;
+        const ty = seg.by - seg.ay;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const frac of [0.5, 0.42, 0.58]) {
+          const mx = seg.ax + tx * frac;
+          const my = seg.ay + ty * frac;
+          this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
       case 'popBalloon': {
         const b = this.balloons[action.balloon];
         if (!b || !b.alive) return true;
@@ -6703,6 +7481,11 @@ export class CandyRope implements GameModule {
       }
       case 'dropRoto': {
         const roto = this.roto;
+        if (roto && roto.mode === 'carrier') {
+          if (roto.state !== 'wait') return true;
+          this.dropRoto();
+          return this.isHintActionDone(action);
+        }
         if (!roto || !roto.carrying || roto.omFalling) return true;
         const p = this.demoTapPoint(roto.omX, roto.omY, 84, 'roto');
         this.demoDispatchTap(p.x, p.y);
@@ -7277,6 +8060,7 @@ export class CandyRope implements GameModule {
     v.covers = this.covers;
     for (const b of this.blowers) b.blowing = this.physicsTime < b.blowUntil;
     v.blowers = this.blowers;
+    v.cradle15 = this.cradle15;
     v.roto = this.roto;
     v.discs = this.discs;
     v.spareAvailable = this.level.spareBalloon === true && this.spareAvailable;

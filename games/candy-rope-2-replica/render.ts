@@ -488,8 +488,8 @@ export interface CoverRuntime {
 }
 
 export interface RotoRuntime {
-  /** omNom = 1-10 携带团仔；candy = 1-11 携带糖果 */
-  mode: 'omNom' | 'candy';
+  /** omNom = 1-10 携带团仔；candy = 1-11 携带糖果；carrier = 1-13 抓走悬吊圆木 */
+  mode: 'omNom' | 'candy' | 'carrier';
   /** 1-12：开局即携带团仔沿轨道巡逻（跳过上叶待机/跳扑） */
   carryFromStart: boolean;
   x: number;
@@ -512,8 +512,8 @@ export interface RotoRuntime {
   candyDy: number;
   /** 轨道圆点间距 */
   trackDotGap: number;
-  /** wait = 上叶待机，leap = 自动跳扑到 Roto 下方，fly = 携带/巡逻飞行 */
-  state: 'wait' | 'leap' | 'fly';
+  /** wait = 上叶待机，leap = 自动跳扑到 Roto 下方，fly = 携带/巡逻飞行；carrier：toLog/toEnd/hold */
+  state: 'wait' | 'leap' | 'fly' | 'toLog' | 'toEnd' | 'hold';
   waitT: number;
   waitSec: number;
   leapT: number;
@@ -528,6 +528,24 @@ export interface RotoRuntime {
   dropRadius: number;
   candyX: number;
   candyY: number;
+  /** 1-13 carrier：弧线轨迹 [起点, 控制点, 抓取点] */
+  carrierPath: readonly { x: number; y: number }[];
+  carrierGrabX: number;
+  carrierGrabY: number;
+  carrierEndX: number;
+  carrierEndY: number;
+  carrierEndCtrlX: number;
+  carrierEndCtrlY: number;
+  carrierFlySec: number;
+  carrierReturnSec: number;
+  carrierT: number;
+  toFlying: boolean;
+  logX: number;
+  logY: number;
+  logR: number;
+  logRot: number;
+  logHeld: boolean;
+  logCarryDy: number;
 }
 
 /** 1-12 动态圆木链上的单个圆木盘运行时 */
@@ -593,6 +611,28 @@ export interface BlowerRuntime {
   readonly blowing: boolean;
 }
 
+export interface Cradle15DebrisDraw {
+  kind: 'board' | 'column' | 'hinge';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot: number;
+  settled: boolean;
+}
+
+export interface Cradle15Draw {
+  stage: string;
+  ropesCut: readonly [boolean, boolean];
+  pivotX: number;
+  pivotY: number;
+  delta: number;
+  broken: boolean;
+  omX: number;
+  omY: number;
+  debris: readonly Cradle15DebrisDraw[];
+}
+
 export interface DrawState {
   level: LevelDef;
   candyX: number;
@@ -611,6 +651,7 @@ export interface DrawState {
   balloons: readonly BalloonRuntime[];
   covers: readonly CoverRuntime[];
   blowers: readonly BlowerRuntime[];
+  cradle15?: Cradle15Draw | null;
   roto: RotoRuntime | null;
   discs: readonly DiscDef[];
   /** 运行时团仔嘴位置（mouthMotion 可移动） */
@@ -1194,6 +1235,7 @@ export class CanvasRenderer {
     this.drawLogChains(ctx, state);
     this.drawMovers(ctx, state);
     this.drawBlowers(ctx, state);
+    if (state.level.code === '1-15' && state.cradle15) this.drawCradle15(ctx, state);
     this.drawCovers(ctx, state);
     this.drawRemnants(ctx, state);
     this.drawRopes(ctx, state);
@@ -1210,9 +1252,11 @@ export class CanvasRenderer {
       if (plank.rightPeg) this.drawAnchor(ctx, plank.rightPeg.x, plank.rightPeg.y, false);
     }
 
+    if (state.level.code === '1-14') this.drawSwing14Ropes(ctx, state);
     this.drawBalloons(ctx, state);
     this.drawBalloonHints(ctx, state);
     this.drawPatrols(ctx, state);
+    this.drawCarrierRig(ctx, state);
 
     for (const star of state.stars) {
       if (!star.collected) this.drawStar(ctx, star, state.time);
@@ -2648,6 +2692,26 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
+  /** 1-14：初始双气球+糖果+双圆木盘的菱形悬挂细棕绳（气球-糖果绳由 drawBalloons 负责） */
+  private drawSwing14Ropes(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    if (!state.level.swing14) return;
+    const alive = state.balloons.filter((b) => b.alive).length;
+    if (alive < 2) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const log of state.logs) {
+      const dx = log.x - state.candyX;
+      const dy = log.y - state.candyY;
+      const d = Math.hypot(dx, dy) || 1;
+      const sx = state.candyX + (dx / d) * 23;
+      const sy = state.candyY + (dy / d) * 23;
+      const ex = log.x - (dx / d) * log.r * 0.8;
+      const ey = log.y - (dy / d) * log.r * 0.8;
+      this.drawSimpleRope(ctx, sx, sy, ex, ey);
+    }
+    ctx.restore();
+  }
+
   private drawBalloons(ctx: CanvasRenderingContext2D, state: DrawState): void {
     for (const b of state.balloons) {
       if (b.pop > 0.01) {
@@ -2681,38 +2745,283 @@ export class CanvasRenderer {
     }
   }
 
+  /** 1-13 carrier：顶部双蓝锚点 + 悬吊绳 + 悬吊圆木 + 弧形圆点轨迹 + 碗叶团仔（原创程序化绘制） */
+  private drawCradleWood(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    w: number,
+    h: number,
+    rot: number,
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    const x = -w / 2;
+    const y = -h / 2;
+    ctx.fillStyle = 'rgba(30,48,18,0.25)';
+    roundRectPath(ctx, x + 2, y + 5, w, h, 6);
+    ctx.fill();
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, '#c98f52');
+    g.addColorStop(0.5, '#a86f3b');
+    g.addColorStop(1, '#8a582c');
+    ctx.fillStyle = g;
+    roundRectPath(ctx, x, y, w, h, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#5d3a1c';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(93,58,28,0.4)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    if (w >= h) {
+      ctx.moveTo(x + 8, -h * 0.12);
+      ctx.lineTo(x + w - 8, -h * 0.12);
+      ctx.moveTo(x + 12, h * 0.16);
+      ctx.lineTo(x + w - 12, h * 0.16);
+    } else {
+      ctx.moveTo(-w * 0.12, y + 8);
+      ctx.lineTo(-w * 0.12, y + h - 8);
+      ctx.moveTo(w * 0.16, y + 12);
+      ctx.lineTo(w * 0.16, y + h - 12);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawCradleHinge(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    side: number,
+    rot = 0,
+  ): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(side >= 0 ? 1 : -1, 1);
+    ctx.strokeStyle = '#2f86c9';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, -0.95, 0.95);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, -0.75, 0.75);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawCradle15(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const st = state.cradle15;
+    const def = state.level.cradle15;
+    if (!st || !def) return;
+    const rot = (x: number, y: number): { x: number; y: number } => {
+      if (st.broken || st.delta === 0) return { x, y };
+      const dx = x - st.pivotX;
+      const dy = y - st.pivotY;
+      const c = Math.cos(st.delta);
+      const s = Math.sin(st.delta);
+      return { x: st.pivotX + dx * c - dy * s, y: st.pivotY + dx * s + dy * c };
+    };
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 2; i++) {
+      const a = def.anchors[i];
+      this.drawAnchor(ctx, a.x, a.y, !st.broken && !st.ropesCut[i]);
+      if (st.broken) continue;
+      if (st.ropesCut[i]) {
+        ctx.strokeStyle = '#7a4b26';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y + 12);
+        ctx.quadraticCurveTo(
+          a.x + (i === 0 ? 6 : -6),
+          a.y + 26,
+          a.x + (i === 0 ? -2 : 2),
+          a.y + 38,
+        );
+        ctx.stroke();
+      } else {
+        const e = rot(def.ropeEnds[i].x, def.ropeEnds[i].y);
+        this.drawSimpleRope(ctx, a.x, a.y + 10, e.x, e.y);
+      }
+    }
+    if (!st.broken) {
+      for (const col of def.columns) {
+        const top = rot(col.x, col.y1);
+        const bot = rot(col.x, col.y2);
+        const midx = (top.x + bot.x) / 2;
+        const midy = (top.y + bot.y) / 2;
+        const len = Math.hypot(bot.x - top.x, bot.y - top.y) || 1;
+        const ang = Math.atan2(bot.y - top.y, bot.x - top.x);
+        this.drawCradleWood(ctx, midx, midy, col.width, len, ang - Math.PI / 2);
+        const hinge = rot(col.x, col.y2 - 4);
+        this.drawCradleHinge(ctx, hinge.x, hinge.y, col.x < 650 ? 1 : -1, st.delta);
+      }
+      const b1 = rot(def.board.x1, def.board.y1);
+      const b2 = rot(def.board.x2, def.board.y2);
+      const bcx = (b1.x + b2.x) / 2;
+      const bcy = (b1.y + b2.y) / 2;
+      const blen = Math.hypot(b2.x - b1.x, b2.y - b1.y) || 1;
+      const bang = Math.atan2(b2.y - b1.y, b2.x - b1.x);
+      this.drawCradleWood(ctx, bcx, bcy, blen, def.board.thickness, bang);
+    } else {
+      for (const d of st.debris) {
+        if (d.kind === 'hinge') {
+          this.drawCradleHinge(ctx, d.x, d.y, 1, d.rot);
+        } else {
+          this.drawCradleWood(ctx, d.x, d.y, d.w, d.h, d.rot);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawCarrierRig(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const roto = state.roto;
+    if (!roto || roto.mode !== 'carrier') return;
+    const def = state.level.roto;
+    const candyAx = def?.carrierCandyAnchor?.x ?? 697;
+    const candyAy = def?.carrierCandyAnchor?.y ?? 98;
+    const logAx = def?.carrierLogAnchor?.x ?? 841;
+    const logAy = def?.carrierLogAnchor?.y ?? 94;
+    // 弧形圆点轨迹（二次贝塞尔均匀采样）
+    const path = roto.carrierPath;
+    if (path.length >= 3) {
+      const p0 = path[0];
+      const p1 = path[1];
+      const p2 = path[2];
+      const gap = def?.carrierDotGap ?? 26;
+      const steps = 48;
+      const pts: { x: number; y: number }[] = [];
+      let total = 0;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const u = 1 - t;
+        const x = u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x;
+        const y = u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y;
+        if (i > 0) total += Math.hypot(x - pts[i - 1].x, y - pts[i - 1].y);
+        pts.push({ x, y });
+      }
+      const count = Math.max(2, Math.round(total / gap));
+      ctx.save();
+      for (let k = 0; k <= count; k++) {
+        const target = (total * k) / count;
+        let acc = 0;
+        let px = pts[0].x;
+        let py = pts[0].y;
+        for (let i = 1; i < pts.length; i++) {
+          const seg = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+          if (acc + seg >= target || i === pts.length - 1) {
+            const f = seg > 1e-6 ? (target - acc) / seg : 0;
+            px = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f;
+            py = pts[i - 1].y + (pts[i].y - pts[i - 1].y) * f;
+            break;
+          }
+          acc += seg;
+        }
+        ctx.beginPath();
+        ctx.arc(px, py, 4.5, 0, TAU);
+        ctx.fillStyle = 'rgba(255,250,228,0.92)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(122,92,58,0.55)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const drawRope = (ax: number, ay: number, bx: number, by: number): void => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#4a2c14';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.strokeStyle = '#d9b77c';
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.restore();
+    };
+    if (!roto.released) drawRope(candyAx, candyAy + 14, state.candyX, state.candyY - 24);
+    if (!roto.logHeld) drawRope(logAx, logAy + 14, roto.logX, roto.logY - roto.logR + 4);
+    this.drawAnchor(ctx, candyAx, candyAy, false);
+    this.drawAnchor(ctx, logAx, logAy, false);
+    // 圆木盘（原创年轮木切片）
+    ctx.save();
+    ctx.translate(roto.logX, roto.logY);
+    ctx.rotate(roto.logRot);
+    ctx.fillStyle = 'rgba(30,48,18,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(3, 6, roto.logR, roto.logR * 0.94, 0, 0, TAU);
+    ctx.fill();
+    this.drawWoodSlice(ctx, roto.logR, 13);
+    ctx.restore();
+    // 碗叶里的团仔
+    const omHappy = state.levelStatus === 'won' || state.mouthEat > 0.2;
+    const omSad = state.levelStatus === 'failed' || state.sadTimer > 0;
+    this.drawCreature(
+      ctx,
+      state.mouthX,
+      state.mouthY,
+      state.time,
+      omHappy,
+      omSad,
+      state.mouthEat > 0 ? 0.6 : 0.3,
+      0,
+      0,
+      state.mouthEat,
+      false,
+      false,
+      1.7,
+      0.58,
+    );
+  }
+
   // ---------- 1-10 Roto ----------
 
   private drawRoto(ctx: CanvasRenderingContext2D, state: DrawState, roto: RotoRuntime): void {
     const time = state.time;
     const candyMode = roto.mode === 'candy';
-    // 轨道：原版简略一排奶白小圆点（静态，不画粗虚线/端点大圆）
-    ctx.save();
-    const dotR = 4.5;
-    const spacing = roto.trackDotGap > 0 ? roto.trackDotGap : 32;
-    const span = roto.trackX2 - roto.trackX1;
-    const count = Math.max(1, Math.round(span / spacing));
-    for (let i = 0; i <= count; i++) {
-      const px = roto.trackX1 + (span * i) / count;
-      ctx.beginPath();
-      ctx.arc(px, roto.trackY, dotR, 0, TAU);
-      ctx.fillStyle = 'rgba(255,250,228,0.92)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(122,92,58,0.55)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+    // 轨道：原版简略一排奶白小圆点（静态，不画粗虚线/端点大圆）；carrier 用弧形轨迹，不画直线轨道
+    if (roto.mode !== 'carrier') {
+      ctx.save();
+      const dotR = 4.5;
+      const spacing = roto.trackDotGap > 0 ? roto.trackDotGap : 32;
+      const span = roto.trackX2 - roto.trackX1;
+      const count = Math.max(1, Math.round(span / spacing));
+      for (let i = 0; i <= count; i++) {
+        const px = roto.trackX1 + (span * i) / count;
+        ctx.beginPath();
+        ctx.arc(px, roto.trackY, dotR, 0, TAU);
+        ctx.fillStyle = 'rgba(255,250,228,0.92)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(122,92,58,0.55)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     const bob = candyMode
       ? roto.carrying
         ? 0
         : Math.sin(time * 4.4) * 2
-      : Math.sin(time * 4.4) * 3;
+      : roto.mode === 'carrier'
+        ? 0
+        : Math.sin(time * 4.4) * 3;
     const rotoHappy = state.levelStatus === 'won';
     const rotoSad = state.levelStatus === 'failed' || state.sadTimer > 0;
 
-    if (!candyMode) {
+    if (!candyMode && roto.mode !== 'carrier') {
       // 团仔：上叶待机 / 跳扑弧线 / 悬挂携带 / 下落 / 碗里开心吃糖（仅 1-10/1-12）
       // 1-12 团仔缩小到半径≈46（绘制缩放 0.58），与圆木盘尺寸协调；1-10 保持既有尺寸
       const omScale = roto.carryFromStart ? 0.58 : 1;
@@ -2735,7 +3044,7 @@ export class CanvasRenderer {
     // 1-12 按 0.58 缩放，身体宽约 44 ≈ 团仔直径 90 的 0.49 倍）
     const bx = roto.x;
     const by = roto.y;
-    const bodyScale = candyMode ? 0.56 : roto.carryFromStart ? 0.58 : 1;
+    const bodyScale = candyMode ? 0.56 : roto.carryFromStart || roto.mode === 'carrier' ? 0.58 : 1;
 
     if (candyMode) {
       // 糖果模式：小脚按固定世界偏移绘制，脚底压住正下方糖果顶部（candyDy=55，糖果半径 27 → 顶部 +28）
