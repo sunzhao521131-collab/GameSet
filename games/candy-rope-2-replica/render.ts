@@ -628,9 +628,9 @@ const PARTICLE_COLORS = [
   '#fff6da',
 ];
 const FIBER_COLORS: readonly [string, string] = ['#8f6533', '#f2d9a4'];
-/** 所有绳子统一使用原版棕色系，不再按索引切换颜色 */
+/** 所有绳子统一使用原版细棕绳色系（第 36 轮：压暗主体、收细高光），不按索引切换颜色 */
 const ROPE_COLORS = [
-  { outline: '#3c2a12', base: '#b98a4c', dark: '#8f6533', light: '#f2d9a4' },
+  { outline: '#2f2010', base: '#6b4a2a', dark: '#4e3520', light: '#b78b52' },
 ] as const;
 const STAR_PX = new Float64Array(10);
 const STAR_PY = new Float64Array(10);
@@ -1693,25 +1693,33 @@ export class CanvasRenderer {
   ): void {
     const color = ROPE_COLORS[0];
     ctx.strokeStyle = color.outline;
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 5.6;
     ctx.beginPath();
     ctx.moveTo(ax, ay);
     ctx.lineTo(bx, by);
     ctx.stroke();
     ctx.strokeStyle = color.base;
-    ctx.lineWidth = 6.5;
+    ctx.lineWidth = 4.1;
     ctx.beginPath();
     ctx.moveTo(ax, ay);
     ctx.lineTo(bx, by);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,244,210,0.55)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([8, 10]);
+    // 细窄单侧高光：参照原版细棕绳，去掉粗白虚线
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = Math.hypot(dx, dy) || 1;
+    let ox = -dy / len;
+    let oy = dx / len;
+    if (ox * -0.5 + oy * -0.866 < 0) {
+      ox = -ox;
+      oy = -oy;
+    }
+    ctx.strokeStyle = 'rgba(214,178,122,0.5)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(bx, by);
+    ctx.moveTo(ax + ox * 0.95, ay + oy * 0.95);
+    ctx.lineTo(bx + ox * 0.95, by + oy * 0.95);
     ctx.stroke();
-    ctx.setLineDash([]);
   }
 
   private drawPlankBody(
@@ -2140,44 +2148,38 @@ export class CanvasRenderer {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      const width = 8.5 - 2.4 * stretch;
+      // 第 36 轮：按原版细棕绳收紧到约 5.5px（原 12px），只保留细描边 + 单侧高光
+      const width = 4.2 - 1.2 * stretch;
       if (stretch > 0.03) {
-        ctx.globalAlpha = 0.14 * stretch;
-        this.strokeRope(ctx, this.rx, this.ry, width + 8, color.light);
+        ctx.globalAlpha = 0.12 * stretch;
+        this.strokeRope(ctx, this.rx, this.ry, width + 4, color.light);
         ctx.globalAlpha = 1;
       }
-      this.strokeRope(ctx, this.rx, this.ry, width + 3.5, color.outline);
+      this.strokeRope(ctx, this.rx, this.ry, width + 1.5, color.outline);
       this.strokeRope(ctx, this.rx, this.ry, width, color.base);
-      this.offsetRope(this.hx, this.hy, -width * 0.24);
+      this.offsetRope(this.hx, this.hy, -width * 0.2);
       ctx.globalAlpha = 0.5;
-      this.strokeRope(ctx, this.hx, this.hy, width * 0.46, color.dark);
+      this.strokeRope(ctx, this.hx, this.hy, width * 0.32, color.dark);
       ctx.globalAlpha = 1;
-      this.offsetRope(this.hx, this.hy, width * 0.25);
-      ctx.globalAlpha = 0.62;
-      this.strokeRope(ctx, this.hx, this.hy, width * 0.32, color.light);
+      this.offsetRope(this.hx, this.hy, width * 0.2);
+      ctx.globalAlpha = 0.68;
+      this.strokeRope(ctx, this.hx, this.hy, width * 0.26, color.light);
       ctx.globalAlpha = 1;
-      ctx.setLineDash([7, 9]);
-      ctx.lineDashOffset = -((state.time * 22) % 16);
-      ctx.globalAlpha = 0.34;
-      this.strokeRope(ctx, this.rx, this.ry, width * 0.24, color.dark);
-      ctx.setLineDash([]);
-      ctx.lineDashOffset = 0;
-      ctx.globalAlpha = 1;
-      // 锚点侧小绳结
-      const knotD = Math.min(20, dist * 0.5);
+      // 锚点侧小绳结（随绳身收细）
+      const knotD = Math.min(14, dist * 0.5);
       const kx = rope.ax + (dx / Math.max(1, dist)) * knotD;
       const ky = rope.ay + (dy / Math.max(1, dist)) * knotD;
       ctx.fillStyle = color.outline;
       ctx.beginPath();
-      ctx.arc(kx, ky, 5.2, 0, TAU);
+      ctx.arc(kx, ky, 3.6, 0, TAU);
       ctx.fill();
       ctx.fillStyle = color.base;
       ctx.beginPath();
-      ctx.arc(kx, ky, 3.3, 0, TAU);
+      ctx.arc(kx, ky, 2.4, 0, TAU);
       ctx.fill();
       ctx.fillStyle = color.light;
       ctx.beginPath();
-      ctx.arc(kx - 1.2, ky - 1.3, 1.2, 0, TAU);
+      ctx.arc(kx - 0.8, ky - 0.9, 0.85, 0, TAU);
       ctx.fill();
       ctx.restore();
     }
@@ -2216,20 +2218,20 @@ export class CanvasRenderer {
         ctx.quadraticCurveTo((state.candyX + ex) / 2, (state.candyY + ey) / 2 + 18 * t, ex, ey);
       }
       ctx.strokeStyle = color.outline;
-      ctx.lineWidth = 13.5 * shrink;
+      ctx.lineWidth = 5.8 * shrink;
       ctx.stroke();
       ctx.strokeStyle = color.base;
-      ctx.lineWidth = 9.5 * shrink;
+      ctx.lineWidth = 4.1 * shrink;
       ctx.stroke();
-      ctx.globalAlpha = alpha * 0.55;
+      ctx.globalAlpha = alpha * 0.5;
       ctx.strokeStyle = color.light;
-      ctx.lineWidth = Math.max(1.5, 3 * shrink);
+      ctx.lineWidth = Math.max(0.8, 1.1 * shrink);
       ctx.stroke();
       ctx.globalAlpha = alpha;
-      const knotR = 6.2 * shrink;
+      const knotR = 4.2 * shrink;
       ctx.fillStyle = color.outline;
       ctx.beginPath();
-      ctx.arc(endX, endY, knotR + 2.4, 0, TAU);
+      ctx.arc(endX, endY, knotR + 1.6, 0, TAU);
       ctx.fill();
       ctx.fillStyle = color.base;
       ctx.beginPath();
@@ -2400,43 +2402,15 @@ export class CanvasRenderer {
       } else if (b.attach === 'log') {
         const log = state.logs[b.targetLog];
         if (log) {
-          const col = ROPE_COLORS[0];
-          const sx = b.x;
-          const sy = b.y + b.radius * 0.95;
-          const ex = log.x;
-          const ey = log.y - log.r * 0.35;
           ctx.save();
           ctx.lineCap = 'round';
-          ctx.strokeStyle = col.outline;
-          ctx.lineWidth = 7;
-          ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(ex, ey);
-          ctx.stroke();
-          ctx.strokeStyle = col.base;
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(ex, ey);
-          ctx.stroke();
+          this.drawSimpleRope(ctx, b.x, b.y + b.radius * 0.95, log.x, log.y - log.r * 0.35);
           ctx.restore();
         }
       } else if (state.candyVisible) {
-        const col = ROPE_COLORS[0];
         ctx.save();
         ctx.lineCap = 'round';
-        ctx.strokeStyle = col.outline;
-        ctx.lineWidth = 7;
-        ctx.beginPath();
-        ctx.moveTo(b.x, b.y + b.radius * 0.95);
-        ctx.lineTo(state.candyX, state.candyY);
-        ctx.stroke();
-        ctx.strokeStyle = col.base;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(b.x, b.y + b.radius * 0.95);
-        ctx.lineTo(state.candyX, state.candyY);
-        ctx.stroke();
+        this.drawSimpleRope(ctx, b.x, b.y + b.radius * 0.95, state.candyX, state.candyY);
         ctx.restore();
       }
       const bob = b.attach === 'anchor' ? Math.sin(time * 2.2 + b.phase) * 2.4 : 0;
@@ -4156,22 +4130,22 @@ export class CanvasRenderer {
       ctx.lineCap = 'round';
       if (active) {
         ctx.strokeStyle = 'rgba(70,24,16,0.28)';
-        ctx.lineWidth = 13;
+        ctx.lineWidth = 7.4;
         ctx.beginPath();
-        ctx.moveTo(rr.ax, rr.ay + 4);
-        ctx.lineTo(rr.bx, rr.by + 4);
+        ctx.moveTo(rr.ax, rr.ay + 3);
+        ctx.lineTo(rr.bx, rr.by + 3);
         ctx.stroke();
         ctx.strokeStyle = '#b73222';
-        ctx.lineWidth = 9;
+        ctx.lineWidth = 5.4;
         ctx.beginPath();
         ctx.moveTo(rr.ax, rr.ay);
         ctx.lineTo(rr.bx, rr.by);
         ctx.stroke();
         ctx.strokeStyle = '#f06648';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 1.7;
         ctx.beginPath();
-        ctx.moveTo(rr.ax, rr.ay - 2);
-        ctx.lineTo(rr.bx, rr.by - 2);
+        ctx.moveTo(rr.ax, rr.ay - 1.2);
+        ctx.lineTo(rr.bx, rr.by - 1.2);
         ctx.stroke();
       }
       if (rr.dudu) {
