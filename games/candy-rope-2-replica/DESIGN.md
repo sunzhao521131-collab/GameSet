@@ -499,3 +499,12 @@
   - `CandyRope.ts`：新增 `UI_TOP_INSET_16 = 120` CSS px；`levelCameraBounds` 对 1-6 额外 `add(584,-6,60)` 纳入左气球顶部停留范围；`loadLevel` 调用 `renderer.setLevelBounds(levelCameraBounds(def), def.code === '1-6' ? UI_TOP_INSET_16 : 0)`。
   - `render.ts`：`computeLayout(width,height,bounds?,forceLandscape=false,uiTop=0)` 新增可选顶部安全区（默认 0，其它关卡布局完全不变）。竖屏：`safeTop=clamp(uiTop,0,height*0.45)`、`availH=height-safeTop`、按 `aspect=width/availH` 重新取景，`originY=safeTop+(availH-viewH*scale)/2-viewY*scale`；横屏 contain：`topInset=max(topInset, min(uiTop, height-bottomInset-120))`。`CanvasRenderer` 保存 `uiTopInset` 并在 `setLevelBounds`/`setForceLandscape`/`resize` 复用。
 - 验证：真实触摸全流程（切底绳→点破右球→等左球升顶→点破左球→点破中球）在 390×844、612×887、844×390 三视口均 3★ 500 winOverlay，顶部左球位置均在 HUD 下方且直接命中 canvas；截图/日志在 `analysis/verify/1-6-top-ui/`（本地不提交）。检查与发布记录见 `REVIEW.md` 第 29 轮。
+
+## 第 30 轮 1-5 手机点击气球不破修复（2027-01-01，ZCode）
+
+- 反馈与诊断：用户「手机上我点击气球怎么没破，1-5」。CDP 诊断（`.zcode/tmp/diag-1-5-tap.mjs`，390×844 DPR1/DPR3）发现：点在气球中心时，intro 开场、贴叶滑动中、停稳后带手势、DPR3 场景均能正常点破；但点在教程引导手形的掌心（气球中心下方约 (+30,+75) 世界单位，距中心约 81）时 `aliveAfter=true` 点不破——`handleTap` 气球命中半径只有 `radius+18 = 54` 世界单位，而 `drawTutorialTap` 手形从指尖向下覆盖到气球中心下方约 130 世界单位（掌心中心约 +65~80），玩家点手形/气球偏下区域会落空。
+- 实现（仅 `CandyRope.ts` handleTap，不改关卡数据/物理/碰撞/绘制）：
+  - 气球命中从倒序取第一个改为**取最近存活气球**；
+  - 1-5 单气球关卡命中 padding 由 18 提高到 48（`radius+48 = 84` 世界单位，覆盖手形掌心约 69~81 的距离，且手机手指略偏也能点破）；其它关卡保持 18，避免多气球/相邻目标误点；
+  - 教程 `tap` 手势额外容错：`tutorialGuideView.kind === 'tap'` 且 `tutorialDef` 存在时，点在目标中心 `max(radius+64, 108)` 世界单位内即触发对应教程操作（`balloon` → 点破对应气球、`spare` → 挂备用气球、`roto` → 放下团仔），覆盖整个手形/目标圈。
+- 验证与发布记录见 `REVIEW.md` 第 30 轮。

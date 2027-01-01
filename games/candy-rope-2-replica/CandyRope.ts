@@ -1732,15 +1732,49 @@ export class CandyRope implements GameModule {
         return true;
       }
     }
-    for (let i = this.balloons.length - 1; i >= 0; i--) {
+    // 气球点按容错：选最近的气球；1-5 单气球且手势手形覆盖气球，扩大触控半径避免手指偏一点就点不破；
+    // 其它关卡保持原半径，避免多气球/相邻可点目标误点。
+    const balloonPad = this.level.code === '1-5' && this.balloons.length === 1 ? 48 : 18;
+    let hitBalloon = -1;
+    let hitDist2 = Infinity;
+    for (let i = 0; i < this.balloons.length; i++) {
       const b = this.balloons[i];
       if (!b.alive) continue;
       const dx = x - b.x;
       const dy = y - b.y;
-      const r = b.radius + 18;
-      if (dx * dx + dy * dy <= r * r) {
-        this.popBalloonAt(i);
-        return true;
+      const r = b.radius + balloonPad;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= r * r && d2 < hitDist2) {
+        hitBalloon = i;
+        hitDist2 = d2;
+      }
+    }
+    if (hitBalloon >= 0) {
+      this.popBalloonAt(hitBalloon);
+      return true;
+    }
+    // 教程手势容错：点在指向气球的手形/目标圈内也算点中气球。
+    const tapGuide = this.tutorialGuideView;
+    if (tapGuide && tapGuide.kind === 'tap' && this.tutorialDef) {
+      const gdx = x - tapGuide.x;
+      const gdy = y - tapGuide.y;
+      const gr = Math.max((tapGuide.radius ?? 40) + 64, 108);
+      if (gdx * gdx + gdy * gdy <= gr * gr) {
+        if (this.tutorialDef.id === 'balloon') {
+          const idx = this.tutorialDef.balloon ?? 0;
+          if (this.balloons[idx]?.alive) {
+            this.popBalloonAt(idx);
+            return true;
+          }
+        } else if (this.tutorialDef.id === 'spare') {
+          if (this.level.spareBalloon && this.spareAvailable && !this.spareUsed) {
+            this.useSpare();
+            return true;
+          }
+        } else if (this.tutorialDef.id === 'roto' && this.roto && this.roto.carrying && !this.roto.omFalling) {
+          this.dropRoto();
+          return true;
+        }
       }
     }
     if (this.balloonArmed) {
