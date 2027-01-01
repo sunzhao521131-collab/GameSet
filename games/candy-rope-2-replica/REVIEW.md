@@ -806,3 +806,23 @@
   - [x] 玩法回归：`verify-1-5-r27.mjs` desktop/mobile/mobile-land 全部 PASS（3★，切绳残段/气球绳路径无报错）；`verify-restart-r32.mjs` mobile PASS；笔记：`verify-props-row-r35.mjs` 手机运行时因并行会话正在改 `CandyRope.ts`/`levels.ts`（1-7 备用气球按钮暂时移除）导致 1-7 按钮数量断言失败，1-5 布局检查 `e15=[]` 正常，与本轮 `render.ts` 无关，未触碰并行改动。
   - [ ] 发布与线上复验（待完成后补充）。
 - **说明**：WorkBuddy 登录态文件缺失按 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未做真机触控测试。
+
+
+## 第 37 轮 1-7 双叶墙气球平衡木板复刻复核（2027-01-01，ZCode）
+
+- **用户反馈**：「1-7原版游戏是这个样子，你参考录制视频继续复刻」（附当前复刻 1-7 备用气球/弯叶截图，与原版截图：两侧竖叶墙各 4 只红气球、蓝环绳、橙木色木板托糖、右下碗叶团仔）。
+- **原版核对**（`analysis/reference/guide/p01.mp4` 136.5–153.0s，`r34-1-7/hi/h_*.png` 4fps）：
+  - 初始 h_006（137.75s）：左/右竖叶墙各 4 层红气球（外侧蓝环+短绳），木板水平架在左右顶球上，糖果在板上居中，3 星在墙间，团仔在右下碗叶。
+  - 破球序列：右顶(约137.9s) → 木板右倾、糖果右滚收顶星(214,291) 停右端；左顶(约142.1s) → 两侧均为第2层、木板回平下降；左二(约143.4s) → 木板左倾、糖果左滚收左星(131,343) 停左端；右二(约146.1s) → 木板近水平；右三(约146.5s) → 木板右倾、糖果右滚收右星(243,383) 停右端；右四(约149.6s) → 右侧无气球、木板绕左侧支撑下摆，糖果从右端竖直落入团仔嘴，约 152.0s 过关。
+  - 视频测量→世界映射 `world=(1.575*vx+340, 1.575*vy-222)`；确认现 1-8 几何即原版 1-7 布局（1-8 本轮不改）。
+- **改动**：
+  - `levels.ts`：`PlankDef` 新增 `balloonDeck`；1-7 重写为上述双叶墙/8 锚定气球/木板 (440..812,y185,thick26,wood)/3 星 (677,236)/(546,318)/(723,381)/糖果 (611,145)/嘴 (830,750) 半径 82；去掉 spareBalloon/tutorials/ropes；新 `LEVEL_SOLUTIONS['1-7']` 顺序破 1→0→2→3→5→7。
+  - `CandyRope.ts`：新增 `balloonDeck` 模式（两支撑弹簧 K=196/C=28、单侧 swing 绕支撑下摆 0.4damp/0.28s、lean 斜靠碗叶约 0.76rad/0.18s、collideCandyOBB 扩展 stickTop/vx/vy、1-7 balloonPad=28）；旧 `supportBalloons` 与其他关卡路径不变。未改 `render.ts`/共享文件/资源。
+- **验证**：
+  - [x] `npm run typecheck` 0 错。
+  - [x] `node .zcode/tmp/verify-1-7-r36.mjs` 三视口真实指针/触摸手动序列 1→0→2→3→5→7：`desktop-1280x900` 29/29 PASS、`mobile-390x844` 30/30 PASS、`landscape-844x390` 30/30 PASS，`ok:true`，各视口 `problems=[]`；结果 `analysis/verify/r36-1-7/result-r36-1-7.json`、截图 `analysis/verify/r36-1-7/{desktop-1280x900,mobile-390x844,landscape-844x390}-{01-initial,02-right-tilt,03-flat-after-left-top,04-left-tilt,05-right-tilt2,06-win,07-idle}.png`（本地不提交）。覆盖初始 8 气球/0星/糖果 (611,145)/木板水平、三阶段倾斜与收星、右列清空后木板下摆+糖果落嘴 3★ 500 `winOverlay`、无备用气球按钮、重来 3 次重置无残留、空载 5s 不过关。
+  - [x] `CODES=1-7,1-8,1-6,1-5 MODE=both node .zcode/tmp/verify-levels.mjs`：DEMO 1-7/1-8/1-6/1-5 均 PASS 3★ 500 winOverlay，IDLE 均 PASS 0★ 0 playing，problems 0（日志 `.zcode/tmp/r36-verify-levels.log`）。
+  - [x] 视觉复核：初始 `desktop/mobile-*-01-initial.png` 与 `h_006.png` 对照（两竖叶墙、8 红气球+蓝环绳、橙木板水平托糖、3 星、右下团仔）；`02-right-tilt`/`04-left-tilt`/`06-win` 与 `h_010/h_044/h_056/h_062` 对照木板倾斜方向、糖果位置与最终斜靠碗叶一致。
+  - [x] `SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过（`.zcode/tmp/r36-smoke.log`）。
+  - [ ] 待跑/回填：`check:game` G1--local/G2/G4/G5--local、`check:dist`、`check:docs`；发布与线上复验。
+- **已知偏差/说明**：糖果由旧 1-8 的 (568,146) 修正为视频实测 (611,145)，右上顶球 y 236→238 使初始木板严格水平；木板下摆最终约 43.5° 斜靠碗叶（原版约 43–45°）；原版过关后左列剩余气球被清掉本轮未强制（右列清空后已过关）；1-8 数据保持原样未改。WorkBuddy（deepseek-v4.1-flash，key `candy-rope-2-replica-1-7-plank`）完成代码/验证脚本，但其 Bash 在非交互环境被拒，ZCode 独立实跑 typecheck/三视口/回归；后续文档子任务 `candy-rope-2-replica-1-7-docs` 因共享登录态注销（401）失败，按 8.8 降级由 ZCode 写入本节文档。未调用付费模型；未做真机触控/真实音频验证。

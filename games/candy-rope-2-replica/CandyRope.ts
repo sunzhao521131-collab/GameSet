@@ -95,6 +95,18 @@ const SUPPORT_SLIP_ANGLE = 0.505;
 const PLANK_REST = 0.06;
 const PLANK_FRICTION = 1.5;
 
+// 1-7 气球柱托板平衡（balloonDeck）：木板架在左右两列最上层存活气球上，随破球重排/倾斜；
+// 一侧无气球后绕剩余支撑下摆，最终斜靠底部碗叶
+const DECK_ALONG_OFFSET = -6.5;
+const DECK_SPRING_K = 196;
+const DECK_SPRING_C = 28;
+const DECK_SWING_DAMP = 0.4;
+const DECK_SWING_MAX_TIME = 0.28;
+const DECK_SWING_STOP_MARGIN = 0.12;
+const DECK_LEAN_TIME = 0.18;
+const DECK_REST_ANGLE = 0.76;
+const DECK_STICK_GAP = 6;
+
 // 叶片平台：胶囊碰撞
 const LEAF_REST = 0.05;
 const LEAF_FRICTION = 0.4;
@@ -237,6 +249,33 @@ interface LeafSegment {
   readonly r: number;
   readonly friction?: number;
   readonly restitution?: number;
+}
+
+type DeckMode = 'two' | 'swing' | 'lean' | 'free';
+
+/** 1-7 气球托板木板运行时状态（独立于 PlankRuntime 的几何端点，便于渲染层复用） */
+interface DeckPlankState {
+  readonly left: readonly number[];
+  readonly right: readonly number[];
+  mode: DeckMode;
+  cx: number;
+  cy: number;
+  theta: number;
+  vx: number;
+  vy: number;
+  omega: number;
+  pivotX: number;
+  pivotY: number;
+  pivotAlong: number;
+  swingTime: number;
+  swingSide: 'left' | 'right' | null;
+  fromCx: number;
+  fromCy: number;
+  fromTheta: number;
+  restCx: number;
+  restCy: number;
+  restTheta: number;
+  leanTime: number;
 }
 
 interface CloverRuntime {
@@ -747,6 +786,7 @@ export class CandyRope implements GameModule {
   private ropes: RopeRuntime[] = [];
   private stars: StarRuntime[] = [];
   private planks: PlankRuntime[] = [];
+  private deckStates: (DeckPlankState | null)[] = [];
   private balloons: BalloonRuntime[] = [];
   private covers: CoverRuntime[] = [];
   private blowers: BlowerState[] = [];
@@ -1061,6 +1101,7 @@ export class CandyRope implements GameModule {
       if (steps === MAX_SUBSTEPS && this.accumulator >= FIXED_STEP) this.accumulator = 0;
       if (demoStepped) this.demoFrameHandled = true;
     } else if (this.phase === 'winOverlay') {
+      this.advanceDeckPlanks(d);
       this.winTimer -= d;
       if (this.winTimer <= 0) this.afterWin();
     } else if (this.phase === 'failOverlay') {
@@ -1163,6 +1204,7 @@ export class CandyRope implements GameModule {
     this.ropes.length = 0;
     this.stars.length = 0;
     this.planks.length = 0;
+    this.deckStates.length = 0;
     this.balloons.length = 0;
     this.covers.length = 0;
     this.blowers.length = 0;
@@ -1795,7 +1837,12 @@ export class CandyRope implements GameModule {
     }
     // 气球点按容错：选最近的气球；1-5 单气球且手势手形覆盖气球，扩大触控半径避免手指偏一点就点不破；
     // 其它关卡保持原半径，避免多气球/相邻可点目标误点。
-    const balloonPad = this.level.code === '1-5' && this.balloons.length === 1 ? 48 : 18;
+    const balloonPad =
+      this.level.code === '1-5' && this.balloons.length === 1
+        ? 48
+        : this.level.code === '1-7'
+          ? 28
+          : 18;
     let hitBalloon = -1;
     let hitDist2 = Infinity;
     for (let i = 0; i < this.balloons.length; i++) {
@@ -2322,6 +2369,34 @@ export class CandyRope implements GameModule {
       fallVx: 0,
       fallVy: 0,
     }));
+
+    this.deckStates = this.planks.map((p, index): DeckPlankState | null => {
+      const deckDef = def.planks?.[index]?.balloonDeck;
+      if (!deckDef) return null;
+      return {
+        left: deckDef.left,
+        right: deckDef.right,
+        mode: 'two',
+        cx: (p.x1 + p.x2) / 2,
+        cy: (p.y1 + p.y2) / 2,
+        theta: Math.atan2(p.y2 - p.y1, p.x2 - p.x1),
+        vx: 0,
+        vy: 0,
+        omega: 0,
+        pivotX: 0,
+        pivotY: 0,
+        pivotAlong: 0,
+        swingTime: 0,
+        swingSide: null,
+        fromCx: 0,
+        fromCy: 0,
+        fromTheta: 0,
+        restCx: 0,
+        restCy: 0,
+        restTheta: 0,
+        leanTime: 0,
+      };
+    });
 
     this.logs = (def.logs ?? []).map((lg, index) => {
       const rope = lg.rope ?? null;
@@ -3721,8 +3796,328 @@ export class CandyRope implements GameModule {
     }
   }
 
+  private deckTopmost(indices: readonly number[]): BalloonRuntime | null {
+    let best: BalloonRuntime | null = null;
+    for (const idx of indices) {
+      const b = this.balloons[idx];
+      if (!b || !b.alive) continue;
+      if (!best || b.y < best.y) best = b;
+    }
+    return best;
+  }
+
+  private deckLowest(indices: readonly number[]): BalloonRuntime | null {
+    let best: BalloonRuntime | null = null;
+    for (const idx of indices) {
+      const b = this.balloons[idx];
+      if (!b || !b.alive) continue;
+      if (!best || b.y > best.y) best = b;
+    }
+    return best;
+  }
+
+  /** 1-7 碗叶顶面高度（碰撞胶囊顶缘 = points 的 y） */
+  private deckBowlTopY(x: number): number | null {
+    for (const leaf of this.level.leaves ?? []) {
+      if (leaf.kind !== 'bowl') continue;
+      const pts = leaf.points;
+      if (pts.length < 2) continue;
+      let minX = pts[0].x;
+      let maxX = pts[0].x;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+      }
+      if (x < minX || x > maxX) continue;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const lo = Math.min(a.x, b.x);
+        const hi = Math.max(a.x, b.x);
+        if (x >= lo && x <= hi) {
+          const dx = b.x - a.x;
+          const t = Math.abs(dx) > 1e-6 ? (x - a.x) / dx : 0;
+          return a.y + (b.y - a.y) * t;
+        }
+      }
+    }
+    return null;
+  }
+
+  private deckDistToOBB(
+    px: number,
+    py: number,
+    cx: number,
+    cy: number,
+    ux: number,
+    uy: number,
+    halfL: number,
+    halfT: number,
+  ): number {
+    const nx = -uy;
+    const ny = ux;
+    const dx = px - cx;
+    const dy = py - cy;
+    const along = dx * ux + dy * uy;
+    const perp = dx * nx + dy * ny;
+    const qa = clamp(along, -halfL, halfL);
+    const qb = clamp(perp, -halfT, halfT);
+    return Math.hypot(along - qa, perp - qb);
+  }
+
+  /** 单侧失撑后的斜靠静置位姿：右/左端下角落在碗叶顶面，另一端靠剩余最低气球（原版约 45°） */
+  private computeDeckRestPose(
+    leanSide: 'left' | 'right',
+    leanBalloon: BalloonRuntime | null,
+    halfL: number,
+    halfT: number,
+  ): { cx: number; cy: number; theta: number } {
+    const theta = leanSide === 'left' ? DECK_REST_ANGLE : -DECK_REST_ANGLE;
+    const ux = Math.cos(theta);
+    const uy = Math.sin(theta);
+    const nx = -uy;
+    const ny = ux;
+    let minX = 560;
+    let maxX = 920;
+    for (const leaf of this.level.leaves ?? []) {
+      if (leaf.kind !== 'bowl') continue;
+      minX = Infinity;
+      maxX = -Infinity;
+      for (const pt of leaf.points) {
+        if (pt.x < minX) minX = pt.x;
+        if (pt.x > maxX) maxX = pt.x;
+      }
+      break;
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(maxX)) {
+      minX = 560;
+      maxX = 920;
+    }
+    const poseAt = (endX: number): { cx: number; cy: number } => {
+      const by = this.deckBowlTopY(endX) ?? 804;
+      if (leanSide === 'left') {
+        return {
+          cx: endX - nx * halfT - ux * halfL,
+          cy: by - ny * halfT - uy * halfL,
+        };
+      }
+      return {
+        cx: endX - nx * halfT + ux * halfL,
+        cy: by - ny * halfT + uy * halfL,
+      };
+    };
+    let bestX = leanSide === 'left' ? Math.min(maxX, 790) : Math.max(minX, 650);
+    if (leanBalloon) {
+      let bestErr = Infinity;
+      const step = 2;
+      for (let x = minX + 2; x <= maxX - 2; x += step) {
+        const pose = poseAt(x);
+        const d = this.deckDistToOBB(
+          leanBalloon.x,
+          leanBalloon.y,
+          pose.cx,
+          pose.cy,
+          ux,
+          uy,
+          halfL,
+          halfT,
+        );
+        const err = Math.abs(d - leanBalloon.radius);
+        if (err < bestErr) {
+          bestErr = err;
+          bestX = x;
+        }
+      }
+      const lo = Math.max(minX + 2, bestX - step);
+      const hi = Math.min(maxX - 2, bestX + step);
+      let bestFine = bestX;
+      let bestFineErr = bestErr;
+      for (let i = 0; i <= 16; i++) {
+        const x = lo + ((hi - lo) * i) / 16;
+        const pose = poseAt(x);
+        const d = this.deckDistToOBB(
+          leanBalloon.x,
+          leanBalloon.y,
+          pose.cx,
+          pose.cy,
+          ux,
+          uy,
+          halfL,
+          halfT,
+        );
+        const err = Math.abs(d - leanBalloon.radius);
+        if (err < bestFineErr) {
+          bestFineErr = err;
+          bestFine = x;
+        }
+      }
+      bestX = bestFine;
+    }
+    const pose = poseAt(bestX);
+    return { cx: pose.cx, cy: pose.cy, theta };
+  }
+
+  private advanceDeckPlanks(dt: number): void {
+    const step = Math.max(0, Math.min(dt, 0.05)) / 3;
+    if (step <= 0) return;
+    for (const p of this.planks) {
+      const deck = this.deckStates[p.index];
+      if (!deck) continue;
+      for (let i = 0; i < 3; i++) this.updateDeckPlank(p, deck, step);
+    }
+  }
+
+  private updateDeckPlank(p: PlankRuntime, deck: DeckPlankState, h: number): void {
+    const halfL = Math.hypot(p.baseX2 - p.baseX1, p.baseY2 - p.baseY1) / 2;
+    const halfT = p.thickness / 2;
+    if (halfL < 1) return;
+    const leftSup = this.deckTopmost(deck.left);
+    const rightSup = this.deckTopmost(deck.right);
+
+    if (deck.mode === 'two') {
+      if (leftSup && rightSup) {
+        const dx = rightSup.x - leftSup.x;
+        const dy = rightSup.y - leftSup.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const upx = uy;
+        const upy = -ux;
+        const midX = (leftSup.x + rightSup.x) / 2;
+        const midY = (leftSup.y + rightSup.y) / 2;
+        const rb = (leftSup.radius + rightSup.radius) / 2;
+        const tx = midX + ux * DECK_ALONG_OFFSET + upx * (rb + halfT);
+        const ty = midY + uy * DECK_ALONG_OFFSET + upy * (rb + halfT);
+        const tTheta = Math.atan2(uy, ux);
+        const ax = DECK_SPRING_K * (tx - deck.cx) - DECK_SPRING_C * deck.vx;
+        const ay = DECK_SPRING_K * (ty - deck.cy) - DECK_SPRING_C * deck.vy;
+        let dTheta = tTheta - deck.theta;
+        while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+        while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+        const alpha = DECK_SPRING_K * dTheta - DECK_SPRING_C * deck.omega;
+        deck.vx += ax * h;
+        deck.vy += ay * h;
+        deck.omega += alpha * h;
+        deck.cx += deck.vx * h;
+        deck.cy += deck.vy * h;
+        deck.theta += deck.omega * h;
+      } else if (leftSup || rightSup) {
+        const sup = leftSup ?? rightSup;
+        if (sup) {
+          const ux = Math.cos(deck.theta);
+          const uy = Math.sin(deck.theta);
+          const upx = uy;
+          const upy = -ux;
+          const pivotX = sup.x + upx * sup.radius;
+          const pivotY = sup.y + upy * sup.radius;
+          const along = (pivotX - deck.cx) * ux + (pivotY - deck.cy) * uy;
+          deck.pivotX = pivotX;
+          deck.pivotY = pivotY;
+          deck.pivotAlong = clamp(along, -halfL, halfL);
+          deck.swingSide = leftSup ? 'left' : 'right';
+          deck.swingTime = 0;
+          deck.omega = clamp(deck.omega, -1.5, 1.5);
+          deck.mode = 'swing';
+        }
+      } else {
+        deck.mode = 'free';
+      }
+    }
+
+    if (deck.mode === 'swing') {
+      const side = deck.swingSide;
+      const sup = side === 'left' ? leftSup : side === 'right' ? rightSup : null;
+      if (!sup) {
+        const other = side === 'left' ? rightSup : leftSup;
+        if (other) {
+          const ux = Math.cos(deck.theta);
+          const uy = Math.sin(deck.theta);
+          const upx = uy;
+          const upy = -ux;
+          const pivotX = other.x + upx * other.radius;
+          const pivotY = other.y + upy * other.radius;
+          const along = (pivotX - deck.cx) * ux + (pivotY - deck.cy) * uy;
+          deck.pivotX = pivotX;
+          deck.pivotY = pivotY;
+          deck.pivotAlong = clamp(along, -halfL, halfL);
+          deck.swingSide = side === 'left' ? 'right' : 'left';
+          deck.swingTime = 0;
+        } else {
+          deck.mode = 'free';
+        }
+      }
+      if (deck.mode === 'swing') {
+        const rAlong = -deck.pivotAlong;
+        const L = halfL * 2;
+        const inertia = (L * L) / 12 + rAlong * rAlong + halfT * halfT;
+        const rx = rAlong * Math.cos(deck.theta) + halfT * Math.sin(deck.theta);
+        const alpha = (GRAVITY * rx) / Math.max(1, inertia);
+        deck.omega += alpha * h;
+        deck.omega *= Math.exp(-DECK_SWING_DAMP * h);
+        deck.theta += deck.omega * h;
+        deck.swingTime += h;
+        const ux = Math.cos(deck.theta);
+        const uy = Math.sin(deck.theta);
+        const upx = uy;
+        const upy = -ux;
+        deck.cx = deck.pivotX - ux * deck.pivotAlong + upx * halfT;
+        deck.cy = deck.pivotY - uy * deck.pivotAlong + upy * halfT;
+        if (
+          Math.abs(deck.theta) >= DECK_REST_ANGLE - DECK_SWING_STOP_MARGIN ||
+          deck.swingTime >= DECK_SWING_MAX_TIME
+        ) {
+          const sideNow = deck.swingSide ?? 'left';
+          const leanBalloon = this.deckLowest(sideNow === 'left' ? deck.left : deck.right);
+          const rest = this.computeDeckRestPose(sideNow, leanBalloon, halfL, halfT);
+          deck.fromCx = deck.cx;
+          deck.fromCy = deck.cy;
+          deck.fromTheta = deck.theta;
+          deck.restCx = rest.cx;
+          deck.restCy = rest.cy;
+          deck.restTheta = rest.theta;
+          deck.leanTime = 0;
+          deck.mode = 'lean';
+        }
+      }
+    } else if (deck.mode === 'lean') {
+      deck.leanTime += h;
+      const t = clamp(deck.leanTime / DECK_LEAN_TIME, 0, 1);
+      const s = t * t * (3 - 2 * t);
+      deck.cx = deck.fromCx + (deck.restCx - deck.fromCx) * s;
+      deck.cy = deck.fromCy + (deck.restCy - deck.fromCy) * s;
+      deck.theta = deck.fromTheta + (deck.restTheta - deck.fromTheta) * s;
+      deck.vx = 0;
+      deck.vy = 0;
+      deck.omega = 0;
+    } else if (deck.mode === 'free') {
+      deck.vy += GRAVITY * h;
+      deck.vx *= Math.exp(-0.1 * h);
+      deck.cx += deck.vx * h;
+      deck.cy += deck.vy * h;
+      deck.theta += deck.omega * h;
+    }
+
+    const ux = Math.cos(deck.theta);
+    const uy = Math.sin(deck.theta);
+    p.x1 = deck.cx - ux * halfL;
+    p.y1 = deck.cy - uy * halfL;
+    p.x2 = deck.cx + ux * halfL;
+    p.y2 = deck.cy + uy * halfL;
+    p.angle = deck.theta;
+    p.omega = deck.omega;
+    p.rotating = true;
+    p.pivotSide = -1;
+    p.pivotX = deck.cx;
+    p.pivotY = deck.cy;
+  }
+
   private updatePlanks(h: number): void {
     for (const p of this.planks) {
+      const deck = this.deckStates[p.index];
+      if (deck) {
+        this.updateDeckPlank(p, deck, h);
+        continue;
+      }
       if (p.fixed) continue;
       const L = Math.hypot(p.baseX2 - p.baseX1, p.baseY2 - p.baseY1);
       if (L < 1) continue;
@@ -3919,7 +4314,13 @@ export class CandyRope implements GameModule {
       const ny = ux;
       const cx = (p.x1 + p.x2) / 2;
       const cy = (p.y1 + p.y2) / 2;
-      const omega = p.rotating && p.pivotSide !== 0 ? p.omega : 0;
+      const deck = this.deckStates[p.index] ?? null;
+      if (deck && deck.mode !== 'two') continue;
+      const omega = deck ? deck.omega : p.rotating && p.pivotSide !== 0 ? p.omega : 0;
+      const pivotX = deck ? deck.cx : p.pivotX;
+      const pivotY = deck ? deck.cy : p.pivotY;
+      const pvx = deck ? deck.vx : 0;
+      const pvy = deck ? deck.vy : 0;
       if (p.knockdown && !p.knocked && !p.fixed) {
         const rx = c.x - cx;
         const ry = c.y - cy;
@@ -3944,11 +4345,14 @@ export class CandyRope implements GameModule {
         L / 2,
         p.thickness / 2,
         omega,
-        p.pivotX,
-        p.pivotY,
+        pivotX,
+        pivotY,
         PLANK_REST,
         PLANK_FRICTION,
         h,
+        pvx,
+        pvy,
+        deck !== null,
       );
     }
   }
@@ -4003,6 +4407,9 @@ export class CandyRope implements GameModule {
     restitution: number,
     friction: number,
     h: number,
+    vx = 0,
+    vy = 0,
+    stickTop = false,
   ): void {
     const c = this.candy;
     const nx = -uy;
@@ -4016,12 +4423,15 @@ export class CandyRope implements GameModule {
     const da = along - qa;
     const db = perp - qb;
     const distSq = da * da + db * db;
-    if (distSq >= CANDY_RADIUS * CANDY_RADIUS) return;
+    const topContact = stickTop && perp < -halfT && Math.abs(along) <= halfL + 4;
+    const dist = Math.sqrt(distSq);
+    if (distSq >= CANDY_RADIUS * CANDY_RADIUS) {
+      if (!(topContact && dist < CANDY_RADIUS + DECK_STICK_GAP)) return;
+    }
     let push: number;
     let na = 0;
     let nb = 0;
     if (distSq > 1e-8) {
-      const dist = Math.sqrt(distSq);
       na = da / dist;
       nb = db / dist;
       push = CANDY_RADIUS - dist;
@@ -4056,16 +4466,21 @@ export class CandyRope implements GameModule {
 
     const qx = cx + ux * qa + nx * qb;
     const qy = cy + uy * qa + ny * qb;
-    const vpx = omega !== 0 ? -omega * (qy - pivotY) : 0;
-    const vpy = omega !== 0 ? omega * (qx - pivotX) : 0;
+    const vpx = vx - omega * (qy - pivotY);
+    const vpy = vy + omega * (qx - pivotX);
 
     let rvx = c.vx - vpx;
     let rvy = c.vy - vpy;
     const vn = rvx * wx + rvy * wy;
     if (vn < 0) {
-      const j = -(1 + restitution) * vn;
+      const e = stickTop && vn > -40 ? 0 : restitution;
+      const j = -(1 + e) * vn;
       c.vx += wx * j;
       c.vy += wy * j;
+    } else if (topContact && vn > 0) {
+      // 托板过渡时让糖果贴住板面（木板下落时不被甩离/穿透）
+      c.vx -= wx * vn;
+      c.vy -= wy * vn;
     }
     const tx = -wy;
     const ty = wx;
