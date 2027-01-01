@@ -857,5 +857,5 @@
   - [x] 回归：`CODES=1-8,1-7,1-6,1-5 MODE=both node .zcode/tmp/verify-levels.mjs` 全 PASS、problems 0（`.zcode/tmp/r39-verify-levels.log`）；`verify-1-7-r36.mjs` 三视口 89/89 PASS（`.zcode/tmp/r39-reg-1-7.log`）；
   - [x] `SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- candy-rope-2-replica --build` 三视口（1280×720、390×844、844×390）通过（`.zcode/tmp/r39-build.log`、`.zcode/tmp/r39-smoke.log`）；
   - [x] `npm run check:docs` 0 失败 0 警告；`check:game --gate G1 --local / G2 / G4 / G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过（`.zcode/tmp/r39-*.log`）；
-  - [ ] 待发布：提交推送 / Pages 部署 / 线上复验。
+  - [x] 发布：remote `main` 提交 `8b93c2bc21d5b4f3cf51569ac1949128b269d790`（`levels.ts`/`DESIGN.md`/`REVIEW.md`），Pages run `53126017632` success；线上 `https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/` 复验：`verify-levels.mjs` 1-8/1-7/1-6/1-5 DEMO+IDLE 全 PASS、problems 0（`.zcode/tmp/r39-online-levels.log`）；增强版 `verify-1-8-r38.mjs` 三视口 102/102 PASS、problems 0、三颗星收星距离断言全通过（`.zcode/tmp/r39-online-verify.log`，线上截图 `analysis/verify/r39-1-8/online/`）。
 - **说明**：WorkBuddy 任务 `candy-rope-2-replica-1-8-star-r39`（`deepseek-v4.1-flash`）启动时共享登录态失效（401，not_logged_in，全部账号不可调用），按工作流 8.8 降级由 ZCode 直接完成并验证；未调用付费模型；左星 B 下移 43 世界单位以在默认接触半径内被糖果碰到；未做真机触控/真实音频测试。
