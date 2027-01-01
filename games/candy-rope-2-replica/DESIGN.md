@@ -629,3 +629,19 @@
   - `render.ts`：`CoverRuntime` 新增 knocked/liftT/logVx/logVy/logSpin/logGone/balloonHome/board 端点字段；`drawCovers` 将气球绳画到木板右端（不再连木墩），木板按动态左右端点绘制并随气球抬起竖挂，木墩滚落（logGone 后隐藏），气球全程保持完好；旧 pop 掉落渲染仅作为点按气球时的兜底保留。
   - 不改其他关卡/共享文件/依赖；星星与团仔/碗叶坐标、物理绳索参数保持不变。
 - 验证/发布记录见 REVIEW.md 第 40 轮。
+
+
+## 第 41 轮 1-8 道具气球教学关复刻（2027-01-01，ZCode）
+
+- 依据：用户反馈「原版游戏的1-8关卡里其实是让使用道具气球才能通关的，正常第二颗星星无法被消除，但通过道具气球的使用就能消除了，这个关卡本质是道具教学关。你复刻的版本没有用道具气球就通关了，这反而不对，把道具气球的用法复刻到这一关」。
+- 原版录屏核对（`analysis/reference/guide/p01.mp4` 1-8 约 157–185s；4fps 帧 `analysis/reference/guide/r41-1-8/hi/h_001..116.png`，另 `sheet-1fps.jpg`、`hud-crop.png`）：
+  - 初始（h_003）：右上内置红气球吊糖果、两绳分别连上叶蓝环与右下蓝环、三颗星 A(视频255,296)/B(148,381)/C(62,527)。
+  - 正常流程：切右下绳 → 内置气球吊起收 A → 戳破内置气球 → 糖果落到上叶向左滚到左端，B 在滚道上方够不到。
+  - 道具教学：拖到叶左端后原版出现道具教学（「让我们使糖果飞起来！」提示+引导按钮/商店，视频里购买后底部红气球道具数 9）；点击底部道具按钮并点糖果（h_067–h_073）→ 糖果上方挂新红气球吊起、沿连叶环的绳弧经过 B 收星；戳破道具气球（h_076–h_078）→ 糖果落回上叶滚到左端；切叶环绳（h_086–h_096）→ 糖果落入团仔嘴收 C，3★ 过关。
+- 本轮改动（`levels.ts`/`CandyRope.ts`/`style.css`；未改 `render.ts`）：
+  - `levels.ts`：`TutorialDef.id` 增加 `'item'` 与可选 `prompt`；1-8 `inventoryBalloons: 9`；中左星 B `(568,402) → (568,378)` 恢复原版位置（厚叶滚道上方约 70 世界单位，正常滚叶收不到；`starRadius` 保持 46 接触判定）；新增 `id:'item'` 教程（`waitFor`: B 未收、库存>0、内置 `attach='candy'` 气球不存活、无存活 spare、糖果在叶左侧 x≤640/y 400..500 且基本停稳；`prompt:'用气球道具把糖果吊起来！'`、`label:'点按糖果挂上气球'`）；`hint` 改为原创道具流程说明；`LEVEL_SOLUTIONS['1-8']` 改为：切 rope1 → waitFor 收 A 糖果到顶停稳 → `popBalloon 0` → waitFor 糖果滚到左端停稳 → `useBalloon target:'candy'` → waitFor `stars[1].collected && balloons[1].alive` → `popBalloon 1` → waitFor 糖果回叶左端停稳 → 切 rope0 → wait 3s；DEMO 走真实按钮点击+糖果点击 3★500。
+  - `CandyRope.ts`：新增原创向下手形 `ITEM_TIP_HAND_SVG` 与 `.cr-item-tip` DOM 气泡，未武装时显示在底部 `.cr-prop-btn[data-prop="balloon"]` 上方并给按钮加 `.is-tutorial` 高亮；`updateTutorial/buildTutorialGuide/isTutorialDone/handleTap/placeInventoryBalloon/syncView` 支持 `item` 教程：未武装显示 DOM 气泡+按钮高亮，点击道具按钮武装后隐藏气泡、改用画布手+文案点糖果，成功放置后 `completeTutorial()` 并持久化（`localStorage`）；暂停/结束/演示/选关/重开/销毁/提示激活时统一隐藏并清 class；不拦截输入（`pointer-events:none`）；`inventoryBalloons 9→8`，生成 `attach:'spare'` 的道具气球。
+  - `style.css`：`.cr-prop-btn[data-prop="balloon"].is-tutorial` 呼吸光圈；`.cr-item-tip` 气泡+手形动画，窄屏/横屏尺寸约束与 `prefers-reduced-motion` 关闭动画。
+- 手机操作：底部道具栏新增可见「气球 ×9」按钮（≥44×44 CSS px）；第一步点按钮进入 `is-armed` 待放置，第二步点糖果挂上气球，戳破气球用真实点按；三视口（1280×720、390×844、844×390）均通过真实鼠标/触摸验证。
+- 与原版差异/未做：未复刻原版商店/付费/购买流程与「双气球」贴纸弹窗（本复刻库存直接给 9 个并只做使用教学）；原版视频中道具数显示 9 未明显扣减，本复刻每次使用扣 1（9→8）；其余关卡/共享文件/依赖未改。
+- 验证/发布记录见 REVIEW.md 第 41 轮。
