@@ -624,10 +624,11 @@
 - **反馈**：用户「这个草块障碍物的美术在优化下，我希望能有原版的草块这种风格质感」+ 1-5 拱形草叶截图（原版为圆润厚重深绿草块，带鳞片/蜂窝叶格与柔和体积高光）。
 - **资产**：覆盖 `assets/facility-leaf.jpg`（1024×1024 JPEG，193,079 字节）：深翡翠绿底+圆润六边形/鳞片叶格细胞（柔和明暗、细叶脉、少量浅黄绿高光），原创卡通质感，无文字/水印/Logo。
 - **来源与合规**：`hy-image-3.5-official` 2K 纯原创文字 brief（`.zcode/tmp/prompt-leaf-r27.md`，无 `--image` 参考图/垫图）生成 2 候选：try1 鳞片叶格（taskId `mmt_01MB7JCEF91K827ZHM5F120YPK`，4.06 Credits）、try2 圆叶瓣（taskId `mmt_01MB7JE2V4DP7W1NC6ACPR35NT`，4.06 Credits），合计 8.12 Credits；候选 `analysis/art-wb-leaf/`（gitignored）；选型 try1；PIL 缩放 1024 + JPEG q88 optimize。未用原版截图/录屏作参考图或垫图，仅借鉴原版草块抽象风格（深绿、圆润、鳞片叶格），不复制原版素材；筛选结论 PASS。
-- **绘制改写**（`render.ts`，仅视觉）：`smoothLeafPoints` Catmull-Rom 平滑叶缘 + 下缘叶瓣起伏 + 圆头端帽；深绿体积渐变（`#8cd451→#54b23f→#2f8b32→#1c6128→#123f1e`）+ 叶格纹理 alpha 0.86 + 明暗罩层 + 顶部双层受光高光 + 深绿粗描边；移除旧叶脉线/露珠/白点；`kind:'wall'`、碰撞 points/thicknessProfile、关卡物理均未改。
+- **绘制改写**（`render.ts`，仅视觉）：`smoothLeafPoints` Catmull-Rom 平滑叶缘 + 下缘叶瓣起伏 + 圆头端帽；深绿体积渐变（`#8cd451→#54b23f→#2f8b32→#1c6128→#123f1e`）+ 叶格纹理 alpha 0.86 + 明暗罩层 + 顶部双层受光高光 + 深绿粗描边；移除旧叶脉线/露珠/白点；`kind:'wall'` 分支与关卡碰撞数据不在本轮改动（第 28 轮新增的可选 `LeafDef.thicknessProfile` 与平滑叶缘/纹理叠加并存；单独发布第 27 轮提交会缺该字段，需与第 28 轮合并后构建，见发布记录）。
 - **本地验证**（dev :5173（localhost），CDP `.zcode/tmp/verify-leaf-r27.mjs`，截图 `analysis/verify/leaf-art/` 本地不提交）：
   - [x] 手机 390×844 1-5/1-1/1-3/1-6、桌面 1280×720 landscape 1-5/1-6/1-16 截图；`facility-leaf.jpg` 加载成功、`problems=[]`；1-5 草块圆润厚重、鳞片叶格清晰、顶部高光/底部深绿体积自然，无折线多边形/露珠白点，1-1 小叶与 1-6 叶碗同步改善。
-  - [ ] 构建与门禁 / 发布与线上复验（待完成后补充）。
+  - [x] 构建与门禁：`npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过；`check:game --gate G1 --local/G2/G4/G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
+  - [x] 发布与线上复验：本地提交 `56b0ba6`（`render.ts`、`assets/facility-leaf.jpg`、`DESIGN.md`、`REVIEW.md`）；并行第 28 轮提交 `7560943` 合并后经 GitHub API 发布远端 main `8838539`（同时含第 27 轮草块美术与第 28 轮 1-5 月牙叶/手势）；GitHub Actions run `53081297283`（build + deploy-pages）completed success。线上复验（`.zcode/tmp/verify-online-leaf-r27.mjs`，CDP 直连 GitHub Pages）：`ready=true`（慢网首屏约 85.6s，加载门巡查等待）、进入 `phase=playing`；`facility-leaf-Bx3EpEQw.jpg` 200、其余美术资源全部 200、`problems=[]`；截图 `analysis/verify/leaf-art/online-1-5-early.png`、`online-1-5-playing.png`（本地不提交）显示 1-5 草块为圆润深绿厚涂+鳞片叶格纹理，无破图/无回退旧图。未做真机触控/音频/性能测试（桌面/手机视口由本地 CDP 触摸模拟覆盖）。
 - **说明**：WorkBuddy 登录态仍缺失（未调度 WorkBuddy，ZCode 直接实现/验证）；未做真机测试。
 
 ## 第 28 轮 1-5 月牙草叶滑球与手势引导复核（2027-01-01，ZCode）
