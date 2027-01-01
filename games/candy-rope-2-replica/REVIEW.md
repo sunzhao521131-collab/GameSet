@@ -843,3 +843,19 @@
   - [x] 发布：remote `main` 提交 `18ddc3ece3b543d453ad4cb00e1d42956d74f439`（含 `levels.ts`/`CandyRope.ts`/`render.ts`/`DESIGN.md`/`REVIEW.md`），Pages `Deploy to GitHub Pages` run `53120145700` success；线上 `https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/` 复验：`verify-levels.mjs` 1-8/1-7/1-6/1-5 DEMO+IDLE 全 PASS、problems 0（`.zcode/tmp/r38-online-levels.log`）；`verify-1-8-r38.mjs` 三视口真实操作 93/93 PASS、problems 0（`.zcode/tmp/r38-online-verify.log`，线上截图 `analysis/verify/r38-1-8/online/`）。
 - **文档补记**：WorkBuddy 文档子任务 `candy-rope-2-replica-1-8-docs`（hy4.1-flash）追加 REVIEW 成功但覆盖损坏 DESIGN，已停止并标 failed；ZCode 按 8.8 降级从 HEAD 恢复 DESIGN 并补写第 38 轮章节。
 - **已知偏差/说明**：`starRadius` 放宽到 115 让左星 B 在糖果沿叶左滚时可靠收取（原视频攻略只收顶星 A；不影响星视觉大小）；右下蓝环绿色四瓣花与背景四叶草装饰未加（可选）；`balloonLift/airDamping/starRadius/mouthRadius` 按实跑调通；WorkBuddy（deepseek-v4.1-flash，key `candy-rope-2-replica-1-8-r38`）完成实现与本地验证脚本，其 Bash 被非交互权限拒绝，ZCode 独立实跑 typecheck/三视口/回归；未调用付费模型；未做真机触控/真实音频测试。
+
+
+## 第 39 轮 1-8 星星接触收取修正复核（2027-01-01，ZCode）
+
+- **用户反馈**：「星星和糖果还有一段明显的距离就触发了消除，看着感觉不是太合适」（附截图：顶部糖果旁 +100，糖果与星星仍有明显间距）。
+- **根因与探测**：`levels.ts` 1-8 `starRadius:115` 导致提前收星；本地轨迹探针记录半径 115 时三次收星判定距离约 114.7/114.5/114.6（顶/左/底星）。改为默认接触半径 46 后，顶星 A 在糖果 (771,286) 距星 45.8 收取，底星 C 在 (443,572) 距星 45.0 收取，均与星星图标视觉接触；左星 B 原坐标 (568,359) 距上叶滚道糖果中心约 87，滚叶无法接触（原版录屏攻略同样未收此星），为保持 3★ 可玩且不隔空收取，将其下移至 (568,402)。
+- **改动**：`levels.ts` 1-8：`starRadius: 115 → 46`；左星 B `(568,359) → (568,402)`；其余数据/逻辑/关卡不变。
+- **验证**（已实跑，写 `[x]`）：
+  - [x] `npm run typecheck` 0 错；
+  - [x] `verify-1-8-r38.mjs` 新增收星瞬间距离事件记录与断言（每颗星收星时糖果中心距星坐标 ≤48；实际按 `starRadius=46` 触发）：三视口 desktop 1280×900 / mobile 390×844 / landscape 844×390 共 102/102 PASS、problems 0；覆盖初始、切绳、摆顶、戳气球、滚叶、切上绳、3★500、重开 3 次，日志 `.zcode/tmp/r39-verify-1-8.log`，截图 `analysis/verify/r39-1-8/`；
+  - [x] 视觉复核：`mobile-initial.png` 中左星位于上叶滚道上方，滚过时与糖果接触收取（不再提前隔空收）；顶星/底星收取时图标已接触；`mobile-win.png` 3/3 星、500 分；
+  - [x] 回归：`CODES=1-8,1-7,1-6,1-5 MODE=both node .zcode/tmp/verify-levels.mjs` 全 PASS、problems 0（`.zcode/tmp/r39-verify-levels.log`）；`verify-1-7-r36.mjs` 三视口 89/89 PASS（`.zcode/tmp/r39-reg-1-7.log`）；
+  - [x] `SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- candy-rope-2-replica --build` 三视口（1280×720、390×844、844×390）通过（`.zcode/tmp/r39-build.log`、`.zcode/tmp/r39-smoke.log`）；
+  - [x] `npm run check:docs` 0 失败 0 警告；`check:game --gate G1 --local / G2 / G4 / G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过（`.zcode/tmp/r39-*.log`）；
+  - [ ] 待发布：提交推送 / Pages 部署 / 线上复验。
+- **说明**：WorkBuddy 任务 `candy-rope-2-replica-1-8-star-r39`（`deepseek-v4.1-flash`）启动时共享登录态失效（401，not_logged_in，全部账号不可调用），按工作流 8.8 降级由 ZCode 直接完成并验证；未调用付费模型；左星 B 下移 43 世界单位以在默认接触半径内被糖果碰到；未做真机触控/真实音频测试。
