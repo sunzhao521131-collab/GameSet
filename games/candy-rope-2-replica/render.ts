@@ -488,6 +488,8 @@ export interface CoverRuntime {
 }
 
 export interface RotoRuntime {
+  /** omNom = 1-10 携带团仔；candy = 1-11 携带糖果 */
+  mode: 'omNom' | 'candy';
   x: number;
   y: number;
   dir: 1 | -1;
@@ -501,6 +503,13 @@ export interface RotoRuntime {
   carrying: boolean;
   leaving: boolean;
   omFalling: boolean;
+  /** 糖果模式：点按松开后置 true，Roto 继续空载巡逻 */
+  released: boolean;
+  /** 糖果模式：携带糖果相对本体中心偏移 */
+  candyDx: number;
+  candyDy: number;
+  /** 轨道圆点间距 */
+  trackDotGap: number;
   /** wait = 上叶待机，leap = 自动跳扑到 Roto 下方，fly = 携带/巡逻飞行 */
   state: 'wait' | 'leap' | 'fly';
   waitT: number;
@@ -1180,7 +1189,7 @@ export class CanvasRenderer {
     }
     this.drawClovers(ctx, state);
 
-    if (state.roto) {
+    if (state.roto && state.roto.mode !== 'candy') {
       this.drawRoto(ctx, state, state.roto);
     } else {
       this.drawBuddy(ctx, state);
@@ -1194,6 +1203,10 @@ export class CanvasRenderer {
       for (const extra of state.extraCandyList) {
         this.drawCandyAt(ctx, extra.x, extra.y, extra.rot);
       }
+    }
+    // 1-11 糖果模式：Roto 画在糖果之上，让小脚自然压住糖果顶部（紧抓感）
+    if (state.roto && state.roto.mode === 'candy') {
+      this.drawRoto(ctx, state, state.roto);
     }
 
     this.drawParticles(ctx, state.particles);
@@ -2642,10 +2655,11 @@ export class CanvasRenderer {
 
   private drawRoto(ctx: CanvasRenderingContext2D, state: DrawState, roto: RotoRuntime): void {
     const time = state.time;
+    const candyMode = roto.mode === 'candy';
     // 轨道：原版简略一排奶白小圆点（静态，不画粗虚线/端点大圆）
     ctx.save();
     const dotR = 4.5;
-    const spacing = 32;
+    const spacing = roto.trackDotGap > 0 ? roto.trackDotGap : 32;
     const span = roto.trackX2 - roto.trackX1;
     const count = Math.max(1, Math.round(span / spacing));
     for (let i = 0; i <= count; i++) {
@@ -2660,41 +2674,75 @@ export class CanvasRenderer {
     }
     ctx.restore();
 
-    const bob = Math.sin(time * 4.4) * 3;
+    const bob = candyMode
+      ? roto.carrying
+        ? 0
+        : Math.sin(time * 4.4) * 2
+      : Math.sin(time * 4.4) * 3;
     const rotoHappy = state.levelStatus === 'won';
     const rotoSad = state.levelStatus === 'failed' || state.sadTimer > 0;
 
-    // 团仔：上叶待机 / 跳扑弧线 / 悬挂携带 / 下落 / 碗里开心吃糖
-    if (roto.state === 'wait') {
-      this.drawCreature(ctx, roto.omStartX, roto.omStartY, time,
-        rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
-    } else if (roto.state === 'leap') {
-      this.drawCreature(ctx, roto.omX, roto.omY, time,
-        rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
-    } else if (roto.carrying && !roto.omFalling) {
-      this.drawCreature(ctx, roto.omX, roto.omY + bob, time,
-        rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
-    } else if (roto.omFalling || roto.leaving) {
-      this.drawCreature(ctx, roto.omX, roto.omY, time,
-        rotoHappy, rotoSad, 0.6, 0, 0, 0, false, false, 3.1);
+    if (!candyMode) {
+      // 团仔：上叶待机 / 跳扑弧线 / 悬挂携带 / 下落 / 碗里开心吃糖（仅 1-10）
+      if (roto.state === 'wait') {
+        this.drawCreature(ctx, roto.omStartX, roto.omStartY, time,
+          rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
+      } else if (roto.state === 'leap') {
+        this.drawCreature(ctx, roto.omX, roto.omY, time,
+          rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
+      } else if (roto.carrying && !roto.omFalling) {
+        this.drawCreature(ctx, roto.omX, roto.omY + bob, time,
+          rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
+      } else if (roto.omFalling || roto.leaving) {
+        this.drawCreature(ctx, roto.omX, roto.omY, time,
+          rotoHappy, rotoSad, 0.6, 0, 0, 0, false, false, 3.1);
+      }
     }
 
-    // Roto 本体：原创极简奶白小萝卜灯泡飞虫（整体绘制宽约 118 世界像素，团仔精灵宽 190）
+    // Roto 本体：原创极简奶白小萝卜灯泡飞虫（1-10 宽约 118 世界像素；1-11 糖果模式按 0.56 缩放，身体略小于糖果）
     const bx = roto.x;
     const by = roto.y;
+    const bodyScale = candyMode ? 0.56 : 1;
+
+    if (candyMode) {
+      // 糖果模式：小脚按固定世界偏移绘制，脚底压住正下方糖果顶部（candyDy=55，糖果半径 27 → 顶部 +28）
+      ctx.save();
+      ctx.translate(bx, by + bob);
+      ctx.scale(roto.dir, 1);
+      for (const side of [-1, 1]) {
+        ctx.strokeStyle = '#8a6b4a';
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(side * 8, 13);
+        ctx.lineTo(side * 11, 25);
+        ctx.stroke();
+        ctx.fillStyle = '#c98b4a';
+        ctx.strokeStyle = '#7a4f2a';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(side * 11, 27.5, 6.5, 4.5, side * 0.15, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.translate(bx, by + bob);
-    ctx.scale(roto.dir, 1);
+    ctx.scale(roto.dir * bodyScale, bodyScale);
 
-    // 底部两只小棕脚
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = '#c98b4a';
-      ctx.strokeStyle = '#7a4f2a';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.ellipse(side * 15, 29, 8.5, 5.5, side * 0.18, 0, TAU);
-      ctx.fill();
-      ctx.stroke();
+    // 底部两只小棕脚（1-10 保持原样；糖果模式的小脚在上面单独绘制）
+    if (!candyMode) {
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = '#c98b4a';
+        ctx.strokeStyle = '#7a4f2a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(side * 15, 29, 8.5, 5.5, side * 0.18, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
 
     // 顶部细杆
