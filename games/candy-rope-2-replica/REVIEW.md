@@ -702,5 +702,5 @@
   - [x] 完整真实触摸/鼠标通关（`.zcode/tmp/verify-1-5-r27.mjs`）：mobile 390×844 PASS 3★ 500 `winOverlay`、mobile-land 844×390 PASS 3★ 500、desktop PASS 3★ 500，`mastered=["5:balloon"]`，problems 0。
   - [x] 回归：1-6 真实触摸全流程（`.zcode/tmp/verify-1-6-touch.mjs`，390×844）PASS 3★ 500，problems 0；其它关卡几何/物理/教程数据未改。
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过；`check:game --gate G1 --local`、`G2`、`G4`、`G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
-  - [ ] 发布与线上复验（待完成后补充）。
+  - [x] 发布与线上复验：本地提交 `b95bbb7`（`CandyRope.ts`、`DESIGN.md`、`REVIEW.md`）；GitHub API 发布远端 main `c62291a`；GitHub Actions run `53091819010`（build + deploy-pages）completed success。线上复验（`.zcode/tmp/verify-online-1-5-r30.mjs`，390×844 直连 GitHub Pages）：加载 25.9s，1-5 手势出现后真实触摸手形掌心（屏幕 (169.7,337.8)，气球中心 (150.4,289.5) 偏移 +30,+75 世界），气球 `alive=false`、`mastered=["5:balloon"]`、`problems=[]`；截图 `analysis/verify/1-5-tap/online/{before-palm-tap,after-palm-tap}.png`（本地不提交）。未做真机触控/音频/性能测试。
 - **说明**：WorkBuddy 登录态缺失（`workbuddy-desktop-ai.info` 不存在）按 8.8 由 ZCode 直接实现/验证，未调用付费模型；未做真机触控测试（移动端用 CDP 真实触摸事件 + DPR3 模拟覆盖）。
