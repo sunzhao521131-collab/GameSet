@@ -353,6 +353,9 @@ function parseLayoutLandscape(): boolean {
   }
 }
 
+/** 1-6 顶部 HUD/顶栏安全区（CSS px）：左气球飞到世界顶部上方时也保持在 UI 下方可见可点 */
+const UI_TOP_INSET_16 = 120;
+
 /** 关卡可见/交互对象世界包围盒（竖屏相机取景用；世界坐标仍 1280×900） */
 function levelCameraBounds(def: LevelDef): CameraBounds {
   let minX = Infinity;
@@ -429,6 +432,8 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
     minY = Math.min(minY, def.waterY - 16);
     maxY = Math.max(maxY, Math.min(STAGE_HEIGHT, def.waterY + 120));
   }
+  // 1-6：左气球破右球后沿左斜叶绕到顶叶左上方，停在世界顶部上方（约 (584,-6)），纳入取景
+  if (def.code === '1-6') add(584, -6, 60);
   if (def.roto) {
     const r = def.roto;
     const top = r.trackY - 80;
@@ -2131,7 +2136,7 @@ export class CandyRope implements GameModule {
     this.loadingWait = 0;
     this.loadingTimedOut = false;
     preloadLevelArt(def);
-    this.renderer.setLevelBounds(levelCameraBounds(def));
+    this.renderer.setLevelBounds(levelCameraBounds(def), def.code === '1-6' ? UI_TOP_INSET_16 : 0);
     if (options.remember !== false && this.progress.lastPlayed !== safeLevel) {
       this.progress.lastPlayed = safeLevel;
       saveProgress(this.progress);

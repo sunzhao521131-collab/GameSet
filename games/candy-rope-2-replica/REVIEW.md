@@ -666,3 +666,22 @@
   5. 手势整体覆盖气球/糖果较多（尤其手机竖屏），但真实点按气球仍可触发（三视口实测通过）。
 - **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型。与并行第 27 轮草块美术优化共享工作区（共用 `render.ts`、`DESIGN.md`、`REVIEW.md`、`SESSION.md`），本轮不修改/不提交 `assets/facility-leaf.jpg` 等第 27 轮资产。
 - **发布记录**：初版：本地提交 `56b0ba6`（并行第 27 轮草块美术：`render.ts` 合并保留本轮 `thicknessProfile` 渲染、`assets/facility-leaf.jpg`、第 27 轮文档）+ `7560943`（本轮：`CandyRope.ts`、`levels.ts`、`DESIGN.md`、`REVIEW.md`）；GitHub API 发布远端 main `3c4beb1`（第 27 轮）→ `8838539`（远端树含两轮内容）；Actions run `53081297283` success；线上初版复验 `DEMO 1-5 PASS 3★ 500 winOverlay`、`IDLE 1-5 PASS 0/3`。随后补手势时机修正（`TutorialDef.waitFor`，停稳后才显示手形）：本地提交 `43a0e2c`，GitHub API 发布远端 main `6e26016`，Actions run `53082437342`（build + deploy-pages）completed success；线上复验（CDP 9712）`DEMO 1-5 PASS 3★ 500 winOverlay`、`IDLE 1-5 PASS 0/3`、problems 0（`.zcode/tmp/r28c-online.log`）。未做真机触控/音频/性能测试（390×844 与 844×390 触摸由本地 CDP 触摸模拟覆盖）。
+
+## 第 29 轮 1-6 顶部气球被 UI 遮挡无法点破修复复核（2027-01-01，ZCode）
+
+- **反馈**：用户附图 612×887（1-6 左气球飞到顶部红框贴着 UI）：「1-6，气球移动到上方时会被ui挡住，点击时没法点破气球」。
+- **根因**：1-6 破右球后左气球沿左斜叶绕到顶叶左上方，停在世界约 (580,-5)；`levelCameraBounds` 只到顶星/顶叶 minY≈91，未含气球上方活动范围；`computeLayout` 竖屏（612×887 等宽竖屏）与横屏 contain（844×390）都未给顶部顶栏/HUD 留安全区，导致气球停在视口外或 HUD 背后。
+- **实现**（`CandyRope.ts`、`render.ts`）：
+  - `CandyRope.ts`：`UI_TOP_INSET_16 = 120` CSS px；`levelCameraBounds` 对 `def.code === '1-6'` 增加 `add(584, -6, 60)`；`loadLevel` 对 1-6 传 `uiTop=120`，其余关卡传 0。
+  - `render.ts`：`computeLayout` 增加可选 `uiTop`（默认 0）：竖屏把顶部安全区从可用高度扣除重算取景宽高并下移 `originY`；横屏 contain 抬高 `topInset`（至少保留 120px 舞台高度）；`CanvasRenderer` 保存 `uiTopInset` 并在 `setLevelBounds`/`setForceLandscape`/`resize` 复用。其它关卡 uiTop=0 时布局公式与旧版逐项一致。
+- **验证**（CDP 本地 dev localhost:5173，截图/结果 `analysis/verify/1-6-top-ui/`，本地不提交）：
+  - 顶部气球停稳位置 / HUD 底边 / 命中元素（`.zcode/tmp/verify-1-6-top-ui.mjs`）：
+    - 390×844：修复前屏幕中心 (93.7, 95.3)（HUD 顶 58..底 102）；修复后 (100.0, 204.2)，HUD 底 102，r=26，`elementFromPoint`=`CANVAS.gs-canvas`，真实触摸点破成功。
+    - 612×887（用户截图视口）：修复前屏幕 y=-67.7（完全在视口外，无法点击）；修复后 (196.4, 179.9)，HUD 底 105.3，r=30.3，命中 canvas，真实触摸点破成功。
+    - 844×390：修复前 (403.9, 85.8)（HUD 56..100 背后）；修复后 (409.6, 116.9)，HUD 底 100，r=11.7，命中 canvas，真实触摸点破成功。
+  - [x] 三视口真实触摸完整通关（`.zcode/tmp/verify-1-6-touch.mjs`：真实滑动切底绳→点破右球→等左球升顶→点破左球→点破中球）：390×844、612×887、844×390 全部 `winOverlay` 3★ score 500，problems 0；截图 `analysis/verify/1-6-top-ui/{390x844,612x887,844x390}-touch-{before-top-pop,after-top-pop,final}.png`。
+  - [x] 截图复核：顶部左气球完整显示在 HUD 下方、与 HUD 无遮挡，1-6 关卡其余元素/团仔/道具按钮构图正常；其它关卡 uiTop=0 布局未变。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过。
+  - [x] 门禁：`check:game --gate G1 --local`、`G2`、`G4`、`G5 --local` 全部通过（G5 失败 0 警告 0）；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
+  - [ ] 发布与线上复验（待完成后补充）。
+- **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型。未做真机触控/音频/性能测试（手机视口由本地 CDP 真实触摸事件模拟覆盖；用户截图视口 612×887 已单独覆盖）。
