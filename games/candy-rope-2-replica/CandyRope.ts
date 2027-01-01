@@ -6394,9 +6394,10 @@ export class CandyRope implements GameModule {
     this.tutorialStartAt = this.physicsTime + 0.55;
     this.itemTipOn = false;
     this.applyItemTutorialTip(false);
-    if (this.starsForLevel(levelIndex) >= 1) return;
+    if (this.starsForLevel(levelIndex) >= 1 && !(def.tutorials ?? []).some((t) => t.id === 'roto')) return;
     for (const t of def.tutorials ?? []) {
-      const key = `${levelIndex}:${t.id}`;
+      // 1-10 松手手势 v2：换新 key，保证旧版已掌握/已通关的玩家也能再看到一次新版释放引导
+      const key = t.id === 'roto' ? `${levelIndex}:${t.id}:v2` : `${levelIndex}:${t.id}`;
       if (!this.tutorialMastered.has(key)) {
         this.tutorialDef = t;
         this.tutorialKey = key;
@@ -6454,6 +6455,10 @@ export class CandyRope implements GameModule {
       this.tutorialLabelView = '';
       this.tutorialUntil = this.physicsTime + 14;
       return;
+    }
+    // 1-10 松手教学：携带团仔期间持续显示手势，直到玩家点按释放或过关
+    if (this.tutorialDef.id === 'roto' && this.roto && this.roto.carrying && !this.roto.omFalling) {
+      this.tutorialUntil = this.physicsTime + 14;
     }
     if (this.physicsTime > this.tutorialUntil) {
       this.tutorialActive = false;
@@ -6540,7 +6545,14 @@ export class CandyRope implements GameModule {
     if (def.id === 'roto') {
       const r = this.roto;
       if (!r || !r.carrying || r.omFalling) return null;
-      return { kind: 'tap', ready: true, x: r.omX, y: r.omY, radius: 64 };
+      // 手势落在 Roto 脚与团仔头顶/叶子的紧抓区域中心，跟随 Roto 移动
+      return {
+        kind: 'tap',
+        ready: true,
+        x: r.x + r.omNomDx,
+        y: r.y + Math.round(r.omNomDy * 0.52),
+        radius: 78,
+      };
     }
     return null;
   }
@@ -6563,7 +6575,7 @@ export class CandyRope implements GameModule {
   private masterLevelTutorials(): void {
     let changed = false;
     for (const t of this.level.tutorials ?? []) {
-      const key = `${this.levelIndex}:${t.id}`;
+      const key = t.id === 'roto' ? `${this.levelIndex}:${t.id}:v2` : `${this.levelIndex}:${t.id}`;
       if (!this.tutorialMastered.has(key)) {
         this.tutorialMastered.add(key);
         changed = true;
