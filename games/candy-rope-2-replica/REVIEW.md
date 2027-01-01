@@ -772,5 +772,5 @@
     - 「重来」按钮仍可点击重置（attempts=5、phase=playing、不暂停）；三视口 `problems=[]`。
   - [x] 视觉复核：`analysis/verify/no-pause/mobile-390x844-playing.png` 顶栏仅「返回首页」+ 标题，无暂停按钮；底部无 P/Esc 提示；HUD/选关/道具栏布局正常。
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- candy-rope-2-replica --build` 三视口通过；`check:game` G1 --local/G2/G4/G5 --local 全部通过；`check:dist`、`check:docs` 通过（日志 `.zcode/tmp/r34-checks.log`）。
-  - [ ] 发布与线上复验（待完成后补充）。
+  - [x] 发布与线上复验：本地提交 `062b8de`（CandyRope.ts / style.css / game.json / DESIGN.md / REVIEW.md）经 GitHub API 基于远端 `eac0a24` 发布为 `eed12a5a184c7fa1929d03c19f4953996e78f8c5`（未覆盖并行会话第 33 轮文档记录），GitHub Actions run `53105239040` success。线上复验（390×844 DPR1，`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，真实键盘/触摸事件，结果 `analysis/verify/no-pause/online/mobile-390x844.json`）PASS：`.gs-pause`/`.gs-toast` 隐藏且无布局尺寸；P/Esc 不暂停、无暂停面板；模拟切后台不暂停；选关 Esc 正常关闭不暂停；重来按钮正常重置；开始面板无「暂停」文案；`problems=[]`。
 - **说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未做真机触控测试；共享外壳的暂停代码保留（仅本游戏内隐藏与拦截）。
