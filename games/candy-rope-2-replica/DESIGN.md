@@ -683,3 +683,15 @@
 - 默认库存为复刻测试给予的每次尝试试用数量，不接原版商店/付费/激励视频；1-8 教学关 `inventoryBalloons: 9` 与 1-7 `spareBalloon` 保持原设定。
 - 与原版差异/未做：不复刻原版商店、货币、IAP、广告与购买库存累积；不使用原版道具图标/美术/音效/文案（按钮图标、冻结蒙版、手环均为本项目原创程序化/SVG 绘制）；不实现原版全部角色/未在参考中确认用法的图标，仅复刻上述 5 类核心道具；验证与发布记录见 REVIEW.md 第 43 轮。
 
+
+## 第 44 轮 1-10 Roto 紧抓团仔与释放手势教程（2027-01-01）
+- 依据：用户反馈「抓住角色时明显有很大空隙，我希望更贴近原版那种紧紧抓住的感觉，另外原版游戏这里会出个手势引导玩家点击释放角色，作为教程，我希望也补上」（附 1-10 竖屏截图，红框标出 Roto 脚底与团仔叶子/头顶之间的空隙）。
+- 原版对照：`analysis/reference/guide/by-level/1-10/02-action.jpg`（原版手机竖屏 t≈213s）Roto 小脚直接压在团仔头顶/叶子上、身体略压住团仔头顶，是紧抓悬吊观感；原版教学阶段在团仔被抓住后会用点按手势提示玩家点击 Roto/团仔释放。我方此前 `omNomDy=130` 时 Roto 脚底 `y+34.5`、团仔绿色头顶约 `y+55.4`，有明显空隙；`roto` 教程手势 `waitFor` 限定 `s.roto.x>=715`（只在右侧碗上方出现），且 `setupTutorial` 在 `starsForLevel>=1` 时直接 return、旧存档 `10:roto` 已掌握也会隐藏，激活 14s 后还会过期，玩家容易看不到。
+- 改动（`levels.ts`/`CandyRope.ts`；`render.ts` 未改）：
+  - `levels.ts` 1-10：`roto.omNomDy: 130 → 104`。Roto 脚底 `roto.y+34.5` 压住团仔头顶（约 `roto.y+29.4`，略重叠约 5 世界单位），Roto 后绘制覆盖在团仔上方形成紧抓；团仔嘴 `roto.y+104=620`（三星 y=613 仍在收取范围内），落碗 768 / 3★ 路径不变；`LEVEL_SOLUTIONS` 与 hint 未改。
+  - `levels.ts` 1-10 `tutorials[0]`：`label` 改为「点按 Roto 松开团仔」；`waitFor` 去掉 `&& s.roto.x >= 715`，改为 `'s.roto && s.roto.carrying && !s.roto.omFalling'`（团仔被抓住即显示，随 Roto 移动）。
+  - `CandyRope.ts`：`setupTutorial` 对含 `roto` 教程的关卡跳过 `starsForLevel>=1` 早退，并把教程 mastered key 改为 `${levelIndex}:roto:v2`（旧 `10:roto` 不再阻挡，已通关/旧存档玩家更新后也能再看到一次新版手势；成功后持久化 `10:roto:v2` 不再自动显示）；`updateTutorial` 在 `roto` 携带且未下落期间每帧刷新 `tutorialUntil = physicsTime + 14`，等待玩家点击/往返期间手势不过期；`buildTutorialGuide('roto')` 目标改为 `{kind:'tap', ready:true, x:r.x+r.omNomDx, y:r.y+Math.round(r.omNomDy*0.52), radius:78}`，落在 Roto 脚与团仔头顶/叶子的紧抓接触区（该中心距 Roto 中心约 54 世界单位，在点击 Roto 62 命中半径与教程容错 142 内，点按仍触发 `dropRoto()`）；`masterLevelTutorials` 同步在过关时补写 `10:roto:v2`（避免 win() 清空教程状态导致无法持久化）。`isTutorialDone('roto')` 仍为 `roto.leaving`（提前点按失败不掌握，重试仍显示；成功过关才掌握）。
+  - 手势外观复用既有原创卡通手/脉冲圈/caption 绘制（`render.ts` `drawTutorialTap`），未使用原版手指/图标素材；不改变 `dropRoto`/结算/物理判定逻辑，不影响 1-10 DEMO、道具（R43）与其他关卡。
+- 手机操作：团仔被 Roto 抓住后屏幕在手势目标处显示原创点按手势+「点按 Roto 松开团仔」；点击 Roto/团仔/手势目标圈即可松开团仔（支持鼠标点击与触摸点按）；成功后本机持久化 v2 掌握状态不再自动显示。
+- 验证/发布记录见 REVIEW.md 第 44 轮。
+
