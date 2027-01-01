@@ -704,3 +704,16 @@
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过；`check:game --gate G1 --local`、`G2`、`G4`、`G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
   - [x] 发布与线上复验：本地提交 `b95bbb7`（`CandyRope.ts`、`DESIGN.md`、`REVIEW.md`）；GitHub API 发布远端 main `c62291a`；GitHub Actions run `53091819010`（build + deploy-pages）completed success。线上复验（`.zcode/tmp/verify-online-1-5-r30.mjs`，390×844 直连 GitHub Pages）：加载 25.9s，1-5 手势出现后真实触摸手形掌心（屏幕 (169.7,337.8)，气球中心 (150.4,289.5) 偏移 +30,+75 世界），气球 `alive=false`、`mastered=["5:balloon"]`、`problems=[]`；截图 `analysis/verify/1-5-tap/online/{before-palm-tap,after-palm-tap}.png`（本地不提交）。未做真机触控/音频/性能测试。
 - **说明**：WorkBuddy 登录态缺失（`workbuddy-desktop-ai.info` 不存在）按 8.8 由 ZCode 直接实现/验证，未调用付费模型；未做真机触控测试（移动端用 CDP 真实触摸事件 + DPR3 模拟覆盖）。
+
+## 第 31 轮 1-6 顶部安全区背景衔接复核（2027-01-01，ZCode）
+
+- **反馈**：用户手机竖屏 1-6 截图红框：「上面这个灰色区域看着很出戏，不要有这种效果」——顶部 HUD 后为深灰绿/叶片暗纹条带，与下方场景天空割裂。
+- **定位**：1-6 使用 `UI_TOP_INSET_16=120` 顶部安全区（左气球飞到世界顶部上方时保持在 HUD 下方可见可点）；`computeLayout` 竖屏把世界可视窗口从 screen y=safeTop(120) 开始，`draw()` 只把 `this.bg`（深绿叶片页底）铺满画布，顶部 0..120px 未被 `drawBackdrop` 覆盖。其他关 uiTop=0 无此条带。
+- **修复**（`render.ts` `drawBackdrop` 竖屏分支）：新增 `topWorld = originY > 0 ? -originY / scale : viewY`；背景图加载时 `gapTop = dy - topWorld`，若 >0.5 则取背景图顶部 1px 行按 view 的 cover 横向映射（`sx`, `sw` 并钳制）绘制到 `[viewX, topWorld, viewW, gapTop+0.5]`，再画原 cover 背景；fallback 分支用 `#8fd6ea` 填 `viewX, topWorld, viewW, viewY-topWorld` 再画原渐变。安全区/取景/关卡/物理/手势均未改动。
+- **验证**：
+  - [x] 修复前对照：`analysis/verify/r29/shot-1-6-390x844-playing.png`（顶部 120px 深绿叶片条带）；修复后：`analysis/verify/r29/after-1-6-390x844-playing.png`（顶部 HUD 后为连续天空，无深灰条带）。行像素均值 y=108..123 由 (138,207,224) 平滑过渡到 (143,217,234)，无跳变；顶部放大图 `after-1-6-top-zoom.png` 无接缝/暗带。
+  - [x] 1-6 桌面 1280×900 竖屏框 `after-1-6-1280x900.png` 框内顶部天空满幅；1-6 手机横屏 844×390 `after-1-6-844x390.png` 布局不变（舞台卡片+侧边横屏提示为原有设计）；1-5 手机 390×844 `after-1-5-390x844.png` 与修复前一致。
+  - [x] `CODES=1-6,1-5 MODE=both`：DEMO/IDLE 1-6 与 1-5 全部 PASS（3★ 500 / 0 分 0 星，problems 0；`.zcode/tmp/r29-verify.log`）。
+  - [x] `npm run typecheck`、`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`（三视口）、`check:game --gate G1 --local/G2/G4/G5 --local`、`check:dist` 全部通过。
+- **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy.mjs check` 显示 `workbuddy-desktop-ai.info` 不存在），由 ZCode 直接修复；未做真机测试。
+- **发布记录**：（待发布后补）
