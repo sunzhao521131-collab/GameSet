@@ -248,6 +248,8 @@ export interface TutorialDef {
   readonly balloon?: number;
   /** start = 进关短暂延迟后显示；spare-ready = 1-7 首次气球破后备用气球可用时显示 */
   readonly trigger?: 'start' | 'spare-ready';
+  /** 可选：满足 hint 条件表达式后才显示手势（1-5 等气球贴叶滑到左侧停稳后再提示点按） */
+  readonly waitFor?: string;
 }
 
 export interface LevelDef {
@@ -600,7 +602,16 @@ export const LEVELS: readonly LevelDef[] = [
     index: 5,
     name: '复刻 1-5',
     hint: '看准气球顺着草叶滑到左侧停稳的位置，让糖果穿过三颗星落进团仔嘴里。',
-    tutorials: [{ id: 'balloon', kind: 'tap', balloon: 0, label: '' }],
+    tutorials: [
+      {
+        id: 'balloon',
+        kind: 'tap',
+        balloon: 0,
+        label: '',
+        waitFor:
+          's.balloons[0] && s.balloons[0].alive && s.balloons[0].x <= 610 && Math.abs(s.balloons[0].vx) < 30 && Math.abs(s.balloons[0].vy) < 30',
+      },
+    ],
     candy: { x: 753, y: 575 },
     ropes: [],
     stars: [

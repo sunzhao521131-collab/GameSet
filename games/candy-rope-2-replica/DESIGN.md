@@ -482,11 +482,12 @@
 - 关卡数据（`levels.ts` 1-5）：
   - `candy (753,575)`、`balloons[{x:754,y:450,radius:36,attach:'candy',rope:125}]`、`balloonLift:7000`、`balloonLeafFriction:4.0`、`starRadius:74`；
   - 月牙草叶 17 点顶缘 `(486,209)→(517,177)→(546,159)→(575,147)→(590,143)→(605,140)→(634,133)→(693,137)→(752,152)→(811,181)→(840,208)→(872,255)`，`thicknessProfile [2,23,34,41,40,41,47,57,69,82,97,116,140,155,131,92,45]`（左薄右厚）；下方碗叶保持原样；
-  - `tutorials: [{ id:'balloon', kind:'tap', balloon:0, label:'' }]`：只保留随气球实时移动的手形引导，移除第 25 轮的「点按气球」文字标签；
+  - `tutorials: [{ id:'balloon', kind:'tap', balloon:0, label:'', waitFor: 气球 x≤610 且 |vx|<30、|vy|<30 }]`：开场/上浮/贴叶滑动阶段不显示手势，气球滑到左侧拱顶停稳后才出现指向气球的手形引导并随球移动；移除第 25 轮的「点按气球」文字标签；
   - `hint` 改为不描述点击方式的关卡目标提示；`LEVEL_SOLUTIONS['1-5']` 改为等气球贴叶滑到左侧停稳、糖果右摆时再 `popBalloon 0`。
 - 引擎最小扩展（全部可选，缺省保持旧行为）：
   - `LeafDef.thicknessProfile?`（逐顶点实际叶厚，与 `points` 等长）；
   - `LevelDef.balloonLeafFriction?`（气球贴草叶时的切向速度阻尼 `k=1-exp(-f*h)`）；
+  - `TutorialDef.waitFor?`（可选 hint 条件表达式；`CandyRope.ts updateTutorial` 仅在该条件满足后激活手势，缺省行为不变）；
   - `CandyRope.ts`：profile 草叶碰撞用沿顶缘/底缘折线的细胶囊（`r=1`）+ 端帽近似真实轮廓，避免大半径胶囊在斜边外鼓；`collideBalloonGeometry(b,h)` 增加步长参数供切向摩擦使用；相机 bounds 取 `max(thickness, max(thicknessProfile))`；
   - `render.ts`：`drawLeaf` 支持按 `thicknessProfile` 变厚度绘制月牙叶（与并行第 27 轮草块美术优化的平滑叶缘/鳞片纹理渲染合并，碰撞 points 不变）。
 - 验证结果、已知偏差与发布记录见 `REVIEW.md` 第 28 轮。

@@ -636,9 +636,9 @@
 - **用户反馈**：两张原版 1-5 截图（气球贴着草块移动、手形指向气球）+ 攻略录屏 `BV17u411T7vP` 01:31 截图：「这是1-5关卡原版截图，可以看到气球会在漂浮过程中碰到草块时沿着移动，会有手势引导点击气球，而不是通过文案来描述引导玩家点击。你复刻这个关卡设计」。
 - **原版核对**（本地抽帧 `analysis/reference/guide/full/p01-1-5*.jpg`、`p01-t89_4..95_7.jpg`；攻略 p01 约 89.5–98s；`x=359+1.4724*nx`、`y=1.4724*ny-173.7`）：初态气球 `(754,450)`、糖 `(753,575)`、绳长 ~125；90.0s `(754,426)`→90.5s `(753,378)`→91.0s `(751,314)` 上浮触叶；91.5s `(715,277)`→92.0s `(681,250)`→92.5s `(648,231)`→93.0s `(614,217)` 贴叶底左滑；93.3–95.4s 停稳 `(585,213)`、糖 `(593,340)`，手形 ~93.3s 起指向气球；95.5s 戳破，糖 `x≈600–620` 下落穿过三星 `(589,429)/(672,508)/(588,587)` 进嘴 3★。原版月牙草块顶缘 `(486,209)→(634,133)→(872,255)`，左薄右厚，右端底部垂到 y≈340。
 - **改动**（`levels.ts`、`CandyRope.ts`、`render.ts`；第 27 轮草块美术改动之外的本轮增量）：
-  - 1-5 关卡数据重写：初态 candy `(753,575)`、气球 `(754,450,r36,rope125)`、`balloonLift:7000`、`balloonLeafFriction:4.0`、`starRadius:74`；月牙叶 17 点 + `thicknessProfile [2,23,34,41,40,41,47,57,69,82,97,116,140,155,131,92,45]`；三星 `(589,429)/(672,508)/(588,587)`、嘴 `(568,690)` 不变；`hint` 改为目标描述；`tutorials[0].label=''` 去掉「点按气球」文字标签；`LEVEL_SOLUTIONS['1-5']` 改为等气球停稳且糖果右摆时戳破。
-  - 引擎：`LeafDef.thicknessProfile?`（变厚度叶轮廓）；profile 叶碰撞沿顶/底缘细胶囊折线（`r=1`）+端帽；`LevelDef.balloonLeafFriction?` + `collideBalloonGeometry(b,h)` 在气球-叶碰撞后按 `k=1-exp(-f*h)` 衰减切向速度；相机 bounds 兼容最大 profile 叶厚。
-  - 渲染：`drawLeaf` 按 `thicknessProfile` 逐点厚度绘制（与第 27 轮平滑叶缘、鳞片纹理叠加并存）；手势 `buildTutorialGuide` 读取实时气球坐标，`tutorialLabelView` 为空串，不再绘制文字说明。
+  - 1-5 关卡数据重写：初态 candy `(753,575)`、气球 `(754,450,r36,rope125)`、`balloonLift:7000`、`balloonLeafFriction:4.0`、`starRadius:74`；月牙叶 17 点 + `thicknessProfile [2,23,34,41,40,41,47,57,69,82,97,116,140,155,131,92,45]`；三星 `(589,429)/(672,508)/(588,587)`、嘴 `(568,690)` 不变；`hint` 改为目标描述；`tutorials[0].label=''` 去掉「点按气球」文字标签，`waitFor` 限定气球滑到左侧停稳（x≤610 且速度<30）后才出现手形手势；`LEVEL_SOLUTIONS['1-5']` 改为等气球停稳且糖果右摆时戳破。
+  - 引擎：`LeafDef.thicknessProfile?`（变厚度叶轮廓）；profile 叶碰撞沿顶/底缘细胶囊折线（`r=1`）+端帽；`LevelDef.balloonLeafFriction?` + `collideBalloonGeometry(b,h)` 在气球-叶碰撞后按 `k=1-exp(-f*h)` 衰减切向速度；`TutorialDef.waitFor?` + `updateTutorial` 在条件满足前不激活手势（缺省保持旧行为）；相机 bounds 兼容最大 profile 叶厚。
+  - 渲染：`drawLeaf` 按 `thicknessProfile` 逐点厚度绘制（与第 27 轮平滑叶缘、鳞片纹理叠加并存）；手势 `buildTutorialGuide` 读取实时气球坐标；intro/上浮/贴叶滑动阶段不显示，`waitFor` 条件满足后出现并持续跟随到点破；`tutorialLabelView` 为空串，不再绘制文字说明。
 - **节点对照（原版 vs 复刻 demo，traj15/traj15d/traj15-late）**：
 
   | 阶段 | 原版（攻略 p01） | 复刻（demo，physicsTime） |
@@ -647,21 +647,22 @@
   | 上浮 | 90.0 (754,426)→90.5 (753,378)→91.0 (751,314) | t≈1.34 气球 (747,319)、糖 (753,443)（触叶前） |
   | 贴叶左滑 | 91.5 (715,277)→92.0 (681,250)→92.5 (648,231)→93.0 (614,217) | t≈1.44 (736,306)→t≈2.31 (672,254)→t≈2.51 (637,236)→t≈2.72 (613,225) |
   | 停稳 | 93.3–95.4 气球 ~(585,213)、糖 ~(593,340) | t≈3.19 气球 (589,222)；稳态 (590,222)、糖 (590,347) |
-  | 手势引导 | 停稳后（~93.3s）手形指向气球 | intro 起即手形指向气球 (754,450)；playing 随球实时移动（slide 682,259；pinned 609–612,225；steady 590,222）；label 始终为空 |
+  | 手势引导 | 停稳后（~93.3s）手形指向气球 | intro/上浮/贴叶滑动中无手势（实测 intro 与 slide 阶段 `guide=null`）；气球滑到左侧停稳（x≤610 且速度<30，约 t≈3.0s 起）后出现手形并随球移动（gesture 582,224；ready 590,222）；label 始终为空 |
   | 戳破→下落 | 95.5 戳破，糖 x≈600–620 穿过 3 星 | t≈4.79 戳破（糖 597,347）；t≈5.08 收第 1 星；t≈5.34 收满 3 星（糖 ~611,649） |
   | 结算 | 3★ 进嘴 | winOverlay 3★ score 500，t≈5.35 |
 
 - **验证**：
   - [x] `DEMO=1 DUR=8 node .zcode/tmp/traj15.mjs` / `traj15d` / `traj15-late`：winOverlay 3★ 500、stars 111、t≈5.35s，problems 0。
   - [x] `CODES=1-5 MODE=both node .zcode/tmp/verify-levels.mjs`：DEMO 1-5 PASS 3 500 winOverlay；IDLE 1-5 PASS 0 0 playing（5s 无自动吃星）；problems 0。
-  - [x] 真实鼠标/触摸（`.zcode/tmp/verify-1-5-r27.mjs`，实际为本轮三视口脚本）：桌面 1280×900 鼠标、手机 390×844 触摸、手机横屏 844×390 触摸，真实指针点按实时气球位置，均 winOverlay 3★ 500、`mastered=["5:balloon"]`、problems 0；intro/slide/pinned 引导手势坐标与气球位置一致且 label 为空；截图 `analysis/verify/r28-1-5/1-5-{desktop,mobile,mobile-land}-{intro,slide,pinned,win}.png`（本地，不提交）。
+  - [x] 真实鼠标/触摸（`.zcode/tmp/verify-1-5-r27.mjs`，实际为本轮三视口脚本）：桌面 1280×900 鼠标、手机 390×844 触摸、手机横屏 844×390 触摸，真实指针点按实时气球位置（手势出现后、糖果右摆时点击），均 winOverlay 3★ 500、`mastered=["5:balloon"]`、problems 0；intro 与贴叶滑动阶段 `guide=null`，停稳后 gesture 582,224 / ready 590,222 与气球位置一致且 label 为空；截图 `analysis/verify/r28-1-5/1-5-{desktop,mobile,mobile-land}-{intro,slide-no-hand,gesture,win}.png`（本地，不提交）。
   - [x] 回归：第一章 1-1..1-24 `MODE=both` 48/48 PASS（problems 0）；第二章 2-1..2-24 `MODE=both` 48/48 PASS（problems 0）；日志 `.zcode/tmp/reg-r28-ch1.log`、`reg-r28-ch2.log`。
+  - [x] `TutorialDef.waitFor` 手势时机修正后复跑：`CODES=1-5,1-1,1-6,1-7,1-10 MODE=both` 中 1-5/1-6/1-7/1-10 均 DEMO/IDLE PASS；1-1 首轮 idle 因页面加载竞态 FAIL、重跑 PASS；problems 0（`.zcode/tmp/r28b-targeted.log`、`r28b-11.log`）。
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过（`.zcode/tmp/r28-smoke.log`）；`check:game --gate G1 --local/G2/G4/G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
 - **已知偏差**：
-  1. 手套手形从开场（intro）即显示并全程跟随气球；原版在气球停稳后才出现（约 93.3s）。此为本轮按用户「手势引导点击气球、不用文案」有意加强的引导。
+  1. 手形首次出现于气球滑到 x≤610 且速度<30 时（实测首次约 x≈582–610、y≈224），比原版完全停稳（~585,213）略早/略低；intro 与贴叶滑动阶段无手势，节奏与原版「先贴叶滑动、停稳后手势指向气球」一致。
   2. 复刻节奏比原版快：初态→停稳约 3.2s（原版约 3.8s），停稳→戳破约 1.6s（原版约 2.2s），整关 5.35s（原版约 8s）。
   3. 停稳位置略偏：气球 (590,222) vs 原版 (585,213)，糖 (590,347) vs 原版 (593,340)；中星偏离竖直线约 82px，需要等糖果向右摆到 x≈596 再戳破才能收齐 3 星（停稳靠左时戳破会漏中星，只 2★），与原版需在右摆时机戳破一致。
   4. 碰撞用顶/底缘细胶囊折线近似月牙草叶轮廓，气球贴叶稳态在叶下缘下方约 9px（由轮廓/接触半径近似导致）；第 27 轮草块美术平滑描边为视觉改动，不改碰撞 data。
   5. 手势整体覆盖气球/糖果较多（尤其手机竖屏），但真实点按气球仍可触发（三视口实测通过）。
 - **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型。与并行第 27 轮草块美术优化共享工作区（共用 `render.ts`、`DESIGN.md`、`REVIEW.md`、`SESSION.md`），本轮不修改/不提交 `assets/facility-leaf.jpg` 等第 27 轮资产。
-- **发布记录**：本地提交 `56b0ba6`（并行第 27 轮草块美术：`render.ts` 合并保留本轮 `thicknessProfile` 渲染、`assets/facility-leaf.jpg`、第 27 轮文档）+ `7560943`（本轮：`CandyRope.ts`、`levels.ts`、`DESIGN.md`、`REVIEW.md`）；GitHub API 发布远端 main `3c4beb1`（第 27 轮）→ `8838539`（本轮，远端树同时含两轮内容：`CandyRope.ts`/`levels.ts`/`render.ts`/`assets/facility-leaf.jpg`/`DESIGN.md`/`REVIEW.md`）；GitHub Actions run `53081297283`（build + deploy-pages）completed success。线上复验（`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，CDP 9712）：首轮 DEMO 1-5 因首屏加载竞态停在 `phase ready` FAIL，重跑 `DEMO 1-5 PASS 3★ 500 winOverlay`、`IDLE 1-5 PASS 0/3`，problems 0；线上 1-5 可玩且 3★ 通关。未做真机触控/音频/性能测试（390×844 与 844×390 触摸由本地 CDP 触摸模拟覆盖）。
+- **发布记录**：初版：本地提交 `56b0ba6`（并行第 27 轮草块美术：`render.ts` 合并保留本轮 `thicknessProfile` 渲染、`assets/facility-leaf.jpg`、第 27 轮文档）+ `7560943`（本轮：`CandyRope.ts`、`levels.ts`、`DESIGN.md`、`REVIEW.md`）；GitHub API 发布远端 main `3c4beb1`（第 27 轮）→ `8838539`（远端树含两轮内容）；Actions run `53081297283` success；线上初版复验 `DEMO 1-5 PASS 3★ 500 winOverlay`、`IDLE 1-5 PASS 0/3`。随后补手势时机修正（`TutorialDef.waitFor`，停稳后才显示手形，最终版发布记录见下方补记）。未做真机触控/音频/性能测试（390×844 与 844×390 触摸由本地 CDP 触摸模拟覆盖）。

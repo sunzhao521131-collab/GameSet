@@ -5452,6 +5452,10 @@ export class CandyRope implements GameModule {
           this.tutorialLabelView = '';
           return;
         }
+      } else if (this.tutorialDef.waitFor && !this.evalHintCond(this.tutorialDef.waitFor)) {
+        this.tutorialGuideView = null;
+        this.tutorialLabelView = '';
+        return;
       } else if (this.phase === 'playing' && this.physicsTime < this.tutorialStartAt) {
         this.tutorialGuideView = null;
         this.tutorialLabelView = '';
