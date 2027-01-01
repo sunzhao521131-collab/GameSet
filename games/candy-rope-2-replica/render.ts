@@ -490,6 +490,8 @@ export interface CoverRuntime {
 export interface RotoRuntime {
   /** omNom = 1-10 携带团仔；candy = 1-11 携带糖果 */
   mode: 'omNom' | 'candy';
+  /** 1-12：开局即携带团仔沿轨道巡逻（跳过上叶待机/跳扑） */
+  carryFromStart: boolean;
   x: number;
   y: number;
   dir: 1 | -1;
@@ -526,6 +528,32 @@ export interface RotoRuntime {
   dropRadius: number;
   candyX: number;
   candyY: number;
+}
+
+/** 1-12 动态圆木链上的单个圆木盘运行时 */
+export interface ChainLogRuntime {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  readonly r: number;
+  /** 初始位置（重置/验证对照） */
+  readonly x0: number;
+  readonly y0: number;
+}
+
+/** 1-12 动态圆木链运行时（两端固定锚点 + 圆木盘） */
+export interface LogChainRuntime {
+  readonly ax: number;
+  readonly ay: number;
+  readonly bx: number;
+  readonly by: number;
+  readonly logs: ChainLogRuntime[];
+  /** 相邻节点链节长度（anchors[0]→logs[0]→…→logs[n-1]→anchors[1]） */
+  readonly linkLen: readonly number[];
+  /** 释放后激活（携带期间冻结在初始 W 位） */
+  active: boolean;
 }
 
 export interface Banner {
@@ -591,6 +619,7 @@ export interface DrawState {
   /** 红绳活跃状态（与 level.redRopes 同序） */
   redRopeActive: readonly boolean[];
   logs: readonly LogRuntime[];
+  logChains: readonly LogChainRuntime[];
   extraCandyList: readonly ExtraCandyRuntime[];
   patrols: readonly PatrolRuntime[];
   movers: readonly MoverRuntime[];
@@ -1162,6 +1191,7 @@ export class CanvasRenderer {
     this.drawPlanks(ctx, state);
     this.drawDiscs(ctx, state);
     this.drawLogs(ctx, state);
+    this.drawLogChains(ctx, state);
     this.drawMovers(ctx, state);
     this.drawBlowers(ctx, state);
     this.drawCovers(ctx, state);
@@ -2683,26 +2713,29 @@ export class CanvasRenderer {
     const rotoSad = state.levelStatus === 'failed' || state.sadTimer > 0;
 
     if (!candyMode) {
-      // 团仔：上叶待机 / 跳扑弧线 / 悬挂携带 / 下落 / 碗里开心吃糖（仅 1-10）
+      // 团仔：上叶待机 / 跳扑弧线 / 悬挂携带 / 下落 / 碗里开心吃糖（仅 1-10/1-12）
+      // 1-12 团仔缩小到半径≈46（绘制缩放 0.58），与圆木盘尺寸协调；1-10 保持既有尺寸
+      const omScale = roto.carryFromStart ? 0.58 : 1;
       if (roto.state === 'wait') {
         this.drawCreature(ctx, roto.omStartX, roto.omStartY, time,
-          rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
+          rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7, omScale);
       } else if (roto.state === 'leap') {
         this.drawCreature(ctx, roto.omX, roto.omY, time,
-          rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
+          rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7, omScale);
       } else if (roto.carrying && !roto.omFalling) {
         this.drawCreature(ctx, roto.omX, roto.omY + bob, time,
-          rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
+          rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7, omScale);
       } else if (roto.omFalling || roto.leaving) {
         this.drawCreature(ctx, roto.omX, roto.omY, time,
-          rotoHappy, rotoSad, 0.6, 0, 0, 0, false, false, 3.1);
+          rotoHappy, rotoSad, 0.6, 0, 0, 0, false, false, 3.1, omScale);
       }
     }
 
-    // Roto 本体：原创极简奶白小萝卜灯泡飞虫（1-10 宽约 118 世界像素；1-11 糖果模式按 0.56 缩放，身体略小于糖果）
+    // Roto 本体：原创极简奶白小萝卜灯泡飞虫（1-10 宽约 118 世界像素；1-11 糖果模式按 0.56 缩放；
+    // 1-12 按 0.58 缩放，身体宽约 44 ≈ 团仔直径 90 的 0.49 倍）
     const bx = roto.x;
     const by = roto.y;
-    const bodyScale = candyMode ? 0.56 : 1;
+    const bodyScale = candyMode ? 0.56 : roto.carryFromStart ? 0.58 : 1;
 
     if (candyMode) {
       // 糖果模式：小脚按固定世界偏移绘制，脚底压住正下方糖果顶部（candyDy=55，糖果半径 27 → 顶部 +28）
@@ -3494,6 +3527,7 @@ export class CanvasRenderer {
     excited = false,
     look = false,
     seed = 0,
+    scale = 1,
   ): void {
     const bob = Math.sin(time * 2.0) * 2;
     const eat = happy || mouthEat > 0;
@@ -3534,6 +3568,7 @@ export class CanvasRenderer {
     const prevArt = resolveMoodArt(artPrev);
     ctx.save();
     ctx.translate(mx, my + bob * 0.35);
+    if (scale !== 1) ctx.scale(scale, scale);
 
     // 地面接触影
     ctx.fillStyle = 'rgba(26,52,20,0.24)';
@@ -4182,6 +4217,128 @@ export class CanvasRenderer {
     ctx.beginPath();
     ctx.ellipse(-innerR * 0.36, -innerR * 0.4, innerR * 0.26, innerR * 0.12, -0.6, 0, TAU);
     ctx.fill();
+  }
+
+  /** 1-12 圆木链：灌木锚点（蓝心圆环 + 绿叶）+ 棕色链节 + 原创圆木盘 */
+  private drawLogChains(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    for (let ci = 0; ci < state.logChains.length; ci++) {
+      const chain = state.logChains[ci];
+      // 1) 链节：未释放时锚点 0 → 圆木盘 0 → … → 锚点 1 完整 W 形；
+      //    释放后中间链节断开，分成左半链（锚点 0 挂前一半盘）与右半链（锚点 1 挂后一半盘）分别垂落
+      const logs = chain.logs;
+      const split = Math.max(1, Math.ceil(logs.length / 2));
+      const nodeLists: { x: number; y: number }[][] = chain.active
+        ? [
+            [
+              { x: chain.ax, y: chain.ay },
+              ...logs.slice(0, split).map((l) => ({ x: l.x, y: l.y })),
+            ],
+            [
+              { x: chain.bx, y: chain.by },
+              ...logs.slice(split).map((l) => ({ x: l.x, y: l.y })),
+            ],
+          ]
+        : [
+            [
+              { x: chain.ax, y: chain.ay },
+              ...logs.map((l) => ({ x: l.x, y: l.y })),
+              { x: chain.bx, y: chain.by },
+            ],
+          ];
+      for (const nodes of nodeLists) {
+        for (let i = 0; i < nodes.length - 1; i++) {
+          const a = nodes[i];
+          const b = nodes[i + 1];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const len = Math.hypot(dx, dy) || 1;
+          const ux = dx / len;
+          const uy = dy / len;
+          // 深棕外描边
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = '#4a2c14';
+          ctx.lineWidth = 9;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+          // 棕橙链身
+          ctx.strokeStyle = '#b97a3e';
+          ctx.lineWidth = 5.6;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+          // 链节短横档
+          const links = Math.max(2, Math.round(len / 26));
+          ctx.strokeStyle = 'rgba(74,44,20,0.72)';
+          ctx.lineWidth = 2.4;
+          for (let k = 1; k < links; k++) {
+            const t = k / links;
+            const px = a.x + dx * t;
+            const py = a.y + dy * t;
+            const nx = -uy;
+            const ny = ux;
+            ctx.beginPath();
+            ctx.moveTo(px + nx * 4.5, py + ny * 4.5);
+            ctx.lineTo(px - nx * 4.5, py - ny * 4.5);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+      // 2) 灌木/木桩锚点：绿叶丛 + 蓝心圆环（复用原创 rope anchor 绘制）
+      for (const [ax, ay] of [
+        [chain.ax, chain.ay],
+        [chain.bx, chain.by],
+      ] as const) {
+        ctx.save();
+        // 绿叶丛（4 片椭圆叶围绕锚点，原创配色）
+        const leafAngles = [-2.35, -0.78, 0.78, 2.35];
+        for (let k = 0; k < leafAngles.length; k++) {
+          const ang = leafAngles[k] + ci * 0.35;
+          ctx.save();
+          ctx.translate(ax + Math.cos(ang) * 20, ay + Math.sin(ang) * 16);
+          ctx.rotate(ang);
+          const g = ctx.createLinearGradient(-18, 0, 18, 0);
+          g.addColorStop(0, '#3d8b34');
+          g.addColorStop(0.6, '#59ab3f');
+          g.addColorStop(1, '#8ccf58');
+          ctx.fillStyle = g;
+          ctx.strokeStyle = '#1d4a22';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 21, 10.5, 0, 0, TAU);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        // 木桩底托
+        ctx.fillStyle = '#8a5a2e';
+        ctx.strokeStyle = '#4a2c14';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(ax, ay, 22, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        this.drawAnchor(ctx, ax, ay, false);
+      }
+      // 3) 圆木盘（原创木切片，同心年轮）
+      for (let i = 0; i < chain.logs.length; i++) {
+        const log = chain.logs[i];
+        ctx.save();
+        ctx.translate(log.x, log.y);
+        ctx.rotate(log.rot);
+        ctx.fillStyle = 'rgba(30,48,18,0.22)';
+        ctx.beginPath();
+        ctx.ellipse(3, 6, log.r, log.r * 0.94, 0, 0, TAU);
+        ctx.fill();
+        this.drawWoodSlice(ctx, log.r, ci * 3 + i + 1);
+        ctx.restore();
+      }
+    }
   }
 
   private drawMovers(ctx: CanvasRenderingContext2D, state: DrawState): void {

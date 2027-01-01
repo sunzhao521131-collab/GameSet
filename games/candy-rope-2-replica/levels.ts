@@ -191,6 +191,18 @@ export interface DiscDef {
   readonly friction?: number;
 }
 
+/** 1-12 动态圆木链：两端固定锚点，中间若干圆木盘由链节约束相连；释放团仔时中间链节断开，两侧半链垂落 */
+export interface LogChainDef {
+  /** 两端固定锚点（从 anchors[0] 经各圆木盘连到 anchors[1]） */
+  readonly anchors: readonly [Vec2, Vec2];
+  /** 链上圆木盘初始位置（按锚点 0 → 锚点 1 顺序） */
+  readonly logs: readonly Vec2[];
+  /** 圆木盘半径（默认 40） */
+  readonly radius?: number;
+  /** 显式链节长度（缺省按初始相邻节点中心距） */
+  readonly link?: number;
+}
+
 /** 蓝壶（Blue）吹风机关：点按后朝壶嘴方向吹出一阵风，推动范围内的糖果 */
 export interface BlowerDef {
   readonly x: number;
@@ -257,6 +269,10 @@ export interface RotoDef {
   readonly candyDy?: number;
   /** 轨道奶白圆点间距（默认 32；1-11 约 24.5） */
   readonly trackDotGap?: number;
+  /** 开局即携带团仔沿轨道巡逻（1-12：跳过 wait/leap，无需 omStart） */
+  readonly carryFromStart?: boolean;
+  /** 松开时团仔保留的水平速度倍率（默认 0；1-12 取 0.3，接近垂直下落） */
+  readonly releaseVxScale?: number;
 }
 
 /** 新机制首次出现的手势引导教程（自动显示，完成后持久化不再自动显示） */
@@ -296,8 +312,12 @@ export interface LevelDef {
   readonly planks?: readonly PlankDef[];
   readonly balloons?: readonly BalloonDef[];
   readonly covers?: readonly CoverDef[];
-  /** 静态圆盘木靶阵列（1-12 首现，1-13/1-14 复用） */
+  /** 静态圆盘木靶阵列（1-13/1-14 复用；1-12 第 46 轮改为动态圆木链后不再使用） */
   readonly discs?: readonly DiscDef[];
+  /** 1-12 动态圆木链（两端锚点 + 圆木盘链节） */
+  readonly logChains?: readonly LogChainDef[];
+  /** 糖果固定在碗内不参与重力/碰撞（1-12：糖果只是目标，由团仔落点判定吃糖） */
+  readonly staticCandy?: boolean;
   readonly blowers?: readonly BlowerDef[];
   readonly roto?: RotoDef | null;
   /** 1-7：每局 1 个备用气球（点 HUD 气球按钮或点糖果挂上） */
@@ -1175,50 +1195,77 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 12,
     name: '复刻 1-12',
-    hint: '先依次切掉下方两根绳让糖果借上绳弹跳收星，再切上方两绳落进碗叶团仔嘴里。',
+    hint: '小飞侠带着团仔沿顶部圆点轨道巡逻。点按它松开团仔，两条圆木链会断开向两侧垂落让出通道，团仔穿过三颗星落进碗里吃糖。',
     candy: { x: 693, y: 779 },
-    ropes: [
-      { ax: 399, ay: 276, slack: 0.4 },
-      { ax: 871, ay: 274, slack: 0.4 },
-      { ax: 407, ay: 545, slack: 1, rigid: true },
-      { ax: 874, ay: 543, slack: 1, rigid: true },
-    ],
+    ropes: [],
     stars: [
       { x: 645, y: 334 },
       { x: 649, y: 518 },
       { x: 650, y: 608 },
     ],
-    mouth: { x: 562, y: 788 },
-    mouthRadius: 80,
-    starRadius: 95,
-    ropeStiffness: 1,
-    airDamping: 0.3,
-    ropeStretch: 2,
+    mouth: { x: 693, y: 779 },
+    mouthRadius: 96,
+    starRadius: 100,
+    airDamping: 0.05,
+    leafFriction: 10,
+    staticCandy: true,
+    logChains: [
+      {
+        anchors: [
+          { x: 399, y: 276 },
+          { x: 871, y: 274 },
+        ],
+        logs: [
+          { x: 515, y: 382 },
+          { x: 640, y: 428 },
+          { x: 758, y: 377 },
+        ],
+        radius: 40,
+      },
+      {
+        anchors: [
+          { x: 407, y: 545 },
+          { x: 874, y: 543 },
+        ],
+        logs: [
+          { x: 519, y: 649 },
+          { x: 640, y: 695 },
+          { x: 761, y: 644 },
+        ],
+        radius: 40,
+      },
+    ],
     leaves: [
       {
         points: [
-          { x: 470, y: 768 },
-          { x: 532, y: 807 },
-          { x: 616, y: 824 },
-          { x: 806, y: 787 },
+          { x: 452, y: 756 },
+          { x: 520, y: 800 },
+          { x: 612, y: 826 },
+          { x: 700, y: 822 },
+          { x: 806, y: 788 },
+          { x: 872, y: 750 },
         ],
-        thickness: 28,
+        thickness: 30,
         kind: 'bowl',
         seed: 121,
       },
     ],
-    planks: [
-      { x1: 794, y1: 495, x2: 914, y2: 837, thickness: 34, fixed: true, color: 'wood' },
-      { x1: 515, y1: 158, x2: 550, y2: 270, thickness: 26, fixed: true, color: 'wood' },
-    ],
-    discs: [
-      { x: 515, y: 382, r: 40, restitution: 0, friction: 0.35 },
-      { x: 758, y: 377, r: 40, restitution: 0.6, friction: 0 },
-      { x: 638, y: 431, r: 40, restitution: 0, friction: 0.35 },
-      { x: 517, y: 649, r: 40, restitution: 0, friction: 0 },
-      { x: 761, y: 644, r: 40, restitution: 0.6, friction: 0 },
-      { x: 640, y: 698, r: 40, restitution: 0.35, friction: 0.35 },
-    ],
+    roto: {
+      mode: 'omNom',
+      carryFromStart: true,
+      trackX1: 500,
+      trackX2: 830,
+      trackY: 140,
+      startX: 515,
+      startDir: 1,
+      speed: 90,
+      bodyOffsetY: -15,
+      omNomDx: 0,
+      omNomDy: 77,
+      candy: { x: 693, y: 779 },
+      dropRadius: 96,
+      releaseVxScale: 0.3,
+    },
   },
 
   // ---------------------------------------------------------------- 1-13
@@ -2070,14 +2117,20 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-12': {
     code: '1-12',
     steps: [
-      { kind: 'cut', rope: 2 },
-      { kind: 'wait', sec: 0.054 },
-      { kind: 'cut', rope: 3 },
-      { kind: 'waitFor', cond: 's.stars.every((x) => x.collected)', maxMs: 4000 },
-      { kind: 'cut', rope: 1 },
-      { kind: 'cut', rope: 0 },
+      {
+        kind: 'waitFor',
+        cond: 's.roto && s.roto.carrying && !s.roto.omFalling && s.roto.dir === 1 && s.roto.x >= 700 && s.roto.x <= 740',
+        maxMs: 12000,
+      },
+      { kind: 'dropRoto' },
+      {
+        kind: 'waitFor',
+        cond: 's.stars.every((x) => x.collected) && !s.roto.omFalling',
+        maxMs: 6000,
+      },
+      { kind: 'wait', sec: 2 },
     ],
-    note: '先依次切下方两绳，糖果在圆盘阵列与木墙间上弹收齐三星，再先切右顶绳、后切左顶绳落入碗叶（状态条件等待 + 反序切绳兼顾桌面与触屏操作延迟）。',
+    note: 'Roto 开局携带团仔在顶部圆点轨道从左端向右巡逻（往返）。飞到右侧（rotoX≈700、向右）时点按 Roto/团仔松开：团仔保留少量水平速度下落，两条圆木链中间链节断开、半链向两侧垂落让出中间通道，团仔依次穿过竖排三颗星 (645,334)/(649,518)/(650,608)，落入底部碗叶糖果 (693,779) 处吃掉，3★ 500 过关。',
   },
   '1-13': {
     code: '1-13',
