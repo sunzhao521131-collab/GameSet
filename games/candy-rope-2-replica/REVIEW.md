@@ -685,3 +685,22 @@
   - [x] 门禁：`check:game --gate G1 --local`、`G2`、`G4`、`G5 --local` 全部通过（G5 失败 0 警告 0）；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
   - [x] 发布与线上复验：本地提交 `da892e9`（`CandyRope.ts`、`render.ts`、`DESIGN.md`、`REVIEW.md`）；GitHub API 发布远端 main `8edba94`；GitHub Actions run `53084941536`（build + deploy-pages）completed success。线上复验（`.zcode/tmp/verify-online-1-6-r29.mjs` 直连 GitHub Pages，612×887 用户截图视口）：左气球停稳屏幕 (187.3, 183.0)（HUD 顶 60..底 105.3，r=30.3），`elementFromPoint`=canvas，真实触摸点破成功 `alive=false`，`problems=[]`；线上布局与本地一致（scale 0.7564/originY 186.56），截图 `analysis/verify/1-6-top-ui/online/612x887-{before-tap,after-tap-center}.png`（本地不提交）。未做真机触控/音频/性能测试。
 - **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型。未做真机触控/音频/性能测试（手机视口由本地 CDP 真实触摸事件模拟覆盖；用户截图视口 612×887 已单独覆盖）。
+
+## 第 30 轮 1-5 手机点击气球不破修复复核（2027-01-01，ZCode）
+
+- **反馈**：用户「手机上我点击气球怎么没破，1-5」。
+- **诊断**（`.zcode/tmp/diag-1-5-tap.mjs`，本地 dev localhost:5173，真实触摸事件，结果/截图 `analysis/verify/1-5-tap/` 本地不提交）：
+  - 修复前 390×844 DPR1：气球中心点击全部正常——A 开场 intro 立即点破 `aliveAfter=false`；B 贴叶滑动中 (688,262) 点破；C 手势出现时 (605,224) 点破；E 红球可见上部偏移 (-12,-12) 点破；
+  - 修复前 D 手势手形掌心（气球中心屏幕偏移 +30,+75 世界 → 点击屏幕 (166.7,337.5)，距中心约 81 世界单位）`aliveAfter=true` 不破；原命中半径仅 `36+18=54` 世界单位，`drawTutorialTap` 手形从指尖向下延伸到中心下方约 130 世界单位，玩家点手形或气球偏下位置会落空；
+  - 390×844 DPR3 复测修复后 A/C/D/E 全部点破（B 滑动中亦点破）。
+- **修复**（`CandyRope.ts` `handleTap`）：
+  - 气球点按改为选择最近存活气球；
+  - 1-5 单气球命中 padding 18→48（半径 84 世界单位），其余关卡保持 18 避免多气球/相邻目标误点；
+  - 教程 `tap` 手势增加目标容错圈 `max(guide.radius+64, 108)` 世界单位：落在圈内按教程类型触发 `popBalloonAt` / `useSpare` / `dropRoto`，覆盖手形掌心/袖口附近点击。
+- **验证**：
+  - [x] 修复后诊断 390×844 DPR1 与 DPR3：A/B/C/D/E 五场景 `aliveAfter=false`（D 掌心点击屏幕 (166.7,337.5) 点破成功）。
+  - [x] 完整真实触摸/鼠标通关（`.zcode/tmp/verify-1-5-r27.mjs`）：mobile 390×844 PASS 3★ 500 `winOverlay`、mobile-land 844×390 PASS 3★ 500、desktop PASS 3★ 500，`mastered=["5:balloon"]`，problems 0。
+  - [x] 回归：1-6 真实触摸全流程（`.zcode/tmp/verify-1-6-touch.mjs`，390×844）PASS 3★ 500，problems 0；其它关卡几何/物理/教程数据未改。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过；`check:game --gate G1 --local`、`G2`、`G4`、`G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
+  - [ ] 发布与线上复验（待完成后补充）。
+- **说明**：WorkBuddy 登录态缺失（`workbuddy-desktop-ai.info` 不存在）按 8.8 由 ZCode 直接实现/验证，未调用付费模型；未做真机触控测试（移动端用 CDP 真实触摸事件 + DPR3 模拟覆盖）。
