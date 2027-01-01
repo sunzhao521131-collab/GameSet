@@ -736,3 +736,24 @@
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口通过；`check:game --gate G1 --local`、`G2`、`G4`、`G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
   - [x] 发布与线上复验：本地提交 `8817724`（仅含 CandyRope.ts / style.css / DESIGN.md / REVIEW.md，未包含并行会话的 render.ts 草块 WIP），GitHub API 发布 `8a6cd5eea361bd34608f7cb333a633654a8eac26`，GitHub Actions run `53103437816` success；线上复验（390×844 DPR1，真实触摸，结果 `analysis/verify/restart/online/result.json`）ok=true：按钮文案「重来」、68×52、hitIsBtn=true，点击后 code=1-5 / phase=playing / attempts=5 / score=0 / 三星清零 / sceneCollected=0 / 气球存活回初始位 / particles=0 / floats=0 / problems=[]。
 - **说明**：WorkBuddy 登录态缺失（`workbuddy-desktop-ai.info` 不存在）按 8.8 由 ZCode 直接实现/验证，未调用付费模型；未做真机触控测试。
+
+## 第 33 轮 草块障碍物统一风格复核（2027-01-01，ZCode）
+
+- **用户反馈**：1-6 手机竖屏截图圈出顶部月牙草叶和下方两处草块：「我希望关卡里面的草块障碍物都是统一风格的，现在关卡里面有两种风格的草块障碍物，看着不搭。你按照上面我圈中的那种风格统一草块」。
+- **根因**：普通草块（非 wall 叶）第 27 轮已采用圆润厚草块 + 鳞片叶格纹理 `facility-leaf.jpg`；而带 `kind: 'wall'` 的草块（1-6 斜叶夹口 4 处、1-8 左右竖叶墙 2 处、2-21 装饰叶柱 2 处）仍绘制旧藤蔓叶贴图 `leafWall`，导致同关两种草块风格。
+- **改动**（仅 `render.ts` 渲染层）：
+  - 新增 `traceLeafPod`（圆头叶荚/叶柱轮廓：直段浅叶瓣 + 两端半圆）与 `drawLeafPod`（投影、深绿体积渐变、裁切平铺 `leafTex` 叶格纹理、明暗叠加、受光侧双高光、深绿粗描边）。
+  - `drawLeaf` 的 `wall` 分支：`centerline` 沿两控制点中轴以叶荚绘制；竖叶墙按 `x0+side*r` 中心与 `yTop..yBot` 视觉范围绘制叶柱；非 wall 叶保持第 27/28 轮圆润草块风格。`drawLeaves` 去掉未使用的 `index/seed`。
+  - 未改 `levels.ts` / `levels-ch2.ts` / `CandyRope.ts`：原碰撞点、厚度、碰撞体与关卡数据完全不变（纯渲染替换）；未改共享文件。
+- **视觉复核**（本地截图 `analysis/verify/r32/`，目录沿用早期编号，不提交）：
+  - `after-1-6-390x844.png`：1-6 手机竖屏顶部月牙叶与下方两对斜叶夹口均为圆润厚实的深绿叶格纹理草块，风格一致；夹口位置/朝向与旧草块一致，不遮挡气球/糖果/手势。
+  - `before-1-6-1280x900.png` / `after-1-6-1280x900.png`：桌面框内 1-6 草块由藤蔓叶贴图变为圆头叶荚，视觉与顶部大叶统一。
+  - `before-1-8-390x844.png` / `after-1-8-390x844.png`：1-8 左右竖叶墙由藤蔓柱变为带叶格纹理的圆头草叶柱，左右边界与可通行区域不变。
+  - `before-2-21-1280x900.png` / `after-2-21-1280x900.png`：2-21 两处装饰叶柱变为细长叶格纹理草叶柱，位置/高度不变。
+- **验证**：
+  - [x] `npm run typecheck` 0 错。
+  - [x] `CODES=1-6,1-8,2-21 MODE=both node .zcode/tmp/verify-levels.mjs`：6 项全部 PASS（DEMO 3★ 500 winOverlay / IDLE 0★ 0 playing），`problems 0`（日志 `.zcode/tmp/r32-verify.log`）。
+  - [x] 本地截图（`.zcode/tmp/shot16-r29.mjs`，dev `localhost:5173`）三关 390×844/1280×900 前后对照复核通过（见上）。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）全部通过（`analysis/smoke/report.json`，日志 `.zcode/tmp/r33-smoke.log`）；`check:game` G1 --local / G2 / G4 / G5 --local 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
+  - [ ] 发布与线上复验（待完成后补充）。
+- **说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未跑真机触控。
