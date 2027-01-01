@@ -288,6 +288,11 @@ body,
   color: #5e1714;
 }
 
+.cr-prop-btn[data-prop="candy"] {
+  background: linear-gradient(180deg, #ffe6f2, #ff9ec4);
+  color: #6b1c45;
+}
+
 .cr-prop-btn[data-prop="demo"] {
   min-width: 68px;
   background: linear-gradient(180deg, #dcf5e6, #a9dfc2);
@@ -323,6 +328,10 @@ body,
 
 .cr-prop-btn[data-prop="balloon"]:hover:not(:disabled) {
   background: linear-gradient(180deg, #ffe3d3, #ff9d80);
+}
+
+.cr-prop-btn[data-prop="candy"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff0f7, #ffb3d1);
 }
 
 .cr-prop-btn[data-prop="demo"]:hover:not(:disabled) {
@@ -1328,18 +1337,28 @@ body,
 
   .cr-props {
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    gap: 6px;
+    gap: 4px;
   }
 
   .cr-prop-btn {
-    min-width: 54px;
+    min-width: 44px;
     min-height: 52px;
-    padding: 5px 5px 4px;
-    border-radius: 14px;
+    padding: 4px 3px 4px;
+    border-radius: 13px;
+  }
+
+  .cr-prop-btn[data-prop="demo"] {
+    min-width: 44px;
+  }
+
+  .cr-prop-icon {
+    width: 19px;
+    height: 19px;
   }
 
   .cr-prop-label {
-    font-size: 9.5px;
+    font-size: 9px;
+    letter-spacing: 0;
   }
 
   /* 手机竖屏：提示条位于底部道具按钮行上方，不压道具按钮 */
@@ -1497,6 +1516,10 @@ body,
     border-radius: 13px;
   }
 
+  .cr-prop-btn[data-prop="demo"] {
+    min-width: 52px;
+  }
+
   .cr-prop-icon {
     width: 19px;
     height: 19px;
@@ -1504,6 +1527,7 @@ body,
 
   .cr-prop-label {
     font-size: 9px;
+    letter-spacing: 0;
   }
 
   /* 手机横屏：提示条位于底部道具按钮行上方居中，不压道具栏 */

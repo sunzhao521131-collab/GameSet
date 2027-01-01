@@ -606,6 +606,14 @@ export interface DrawState {
   hintGuide: HintGuide | null;
   tutorialGuide: HintGuide | null;
   tutorialLabel: string;
+  /** 时间冻结剩余秒数（>0 时绘制淡冰蓝蒙版与倒计时标签） */
+  freezeLeft: number;
+  /** 魔法手已武装（糖果周围绘制金色虚线圆环） */
+  handArmed: boolean;
+  /** 魔法手抓取中（金色圆环 + 剩余时间进度弧） */
+  handGrabbing: boolean;
+  /** 魔法手本次抓取已按住秒数 */
+  handHold: number;
 }
 
 export interface CameraBounds {
@@ -1196,6 +1204,11 @@ export class CanvasRenderer {
       this.drawTutorialGuide(ctx, state);
     }
 
+    if (state.freezeLeft > 0) this.drawFreezeOverlay(ctx, state);
+    if (state.phase === 'playing' && (state.handArmed || state.handGrabbing)) {
+      this.drawHandFeedback(ctx, state);
+    }
+
     if (state.flash > 0 && state.flashKind !== 'none') {
       ctx.fillStyle =
         state.flashKind === 'fail'
@@ -1205,6 +1218,105 @@ export class CanvasRenderer {
     }
 
     if (state.banner) this.drawBanner(ctx, state.banner, state);
+    ctx.restore();
+  }
+
+  /** 时间冻结：可见舞台范围的淡冰蓝蒙版 + 霜色边框/四角 + 剩余秒数标签（原创轻量视觉） */
+  private drawFreezeOverlay(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const layout = this.layout;
+    const vx = layout.portrait ? layout.viewX : 0;
+    const vy = layout.portrait ? layout.viewY : 0;
+    const vw = layout.portrait ? layout.viewW : STAGE_WIDTH;
+    const vh = layout.portrait ? layout.viewH : STAGE_HEIGHT;
+    ctx.save();
+    ctx.fillStyle = 'rgba(120, 200, 255, 0.13)';
+    ctx.fillRect(vx, vy, vw, vh);
+    ctx.strokeStyle = 'rgba(180, 232, 255, 0.58)';
+    ctx.lineWidth = 7;
+    ctx.strokeRect(vx + 4, vy + 4, vw - 8, vh - 8);
+    // 四角霜花短线
+    ctx.strokeStyle = 'rgba(235, 250, 255, 0.82)';
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    const corner = Math.min(46, Math.min(vw, vh) * 0.08);
+    const corners: readonly [number, number, number, number][] = [
+      [vx + 14, vy + 14, 1, 1],
+      [vx + vw - 14, vy + 14, -1, 1],
+      [vx + 14, vy + vh - 14, 1, -1],
+      [vx + vw - 14, vy + vh - 14, -1, -1],
+    ];
+    for (const [cx, cy, sx, sy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx + sx * corner, cy);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx, cy + sy * corner);
+      ctx.moveTo(cx + sx * corner * 0.55, cy + sy * 12);
+      ctx.lineTo(cx + sx * 12, cy + sy * 12);
+      ctx.lineTo(cx + sx * 12, cy + sy * corner * 0.55);
+      ctx.stroke();
+    }
+    const label = `冻结 ${state.freezeLeft.toFixed(1)}s`;
+    ctx.font = `800 26px ${FONT_STACK}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width;
+    const lw = tw + 42;
+    const lh = 44;
+    const lx = vx + vw / 2 - lw / 2;
+    const offset = layout.portrait ? Math.min(190, vh * 0.15) : Math.min(120, vh * 0.14);
+    const ly = vy + offset;
+    roundRectPath(ctx, lx, ly, lw, lh, 22);
+    ctx.fillStyle = 'rgba(22, 68, 108, 0.82)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(186, 234, 255, 0.92)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#ecf9ff';
+    ctx.fillText(label, vx + vw / 2, ly + lh / 2 + 1);
+    ctx.restore();
+  }
+
+  /** 魔法手反馈：武装时糖果周围金色虚线圆环，抓取时实线圆环 + 剩余时长进度弧 */
+  private drawHandFeedback(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const cx = state.candyX;
+    const cy = state.candyY;
+    const r = 56;
+    ctx.save();
+    if (state.handGrabbing) {
+      const remain = clamp(1 - state.handHold / 3.0, 0, 1);
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = 'rgba(255, 210, 63, 0.28)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + TAU * remain);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(232, 84, 31, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 9, 0, TAU);
+      ctx.stroke();
+    } else if (state.handArmed) {
+      const pulse = 0.75 + 0.25 * Math.sin(state.time * 5.2);
+      ctx.globalAlpha = pulse;
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.setLineDash([16, 11]);
+      ctx.lineDashOffset = -state.time * 42;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(232, 84, 31, 0.75)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 9, 0, TAU);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
