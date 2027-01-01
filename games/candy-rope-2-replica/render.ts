@@ -1209,6 +1209,18 @@ export class CanvasRenderer {
           dh = dw / imgAspect;
           dy = layout.viewY + (layout.viewH - dh) / 2;
         }
+        // 第 31 轮：1-6 顶部 HUD 安全区使取景窗口下移，画布顶部会露出暗色页底；
+        // 用背景图顶部边缘行向上无缝拉伸补齐，让天空延伸到 HUD 后方（安全区功能不变）。
+        const topWorld = layout.originY > 0 ? -layout.originY / layout.scale : layout.viewY;
+        const gapTop = dy - topWorld;
+        if (gapTop > 0.5) {
+          const srcW = bgSlopeImage.naturalWidth;
+          let sx = ((layout.viewX - dx) / dw) * srcW;
+          let sw = (layout.viewW / dw) * srcW;
+          sx = Math.max(0, Math.min(srcW - 1, sx));
+          sw = Math.max(1, Math.min(srcW - sx, sw));
+          ctx.drawImage(bgSlopeImage, sx, 0, sw, 1, layout.viewX, topWorld, layout.viewW, gapTop + 0.5);
+        }
         ctx.drawImage(bgSlopeImage, dx, dy, dw, dh);
       } else {
         ctx.drawImage(bgSlopeImage, 0, 0, STAGE_WIDTH, STAGE_HEIGHT);
@@ -1217,7 +1229,12 @@ export class CanvasRenderer {
     }
 
     if (layout.portrait) {
-      // 图片回退：先铺满竖屏可见窗口，再由下方程序化背景覆盖世界范围
+      // 图片回退：先铺满竖屏可见窗口（含顶部安全区），再由下方程序化背景覆盖世界范围
+      const topWorld = layout.originY > 0 ? -layout.originY / layout.scale : layout.viewY;
+      if (topWorld < layout.viewY) {
+        ctx.fillStyle = '#8fd6ea';
+        ctx.fillRect(layout.viewX, topWorld, layout.viewW, layout.viewY - topWorld + 0.5);
+      }
       const grad = ctx.createLinearGradient(0, layout.viewY, 0, layout.viewY + layout.viewH);
       grad.addColorStop(0, '#8fd6ea');
       grad.addColorStop(0.5, '#c7e6a2');

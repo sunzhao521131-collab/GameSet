@@ -508,3 +508,12 @@
   - 1-5 单气球关卡命中 padding 由 18 提高到 48（`radius+48 = 84` 世界单位，覆盖手形掌心约 69~81 的距离，且手机手指略偏也能点破）；其它关卡保持 18，避免多气球/相邻目标误点；
   - 教程 `tap` 手势额外容错：`tutorialGuideView.kind === 'tap'` 且 `tutorialDef` 存在时，点在目标中心 `max(radius+64, 108)` 世界单位内即触发对应教程操作（`balloon` → 点破对应气球、`spare` → 挂备用气球、`roto` → 放下团仔），覆盖整个手形/目标圈。
 - 验证与发布记录见 `REVIEW.md` 第 30 轮。
+
+## 第 31 轮 1-6 顶部安全区背景无缝延伸（2027-01-01，ZCode）
+
+- 用户反馈：手机竖屏 1-6 顶部 HUD 后方出现深灰绿色/叶片暗纹条带（红框标出），「上面这个灰色区域看着很出戏，不要有这种效果」。
+- 原因：`UI_TOP_INSET_16=120` 为 1-6 左气球飞到世界顶部上方（约 y≈-6）时保留 HUD 下方可见/可点安全区，`computeLayout` 竖屏取景窗口从 screen y=120 开始（1-6 布局 viewY=-137.9、originY=209.6、scale=0.65，屏幕顶部 120px 无场景背景），该区域只显示 `paintBackground()` 的深绿叶片页底。
+- 改动（`render.ts` `drawBackdrop` 竖屏分支，仅视觉，不改布局/安全区/关卡/物理/手势）：
+  - 图片分支：计算画布顶端对应世界 y `topWorld = originY>0 ? -originY/scale : viewY`；背景图顶部对齐可见窗口时 `gapTop = dy - topWorld > 0.5`，取 `bgSlopeImage` 顶部 1px 边缘行按当前 cover 横向映射（`sx/sw`）向上拉伸铺满 `[viewX, topWorld, viewW, gapTop+0.5]`，再按原 cover 绘制主背景；天空/光晕连续延伸到 HUD 后方。
+  - 图片未加载 fallback：先用渐变色顶部同色 `#8fd6ea` 补齐 `[viewX, topWorld, viewW, viewY-topWorld]`，再画原竖屏渐变。
+- 验证与发布记录见 `REVIEW.md` 第 31 轮。
