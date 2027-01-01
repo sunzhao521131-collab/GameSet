@@ -273,9 +273,11 @@ interface HintSnapshot {
   }[];
   readonly covers: readonly { readonly active: boolean; readonly falling: boolean }[];
   readonly roto: {
+    readonly mode: 'omNom' | 'candy';
     readonly x: number;
     readonly y: number;
     readonly carrying: boolean;
+    readonly released: boolean;
     readonly omFalling: boolean;
     readonly leaving: boolean;
     readonly omX: number;
@@ -540,14 +542,22 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
   if (def.code === '1-6') add(584, -6, 60);
   if (def.roto) {
     const r = def.roto;
+    const carryDy = r.mode === 'candy' ? (r.candyDy ?? 0) : (r.omNomDy ?? 0);
+    const carryDx = r.mode === 'candy' ? (r.candyDx ?? 0) : 0;
     const top = r.trackY - 80;
-    const bottom = r.trackY + Math.max(0, r.bodyOffsetY + r.omNomDy) + 110;
+    const bottom = r.trackY + Math.max(0, r.bodyOffsetY + carryDy) + 110;
     add(r.trackX1, top, 24);
     add(r.trackX2, bottom, 24);
     add(r.trackX1, bottom, 24);
     add(r.trackX2, top, 24);
-    add(r.omStart.x, r.omStart.y, 110);
-    add(r.candy.x, r.candy.y, 48);
+    if (r.mode === 'candy') {
+      // 1-11：轨道往返 + 携带糖果范围纳入取景
+      add(r.trackX1 + carryDx, r.trackY + r.bodyOffsetY + carryDy, 110);
+      add(r.trackX2 + carryDx, r.trackY + r.bodyOffsetY + carryDy, 110);
+    } else {
+      if (r.omStart) add(r.omStart.x, r.omStart.y, 110);
+      if (r.candy) add(r.candy.x, r.candy.y, 48);
+    }
   }
   if (!Number.isFinite(minX)) return { minX: 320, minY: 60, maxX: 960, maxY: 870 };
   return { minX, minY, maxX, maxY };
@@ -2541,7 +2551,24 @@ export class CandyRope implements GameModule {
 
   private dropRoto(): void {
     const roto = this.roto;
-    if (!roto || !roto.carrying || roto.omFalling) return;
+    if (!roto || !roto.carrying) return;
+    if (roto.mode === 'candy') {
+      if (roto.released) return;
+      // 1-11：松开糖果，保留当前偏移位置与 Roto 当时水平速度，进入正常重力 + 双绳物理
+      roto.carrying = false;
+      roto.released = true;
+      this.candy.x = roto.x + roto.candyDx;
+      this.candy.y = roto.y + roto.candyDy;
+      this.candy.vx = roto.dir * roto.speed;
+      this.candy.vy = 0;
+      roto.omX = this.candy.x;
+      roto.omY = this.candy.y;
+      this.sfx.play('bounce');
+      this.endIntro();
+      this.syncView();
+      return;
+    }
+    if (roto.omFalling) return;
     roto.carrying = false;
     roto.omFalling = true;
     roto.omX = roto.x + roto.omNomDx;
@@ -2876,38 +2903,60 @@ export class CandyRope implements GameModule {
     });
 
     const rd = def.roto ?? null;
-    this.roto = rd
-      ? {
-          x: rd.startX,
-          y: rd.trackY + rd.bodyOffsetY,
-          dir: rd.startDir,
-          speed: rd.speed,
-          trackX1: rd.trackX1,
-          trackX2: rd.trackX2,
-          trackY: rd.trackY,
-          bodyOffsetY: rd.bodyOffsetY,
-          omNomDx: rd.omNomDx,
-          omNomDy: rd.omNomDy,
-          carrying: false,
-          leaving: false,
-          omFalling: false,
-          state: 'wait',
-          waitT: 0,
-          waitSec: rd.waitSec ?? 2.4,
-          leapT: 0,
-          leapSec: rd.leapSec ?? 0.7,
-          omStartX: rd.omStart.x,
-          omStartY: rd.omStart.y,
-          omX: rd.omStart.x,
-          omY: rd.omStart.y,
-          omVx: 0,
-          omVy: 0,
-          propeller: 0,
-          dropRadius: rd.dropRadius ?? 48,
-          candyX: rd.candy.x,
-          candyY: rd.candy.y,
-        }
-      : null;
+    if (rd) {
+      const rdMode = rd.mode ?? 'omNom';
+      const candyMode = rdMode === 'candy';
+      const rdOmNomDx = candyMode ? (rd.candyDx ?? 0) : (rd.omNomDx ?? 0);
+      const rdOmNomDy = candyMode ? (rd.candyDy ?? 0) : (rd.omNomDy ?? 0);
+      const rdOmStartX = rd.omStart?.x ?? rd.startX;
+      const rdOmStartY = rd.omStart?.y ?? rd.trackY + rd.bodyOffsetY;
+      const rdCandyX = rd.candy?.x ?? def.mouth.x;
+      const rdCandyY = rd.candy?.y ?? def.mouth.y;
+      this.roto = {
+        mode: rdMode,
+        x: rd.startX,
+        y: rd.trackY + rd.bodyOffsetY,
+        dir: rd.startDir,
+        speed: rd.speed,
+        trackX1: rd.trackX1,
+        trackX2: rd.trackX2,
+        trackY: rd.trackY,
+        bodyOffsetY: rd.bodyOffsetY,
+        omNomDx: rdOmNomDx,
+        omNomDy: rdOmNomDy,
+        carrying: candyMode,
+        leaving: false,
+        omFalling: false,
+        released: false,
+        candyDx: rd.candyDx ?? 0,
+        candyDy: rd.candyDy ?? 0,
+        trackDotGap: rd.trackDotGap ?? 32,
+        state: candyMode ? 'fly' : 'wait',
+        waitT: 0,
+        waitSec: rd.waitSec ?? 2.4,
+        leapT: 0,
+        leapSec: rd.leapSec ?? 0.7,
+        omStartX: rdOmStartX,
+        omStartY: rdOmStartY,
+        omX: candyMode ? rd.startX + (rd.candyDx ?? 0) : rdOmStartX,
+        omY: candyMode ? rd.trackY + rd.bodyOffsetY + (rd.candyDy ?? 0) : rdOmStartY,
+        omVx: 0,
+        omVy: 0,
+        propeller: 0,
+        dropRadius: rd.dropRadius ?? 48,
+        candyX: rdCandyX,
+        candyY: rdCandyY,
+      };
+      if (candyMode) {
+        // 1-11：开局糖果即被 Roto 抓在正下方，随 Roto 沿轨道移动
+        this.candy.x = this.roto.x + this.roto.candyDx;
+        this.candy.y = this.roto.y + this.roto.candyDy;
+        this.candy.vx = this.roto.dir * this.roto.speed;
+        this.candy.vy = 0;
+      }
+    } else {
+      this.roto = null;
+    }
 
     const segs: LeafSegment[] = [];
     const balloonSegs: LeafSegment[] = [];
@@ -3315,6 +3364,19 @@ export class CandyRope implements GameModule {
     this.updatePlanks(h);
     this.updateCovers(h);
     if (this.roto) this.updateRoto(h);
+
+    // 1-11 糖果模式：Roto 携带期间糖果为运动学同步，跳过重力/绳/积分/碰撞/嘴与失败判定，仅顺路收星
+    if (this.roto && this.roto.mode === 'candy' && this.roto.carrying) {
+      c.x = this.roto.x + this.roto.candyDx;
+      c.y = this.roto.y + this.roto.candyDy;
+      c.vx = this.roto.dir * this.roto.speed;
+      c.vy = 0;
+      this.roto.omX = c.x;
+      this.roto.omY = c.y;
+      this.collectStars(c.x, c.y);
+      this.collectClovers(c.x, c.y);
+      return;
+    }
 
     // 1. 糖果受力：重力 + 绳弹簧
     let ax = 0;
@@ -4630,6 +4692,25 @@ export class CandyRope implements GameModule {
     const roto = this.roto;
     if (!roto) return;
     roto.y = roto.trackY + roto.bodyOffsetY;
+    if (roto.mode === 'candy') {
+      // 1-11：携带/空载都沿轨道往返；携带时糖果由 stepPhysics 同步到正下方
+      roto.x += roto.dir * roto.speed * h;
+      if (roto.x >= roto.trackX2) {
+        roto.x = roto.trackX2;
+        roto.dir = -1;
+      } else if (roto.x <= roto.trackX1) {
+        roto.x = roto.trackX1;
+        roto.dir = 1;
+      }
+      if (roto.carrying) {
+        roto.omX = roto.x + roto.candyDx;
+        roto.omY = roto.y + roto.candyDy;
+      } else {
+        roto.omX = this.candy.x;
+        roto.omY = this.candy.y;
+      }
+      return;
+    }
     if (roto.state === 'wait') {
       roto.omX = roto.omStartX;
       roto.omY = roto.omStartY;
@@ -5209,7 +5290,14 @@ export class CandyRope implements GameModule {
 
   private checkStarsAndOutcome(): void {
     const roto = this.roto;
-    if (roto) {
+    if (roto && roto.mode === 'candy') {
+      // 1-11：携带时只收星（不判嘴/失败）；松开后走下方正常糖果判定
+      if (roto.carrying) {
+        this.collectStars(this.candy.x, this.candy.y);
+        this.collectClovers(this.candy.x, this.candy.y);
+        return;
+      }
+    } else if (roto) {
       // 1-10：悬挂携带时由团仔实体位置自动收星；投放后下落收剩余星并判定进碗/落地
       if (roto.carrying && !roto.omFalling) {
         this.collectStars(roto.omX, roto.omY);
@@ -5243,19 +5331,27 @@ export class CandyRope implements GameModule {
       this.collectClovers(e.x, e.y);
     }
 
+    // 1-11：下绳 rope1 未切时糖果仍挂在绳上摆荡，不允许进嘴过关（嘴判定半径放宽后避免绕绳自动过关）
+    const mouthLocked =
+      !!roto &&
+      roto.mode === 'candy' &&
+      this.ropes.length > 1 &&
+      !this.ropes[1].cut;
     const mouthR = this.level.mouthRadius ?? MOUTH_RADIUS;
-    const mdx = c.x - this.mouth.x;
-    const mdy = c.y - this.mouth.y;
-    if (mdx * mdx + mdy * mdy <= mouthR * mouthR) {
-      this.win();
-      return;
-    }
-    for (const e of this.extraCandies) {
-      const edx = e.x - this.mouth.x;
-      const edy = e.y - this.mouth.y;
-      if (edx * edx + edy * edy <= mouthR * mouthR) {
+    if (!mouthLocked) {
+      const mdx = c.x - this.mouth.x;
+      const mdy = c.y - this.mouth.y;
+      if (mdx * mdx + mdy * mdy <= mouthR * mouthR) {
         this.win();
         return;
+      }
+      for (const e of this.extraCandies) {
+        const edx = e.x - this.mouth.x;
+        const edy = e.y - this.mouth.y;
+        if (edx * edx + edy * edy <= mouthR * mouthR) {
+          this.win();
+          return;
+        }
       }
     }
     if (c.y + CANDY_RADIUS >= GROUND_Y) {
@@ -5595,9 +5691,11 @@ export class CandyRope implements GameModule {
       })),
       roto: this.roto
         ? {
+            mode: this.roto.mode,
             x: this.roto.x,
             y: this.roto.y,
             carrying: this.roto.carrying,
+            released: this.roto.released,
             omFalling: this.roto.omFalling,
             leaving: this.roto.leaving,
             omX: this.roto.omX,
@@ -5666,6 +5764,9 @@ export class CandyRope implements GameModule {
       case 'popSpare':
         return !this.balloons.some((b) => b.attach === 'spare' && b.alive);
       case 'dropRoto':
+        if (this.roto && this.roto.mode === 'candy') {
+          return !this.roto.carrying || this.roto.released;
+        }
         return !this.roto || this.roto.omFalling || this.roto.leaving;
       case 'useBalloon':
       case 'dropCandy':

@@ -230,6 +230,8 @@ export interface CoverDef {
 }
 
 export interface RotoDef {
+  /** 携带目标：omNom = 1-10 携带团仔；candy = 1-11 直接抓着糖果沿轨道飞行 */
+  readonly mode?: 'omNom' | 'candy';
   readonly trackX1: number;
   readonly trackX2: number;
   readonly trackY: number;
@@ -238,18 +240,23 @@ export interface RotoDef {
   readonly speed: number;
   /** Roto 本体中心相对轨道的 y 偏移（-50 → y=470） */
   readonly bodyOffsetY: number;
-  /** 团仔相对 Roto 本体中心的偏移（14, 130） */
-  readonly omNomDx: number;
-  readonly omNomDy: number;
-  /** 开局团仔站在上叶的锚点（嘴/身体中心） */
-  readonly omStart: Vec2;
+  /** 团仔相对 Roto 本体中心的偏移（14, 130；omNom 模式必填） */
+  readonly omNomDx?: number;
+  readonly omNomDy?: number;
+  /** 开局团仔站在上叶的锚点（嘴/身体中心；omNom 模式必填） */
+  readonly omStart?: Vec2;
   /** 开局等待自动跳扑秒数（默认 2.4） */
   readonly waitSec?: number;
   /** 跳扑动画秒数（默认 0.55） */
   readonly leapSec?: number;
-  /** 碗叶里的糖果（团仔落到这里即吃到过关） */
-  readonly candy: Vec2;
+  /** 碗叶里的糖果（团仔落到这里即吃到过关；omNom 模式必填） */
+  readonly candy?: Vec2;
   readonly dropRadius?: number;
+  /** 糖果模式下被携带糖果相对 Roto 本体中心的偏移（Roto 正下方） */
+  readonly candyDx?: number;
+  readonly candyDy?: number;
+  /** 轨道奶白圆点间距（默认 32；1-11 约 24.5） */
+  readonly trackDotGap?: number;
 }
 
 /** 新机制首次出现的手势引导教程（自动显示，完成后持久化不再自动显示） */
@@ -1115,13 +1122,25 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 11,
     name: '复刻 1-11',
-    hint: '先切下方刚性绳让糖果受上绳牵引摆荡收星，摆到合适位置再切上绳抛进团仔嘴里。',
+    hint: '小飞侠会抓着糖果沿圆点轨道来回飞：先划断上绳，顺路收下中间星后，在右侧点按它松开糖果，让糖果只绕下钉摆到左边收星，再切下绳把糖果荡进团仔嘴里。',
     candy: { x: 518, y: 269 },
     ropes: [
       { ax: 653, ay: 112, slack: 1.05 },
-      { ax: 654, ay: 459, slack: 1, rigid: true },
+      { ax: 654, ay: 459, slack: 1 },
     ],
-    holdUntilFirstCut: true,
+    roto: {
+      mode: 'candy',
+      trackX1: 490,
+      trackX2: 828,
+      trackY: 224,
+      startX: 490,
+      startDir: 1,
+      speed: 90,
+      bodyOffsetY: 0,
+      candyDx: 0,
+      candyDy: 55,
+      trackDotGap: 24.5,
+    },
     stars: [
       { x: 648, y: 381 },
       { x: 443, y: 502 },
@@ -1131,7 +1150,7 @@ export const LEVELS: readonly LevelDef[] = [
     mouthRadius: 120,
     starRadius: 105,
     airDamping: 0.02,
-    ropeStiffness: 0.08,
+    ropeStiffness: 8,
     ropeStretch: 2.5,
     leafFriction: 1.2,
     leaves: [
@@ -2030,21 +2049,23 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-11': {
     code: '1-11',
     steps: [
-      { kind: 'cut', rope: 1 },
-      {
-        kind: 'waitFor',
-        cond: 's.stars[0].collected && s.stars[1].collected',
-        maxMs: 6000,
-      },
-      {
-        kind: 'waitFor',
-        cond: 's.candy.vx > 100 && s.candy.x >= 560',
-        maxMs: 6000,
-      },
       { kind: 'cut', rope: 0 },
+      {
+        kind: 'waitFor',
+        cond: 's.roto && s.roto.carrying && s.roto.dir === 1 && s.roto.x >= 750 && s.stars[0].collected',
+        maxMs: 12000,
+      },
+      { kind: 'dropRoto' },
+      { kind: 'waitFor', cond: 's.stars[1].collected && s.stars[2].collected', maxMs: 8000 },
+      {
+        kind: 'waitFor',
+        cond: 's.candy.vx > 150 && s.candy.x >= 560 && s.candy.y >= 640',
+        maxMs: 8000,
+      },
+      { kind: 'cut', rope: 1 },
       { kind: 'wait', sec: 4 },
     ],
-    note: '先切下方刚性绳让糖果绕上方弹性绳摆荡，依次收 (648,381) 与 (443,502) 两星；待向右上回弹（vx>100、x≥560）时切上绳，糖果抛过 (572,708) 星落进团仔嘴。',
+    note: '先划断上绳 rope0（小飞侠携带期间切绳不生效，松开后才生效）→ Roto 抓着糖果沿圆点轨道向右飞，顺路自动收中星 (648,381)；飞到右侧（x≈750–790、仍向右）点按 Roto/糖果松开（糖果保留水平速度，只绕下钉 B(654,459) 摆荡）→ 摆到左侧收左星 (443,502) 与底星 (572,708) → 摆回右侧经过下方（vx>150、x≥560、y≥640）时切下绳 rope1，糖果落入团仔嘴 (736,750)，3★ 500 过关。',
   },
   '1-12': {
     code: '1-12',
