@@ -241,6 +241,12 @@ export interface RotoDef {
   /** 团仔相对 Roto 本体中心的偏移（14, 130） */
   readonly omNomDx: number;
   readonly omNomDy: number;
+  /** 开局团仔站在上叶的锚点（嘴/身体中心） */
+  readonly omStart: Vec2;
+  /** 开局等待自动跳扑秒数（默认 2.4） */
+  readonly waitSec?: number;
+  /** 跳扑动画秒数（默认 0.55） */
+  readonly leapSec?: number;
   /** 碗叶里的糖果（团仔落到这里即吃到过关） */
   readonly candy: Vec2;
   readonly dropRadius?: number;
@@ -1031,16 +1037,23 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 10,
     name: '复刻 1-10',
-    hint: '等 Roto 飞到右侧、团仔对准碗叶里的糖果时，点按 Roto 或团仔把它丢下去。',
-    tutorials: [{ id: 'roto', kind: 'tap', label: '点按 Roto 投下团仔' }],
+    hint: '团仔会自动跳上 Roto 并随它沿轨道飞过三颗星；等飞到右侧碗叶正上方时，点按 Roto 或团仔把它丢进碗里吃糖。',
+    tutorials: [
+      {
+        id: 'roto',
+        kind: 'tap',
+        label: '点按 Roto 投下团仔',
+        waitFor: 's.roto && s.roto.carrying && !s.roto.omFalling && s.roto.x >= 715',
+      },
+    ],
     candy: { x: 764, y: 768 },
     ropes: [],
     stars: [
-      { x: 761, y: 617 },
-      { x: 761, y: 676 },
-      { x: 761, y: 729 },
+      { x: 551, y: 613 },
+      { x: 657, y: 613 },
+      { x: 764, y: 613 },
     ],
-    mouth: { x: 757, y: 770 },
+    mouth: { x: 764, y: 768 },
     mouthRadius: 48,
     starRadius: 46,
     leaves: [
@@ -1074,15 +1087,18 @@ export const LEVELS: readonly LevelDef[] = [
       },
     ],
     roto: {
-      trackX1: 445,
-      trackX2: 795,
-      trackY: 520,
-      startX: 668,
+      trackX1: 450,
+      trackX2: 750,
+      trackY: 516,
+      startX: 450,
       startDir: 1,
-      speed: 130,
-      bodyOffsetY: -50,
+      speed: 90,
+      bodyOffsetY: 0,
       omNomDx: 14,
       omNomDy: 130,
+      omStart: { x: 760, y: 132 },
+      waitSec: 2.4,
+      leapSec: 0.7,
       candy: { x: 764, y: 768 },
       dropRadius: 48,
     },
@@ -1998,10 +2014,14 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-10': {
     code: '1-10',
     steps: [
-      { kind: 'wait', sec: 0.62 },
-      { kind: 'dropRoto', atX: 747 },
+      {
+        kind: 'waitFor',
+        cond: 's.roto && s.roto.carrying && !s.roto.omFalling && s.roto.x >= 715 && s.stars.every((x) => x.collected)',
+        maxMs: 12000,
+      },
+      { kind: 'dropRoto', atX: 715 },
     ],
-    note: '等待 Roto 向右飞到 rotoX≈747（团仔 x≈761）时点按 Roto/团仔 → 团仔脱离下落，穿过 761,617 / 761,676 / 761,729 三星落到碗叶糖果（757,770）处过关。',
+    note: '开局等待约 2.4s 团仔自动跳上左侧 Roto，Roto 带团仔沿水平轨道向右飞并依次扫过三颗横排星（551/657/764,613）；飞到右侧碗叶上方（rotoX≈715–750，团仔 x≈729–764）时点按 Roto/团仔 → 团仔垂直下落进碗吃糖（764,768），3★ 500 过关。',
   },
   '1-11': {
     code: '1-11',

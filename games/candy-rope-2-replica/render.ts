@@ -142,7 +142,7 @@ function requiredLevelEntries(def: LevelDef): LazyImage[] {
     artEntries.star,
     artEntries.candy,
   ];
-  if (def.roto || (def.patrols && def.patrols.length > 0)) entries.push(artEntries.trackBug);
+  if (def.patrols && def.patrols.length > 0) entries.push(artEntries.trackBug);
   for (const key of levelFacilityKeys(def)) entries.push(facilityEntries[key]);
   for (const entry of entries) ensureLazyImage(entry);
   return entries;
@@ -501,6 +501,14 @@ export interface RotoRuntime {
   carrying: boolean;
   leaving: boolean;
   omFalling: boolean;
+  /** wait = 上叶待机，leap = 自动跳扑到 Roto 下方，fly = 携带/巡逻飞行 */
+  state: 'wait' | 'leap' | 'fly';
+  waitT: number;
+  waitSec: number;
+  leapT: number;
+  leapSec: number;
+  omStartX: number;
+  omStartY: number;
   omX: number;
   omY: number;
   omVx: number;
@@ -648,18 +656,21 @@ const ROPE_COLORS = [
 const STAR_PX = new Float64Array(10);
 const STAR_PY = new Float64Array(10);
 
-/** 按视口尺寸算舞台布局：竖屏用手机相机（按关卡包围盒取景、填满视口），横向/回退模式等比 contain 1280×900 */
+/** 按视口尺寸算舞台布局：竖屏用手机相机（按关卡包围盒取景、填满安全区），横向/回退模式等比 contain 1280×900 */
 export function computeLayout(
   width: number,
   height: number,
   bounds?: CameraBounds | null,
   forceLandscape = false,
   uiTop = 0,
+  uiBottom = 0,
 ): StageLayout {
   if (!forceLandscape && height > width) {
-    // 顶部 HUD/顶栏安全区：只压缩可用高度，内容取景保持在安全区下方（uiTop=0 时与原布局一致）
+    // 顶部 HUD/顶栏 + 底部道具栏安全区：只压缩可用高度，内容取景在安全区之间垂直居中
+    // （uiTop=0 / uiBottom=0 时与原布局逐像素一致）
     const safeTop = Math.max(0, Math.min(uiTop, height * 0.45));
-    const availH = Math.max(1, height - safeTop);
+    const safeBottom = Math.max(0, Math.min(uiBottom, height - safeTop - 120));
+    const availH = Math.max(1, height - safeTop - safeBottom);
     const aspect = width / availH;
     const b = bounds ?? { minX: 320, minY: 60, maxX: 960, maxY: 870 };
     const pad = 22;
@@ -718,8 +729,11 @@ export function computeLayout(
     const safe = Math.min(uiTop, Math.max(0, height - bottomInset - 120));
     topInset = Math.max(topInset, safe);
   }
+  // 底部道具栏安全区（横屏 contain）：抬高底边距并保留至少 120px 舞台高度（uiBottom=0 时与原逻辑一致）
+  const safeBottom = uiBottom > 0 ? Math.max(0, Math.min(uiBottom, height - topInset - 120)) : 0;
+  const effectiveBottom = Math.max(bottomInset, safeBottom);
   const availW = Math.max(80, width - sideInset * 2);
-  const availH = Math.max(120, height - topInset - bottomInset);
+  const availH = Math.max(120, height - topInset - effectiveBottom);
   const scale = Math.max(0.05, Math.min(availW / STAGE_WIDTH, availH / STAGE_HEIGHT));
   const stageW = STAGE_WIDTH * scale;
   const stageH = STAGE_HEIGHT * scale;
@@ -923,13 +937,25 @@ export class CanvasRenderer {
   private cameraBounds: CameraBounds | null = null;
   private forceLandscape = false;
   private uiTopInset = 0;
+  private uiBottomInset = 0;
 
-  /** 关卡相机包围盒（竖屏取景用，世界坐标 1280×900 不变）；uiTop 为顶部 HUD/顶栏安全区 CSS px */
-  setLevelBounds(bounds: CameraBounds | null, uiTop = 0): void {
+  /**
+   * 关卡相机包围盒（竖屏取景用，世界坐标 1280×900 不变）；
+   * uiTop / uiBottom 为顶部 HUD/顶栏与底部道具栏安全区 CSS px
+   */
+  setLevelBounds(bounds: CameraBounds | null, uiTop = 0, uiBottom = 0): void {
     this.cameraBounds = bounds;
     this.uiTopInset = Math.max(0, uiTop);
+    this.uiBottomInset = Math.max(0, uiBottom);
     if (this.layout.width > 1 || this.layout.height > 1) {
-      this.layout = computeLayout(this.layout.width, this.layout.height, this.cameraBounds, this.forceLandscape, this.uiTopInset);
+      this.layout = computeLayout(
+        this.layout.width,
+        this.layout.height,
+        this.cameraBounds,
+        this.forceLandscape,
+        this.uiTopInset,
+        this.uiBottomInset,
+      );
     }
   }
 
@@ -937,7 +963,14 @@ export class CanvasRenderer {
   setForceLandscape(flag: boolean): void {
     this.forceLandscape = flag;
     if (this.layout.width > 1 || this.layout.height > 1) {
-      this.layout = computeLayout(this.layout.width, this.layout.height, this.cameraBounds, this.forceLandscape, this.uiTopInset);
+      this.layout = computeLayout(
+        this.layout.width,
+        this.layout.height,
+        this.cameraBounds,
+        this.forceLandscape,
+        this.uiTopInset,
+        this.uiBottomInset,
+      );
     }
   }
 
@@ -983,7 +1016,7 @@ export class CanvasRenderer {
     const h = Math.max(1, Math.round(height));
     const ratio = Math.min(Math.max(devicePixelRatio || 1, 1), 2);
     this.dpr = ratio;
-    this.layout = computeLayout(w, h, this.cameraBounds, this.forceLandscape, this.uiTopInset);
+    this.layout = computeLayout(w, h, this.cameraBounds, this.forceLandscape, this.uiTopInset, this.uiBottomInset);
     const pw = Math.max(1, Math.round(w * ratio));
     const ph = Math.max(1, Math.round(h * ratio));
     if (this.canvas.width !== pw || this.canvas.height !== ph) {
@@ -1261,6 +1294,19 @@ export class CanvasRenderer {
           ctx.drawImage(bgSlopeImage, sx, 0, sw, 1, layout.viewX, topWorld, layout.viewW, gapTop + 0.5);
         }
         ctx.drawImage(bgSlopeImage, dx, dy, dw, dh);
+        // 第 42 轮：1-6 底部道具栏安全区使取景窗口上移，画布底部会露出暗色页底；
+        // 用背景图底部边缘行向下无缝拉伸补齐（仅在存在底部安全区时生效）。
+        const bottomWorld = (layout.height - layout.originY) / layout.scale;
+        const gapBottom = bottomWorld - (dy + dh);
+        if (gapBottom > 0.5) {
+          const srcW = bgSlopeImage.naturalWidth;
+          const srcH = bgSlopeImage.naturalHeight;
+          let sx = ((layout.viewX - dx) / dw) * srcW;
+          let sw = (layout.viewW / dw) * srcW;
+          sx = Math.max(0, Math.min(srcW - 1, sx));
+          sw = Math.max(1, Math.min(srcW - sx, sw));
+          ctx.drawImage(bgSlopeImage, sx, Math.max(0, srcH - 1), sw, 1, layout.viewX, dy + dh - 0.5, layout.viewW, gapBottom + 1);
+        }
       } else {
         ctx.drawImage(bgSlopeImage, 0, 0, STAGE_WIDTH, STAGE_HEIGHT);
       }
@@ -1281,6 +1327,13 @@ export class CanvasRenderer {
       grad.addColorStop(1, '#3f7a32');
       ctx.fillStyle = grad;
       ctx.fillRect(layout.viewX, layout.viewY, layout.viewW, layout.viewH);
+      // 底部安全区（同图片分支）：程序化背景兜底补草地色，避免露出暗色页底
+      const bottomWorld = (layout.height - layout.originY) / layout.scale;
+      const gapBottom = bottomWorld - (layout.viewY + layout.viewH);
+      if (gapBottom > 0.5) {
+        ctx.fillStyle = '#3f7a32';
+        ctx.fillRect(layout.viewX, layout.viewY + layout.viewH, layout.viewW, gapBottom + 0.5);
+      }
     }
 
     // 天空：青蓝 → 薄荷 → 暖奶油
@@ -2477,128 +2530,121 @@ export class CanvasRenderer {
 
   private drawRoto(ctx: CanvasRenderingContext2D, state: DrawState, roto: RotoRuntime): void {
     const time = state.time;
-    // 轨道虚线
+    // 轨道：原版简略一排奶白小圆点（静态，不画粗虚线/端点大圆）
     ctx.save();
-    ctx.strokeStyle = 'rgba(38,78,44,0.55)';
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'round';
-    ctx.setLineDash([14, 14]);
-    ctx.lineDashOffset = -((time * 20) % 28);
-    ctx.beginPath();
-    ctx.moveTo(roto.trackX1, roto.trackY);
-    ctx.lineTo(roto.trackX2, roto.trackY);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(255,247,214,0.9)';
-    ctx.strokeStyle = 'rgba(38,78,44,0.7)';
-    ctx.lineWidth = 3;
-    for (const ex of [roto.trackX1, roto.trackX2]) {
+    const dotR = 4.5;
+    const spacing = 32;
+    const span = roto.trackX2 - roto.trackX1;
+    const count = Math.max(1, Math.round(span / spacing));
+    for (let i = 0; i <= count; i++) {
+      const px = roto.trackX1 + (span * i) / count;
       ctx.beginPath();
-      ctx.arc(ex, roto.trackY, 8, 0, TAU);
+      ctx.arc(px, roto.trackY, dotR, 0, TAU);
+      ctx.fillStyle = 'rgba(255,250,228,0.92)';
       ctx.fill();
+      ctx.strokeStyle = 'rgba(122,92,58,0.55)';
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
     ctx.restore();
 
-    // Roto 本体：原创小飞虫（精灵图优先，未加载时回退程序化绘制）
-    const bx = roto.x;
-    const by = roto.y;
     const bob = Math.sin(time * 4.4) * 3;
-    ctx.save();
-    ctx.translate(bx, by + bob);
-    const bugArt = getArt('trackBug');
-    if (bugArt) {
-      const size = 200;
-      ctx.save();
-      ctx.rotate(Math.sin(time * 8 + roto.propeller) * 0.045);
-      ctx.scale(roto.dir, 1 + Math.sin(time * 10 + roto.propeller) * 0.012);
-      ctx.drawImage(bugArt, -size / 2, -size / 2 - 14, size, size);
-      ctx.restore();
-    } else {
-    // 小翼
-    ctx.fillStyle = 'rgba(255,248,214,0.75)';
-    ctx.strokeStyle = '#3f5a24';
-    ctx.lineWidth = 3;
-    for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.scale(side, 1);
-      ctx.rotate(Math.sin(time * 26 + roto.propeller) * 0.35);
-      ctx.beginPath();
-      ctx.ellipse(30, -22, 26, 11, -0.35, 0, TAU);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-    // 机身
-    const bg = ctx.createRadialGradient(-10, -12, 3, 0, 0, 34);
-    bg.addColorStop(0, '#fff2b8');
-    bg.addColorStop(0.5, '#ffc94d');
-    bg.addColorStop(1, '#e0892a');
-    ctx.fillStyle = bg;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 36, 30, 0, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = '#4a2c14';
-    ctx.lineWidth = 4.5;
-    ctx.stroke();
-    // 眼睛
-    for (const ex of [-12, 12]) {
-      ctx.fillStyle = '#fffdf5';
-      ctx.strokeStyle = '#4a2c14';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.arc(ex, -4, 9, 0, TAU);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#24140e';
-      ctx.beginPath();
-      ctx.arc(ex + (roto.dir * 2.5), -3, 4.4, 0, TAU);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      ctx.beginPath();
-      ctx.arc(ex + roto.dir * 2.5 - 1.4, -4.6, 1.5, 0, TAU);
-      ctx.fill();
-    }
-    // 小嘴
-    ctx.strokeStyle = '#6b3a12';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(0, 8, 7, 0.2, Math.PI - 0.2);
-    ctx.stroke();
-    // 螺旋桨
-    ctx.save();
-    ctx.translate(0, -34);
-    ctx.rotate(roto.propeller);
-    ctx.strokeStyle = '#4a2c14';
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-30, 0);
-    ctx.lineTo(30, 0);
-    ctx.stroke();
-    ctx.fillStyle = '#ff8a5e';
-    ctx.beginPath();
-    ctx.ellipse(-30, 0, 12, 6, 0, 0, TAU);
-    ctx.ellipse(30, 0, 12, 6, 0, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = '#4a2c14';
-    ctx.beginPath();
-    ctx.arc(0, -34, 5, 0, TAU);
-    ctx.fill();
-    }
-    ctx.restore();
-
-    // 团仔（被背着 / 下落中）：共享同一套表情状态机，独立眨眼相位
     const rotoHappy = state.levelStatus === 'won';
     const rotoSad = state.levelStatus === 'failed' || state.sadTimer > 0;
-    if (roto.carrying && !roto.omFalling) {
-      this.drawCreature(ctx, roto.x + roto.omNomDx, roto.y + roto.omNomDy + bob, time,
+
+    // 团仔：上叶待机 / 跳扑弧线 / 悬挂携带 / 下落 / 碗里开心吃糖
+    if (roto.state === 'wait') {
+      this.drawCreature(ctx, roto.omStartX, roto.omStartY, time,
+        rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
+    } else if (roto.state === 'leap') {
+      this.drawCreature(ctx, roto.omX, roto.omY, time,
+        rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
+    } else if (roto.carrying && !roto.omFalling) {
+      this.drawCreature(ctx, roto.omX, roto.omY + bob, time,
         rotoHappy, rotoSad, 0.3, 0, 0, 0, false, false, 1.7);
     } else if (roto.omFalling || roto.leaving) {
       this.drawCreature(ctx, roto.omX, roto.omY, time,
         rotoHappy, rotoSad, 0.6, 0, 0, 0, false, false, 3.1);
     }
+
+    // Roto 本体：原创极简奶白小萝卜灯泡飞虫（整体绘制宽约 118 世界像素，团仔精灵宽 190）
+    const bx = roto.x;
+    const by = roto.y;
+    ctx.save();
+    ctx.translate(bx, by + bob);
+    ctx.scale(roto.dir, 1);
+
+    // 底部两只小棕脚
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#c98b4a';
+      ctx.strokeStyle = '#7a4f2a';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(side * 15, 29, 8.5, 5.5, side * 0.18, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 顶部细杆
+    ctx.strokeStyle = '#8a6b4a';
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -26);
+    ctx.lineTo(0, -44);
+    ctx.stroke();
+
+    // 双叶橙棕小螺旋桨（总宽约 118）
+    ctx.save();
+    ctx.translate(0, -46);
+    ctx.rotate(roto.propeller * 0.6);
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = side < 0 ? '#e08a3c' : '#d27a30';
+      ctx.strokeStyle = '#9a5624';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(side * 32, 0, 27, 8, 0, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#7a4f2a';
+    ctx.beginPath();
+    ctx.arc(0, 0, 5, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // 身体：奶白简洁椭圆
+    const bodyGrad = ctx.createLinearGradient(0, -30, 0, 30);
+    bodyGrad.addColorStop(0, '#fffdf6');
+    bodyGrad.addColorStop(0.65, '#f6ecd6');
+    bodyGrad.addColorStop(1, '#e3cfa8');
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = '#8a6b4a';
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 38, 30, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+
+    // 两只小点眼
+    for (const ex of [-12, 12]) {
+      ctx.fillStyle = '#3a2a1c';
+      ctx.beginPath();
+      ctx.arc(ex, -4, 4.2, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath();
+      ctx.arc(ex - 1.3, -5.3, 1.4, 0, TAU);
+      ctx.fill();
+    }
+    // 小嘴
+    ctx.strokeStyle = '#8a6b4a';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 7, 5.5, 0.25, Math.PI - 0.25);
+    ctx.stroke();
+
+    ctx.restore();
   }
 
   // ---------- 糖星 / 糖果 ----------
