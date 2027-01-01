@@ -752,6 +752,8 @@ export class CandyRope implements GameModule {
   private flashKind: FlashKind = 'none';
   private mouthEat = 0;
   private activePointerId: number | null = null;
+  /** 产生超能力牵引的指针 id；只有按下时已脱绳的手势才记录 */
+  private superPowerPointerId: number | null = null;
   private paused = false;
   /** 道具：魔法手（每关一次，3 秒拖动） */
   private handUsed = false;
@@ -1893,6 +1895,7 @@ export class CandyRope implements GameModule {
     }
     if (this.activePointerId !== null) return;
     this.activePointerId = event.pointerId;
+    this.superPowerPointerId = this.hasAttachedRope() ? null : event.pointerId;
     try {
       this.ctx.canvas.setPointerCapture(event.pointerId);
     } catch {
@@ -1961,6 +1964,7 @@ export class CandyRope implements GameModule {
       // 已释放或环境不支持，忽略
     }
     this.activePointerId = null;
+    this.superPowerPointerId = null;
   };
 
   private cancelPointer(): void {
@@ -1973,6 +1977,7 @@ export class CandyRope implements GameModule {
       }
       this.activePointerId = null;
     }
+    this.superPowerPointerId = null;
     this.releaseHookDrag();
     this.trail.length = 0;
   }
@@ -2740,6 +2745,7 @@ export class CandyRope implements GameModule {
     this.handArmed = false;
     this.handGrabbing = false;
     this.handHold = 0;
+    this.superPowerPointerId = null;
     this.freezeUsed = false;
     this.freezeLeft = 0;
     this.clearHint();
@@ -3007,14 +3013,15 @@ export class CandyRope implements GameModule {
     }
     // 复刻：糖果边缘碰到虚线感应圈 → 生成一根新绳（蜘蛛开始爬行）
     this.triggerAutoRopes();
-    // 复刻 1-14 superpower 近似：仅在糖果脱绳（全部绳子切断）后按住指针时减弱重力并施加强吸引力，
-    // 避免划绳时被拉走；脱绳后按住可让糖果跟随手指上升/移动
+    // 复刻 1-14 superpower 近似：仅当本次按下手势开始时糖果已脱绳（且当前仍无绳）才减弱重力并施加强吸引力，
+    // 避免划绳手势切断绳子后在同一手势里把糖果带偏；脱绳后按住可让糖果跟随手指上升/移动
     let superActive = false;
     let superAx = 0;
     let superAy = 0;
     if (
       this.level.special === 'superpower' &&
       this.activePointerId !== null &&
+      this.superPowerPointerId === this.activePointerId &&
       !this.handGrabbing &&
       !this.hasAttachedRope()
     ) {
@@ -3257,6 +3264,8 @@ export class CandyRope implements GameModule {
         ar.spiderY = ar.y;
       }
       this.sfx.play('peg');
+      // 自动绳重新拴住糖果后，即使玩家仍按着同根手指划断新绳，也不在同一手势里立刻牵引偏移；需重新按下
+      this.superPowerPointerId = null;
     }
   }
 
@@ -4024,6 +4033,7 @@ export class CandyRope implements GameModule {
       this.phase === 'playing' &&
       this.level.special === 'superpower' &&
       this.activePointerId !== null &&
+      this.superPowerPointerId === this.activePointerId &&
       !this.handGrabbing &&
       !this.hasAttachedRope();
     v.superpowerActive = superpowerActive;
