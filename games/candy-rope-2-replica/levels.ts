@@ -223,9 +223,9 @@ export interface CoverDef {
   readonly log: { readonly x: number; readonly y: number; readonly r: number };
   /** 被点按/糖果碰到就破的红气球 */
   readonly balloon: { readonly x: number; readonly y: number; readonly radius?: number };
-  /** 气球到木墩的绳长 */
+  /** 气球到木板右端的绳长 */
   readonly rope: number;
-  /** 糖果靠近气球多近触发戳破（默认 78） */
+  /** 旧版糖果靠近气球触发戳破半径（1-9 第 40 轮起不再使用，保留兼容） */
   readonly touchRadius?: number;
 }
 
@@ -964,7 +964,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 9,
     name: '复刻 1-9',
-    hint: '切掉上方两根绳让糖果摆动碰到气球（或直接戳破）；等它摆到左侧再切最后一根绳落进吊床。',
+    hint: '切掉上方两根绳，让糖果摆荡撞落木板上的圆木墩；气球拉起木板露出团仔后，再切左中绳让糖果落进团仔嘴里。',
     candy: { x: 802, y: 249 },
     ropes: [
       { ax: 630, ay: 92, slack: 1 },
@@ -1000,10 +1000,10 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     covers: [
       {
-        board: { x1: 464, y1: 635, x2: 696, y2: 635, thickness: 24 },
-        log: { x: 643, y: 573, r: 45 },
-        balloon: { x: 689, y: 402, radius: 40 },
-        rope: 175,
+        board: { x1: 483, y1: 638, x2: 691, y2: 638, thickness: 24 },
+        log: { x: 660, y: 554, r: 56 },
+        balloon: { x: 690, y: 398, radius: 40 },
+        rope: 190,
         touchRadius: 78,
       },
     ],
@@ -1958,13 +1958,15 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     steps: [
       { kind: 'cut', rope: 0 },
       { kind: 'cut', rope: 1 },
-      { kind: 'wait', sec: 0.35 },
-      { kind: 'popCover', cover: 0 },
-      { kind: 'waitFor', cond: 's.stars[2].collected && s.candy.y >= 385 && s.candy.vy > 350', maxMs: 8000 },
+      {
+        kind: 'waitFor',
+        cond: 's.stars[2].collected && s.covers[0].knocked && s.covers[0].liftT >= 0.80 && s.candy.x >= 455 && s.candy.x <= 495 && s.candy.y >= 315 && s.candy.y <= 395 && s.candy.vx >= 0',
+        maxMs: 5000,
+      },
       { kind: 'cut', rope: 2 },
-      { kind: 'wait', sec: 1.2 },
+      { kind: 'wait', sec: 1.6 },
     ],
-    note: '切上左（630,92）与上右（815,92）两根绳 → 弹性绳（ropeStiffness 0.25、stretch 1.6）让糖果先几乎竖直下落到 810,454 星附近，再被绳拉回绕左中引脚（627,251）向左摆过 474,267 星；0.35s 时戳破气球（689,402）让木墩与木板掉落露出吊床；等糖果收齐 (474,267) 星并摆回 y≥385、vy>350（约 1.7s）时切最后一根绳，糖果下落穿过 566,588 星进吊床团仔嘴（568,728）。',
+    note: '切上左（630,92）与上右（815,92）两根绳 → 弹性绳让糖果先下落到右侧收右星 (810,454)，再绕左中引脚（627,251）向左摆收顶星 (474,267) 并从右侧撞落木板上的圆木墩；木墩向左滚落，气球拉着木板右端升起并竖挂露出团仔（气球全程不破）。等糖果摆回左侧上方、木板抬起时切最后一根绳 rope2，糖果下落穿过下方星 (566,588) 进团仔嘴（568,728），3★ 500。',
   },
   '1-10': {
     code: '1-10',

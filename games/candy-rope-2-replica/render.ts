@@ -458,7 +458,7 @@ export interface CoverRuntime {
   readonly index: number;
   readonly board: { readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly thickness: number };
   readonly log: { readonly x: number; readonly y: number; readonly r: number };
-  readonly balloon: { readonly x: number; readonly y: number; readonly radius: number };
+  readonly balloon: { x: number; y: number; readonly radius: number };
   readonly rope: number;
   readonly touchRadius: number;
   active: boolean;
@@ -472,6 +472,19 @@ export interface CoverRuntime {
   logDx: number;
   logDy: number;
   logRot: number;
+  // 第 40 轮 1-9 原版 cover 交互：糖果撞落木墩后，气球拉木板右端抬起竖挂，气球保持不破
+  knocked: boolean;
+  liftT: number;
+  logVx: number;
+  logVy: number;
+  logSpin: number;
+  logGone: boolean;
+  balloonHomeX: number;
+  balloonHomeY: number;
+  boardLeftX: number;
+  boardLeftY: number;
+  boardRightX: number;
+  boardRightY: number;
 }
 
 export interface RotoRuntime {
@@ -2050,56 +2063,77 @@ export class CanvasRenderer {
     for (const cover of state.covers) {
       if (!cover.active && !cover.falling) continue;
       const time = state.time;
-      // 气球到木墩的绳
+      const b = cover.board;
+      // 气球到木板右端的绳（原版：气球吊住木板右端，木墩只是压在木板上）
       if (!cover.falling && cover.pop <= 0.01) {
-        this.drawSimpleRope(ctx, cover.balloon.x, cover.balloon.y + cover.balloon.radius * 0.85, cover.log.x, cover.log.y - cover.log.r * 0.7);
+        this.drawSimpleRope(
+          ctx,
+          cover.balloon.x,
+          cover.balloon.y + cover.balloon.radius * 0.85,
+          cover.boardRightX,
+          cover.boardRightY,
+        );
       }
       // 木板
-      const b = cover.board;
-      ctx.save();
-      ctx.translate(cover.boardDx, cover.boardDy);
-      ctx.translate((b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2);
-      ctx.rotate(cover.boardRot);
-      ctx.translate(-(b.x1 + b.x2) / 2, -(b.y1 + b.y2) / 2);
-      this.drawPlankBody(ctx, b.x1, b.y1, b.x2, b.y2, b.thickness, 'wood', false);
-      ctx.restore();
-      // 圆木墩
-      ctx.save();
-      ctx.translate(cover.log.x + cover.logDx, cover.log.y + cover.logDy);
-      ctx.rotate(cover.logRot);
-      ctx.fillStyle = 'rgba(30,48,18,0.24)';
-      ctx.beginPath();
-      ctx.ellipse(2, 6, cover.log.r, cover.log.r * 0.94, 0, 0, TAU);
-      ctx.fill();
-      const logDiscImg = getFacility('disc');
-      if (logDiscImg) {
-        // 第 14 轮：圆木墩使用木桩切片精灵，随 logRot 旋转
-        ctx.drawImage(logDiscImg, -cover.log.r, -cover.log.r, cover.log.r * 2, cover.log.r * 2);
+      if (cover.falling) {
+        ctx.save();
+        ctx.translate(cover.boardDx, cover.boardDy);
+        ctx.translate((b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2);
+        ctx.rotate(cover.boardRot);
+        ctx.translate(-(b.x1 + b.x2) / 2, -(b.y1 + b.y2) / 2);
+        this.drawPlankBody(ctx, b.x1, b.y1, b.x2, b.y2, b.thickness, 'wood', false);
+        ctx.restore();
       } else {
-        const lg = ctx.createRadialGradient(-cover.log.r * 0.3, -cover.log.r * 0.35, 4, 0, 0, cover.log.r);
-        lg.addColorStop(0, '#f0c486');
-        lg.addColorStop(0.55, '#c98a4c');
-        lg.addColorStop(1, '#8a5628');
-        ctx.fillStyle = lg;
-        ctx.beginPath();
-        ctx.arc(0, 0, cover.log.r, 0, TAU);
-        ctx.fill();
-        ctx.strokeStyle = '#4a2c14';
-        ctx.lineWidth = 5;
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(84,48,20,0.5)';
-        ctx.lineWidth = 2.6;
-        for (let i = 1; i <= 3; i++) {
-          ctx.beginPath();
-          ctx.arc(0, 0, cover.log.r * (0.22 + i * 0.2), 0.2, TAU * 0.86);
-          ctx.stroke();
-        }
-        ctx.fillStyle = 'rgba(255,240,204,0.5)';
-        ctx.beginPath();
-        ctx.ellipse(-cover.log.r * 0.34, -cover.log.r * 0.38, cover.log.r * 0.22, cover.log.r * 0.12, -0.6, 0, TAU);
-        ctx.fill();
+        this.drawPlankBody(
+          ctx,
+          cover.boardLeftX,
+          cover.boardLeftY,
+          cover.boardRightX,
+          cover.boardRightY,
+          b.thickness,
+          'wood',
+          false,
+        );
       }
-      ctx.restore();
+      // 圆木墩
+      if (!cover.logGone) {
+        ctx.save();
+        ctx.translate(cover.log.x + cover.logDx, cover.log.y + cover.logDy);
+        ctx.rotate(cover.logRot);
+        ctx.fillStyle = 'rgba(30,48,18,0.24)';
+        ctx.beginPath();
+        ctx.ellipse(2, 6, cover.log.r, cover.log.r * 0.94, 0, 0, TAU);
+        ctx.fill();
+        const logDiscImg = getFacility('disc');
+        if (logDiscImg) {
+          // 第 14 轮：圆木墩使用木桩切片精灵，随 logRot 旋转
+          ctx.drawImage(logDiscImg, -cover.log.r, -cover.log.r, cover.log.r * 2, cover.log.r * 2);
+        } else {
+          const lg = ctx.createRadialGradient(-cover.log.r * 0.3, -cover.log.r * 0.35, 4, 0, 0, cover.log.r);
+          lg.addColorStop(0, '#f0c486');
+          lg.addColorStop(0.55, '#c98a4c');
+          lg.addColorStop(1, '#8a5628');
+          ctx.fillStyle = lg;
+          ctx.beginPath();
+          ctx.arc(0, 0, cover.log.r, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = '#4a2c14';
+          ctx.lineWidth = 5;
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(84,48,20,0.5)';
+          ctx.lineWidth = 2.6;
+          for (let i = 1; i <= 3; i++) {
+            ctx.beginPath();
+            ctx.arc(0, 0, cover.log.r * (0.22 + i * 0.2), 0.2, TAU * 0.86);
+            ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(255,240,204,0.5)';
+          ctx.beginPath();
+          ctx.ellipse(-cover.log.r * 0.34, -cover.log.r * 0.38, cover.log.r * 0.22, cover.log.r * 0.12, -0.6, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
       // 气球（未破时）
       if (!cover.falling && cover.pop <= 0.01) {
         this.drawBalloonShape(ctx, cover.balloon.x, cover.balloon.y + Math.sin(time * 2.1 + cover.phase) * 3, cover.balloon.radius, cover.phase);

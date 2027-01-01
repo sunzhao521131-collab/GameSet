@@ -113,6 +113,12 @@ const LEAF_FRICTION = 0.4;
 
 // 1-9 吊盖掉落动画
 const COVER_FALL_TIME = 1.15;
+// 第 40 轮 1-9 原版 cover：木墩被撞落后，气球拉木板右端上升并竖挂露出团仔
+const COVER_LIFT_TIME = 1.8;
+const COVER_LIFT_RISE = 345;
+const COVER_LOG_KNOCK_VX = -460;
+const COVER_LOG_KNOCK_VY = -40;
+const COVER_LOG_GRAVITY = 1500;
 
 // 切绳判定同时按 CSS 像素设下限，保证手机横屏 844×390 也能可靠划断
 const MIN_SWIPE = 8;
@@ -2485,6 +2491,18 @@ export class CandyRope implements GameModule {
       logDx: 0,
       logDy: 0,
       logRot: 0,
+      knocked: false,
+      liftT: 0,
+      logVx: 0,
+      logVy: 0,
+      logSpin: 0,
+      logGone: false,
+      balloonHomeX: cv.balloon.x,
+      balloonHomeY: cv.balloon.y,
+      boardLeftX: cv.board.x1,
+      boardLeftY: cv.board.y1,
+      boardRightX: cv.board.x2,
+      boardRightY: cv.board.y1,
     }));
 
     this.blowers = (def.blowers ?? []).map((b) => {
@@ -4203,19 +4221,50 @@ export class CandyRope implements GameModule {
 
   private updateCovers(h: number): void {
     for (const cover of this.covers) {
-      if (!cover.falling) continue;
-      cover.fallT += h;
-      const t = cover.fallT;
-      cover.boardDy = 0.5 * 2200 * t * t;
-      cover.boardDx = 18 * t * t;
-      cover.boardRot = 0.9 * t * t;
-      cover.logDy = 0.5 * 2500 * t * t;
-      cover.logDx = 70 * t * t;
-      cover.logRot = 1.4 * t * t;
-      if (t > COVER_FALL_TIME) {
-        cover.falling = false;
-        cover.active = false;
-        cover.pop = 0;
+      if (cover.falling) {
+        cover.fallT += h;
+        const t = cover.fallT;
+        cover.boardDy = 0.5 * 2200 * t * t;
+        cover.boardDx = 18 * t * t;
+        cover.boardRot = 0.9 * t * t;
+        cover.logDy = 0.5 * 2500 * t * t;
+        cover.logDx = 70 * t * t;
+        cover.logRot = 1.4 * t * t;
+        if (t > COVER_FALL_TIME) {
+          cover.falling = false;
+          cover.active = false;
+          cover.pop = 0;
+        }
+        continue;
+      }
+      if (!cover.knocked) continue;
+      cover.liftT += h;
+      const raw = Math.min(1, cover.liftT / COVER_LIFT_TIME);
+      const p = raw * raw * (3 - 2 * raw);
+      const rise = COVER_LIFT_RISE * p;
+      cover.balloon.x = cover.balloonHomeX;
+      cover.balloon.y = cover.balloonHomeY - rise;
+      const b = cover.board;
+      const len = b.x2 - b.x1;
+      const theta = Math.PI - (Math.PI / 2) * p;
+      cover.boardRightX = b.x2;
+      cover.boardRightY = b.y1 - rise;
+      cover.boardLeftX = cover.boardRightX + Math.cos(theta) * len;
+      cover.boardLeftY = cover.boardRightY + Math.sin(theta) * len;
+      cover.boardDx = (cover.boardLeftX + cover.boardRightX) / 2 - (b.x1 + b.x2) / 2;
+      cover.boardDy = (cover.boardLeftY + cover.boardRightY) / 2 - b.y1;
+      cover.boardRot = Math.atan2(
+        cover.boardRightY - cover.boardLeftY,
+        cover.boardRightX - cover.boardLeftX,
+      );
+      if (!cover.logGone) {
+        cover.logVy += COVER_LOG_GRAVITY * h;
+        cover.logDx += cover.logVx * h;
+        cover.logDy += cover.logVy * h;
+        cover.logRot += cover.logSpin * h;
+        const lx = cover.log.x + cover.logDx;
+        const ly = cover.log.y + cover.logDy;
+        if (lx < -cover.log.r - 30 || ly > 940 || ly < -260) cover.logGone = true;
       }
     }
   }
@@ -4510,33 +4559,23 @@ export class CandyRope implements GameModule {
     c.vy -= ty * vt * k;
   }
 
-  private collideCandyStaticCircle(x: number, y: number, r: number, restitution: number): void {
-    const c = this.candy;
-    const dx = c.x - x;
-    const dy = c.y - y;
-    const minD = r + CANDY_RADIUS;
-    const d2 = dx * dx + dy * dy;
-    if (d2 >= minD * minD) return;
-    const d = Math.sqrt(d2);
-    let nx = 0;
-    let ny = -1;
-    if (d > 1e-6) {
-      nx = dx / d;
-      ny = dy / d;
-    }
-    c.x = x + nx * minD;
-    c.y = y + ny * minD;
-    const vn = c.vx * nx + c.vy * ny;
-    if (vn < 0) {
-      c.vx -= nx * vn * (1 + restitution);
-      c.vy -= ny * vn * (1 + restitution);
-    }
-  }
-
   private collideCovers(h: number): void {
     for (const cover of this.covers) {
-      if (!cover.active || cover.falling) continue;
+      if (!cover.active || cover.falling || cover.knocked) continue;
       const b = cover.board;
+      const c = this.candy;
+      const ldx = c.x - cover.log.x;
+      const ldy = c.y - cover.log.y;
+      const hitR = cover.log.r + CANDY_RADIUS + 6;
+      if (ldx * ldx + ldy * ldy <= hitR * hitR) {
+        // 糖果从右侧摆来撞落圆木墩：木墩向左滚落，木板随后被气球拉起；气球本身不破
+        cover.knocked = true;
+        cover.liftT = 0;
+        cover.logVx = COVER_LOG_KNOCK_VX;
+        cover.logVy = COVER_LOG_KNOCK_VY;
+        cover.logSpin = -7.5;
+        continue;
+      }
       this.collideCandyOBB(
         (b.x1 + b.x2) / 2,
         b.y1,
@@ -4551,7 +4590,6 @@ export class CandyRope implements GameModule {
         0.8,
         h,
       );
-      this.collideCandyStaticCircle(cover.log.x, cover.log.y, cover.log.r, 0.05);
     }
   }
 
@@ -4737,15 +4775,7 @@ export class CandyRope implements GameModule {
   }
 
   private checkCoverTouch(): void {
-    for (const cover of this.covers) {
-      if (!cover.active || cover.falling) continue;
-      const dx = this.candy.x - cover.balloon.x;
-      const dy = this.candy.y - cover.balloon.y;
-      if (dx * dx + dy * dy <= cover.touchRadius * cover.touchRadius) {
-        this.popCover(cover);
-        break;
-      }
-    }
+    // 第 40 轮：按原版 1-9，糖果摆荡经过气球不会把气球撞破；只保留玩家点按气球的旧交互
   }
 
   private collectStars(x: number, y: number): void {
@@ -5155,7 +5185,21 @@ export class CandyRope implements GameModule {
         vy: b.vy,
         radius: b.radius,
       })),
-      covers: this.covers.map((cv) => ({ active: cv.active, falling: cv.falling })),
+      covers: this.covers.map((cv) => ({
+        active: cv.active,
+        falling: cv.falling,
+        knocked: cv.knocked,
+        liftT: cv.liftT,
+        logGone: cv.logGone,
+        balloonX: cv.balloon.x,
+        balloonY: cv.balloon.y,
+        logX: cv.log.x + cv.logDx,
+        logY: cv.log.y + cv.logDy,
+        boardLeftX: cv.boardLeftX,
+        boardLeftY: cv.boardLeftY,
+        boardRightX: cv.boardRightX,
+        boardRightY: cv.boardRightY,
+      })),
       roto: this.roto ? { carrying: this.roto.carrying, omFalling: this.roto.omFalling } : null,
       ropes: this.ropes.map((r) => ({ cut: r.cut })),
       redRopes: this.activeRedRopes.map((active) => ({ active })),
