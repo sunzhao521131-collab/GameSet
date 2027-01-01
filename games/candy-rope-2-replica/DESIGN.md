@@ -645,3 +645,17 @@
 - 手机操作：底部道具栏新增可见「气球 ×9」按钮（≥44×44 CSS px）；第一步点按钮进入 `is-armed` 待放置，第二步点糖果挂上气球，戳破气球用真实点按；三视口（1280×720、390×844、844×390）均通过真实鼠标/触摸验证。
 - 与原版差异/未做：未复刻原版商店/付费/购买流程与「双气球」贴纸弹窗（本复刻库存直接给 9 个并只做使用教学）；原版视频中道具数显示 9 未明显扣减，本复刻每次使用扣 1（9→8）；其余关卡/共享文件/依赖未改。
 - 验证/发布记录见 REVIEW.md 第 41 轮。
+
+## 第 42 轮 1-10 关卡重做与 Roto 简略美术（2027-01-01，ZCode）
+
+- 依据/用户反馈：「1-10的关卡没复刻好，另外这个美术做的太大太花哨了，就是像原版游戏那样简略就好」（附截图红框标出 1-10 中压在团仔上方的棕色橡果拟人 Roto 精灵）。
+- 原版核对（`analysis/reference/guide/r42-1-10/`、`analysis/reference/guide/by-level/1-10/`、原版录屏 `p01.mp4` 208–222s）：
+  - 原版为 382×854 竖屏：右上叶平台站着团仔（约 x185..350,y255..330）；底部碗叶 (x165..362,y620..690) 里糖果约 (268,628)；Roto 沿水平圆点虚线轨道 y≈470、x≈90..285 飞行，起始悬停左侧 (66,474)；三颗星在轨道下方**水平一排** (140,533)/(205,533)/(270,533)。
+  - 原版流程：开局团仔在上叶、Roto 左端待机 → 团仔自动跳扑到 Roto 下方被携带 → Roto 沿轨道向右飞，悬挂的团仔依次自动扫过三颗横排星 → 到右侧碗叶上方点按 Roto/团仔 → 团仔松手下落进碗吃糖 3★ 过关；不点则右端折返巡逻；提前点按则掉出碗外失败自动重开；过关后团仔在碗里开心、Roto 留轨/返回。
+  - Roto 原版美术：极小极简奶白小萝卜灯泡身（约团仔宽度 1/3）+ 顶部细杆橙棕小螺旋桨 + 小点眼 + 底部小棕脚，无大脸/橡果壳/肩带/翅膀；原复刻的 512px 橡果拟人精灵 `track-bug.png` 按 200px 绘制过大过花哨，本轮改为程序化简略原创重画。
+- 本轮实现（代码提交 `d2cbecbfae2918f78052633062e57fa5ddc10763`；涉及 `levels.ts`、`CandyRope.ts`、`render.ts`）：
+  - `levels.ts`：`RotoDef` 新增 `omStart/waitSec/leapSec`；1-10 数据改为 `candy (764,768)`、`mouth (764,768)`、三星横排 `(551,613)/(657,613)/(764,613)`；上叶/碗叶沿用并纳入 `omStart {x:760,y:132}`；`roto trackX1=450, trackX2=750, trackY=516, startX=450, speed=90, bodyOffsetY=0, omNomDx=14, omNomDy=130, waitSec=2.4, leapSec=0.7`；`LEVEL_SOLUTIONS['1-10']` 改为 `waitFor(carrying && x>=715 && 三星全收, maxMs:12000) → dropRoto atX:715`；教程 `roto` 加 `waitFor` 仅携带且 x>=715 时显示点按手势。
+  - `CandyRope.ts`：Roto 状态机 wait（团仔站上叶等待，Roto 左端待机）→ leap（团仔沿弧线跳扑 0.7s）→ fly（悬挂 carrying 向右飞，到右端折返往返；投放后 Roto 继续巡逻）；携带时同步 `omX/omY` 并在 `checkStarsAndOutcome` 自动收星（下落时继续收剩余星）；落进碗（`dropRadius=48`）win、`oy>815` 或出界 `fail('ground')`；等待/提前阶段点按无效；`hintSnapshot` 扩充 roto 字段；hint/demo 的 `dropRoto` 仅在 carrying 且未下落时生效；教程 `roto` 完成条件改为 leaving（过关），引导只在 carrying 时显示；相机 `levelCameraBounds` 纳入 `omStart`。
+  - `render.ts`：`RotoRuntime` 新增 `state/waitT/waitSec/leapT/leapSec/omStartX/omStartY`；`drawRoto` 重写：轨道改为一排奶白小圆点（半径 4.5、间距约 33、淡棕描边、静态），不再使用 `trackBug` 精灵；Roto 改 Canvas2D 程序化简略原创小飞虫——奶白椭圆身体宽 76 + 点眼小嘴 + 顶部细杆 + 橙棕双叶小桨（总宽约 118 世界像素，团仔精灵宽 190）+ 底部两只小棕脚，保留轻微浮动与桨旋转；团仔按 state 绘制：wait 站上叶 `omStart`、leap 沿弧线跳扑、carrying 悬挂 Roto 下方、omFalling 下落、leaving/won 在碗里 happy；`preloadLevelArt` 不再因 `def.roto` 预加载 `trackBug`；`assets/track-bug.png` 未删除但已不再使用。
+  - 验证脚本：`.zcode/tmp/verify-levels.mjs` 仅对 1-10 放宽 IDLE 判定（原版自动飞行 5s 内会收 2 星，5s 后仍 playing 即 PASS），其他关卡判定不变；新建 `.zcode/tmp/verify-1-10-r42.mjs` 三视口真实输入验证（桌面 1280×900、手机 390×844、横屏 844×390；真实鼠标/触摸事件）。
+- 验证/发布记录见 REVIEW.md 第 42 轮。
