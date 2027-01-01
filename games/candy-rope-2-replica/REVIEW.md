@@ -683,5 +683,5 @@
   - [x] 截图复核：顶部左气球完整显示在 HUD 下方、与 HUD 无遮挡，1-6 关卡其余元素/团仔/道具按钮构图正常；其它关卡 uiTop=0 布局未变。
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）通过。
   - [x] 门禁：`check:game --gate G1 --local`、`G2`、`G4`、`G5 --local` 全部通过（G5 失败 0 警告 0）；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
-  - [ ] 发布与线上复验（待完成后补充）。
+  - [x] 发布与线上复验：本地提交 `da892e9`（`CandyRope.ts`、`render.ts`、`DESIGN.md`、`REVIEW.md`）；GitHub API 发布远端 main `8edba94`；GitHub Actions run `53084941536`（build + deploy-pages）completed success。线上复验（`.zcode/tmp/verify-online-1-6-r29.mjs` 直连 GitHub Pages，612×887 用户截图视口）：左气球停稳屏幕 (187.3, 183.0)（HUD 顶 60..底 105.3，r=30.3），`elementFromPoint`=canvas，真实触摸点破成功 `alive=false`，`problems=[]`；线上布局与本地一致（scale 0.7564/originY 186.56），截图 `analysis/verify/1-6-top-ui/online/612x887-{before-tap,after-tap-center}.png`（本地不提交）。未做真机触控/音频/性能测试。
 - **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型。未做真机触控/音频/性能测试（手机视口由本地 CDP 真实触摸事件模拟覆盖；用户截图视口 612×887 已单独覆盖）。
