@@ -907,3 +907,34 @@
   - [x] 视觉与同风格原创美术复核：`analysis/verify/r42-1-10/mobile-initial.png`、`mobile-carrying.png`、`visual-landscape-initial.png` 对照原版帧 `analysis/reference/guide/r42-1-10/`：上叶团仔、左侧小号奶白 Roto+小桨、圆点轨道、水平三星、碗叶糖果、悬挂飞行一致；Roto 绘制总宽约 118 世界像素（团仔 190），无橡果壳/大脸/翅膀/背带，符合「简单像原版」；Roto 为原创程序化简略重画，非描摹原版图，不构成描摹/抠图/复用；
   - [x] 发布与线上复验：代码提交 `d2cbecbfae2918f78052633062e57fa5ddc10763` 已推送到 remote `main`；GitHub Actions Pages run `53143024781` success；线上 `https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/` 用 `verify-1-10-r42.mjs` 复验最终 `PASS=91 FAIL=0 problems=0`（首次线上跑有 1 项测试采样时序 FAIL，复跑 91/91 PASS）；线上 `verify-levels`：DEMO 1-10 PASS 3★500、IDLE 1-10 PASS 2★200 playing、DEMO/IDLE 1-9 PASS、problems 0。
 - **说明/未做**：未做真机触控与真实音频测试；未删除未使用的 `assets/track-bug.png`（仅不再加载/绘制）；原版自动跳扑等待约 3s，本复刻 `waitSec=2.4s`、`speed=90` 适配操作/验证节奏；Roto 为原创程序化简略重画，非描摹原版图。
+
+## 第 42 轮补记：1-6 底部 UI 安全区复核（2027-01-01）
+
+- **用户反馈**：「1-6现在角色被底部ui挡住了，你调整下关卡，避免遮挡」（附竖屏截图）。
+- **根因与改动**：1-6 团仔/碗叶坐标偏下（嘴 840,816、精灵底约 911、碗叶底约 876），竖屏相机无底部安全区，被底部道具栏压住。`render.ts` `computeLayout` 增加可选 `uiBottom`（竖屏/横屏分支），`CanvasRenderer` 增加 `uiBottomInset` 并在 `setLevelBounds`/`setForceLandscape`/`resize` 传入，`drawBackdrop` 补底部背景带；`CandyRope.ts` 新增 `UI_BOTTOM_INSET_16=84` 且仅 1-6 启用。其余关卡 `uiBottom=0` 输出与旧逻辑逐像素一致；不改 1-6 关卡物理/坐标。
+- **验证**（已实跑）：
+  - [x] `npm run typecheck` 0 错；`node .zcode/tmp/verify-1-6-safe-r42.mjs` 三视口真实输入：desktop 1280×720 鼠标 / mobile 390×844 触摸 / landscape 844×390 触摸，`PASS=99 FAIL=0 problems=[]`（脚本最终通过；早期运行曾因并发会话/HMR 重载出现 demo/phase 时序失败，修复脚本空状态保护后最终通过；日志 `.zcode/tmp/r42-verify*.log`，截图 `analysis/verify/r42-1-6/{desktop,mobile,landscape}-{initial,hint,win}.png` 本地不提交）。断言团仔底边 ≤ 道具栏顶-6、碗叶底 ≤ 道具栏顶-4、顶部内容不裁、提示/演示/重来真实点击可点、重开复位、3s 静置、DEMO 3★500、无 console error。
+  - [x] `CODES=1-6 MODE=both node .zcode/tmp/verify-levels.mjs`：DEMO 3★500 / IDLE 0★0 PASS。
+  - [x] 第 43 轮回归中 `verify-props-r43.mjs` 三视口 309/309 PASS 含 1-6 底部安全区几何断言；本地与线上 `verify-levels` 1-6 DEMO/IDLE 均 PASS。
+- **说明**：该修复与第 42 轮 1-10 改动同处一个工作区，代码随 commit `b7ba7e4`（远端 `d2cbecbfae2918f78052633062e57fa5ddc10763`）一起发布；文档补记在第 43 轮统一补齐。未改 `levels.ts` 的 1-6 关卡数据。
+
+## 第 43 轮：原版多种道具复刻复核（2027-01-01）
+
+- **用户反馈**：「原版游戏里面会有多种道具，你都复刻下」。
+- **改动**：
+  - `levels.ts`：`LevelDef` 新增可选 `inventoryHands` / `inventoryFreezes`，补充库存默认值/∞ 注释；不改 24 关关卡数据、1-7 `spareBalloon`、1-8 `inventoryBalloons: 9`、1-10 Roto 数据。
+  - `CandyRope.ts`：新增常量/原创 SVG 图标/字段；`buildPropsUi`/`updatePropsUi` 接入 7 按钮（hand/freeze/balloon/candy/hint/demo/restart）与状态/库存/高亮；`update` 冻结/抓取期间跳过物理子步并清 accumulator；输入链路接入魔法手（武装→点糖果 120 半径抓取→拖拽→3s 自动/松手释放→恢复物理，与气球互斥、1-8 教学与切绳不受破坏）；`onCandyBtnClick`/`dropExtraCandy` 加糖按钮并移除画布空白点按自动投糖；`loadLevel` 重置库存（手 1/冻结 1/气球 3/加糖 1；1-7 备用气球 0、1-8 9）；暂停/结束/销毁清理状态与监听。
+  - `render.ts`：`DrawState` 增加 `freezeLeft/handArmed/handGrabbing/handHold`；冻结淡冰蓝蒙版/霜边/`冻结 x.xs` 标签（竖屏标签偏移定位在顶部 HUD 下方）；魔法手金色虚线圆环/抓取进度弧；无道具状态不改原绘制。
+  - `style.css`：`[data-prop="candy"]` 暖粉渐变/hover；窄容器 7 按钮 44×52、gap 4、图标 19、标签 9px，短屏横屏 52×46；所有按钮 ≥44×44。
+- **验证**（已实跑）：
+  - [x] `npm run typecheck` 0 错。
+  - [x] `node .zcode/tmp/verify-props-r43.mjs` 本地三视口真实鼠标/触摸：desktop 1280×720（mouse）、mobile 390×844（touch）、landscape 844×390（touch），`PASS=309 FAIL=0 problems=[]`（`.zcode/tmp/r43-verify.log`，截图 `analysis/verify/r43-props/{desktop,mobile,landscape}-{props,candy,hand,freeze,balloon,1-6,1-8}.png` 本地不提交）。覆盖：7 按钮可见/≥44×44/在 #app 内不溢出/不重叠/命中测试；初始库存与标签（魔法手、冻结 ×1、气球 ×3、加糖 ×1）；空白点按不投糖；加糖扣 1 生成额外糖果并下落；魔法手武装→抓取→糖果跟随指针→物理冻结→松手恢复→重开库存复位为 1；1-10 冻结扣 1→`physicsTime`/Roto 状态暂停→解冻恢复且按钮禁用/used；1-1 气球通用放置 ×3→×2；1-6 团仔/碗叶在 7 按钮行上方；1-8 库存 9 与内置气球、教学 tip 初始隐藏；全程无 console/runtime error。
+  - [x] 回归：`node .zcode/tmp/verify-1-8-r41.mjs` 三视口 246/246 PASS、problems 0（`.zcode/tmp/r43-reg-18.log`）；`CODES=1-6,1-7,1-9,1-10 MODE=both node .zcode/tmp/verify-levels.mjs` DEMO 3★500/IDLE 0★0 PASS（1-10 IDLE 2★200 符合自动飞行设定）、problems 0（`.zcode/tmp/r43-vl-key.log`）；另 `CODES=1-2,1-3...` 批量回归在 1-2 DEMO/IDLE、1-3 DEMO PASS 后提前终止，未完成全部 24 关重放（改动仅在道具 UI 与道具状态分支，正常未用道具物理路径未变；1-1/1-6/1-7/1-8/1-9/1-10 已全量覆盖）。
+  - [x] 视觉复核：`desktop-props.png`/`mobile-1-6.png`/`landscape-props.png` 7 按钮单行布局完整、无溢出；`desktop-hand.png` 金色抓取环与糖果跟随；`mobile-freeze.png` 首次发现竖屏冻结标签被顶部 HUD 遮挡（顶部落到 CSS y=78、HUD 底 y=102），调整竖屏标签偏移为 `Math.min(190, vh*0.15)` 后重跑 309/309 PASS，截图标签「冻结 2.6s」清晰位于 HUD 下方；`balloon.png`/`1-8.png` 教学与布局正常。
+  - [x] `SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- candy-rope-2-replica --build` 桌面 1280×720 / 手机竖屏 390×844 / 横屏 844×390 全部通过；`check:game --gate G1 --local / G2 / G4 / G5 --local` 全部通过；`npm run check:docs` 0 失败 0 警告；`SITE_REPO=GameSet npm run check:dist` 通过。
+  - [x] 发布与线上复验：远端 `main` 代码提交 `bb3b8f5474572578142dbb3ba135861e53724b44`（`CandyRope.ts`/`render.ts`/`style.css`/`levels.ts`），Pages `Deploy to GitHub Pages` run `53145988335` success；线上 `https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/` 复验：`verify-props-r43.mjs` 三视口 309/309 PASS、problems 0（首次冷加载时 desktop 1-1 等待进入 playing 超时 1 项失败，资源缓存后立即重跑 309/309，线上截图 `analysis/verify/r43-props/online/`）；线上 `verify-levels.mjs` 1-6/1-7/1-8/1-9/1-10 DEMO+IDLE 全 PASS、problems 0（`.zcode/tmp/r43-online-levels.log`）。
+- **说明/已知偏差**：
+  - WorkBuddy 任务 `candy-rope-2-replica-props-r43`（`deepseek-v4.1-flash`）完成核心实现与验证脚本、`...-fix1`/`...-fix2`（`hy4.1-flash`）完成移除未使用 `pointerMoved` 与竖屏冻结标签位置修正、文档由 `hy4.1-flash` 追加；本环境 WorkBuddy 非交互 Bash 被权限策略拒绝，所有 typecheck/验证/构建/门禁/发布/线上复验均由 ZCode 独立实跑。额度检查时 `wangyi-git-go` quota_ok 125/125；没有使用付费模型。
+  - 未做：真机触控/真实音频测试；原版商店/货币/内购/广告/库存购买累积不复刻；原版图标/美术/音频/文案未使用（道具按钮图标、冻结蒙版、手环、标签均为自有原创程序化/SVG）；未单独实现参考中无法确认用法的其它图标/角色道具；`verify-props-r43.mjs` 初版竖屏冻结标签位置问题已修复并复测。
+  - 回归范围：正常未用道具的物理/机关时序未改；1-8 道具气球教学 246 项回归与 1-6/1-7/1-9/1-10 及线上关键关 DEMO/IDLE 均通过；其余未改关卡未逐关重放。
+

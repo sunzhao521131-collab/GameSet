@@ -337,13 +337,17 @@ export interface LevelDef {
   readonly mouthMotion?: MouthMotionDef;
   /** 第 2 章：动态圆木盘 */
   readonly logs?: readonly LogDef[];
-  /** 第 2 章：库存气球数量（99 表示 ∞） */
+  /** 库存气球数量（未设置且非 spareBalloon 时默认 3；99 表示 ∞；每次尝试重置） */
   readonly inventoryBalloons?: number;
+  /** 库存魔法手数量（默认 1；99 表示 ∞；每次尝试重置） */
+  readonly inventoryHands?: number;
+  /** 库存时间冻结数量（默认 1；99 表示 ∞；每次尝试重置） */
+  readonly inventoryFreezes?: number;
   /** 第 2 章：白色虚线圈气球位提示（纯视觉） */
   readonly balloonHints?: readonly Vec2[];
   /** 第 2 章：额外糖果初始位置（2-22 多糖果下落） */
   readonly extraCandies?: readonly Vec2[];
-  /** 第 2 章：库存漩涡糖数量（99 表示 ∞） */
+  /** 第 2 章：库存漩涡糖数量（未设置时默认 1；99 表示 ∞；每次尝试重置） */
   readonly inventoryCandies?: number;
   /** 第 2 章：投放额外糖果的出生点（默认 640,90） */
   readonly candySpawn?: Vec2;

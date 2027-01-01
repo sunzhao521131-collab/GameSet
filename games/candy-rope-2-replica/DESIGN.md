@@ -659,3 +659,27 @@
   - `render.ts`：`RotoRuntime` 新增 `state/waitT/waitSec/leapT/leapSec/omStartX/omStartY`；`drawRoto` 重写：轨道改为一排奶白小圆点（半径 4.5、间距约 33、淡棕描边、静态），不再使用 `trackBug` 精灵；Roto 改 Canvas2D 程序化简略原创小飞虫——奶白椭圆身体宽 76 + 点眼小嘴 + 顶部细杆 + 橙棕双叶小桨（总宽约 118 世界像素，团仔精灵宽 190）+ 底部两只小棕脚，保留轻微浮动与桨旋转；团仔按 state 绘制：wait 站上叶 `omStart`、leap 沿弧线跳扑、carrying 悬挂 Roto 下方、omFalling 下落、leaving/won 在碗里 happy；`preloadLevelArt` 不再因 `def.roto` 预加载 `trackBug`；`assets/track-bug.png` 未删除但已不再使用。
   - 验证脚本：`.zcode/tmp/verify-levels.mjs` 仅对 1-10 放宽 IDLE 判定（原版自动飞行 5s 内会收 2 星，5s 后仍 playing 即 PASS），其他关卡判定不变；新建 `.zcode/tmp/verify-1-10-r42.mjs` 三视口真实输入验证（桌面 1280×900、手机 390×844、横屏 844×390；真实鼠标/触摸事件）。
 - 验证/发布记录见 REVIEW.md 第 42 轮。
+
+
+## 第 42 轮补记：1-6 底部 UI 安全区（2027-01-01）
+
+- 用户反馈：「1-6现在角色被底部ui挡住了，你调整下关卡，避免遮挡」（附 1-6 竖屏截图）。
+- 根因：1-6 团仔嘴 (840,816)、碗叶 y≈800..848、团仔精灵外接框底部约世界 y≈911；原 `computeLayout` 竖屏把内容铺到底部，底部 `.cr-props` 道具按钮行（高约 52~66px）压住团仔/碗叶。
+- 改动：
+  - `render.ts`：`computeLayout(width, height, bounds, forceLandscape, uiTop=0, uiBottom=0)` 新增可选底部安全区参数；竖屏 `safeBottom = clamp(uiBottom, 0, height-safeTop-120)`，`availH = max(1, height-safeTop-safeBottom)`，`originY = safeTop + (availH - viewH*scale)/2 - viewY*scale`；横屏/contain 分支 `safeBottom = uiBottom>0 ? clamp(uiBottom,0,height-topInset-120) : 0`，`effectiveBottom = max(bottomInset, safeBottom)`；`CanvasRenderer` 新增 `uiBottomInset`、`setLevelBounds(bounds, uiTop=0, uiBottom=0)` 并把 `uiTopInset/uiBottomInset` 传入三处 `computeLayout`；`drawBackdrop` 在竖屏底部出现空隙时用背景底边拉伸/程序化草色补齐，避免露暗底。`uiBottom=0` 时与旧布局逐像素一致，其他关卡不变。
+  - `CandyRope.ts`：新增 `UI_BOTTOM_INSET_16 = 84`；1-6 调用 `setLevelBounds(levelCameraBounds(def), UI_TOP_INSET_16, UI_BOTTOM_INSET_16)`；其他关卡仍只传顶部安全区。
+- 三视口结果：桌面 1280×720、手机竖屏 390×844、横屏 844×390 中团仔底边与碗叶底缘均在底部道具按钮行上方（团仔 ≤ propsTop-6、碗叶 ≤ propsTop-4），按钮不被遮挡可点；1-6 DEMO 3★500 / IDLE 0★0 通过；截图 `analysis/verify/r42-1-6/{desktop,mobile,landscape}-{initial,hint,win}.png`（本地不提交）。该改动与第 42 轮 1-10 重做同批进入 commit `b7ba7e4`（远端代码提交 `d2cbecbfae2918f78052633062e57fa5ddc10763`），详细复核见 REVIEW.md 第 42 轮补记。
+
+## 第 43 轮：复刻原版多种道具（2027-01-01）
+
+- 依据：用户反馈「原版游戏里面会有多种道具，你都复刻下」。参考原版底部道具栏/商店可见信息与 `ANALYSIS.md` 记录的原版道具（魔法手、时间冻结、气球、额外糖果/漩涡糖、提示），在自研 2D 物理引擎上做原创实现；商店/货币/内购/广告与购买流程不复刻。
+- 道具与规则（默认库存每次尝试重置，关卡可用 `inventoryHands/inventoryFreezes/inventoryBalloons/inventoryCandies` 覆盖，99=∞）：
+  1. **魔法手**：每局默认 1 个；点底部「魔法手」按钮武装（与气球武装互斥），在糖果 120 世界半径内按住/触摸拖动糖果，抓取期间物理冻结、糖果跟随指针（clamp 在 1280×1130 舞台内）、最多 3 秒自动松手；松手后恢复物理，可继续切绳/收星/进嘴；点空白取消武装不消耗。按钮/画布有原创金色圆环与剩余时间进度弧反馈。
+  2. **时间冻结**：每局默认 1 个；点「冻结」按钮立即冻结全部物理与机关（Roto、巡逻、移动台、木板、吊盖、绳索/糖果等）4 秒，期间切绳/点按等输入仍可用；按钮冰蓝高亮 + 画布淡冰蓝蒙版/霜边 + 「冻结 x.xs」标签（竖屏标签位于顶部 HUD 下方不遮挡）；解冻后按原节奏恢复，不产生时间突进。
+  3. **气球**：通用库存道具，未配置关卡默认每局 3 个；保留 1-7 备用气球（每局 1 个，原 `spareBalloon` 模式）与 1-8 道具气球教学关库存 9 个；点击按钮武装后再点糖果/可挂圆木盘放置气球（1-8 教程流程与原版复刻不变）。
+  4. **额外糖果（漩涡糖/加糖）**：每局默认 1 个；点底部「加糖」按钮在 `candySpawn`（默认 640,90）投放一颗额外糖果，可收集糖星/四叶草并可在进嘴时过关；取消原本「点画布空白自动投糖」的误触路径，只保留道具按钮与 solution `dropCandy` 演示步骤。
+  5. **提示**：保留现有提示按钮与步骤引导（原有复刻）。
+- 道具栏 UI：7 个按钮横排（魔法手 / 冻结 ×N / 气球 ×N 或备用气球 / 加糖 ×N / 提示 / 演示 / 重来），原创 22px SVG 图标与暖色按钮（加糖为暖粉渐变）；窄容器（≤640px）按钮最小 44×52px、间距 4px、图标 19px、9px 标签，手机 390×844 与桌面 1280×720 居中竖屏均单行不溢出；横屏 844×390 按钮 52×46px 单行；所有触控目标 ≥44×44 CSS px。暂停/结束/销毁释放抓取，重开/切关重置库存、冻结与手状态。
+- 默认库存为复刻测试给予的每次尝试试用数量，不接原版商店/付费/激励视频；1-8 教学关 `inventoryBalloons: 9` 与 1-7 `spareBalloon` 保持原设定。
+- 与原版差异/未做：不复刻原版商店、货币、IAP、广告与购买库存累积；不使用原版道具图标/美术/音效/文案（按钮图标、冻结蒙版、手环均为本项目原创程序化/SVG 绘制）；不实现原版全部角色/未在参考中确认用法的图标，仅复刻上述 5 类核心道具；验证与发布记录见 REVIEW.md 第 43 轮。
+
