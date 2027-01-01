@@ -615,3 +615,17 @@
   - 左星 B `(568,359)` → `(568,402)`：下移 43 世界单位到上叶滚道上方，糖果沿叶滚过其正下方时以 ≤46 距离接触收取；顶星 A `(726,277)`、底星 C `(435,616)`、团仔嘴 (422,745)、绳索/气球/叶片/物理参数与 `LEVEL_SOLUTIONS['1-8']` 均保持不变。
   - 其他关卡、共享文件、`render.ts`/`CandyRope.ts` 未改动。
 - 验证/发布记录见 REVIEW.md 第 39 轮。
+
+
+## 第 40 轮 1-9 原版复刻：气球吊木板与撞落木墩（2027-01-01，ZCode）
+
+- 依据：用户反馈「这是1-9的原版游戏截图，现在我割了绳子但糖果却会把气球撞破，这在原版游戏里面是不会出现的，你继续复刻这个关卡」+ 原版截图。
+- 原版录屏核对（`analysis/reference/guide/p01.mp4` 1-9 约 188.5–203s；4fps 帧 `analysis/reference/guide/r40-1-9/hi/h_001..084.png`，初始 h_003、网格 `grid_h_003/h_026/h_029.png`、局部 `zoom_seq.jpg`）：
+  - 初始：糖果 (≈797,250) 由 3 根绳连到上左/上右/左中三个蓝环；气球 (≈690,397) 的绳连到木板右端（不是木墩），圆木墩 (≈660,554, r≈56) 压在横木板 (≈483..691, y≈638) 上盖住碗里的团仔。
+  - 流程：切掉上方两根绳（保留左中弹性绳 rope2）→ 糖果先向右下收右星 (810,454)，再绕左中蓝环向左摆收顶星 (474,267) 并经过/贴近气球（h_025 194.5 气球完好）→ 糖果从右侧撞到圆木墩，把木墩向左撞落（h_026/h_029）→ 气球拉木板右端翘起并升到上方，木板竖挂在气球下（h_030/h_036/h_041）露出团仔 → 切左中绳 rope2，糖果下落穿过下方星 (566,588) 进入团仔嘴 (568,728)，3★ 过关（原版 h_045 199.5 气球才破裂庆祝）。
+- 本轮改动：
+  - `levels.ts` 1-9：hint 改为原版机制；cover 数据对齐原版帧（board 483..691 y638 thickness24；log 660,554 r56；balloon 690,398 r40；rope 190）；`LEVEL_SOLUTIONS['1-9']` 删除 `popCover`，改为切 rope0/rope1 → waitFor（顶星已收、cover 已撞墩、liftT≥0.80、糖果在左侧上方且 vx≥0）→ 切 rope2 → wait 1.6s；DEMO 3★ 500。
+  - `CandyRope.ts`：移除糖果靠近气球自动 `popCover` 的判定（`checkCoverTouch` 不再触发破气球；保留玩家点按气球的旧兜底）；`collideCovers` 在糖果碰到圆木墩时触发 `knocked`，木墩以 (-460,-40) 初速度+重力 1500 向左滚落并旋转、出画面后 `logGone`，木板不再阻挡糖果；`updateCovers` 在 `knocked` 后 1.8s 内将气球上升 345（保持完整不破）、木板绕右端从水平转至竖直挂在气球绳下（`boardLeft/Right` 运行时端点）；debug state 的 covers 扩展 knocked/liftT/logGone/balloon/log/board 字段；删除不再使用的 `collideCandyStaticCircle`。
+  - `render.ts`：`CoverRuntime` 新增 knocked/liftT/logVx/logVy/logSpin/logGone/balloonHome/board 端点字段；`drawCovers` 将气球绳画到木板右端（不再连木墩），木板按动态左右端点绘制并随气球抬起竖挂，木墩滚落（logGone 后隐藏），气球全程保持完好；旧 pop 掉落渲染仅作为点按气球时的兜底保留。
+  - 不改其他关卡/共享文件/依赖；星星与团仔/碗叶坐标、物理绳索参数保持不变。
+- 验证/发布记录见 REVIEW.md 第 40 轮。
