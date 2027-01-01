@@ -788,5 +788,5 @@
   - [x] 视觉复核：`mobile-390x844-1-7-row.png`（四按钮底部居中一行，不再遮挡左侧团仔/草叶）、`desktop-1280x720-1-7-row.png`（竖屏框底部行列整齐）、`desktop-land-1280x720-1-7-hint.png`（横屏底部一行 + 提示条在行上方）通过；`1-5-row.png` 三按钮居中。
   - [x] 回归：`verify-no-pause-r34.mjs` 三视口 PASS；`verify-restart-r32.mjs` 手机 PASS；`verify-1-5-r27.mjs` desktop/mobile/mobile-land 全部 PASS（3★）。
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`smoke --build` 三视口通过；`check:game` G1 --local/G2/G4/G5 --local、`check:dist`、`check:docs` 通过（日志 `.zcode/tmp/r35-checks.log`）。
-  - [ ] 发布与线上复验（待完成后补充）。
+  - [x] 发布与线上复验：本地提交 `5698f00`（style.css / DESIGN.md / REVIEW.md）经 GitHub API 基于远端 `cafc368` 发布为 `e0f96ce6203a7d77f15806605379c3fc48bf283f`，GitHub Actions run `53106760888` success。线上复验（390×844 DPR1，`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，真实触摸，结果 `analysis/verify/props-row/online/mobile-390x844.json`）PASS：1-7 四按钮底部居中一行（行宽 248、底距 10px；按钮 54×52/68×52）、1-5 三按钮居中、互不重叠、命中正常；点击提示后提示条位于按钮行上方（bottom 774 < barTop 782）；暂停按钮保持隐藏；`problems=[]`。
 - **说明**：WorkBuddy 登录态文件缺失按 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未做真机触控测试。
