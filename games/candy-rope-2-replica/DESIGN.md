@@ -461,3 +461,15 @@
 - 解法 `LEVEL_SOLUTIONS['2-21']`：waitFor candy.x<=570 → wait 0.4 → popBalloon 0 → waitFor 左星 → waitFor 碗底 (x 580..670,y>730,|vx|<30) → useBalloon candy → waitFor 中星 → waitFor candy.x>=705 && y<=380 → popBalloon 1 → waitFor 右星 → wait 3.5；hint/note 同步为实际流程。
 - 吊绳绘制由 `render.ts` 控制：仅当开场气球（balloons[0]）仍存活时在木盘与糖果间画吊绳，气球破后隐藏，避免糖果落碗/托举阶段拖出跨屏长线。
 - 验证与已知偏差见 `REVIEW.md` 第 26 轮。
+
+
+## 第 27 轮 草块/叶片障碍物美术优化（2027-01-01，ZCode 生成资产/绘制改写/验证）
+
+- 用户反馈：「这个草块障碍物的美术在优化下，我希望能有原版的草块这种风格质感」（附 1-5 拱形草叶截图；原版草块为圆润厚重深绿色、带鳞片/蜂窝叶格与柔和体积高光的叶块）。原绘制为折线多边形薄片 + 写实水彩叶脉贴图 + 白色露珠/光点，观感偏硬偏花。
+- 新纹理资产覆盖 `assets/facility-leaf.jpg`（1024×1024 JPEG，193,079 字节）：深翡翠绿底 + 圆润六边形/鳞片状叶格细胞（每格带柔和明暗、细叶脉与少量浅黄绿高光），手绘/卡通游戏质感，无文字/水印/Logo。
+- 来源：WorkbuddyUse `workbuddy-image.mjs generate --model hy-image-3.5-official --resolution 2K --aspect-ratio 1:1` 纯原创文字 brief（`.zcode/tmp/prompt-leaf-r27.md`，无 `--image` 参考图/垫图）生成 2 个候选：`leaf-tex-try1.png`（鳞片/蜂窝叶格，taskId `mmt_01MB7JCEF91K827ZHM5F120YPK`，4.06 Credits）与 `leaf-tex-try2.png`（圆叶瓣，taskId `mmt_01MB7JE2V4DP7W1NC6ACPR35NT`，4.06 Credits），合计 8.12 Credits；候选 `analysis/art-wb-leaf/`（gitignored，不提交）。PIL LANCZOS 缩放 1024 + JPEG q88 optimize（与旧纹理同规格）。选型 try1（更接近草块鳞片叶格质感）；筛选结论 PASS。
+- `render.ts` 改写（仅视觉，不改碰撞 points/thicknessProfile/关卡判定）：
+  - 新增 `smoothLeafPoints()`（Catmull-Rom 采样）平滑叶缘，去除 1-5 等长叶的折线折角；
+  - `drawLeaf` 非 wall 分支重写：平滑上下叶缘 + 圆头端帽 + 下缘扇贝/叶瓣起伏；深绿体积渐变（顶部嫩绿受光→翡翠→深绿）；裁剪叠加鳞片叶格纹理（alpha 0.86）+ 明暗罩层；顶部圆润双层受光高光；深绿粗描边；移除旧叶脉线/露珠/白点/高光小点；旧纹理未加载时保持平滑渐变 fallback；
+  - `kind: 'wall'`（竖直/斜叶墙）保持原精灵绘制未改。
+- 验证（本地 dev :5173（localhost），CDP `.zcode/tmp/verify-leaf-r27.mjs`，截图 `analysis/verify/leaf-art/` 本地不提交）：手机 390×844 1-5/1-1/1-3/1-6、桌面 1280×720 landscape 1-5/1-6/1-16；`facility-leaf.jpg` 加载成功、`problems=[]`；1-5 拱形草块变为圆润厚重深绿草块，鳞片叶格纹理清晰、顶部高光/底部深绿体积自然，小叶片（1-1）与 1-6 叶碗同步生效；检查与发布结果见 `REVIEW.md` 第 27 轮。

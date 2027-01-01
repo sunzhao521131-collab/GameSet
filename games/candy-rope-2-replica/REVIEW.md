@@ -113,6 +113,7 @@
 - 第 18 轮蓝壶精灵并排复核（用户反馈「喷壶的美术素材不太好看，继续设计下」；本地截图 `analysis/verify/blower-art/`）：PASS。`assets/facility-blower.png` 由 WorkbuddyUse `hy-image-3.5-official` 纯原创文字 brief 生成 2 个候选后选 try1（无原版参考图/垫图/截图，未上传第三方 IP 图），PIL 白底 flood-fill 抠底 + 预乘 LANCZOS 512×512；成品为天蓝陶瓷喷壶小精灵（壶盖/壶钮、把手、壶嘴、大眼高光/腮红/微笑、小脚、深棕粗描边+柔和体积感），与第 14 轮木板/气球/叶墙/圆盘同属明亮绘本风，与原版蓝壶机关在轮廓、配色分区与造型上明显不同，无文字/水印/Logo/版权形象，不构成描摹或复用；测试页 1-16/1-17/1-19/1-24 桌面与手机双视口显示翻转/倾斜/小半径壶均正常、无破图、无 console/page error，精灵加载失败时回退原程序化蓝壶绘制。
 - 第 19 轮蓝壶精灵二次迭代复核（用户再次反馈「喷壶的美术素材不太好看，继续设计下」；本地截图 `analysis/verify/blower-art/` 与候选对照 `analysis/art-wb-blower/r19/processed/preview-sheet-r19.png`）：PASS。第 18 轮 teapot 偏「茶壶」且装饰偏碎；本轮改用 WorkbuddyUse `hy-image-3.5-official` 纯原创文字 brief 生成的 try3「蓝色风壶小精灵」（圆润壶身、顶部风阀旋钮、右侧短粗喇叭壶嘴、大眼高光/粉腮红/微笑、两只圆脚、深棕粗描边+简洁柔和体积，无碎花纹/无茶壶把手/无文字水印），轮廓更干净、与团仔及既有设施绘本风统一，与原版素材明显不同，不构成描摹/复用；测试页 1-16/1-17/1-19/1-24 桌面与手机双视口翻转/倾斜/小半径壶均正常、无破图、无 console/page error，精灵加载失败回退原程序化蓝壶绘制。
 - 第 23 轮喷壶原版风格重做复核（用户「我就想要原版游戏风格的喷壶就行，不要做成拟人风格的，太花哨了」；本地截图 `analysis/verify/blower-art/` 与候选对比 `analysis/art-wb-blower/r23/processed/preview-sheet-r23.png`）：PASS。改为非拟人蓝色圆形吹风壶（同心圆蓝壶身、下部通气圆孔、右侧短粗喇叭嘴、顶部小圆盖帽、深蓝粗描边、简洁赛璐璐蓝渐变），无眼睛/嘴巴/腮红/手脚/碎花纹，风格贴近所要求原版参考但不复制原版像素；仍由 `hy-image-3.5-official` 纯原创文字 brief 生成（无参考图/垫图/原版截图输入），无文字/水印/Logo/版权形象；测试页 1-16/1-17/1-19/1-24 桌面与手机双视口显示翻转/倾斜/小半径壶均正常、无破图、无 console/page error，精灵加载失败回退原程序化蓝壶绘制。
+- 第 27 轮草块/叶片美术优化复核（用户「这个草块障碍物的美术在优化下，我希望能有原版的草块这种风格质感」；本地截图 `analysis/verify/leaf-art/` 与候选 `analysis/art-wb-leaf/`）：PASS。新纹理 `facility-leaf.jpg` 为原创深翡翠绿鳞片/蜂窝叶格（`hy-image-3.5-official` 纯文字 brief，无参考图/垫图/原版截图输入，无文字/水印/Logo），`drawLeaf` 改为平滑 Catmull-Rom 叶缘+叶瓣下缘+深绿体积渐变+纹理叠加+顶部高光+深绿粗描边；1-5 拱形草块变为圆润厚重深绿草块，鳞片叶格清晰，较旧版折线薄片+写实叶脉明显更接近原版草块风格但不复制原版像素；1-1/1-3/1-6 等关卡同步生效，无破图、无 console/page error。
 - 修改记录：并排检查角色轮廓、UI 与文案与原版明显区分；未出现「越看越像」资产；无描摹、抠图、自动矢量化、把原版截图当图生图底图，也没有原版截图/录屏帧/素材进入项目。
 - [x] 气质与可读性相近，但不会被误认成原版、同 IP 或同款标题
 - [x] 角色 / 敌人 / 道具轮廓、UI、图标、配色结构、文案与原版明显不同
@@ -616,3 +617,15 @@
 - **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy.mjs check` 显示 `workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型。尝试但回退的方案：木盘绳弹簧/刚性约束物理（失稳、木盘被甩飞/滑出碗外）、右绳 friction 12 + 全长碰撞（糖果从右端甩出 x≈915 错过嘴并滑出碗右缘）→ 改 friction 7 + collideUntil 0.8，碗谷底 x660→x630 对准石柱通道。
 - **发布记录**：本地提交 `a07ebd4`（`CandyRope.ts`、`levels.ts`、`levels-ch2.ts`、`render.ts`、`DESIGN.md`、`REVIEW.md`），因本地分支历史与远端 main 分叉，改用 GitHub API 按同内容发布为远端 `cab5b406`；GitHub Actions run `53008642281`（build + deploy-pages）completed success。
 - **发布与线上复验**：线上复验（`.zcode/tmp/verify-levels.mjs`，REPLICA_URL 指向 `https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，CDP 9712）：`DEMO 2-21 PASS 3★ 500 winOverlay`、`IDLE 2-21 PASS 0/3`、problems 0，一次通过。线上 2-21 可玩且 3★ 通关。未做真机触控/音频/性能测试（390×844 与 844×390 触摸由本地 CDP 触摸模拟覆盖）。
+
+
+## 第 27 轮 草块/叶片障碍物美术优化复核（2027-01-01，ZCode）
+
+- **反馈**：用户「这个草块障碍物的美术在优化下，我希望能有原版的草块这种风格质感」+ 1-5 拱形草叶截图（原版为圆润厚重深绿草块，带鳞片/蜂窝叶格与柔和体积高光）。
+- **资产**：覆盖 `assets/facility-leaf.jpg`（1024×1024 JPEG，193,079 字节）：深翡翠绿底+圆润六边形/鳞片叶格细胞（柔和明暗、细叶脉、少量浅黄绿高光），原创卡通质感，无文字/水印/Logo。
+- **来源与合规**：`hy-image-3.5-official` 2K 纯原创文字 brief（`.zcode/tmp/prompt-leaf-r27.md`，无 `--image` 参考图/垫图）生成 2 候选：try1 鳞片叶格（taskId `mmt_01MB7JCEF91K827ZHM5F120YPK`，4.06 Credits）、try2 圆叶瓣（taskId `mmt_01MB7JE2V4DP7W1NC6ACPR35NT`，4.06 Credits），合计 8.12 Credits；候选 `analysis/art-wb-leaf/`（gitignored）；选型 try1；PIL 缩放 1024 + JPEG q88 optimize。未用原版截图/录屏作参考图或垫图，仅借鉴原版草块抽象风格（深绿、圆润、鳞片叶格），不复制原版素材；筛选结论 PASS。
+- **绘制改写**（`render.ts`，仅视觉）：`smoothLeafPoints` Catmull-Rom 平滑叶缘 + 下缘叶瓣起伏 + 圆头端帽；深绿体积渐变（`#8cd451→#54b23f→#2f8b32→#1c6128→#123f1e`）+ 叶格纹理 alpha 0.86 + 明暗罩层 + 顶部双层受光高光 + 深绿粗描边；移除旧叶脉线/露珠/白点；`kind:'wall'`、碰撞 points/thicknessProfile、关卡物理均未改。
+- **本地验证**（dev :5173（localhost），CDP `.zcode/tmp/verify-leaf-r27.mjs`，截图 `analysis/verify/leaf-art/` 本地不提交）：
+  - [x] 手机 390×844 1-5/1-1/1-3/1-6、桌面 1280×720 landscape 1-5/1-6/1-16 截图；`facility-leaf.jpg` 加载成功、`problems=[]`；1-5 草块圆润厚重、鳞片叶格清晰、顶部高光/底部深绿体积自然，无折线多边形/露珠白点，1-1 小叶与 1-6 叶碗同步改善。
+  - [ ] 构建与门禁 / 发布与线上复验（待完成后补充）。
+- **说明**：WorkBuddy 登录态仍缺失（未调度 WorkBuddy，ZCode 直接实现/验证）；未做真机测试。

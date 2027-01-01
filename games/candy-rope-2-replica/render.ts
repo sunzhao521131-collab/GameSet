@@ -751,6 +751,30 @@ function hash01(i: number, seed: number): number {
   return v - Math.floor(v);
 }
 
+/** 第 27 轮：Catmull-Rom 采样平滑叶缘，绘制圆润草块轮廓（仅视觉，不改碰撞 points） */
+function smoothLeafPoints(points: readonly { readonly x: number; readonly y: number }[], samplesPerSeg = 6): { x: number; y: number }[] {
+  if (points.length < 3) return points.map((p) => ({ x: p.x, y: p.y }));
+  const out: { x: number; y: number }[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+    for (let k = 0; k < samplesPerSeg; k++) {
+      const t = k / samplesPerSeg;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      out.push({
+        x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+        y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+      });
+    }
+  }
+  const last = points[points.length - 1];
+  out.push({ x: last.x, y: last.y });
+  return out;
+}
+
 function easeOutCubic(t: number): number {
   const x = clamp(t, 0, 1);
   return 1 - Math.pow(1 - x, 3);
@@ -1509,8 +1533,10 @@ export class CanvasRenderer {
       }
     } else {
       const n = pts.length;
-      // 底缘：向下挤出厚度并在两端收拢
-      const bottom: { x: number; y: number }[] = [];
+      const profile =
+        leaf.thicknessProfile && leaf.thicknessProfile.length === n ? leaf.thicknessProfile : null;
+      // 第 27 轮：平滑上下叶缘（Catmull-Rom 采样），保留厚度轮廓与碰撞 points 不变
+      const rawBottom: { x: number; y: number }[] = [];
       let minX = pts[0].x;
       let maxX = pts[0].x;
       let minY = pts[0].y;
@@ -1519,152 +1545,95 @@ export class CanvasRenderer {
         const p = pts[i];
         const t = i / (n - 1);
         const taper = Math.sin(Math.PI * clamp(t, 0, 1));
-        const th = thickness * (0.35 + 0.65 * Math.pow(taper, 0.6));
-        bottom.push({ x: p.x, y: p.y + th });
+        const th = profile ? Math.max(2, profile[i]) : thickness * (0.35 + 0.65 * Math.pow(taper, 0.6));
         minX = Math.min(minX, p.x);
         maxX = Math.max(maxX, p.x);
         minY = Math.min(minY, p.y);
         maxY = Math.max(maxY, p.y + th);
+        rawBottom.push({ x: p.x, y: p.y + th });
       }
+      const spanX = Math.max(1, maxX - minX);
+      // 下缘圆润叶瓣起伏（原版草块蓬松叶缘），两端收拢
+      const lobeCount = Math.max(2, Math.round(spanX / 62));
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1);
+        const th = rawBottom[i].y - pts[i].y;
+        const wave = Math.pow(Math.abs(Math.sin(t * Math.PI * lobeCount)), 1.4);
+        rawBottom[i].y += wave * Math.min(7, th * 0.16) * Math.sin(Math.PI * t);
+        maxY = Math.max(maxY, rawBottom[i].y);
+      }
+      const topCurve = smoothLeafPoints(pts, 6);
+      const bottomCurve = smoothLeafPoints(rawBottom, 6);
       const traceLeafBody = (): void => {
         ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y);
-        // 右端圆润收尖
-        const last = pts[n - 1];
-        const lb = bottom[n - 1];
-        ctx.quadraticCurveTo(last.x + 14, (last.y + lb.y) / 2, lb.x, lb.y);
-        for (let i = n - 1; i >= 1; i--) ctx.lineTo(bottom[i].x, bottom[i].y);
-        const first = pts[0];
-        const fb = bottom[0];
-        ctx.quadraticCurveTo(first.x - 14, (first.y + fb.y) / 2, first.x, first.y);
+        ctx.moveTo(topCurve[0].x, topCurve[0].y);
+        for (let i = 1; i < topCurve.length; i++) ctx.lineTo(topCurve[i].x, topCurve[i].y);
+        const tEnd = topCurve[topCurve.length - 1];
+        const bEnd = bottomCurve[bottomCurve.length - 1];
+        ctx.quadraticCurveTo(tEnd.x + 14, (tEnd.y + bEnd.y) / 2, bEnd.x, bEnd.y);
+        for (let i = bottomCurve.length - 2; i >= 0; i--) ctx.lineTo(bottomCurve[i].x, bottomCurve[i].y);
+        const tStart = topCurve[0];
+        const bStart = bottomCurve[0];
+        ctx.quadraticCurveTo(tStart.x - 14, (tStart.y + bStart.y) / 2, tStart.x, tStart.y);
         ctx.closePath();
       };
-      // 1) 厚度落影：偏移深绿底层，让叶子有体积而不是纸片
+      // 1) 柔和落影：偏移深绿底层，让草块有厚度和浮起感
       ctx.save();
-      ctx.translate(5, 8);
+      ctx.translate(4, 8);
       traceLeafBody();
-      ctx.fillStyle = 'rgba(24,62,26,0.22)';
+      ctx.fillStyle = 'rgba(14,54,22,0.24)';
       ctx.fill();
       ctx.restore();
-      // 2) 主体渐变：顶部嫩黄绿受光 → 中部翡翠 → 底部深绿
+      // 2) 体积渐变：顶部亮嫩绿受光 → 翡翠绿 → 底部深绿
       const g = ctx.createLinearGradient(0, minY - 6, 0, maxY + 8);
-      g.addColorStop(0, '#b6ea68');
-      g.addColorStop(0.36, '#6dc243');
-      g.addColorStop(0.72, '#3f9a35');
-      g.addColorStop(1, '#256b28');
+      g.addColorStop(0, '#8cd451');
+      g.addColorStop(0.24, '#54b23f');
+      g.addColorStop(0.58, '#2f8b32');
+      g.addColorStop(0.84, '#1c6128');
+      g.addColorStop(1, '#123f1e');
       traceLeafBody();
       ctx.fillStyle = g;
       ctx.fill();
-      // 3) 叶片表面纹理叠加（裁剪到叶形内，未加载时回退纯渐变）
+      // 3) 原版风草块纹理（深绿鳞片叶格）叠加 + 体积明暗罩层（裁剪在叶形内）
       const leafTex = getFacility('leafTex');
-      if (leafTex) {
-        ctx.save();
-        traceLeafBody();
-        ctx.clip();
-        ctx.globalAlpha = alpha * 0.52;
-        ctx.drawImage(leafTex, minX - 2, minY - 2, maxX - minX + 4, maxY - minY + 4);
-        ctx.globalAlpha = alpha;
-        const shade = ctx.createLinearGradient(0, minY, 0, maxY);
-        shade.addColorStop(0, 'rgba(220,248,148,0.26)');
-        shade.addColorStop(0.45, 'rgba(109,194,67,0)');
-        shade.addColorStop(1, 'rgba(20,68,28,0.40)');
-        ctx.fillStyle = shade;
-        ctx.fillRect(minX - 4, minY - 4, maxX - minX + 8, maxY - minY + 8);
-        ctx.restore();
-      }
-      // 绘本轮廓描边
-      traceLeafBody();
-      ctx.strokeStyle = '#24551f';
-      ctx.lineWidth = 5;
-      ctx.lineJoin = 'round';
-      ctx.stroke();
-
-      // 4) 叶脉：中线 + 侧脉 + 顶部亮边 + 露珠
       ctx.save();
       traceLeafBody();
       ctx.clip();
-      ctx.strokeStyle = 'rgba(40,96,34,0.55)';
-      ctx.lineWidth = 3.6;
+      if (leafTex) {
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.86;
+        ctx.drawImage(leafTex, minX - 10, minY - 10, maxX - minX + 20, maxY - minY + 26);
+        ctx.restore();
+      }
+      const shade = ctx.createLinearGradient(0, minY - 4, 0, maxY + 6);
+      shade.addColorStop(0, 'rgba(214,250,150,0.26)');
+      shade.addColorStop(0.32, 'rgba(70,150,60,0)');
+      shade.addColorStop(0.72, 'rgba(16,62,26,0.28)');
+      shade.addColorStop(1, 'rgba(7,34,18,0.55)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(minX - 16, minY - 14, maxX - minX + 32, maxY - minY + 36);
+      // 4) 顶部圆润受光高光（厚实绘本草块质感）
+      ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(203,246,124,0.62)';
+      ctx.lineWidth = 5.5;
       ctx.beginPath();
-      ctx.moveTo(pts[0].x + 6, pts[0].y + thickness * 0.42);
-      for (let i = 1; i < n; i++) {
-        ctx.lineTo(pts[i].x, pts[i].y + thickness * 0.42 * (0.4 + 0.6 * Math.sin((Math.PI * i) / (n - 1))));
-      }
+      ctx.moveTo(topCurve[0].x + 6, topCurve[0].y + 5.5);
+      for (let i = 1; i < topCurve.length; i++) ctx.lineTo(topCurve[i].x, topCurve[i].y + 5.5);
       ctx.stroke();
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = 'rgba(40,96,34,0.36)';
-      const veins = Math.max(4, Math.floor((pts[n - 1].x - pts[0].x) / 34));
-      for (let i = 1; i < veins; i++) {
-        const t = i / veins;
-        const fx = pts[0].x + (pts[n - 1].x - pts[0].x) * t;
-        let sy = pts[0].y;
-        for (let k = 1; k < n; k++) {
-          if (fx <= pts[k].x) {
-            const span = Math.max(1, pts[k].x - pts[k - 1].x);
-            const u = clamp((fx - pts[k - 1].x) / span, 0, 1);
-            sy = pts[k - 1].y + (pts[k].y - pts[k - 1].y) * u;
-            break;
-          }
-          sy = pts[k].y;
-        }
-        ctx.beginPath();
-        ctx.moveTo(fx, sy + 4);
-        ctx.lineTo(fx + 20, sy + thickness * 0.86);
-        ctx.stroke();
-      }
-      // 顶部受光高光
-      ctx.strokeStyle = 'rgba(232,252,180,0.66)';
-      ctx.lineWidth = 4.4;
+      ctx.strokeStyle = 'rgba(238,255,190,0.45)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(pts[0].x + 12, pts[0].y + 5);
-      for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x, pts[i].y + 5);
+      ctx.moveTo(topCurve[0].x + 10, topCurve[0].y + 4);
+      for (let i = 1; i < topCurve.length; i++) ctx.lineTo(topCurve[i].x, topCurve[i].y + 4);
       ctx.stroke();
-      // 露珠 / 光斑（克制，3 个）
-      for (let i = 0; i < 3; i++) {
-        const fx = pts[0].x + (pts[n - 1].x - pts[0].x) * (0.24 + i * 0.24 + hash01(i + 5, seed) * 0.05);
-        let sy = pts[0].y;
-        for (let k = 1; k < n; k++) {
-          if (fx <= pts[k].x) {
-            const span = Math.max(1, pts[k].x - pts[k - 1].x);
-            const u = clamp((fx - pts[k - 1].x) / span, 0, 1);
-            sy = pts[k - 1].y + (pts[k].y - pts[k - 1].y) * u;
-            break;
-          }
-          sy = pts[k].y;
-        }
-        const dy = thickness * (0.34 + hash01(i + 9, seed) * 0.18);
-        const dr = 3.2 + hash01(i + 13, seed) * 1.8;
-        ctx.fillStyle = 'rgba(236,255,214,0.72)';
-        ctx.beginPath();
-        ctx.ellipse(fx, sy + dy, dr, dr * 0.8, 0, 0, TAU);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        ctx.beginPath();
-        ctx.arc(fx - dr * 0.28, sy + dy - dr * 0.3, dr * 0.32, 0, TAU);
-        ctx.fill();
-      }
       ctx.restore();
-
-      // 叶面高光小点
-      for (let i = 0; i < 3; i++) {
-        const fx = pts[0].x + (pts[n - 1].x - pts[0].x) * (0.2 + i * 0.26 + hash01(i + 1, seed) * 0.06);
-        let sy = pts[0].y;
-        for (let k = 1; k < n; k++) {
-          if (fx <= pts[k].x) {
-            const span = Math.max(1, pts[k].x - pts[k - 1].x);
-            const u = clamp((fx - pts[k - 1].x) / span, 0, 1);
-            sy = pts[k - 1].y + (pts[k].y - pts[k - 1].y) * u;
-            break;
-          }
-          sy = pts[k].y;
-        }
-        ctx.fillStyle = 'rgba(244,255,208,0.5)';
-        ctx.beginPath();
-        ctx.ellipse(fx, sy + thickness * 0.26, 14, 4, -0.08, 0, TAU);
-        ctx.fill();
-      }
+      // 5) 深绿粗描边（手绘厚涂轮廓）
+      traceLeafBody();
+      ctx.strokeStyle = '#184820';
+      ctx.lineWidth = 5.5;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
     }
     ctx.restore();
   }
