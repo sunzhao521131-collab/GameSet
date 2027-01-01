@@ -734,5 +734,5 @@
   - [x] 视觉复核：三视口按钮位于左下道具栏/横排第三项，不遮挡提示/演示/玩法主体（`mobile-390x844-after-restart.png`、`mobile-land-844x390-after-restart.png`、`desktop-1280x720-after-restart.png`）；文案改为「重来」避免与开始按钮「开始」文本冲突。
   - [x] 回归：1-5 手机 390×844 真实触摸（`verify-1-5-r27.mjs`）PASS 3★ 500 `winOverlay`、problems 0（新按钮不遮挡/不干扰玩法）；其它关卡物理/关卡数据未改。
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口通过；`check:game --gate G1 --local`、`G2`、`G4`、`G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
-  - [ ] 发布与线上复验（待完成后补充）。
+  - [x] 发布与线上复验：本地提交 `8817724`（仅含 CandyRope.ts / style.css / DESIGN.md / REVIEW.md，未包含并行会话的 render.ts 草块 WIP），GitHub API 发布 `8a6cd5eea361bd34608f7cb333a633654a8eac26`，GitHub Actions run `53103437816` success；线上复验（390×844 DPR1，真实触摸，结果 `analysis/verify/restart/online/result.json`）ok=true：按钮文案「重来」、68×52、hitIsBtn=true，点击后 code=1-5 / phase=playing / attempts=5 / score=0 / 三星清零 / sceneCollected=0 / 气球存活回初始位 / particles=0 / floats=0 / problems=[]。
 - **说明**：WorkBuddy 登录态缺失（`workbuddy-desktop-ai.info` 不存在）按 8.8 由 ZCode 直接实现/验证，未调用付费模型；未做真机触控测试。
