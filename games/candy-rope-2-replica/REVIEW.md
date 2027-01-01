@@ -716,4 +716,4 @@
   - [x] `CODES=1-6,1-5 MODE=both`：DEMO/IDLE 1-6 与 1-5 全部 PASS（3★ 500 / 0 分 0 星，problems 0；`.zcode/tmp/r29-verify.log`）。
   - [x] `npm run typecheck`、`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`（三视口）、`check:game --gate G1 --local/G2/G4/G5 --local`、`check:dist` 全部通过。
 - **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy.mjs check` 显示 `workbuddy-desktop-ai.info` 不存在），由 ZCode 直接修复；未做真机测试。
-- **发布记录**：（待发布后补）
+- **发布记录**：本地提交 `386fc91`（`render.ts`、`DESIGN.md`、`REVIEW.md`，基于 `1eb6df4`）；GitHub API 发布远端 main `1baa536`（base `1effc19`）；GitHub Actions run `53095688565`（build + deploy-pages）completed success。线上复验（`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，CDP 9712，慢网等待放宽后）：`DEMO 1-6 PASS 3★ 500 winOverlay`、`IDLE 1-6 PASS 0/3`、`DEMO 1-5 PASS 3★ 500 winOverlay`、`IDLE 1-5 PASS 0/3`、problems 0（`.zcode/tmp/r31-online2.log`）；线上 1-6 手机 390×844 截图 `analysis/verify/r29/online-1-6-390x844.png` 顶部 HUD 后为连续天空，无灰暗条带/接缝。未做真机测试。
