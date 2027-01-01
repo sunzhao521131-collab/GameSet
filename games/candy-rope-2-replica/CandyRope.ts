@@ -1838,7 +1838,7 @@ export class CandyRope implements GameModule {
     // 气球点按容错：选最近的气球；1-5 单气球且手势手形覆盖气球，扩大触控半径避免手指偏一点就点不破；
     // 其它关卡保持原半径，避免多气球/相邻可点目标误点。
     const balloonPad =
-      this.level.code === '1-5' && this.balloons.length === 1
+      (this.level.code === '1-5' || this.level.code === '1-8') && this.balloons.length === 1
         ? 48
         : this.level.code === '1-7'
           ? 28
@@ -2551,6 +2551,24 @@ export class CandyRope implements GameModule {
         kind !== 'wall' && leaf.thicknessProfile && leaf.thicknessProfile.length === pts.length
           ? leaf.thicknessProfile
           : null;
+      const bottomPts =
+        kind !== 'wall' && leaf.bottomPoints && leaf.bottomPoints.length >= 2 ? leaf.bottomPoints : null;
+      if (bottomPts) {
+        // 自定义底缘叶形（1-8 月牙叶）：顶缘/底缘折线各建小半径胶囊，匹配视觉轮廓
+        const edgeR = 1;
+        const pushSeg = (ax: number, ay: number, bx: number, by: number): void => {
+          const seg: LeafSegment = { ax, ay, bx, by, r: edgeR };
+          if (candyCollide) segs.push(seg);
+          if (balloonCollide) balloonSegs.push(seg);
+        };
+        for (let i = 0; i < pts.length - 1; i++) {
+          pushSeg(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
+        }
+        for (let i = 0; i < bottomPts.length - 1; i++) {
+          pushSeg(bottomPts[i].x, bottomPts[i].y, bottomPts[i + 1].x, bottomPts[i + 1].y);
+        }
+        continue;
+      }
       if (profile) {
         // 变厚度月牙叶（1-5）：碰撞沿顶缘/底缘折线的小半径胶囊，匹配视觉轮廓且斜边不外鼓
         const edgeR = 1;

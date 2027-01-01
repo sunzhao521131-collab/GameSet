@@ -827,3 +827,18 @@
   - [x] `check:game` G1 --local / G2 / G4 / G5 --local、`SITE_REPO=GameSet npm run check:dist`、`npm run check:docs` 全部通过（日志 `.zcode/tmp/r36-gate-G1.log`、`r36-gate-G2.log`、`r36-gate-G4.log`、`r36-gate-G5.log`、`r36-dist.log`、`r36-docs.log`；`check:docs` 0 失败 0 警告）。
   - [x] 发布与线上复验：本地提交 `367977e`（`levels.ts`/`CandyRope.ts`）+ 文档 `38c2845`（`DESIGN.md`/`REVIEW.md`）经 GitHub API 基于远端 `a43a67e` 发布为 `aac941a48da7cb83aad2a60305712f049e0d06af`，GitHub Actions run `53109089777` success。线上复验（`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`）：`CODES=1-7,1-8 MODE=both` DEMO/IDLE 均 PASS（1-7 DEMO 3★ 500 winOverlay、IDLE 0★0 playing；1-8 同）problems 0；三视口真实指针/触摸脚本 `verify-1-7-r36.mjs` 首轮因 GitHub Pages 冷启动 `start-playing` 超时失败，重跑通过：desktop 29/29、mobile 30/30、landscape 30/30 PASS，issues/problems 0（`analysis/verify/r36-1-7/online/result-r36-1-7.json` 与 online/*.png 本地不提交）。
 - **已知偏差/说明**：糖果由旧 1-8 的 (568,146) 修正为视频实测 (611,145)，右上顶球 y 236→238 使初始木板严格水平；木板下摆最终约 43.5° 斜靠碗叶（原版约 43–45°）；原版过关后左列剩余气球被清掉本轮未强制（右列清空后已过关）；1-8 数据保持原样未改。WorkBuddy（deepseek-v4.1-flash，key `candy-rope-2-replica-1-7-plank`）完成代码/验证脚本，但其 Bash 在非交互环境被拒，ZCode 独立实跑 typecheck/三视口/回归；后续文档子任务 `candy-rope-2-replica-1-7-docs` 因共享登录态注销（401）失败，按 8.8 降级由 ZCode 写入本节文档。未调用付费模型；未做真机触控/真实音频验证。
+
+
+## 第 38 轮 1-8 双绳气球叶平台复刻复核（2027-01-01，ZCode）
+
+- **用户反馈**：「现在的1-7和1-8关卡都是一样的，原版游戏的1-8是这个效果」（附 02:39 视频截图）。
+- **原版核对**：录屏 156.5–170s 帧序列（初始 h_006 右上气球+糖果、上叶蓝环绳/右下蓝环绳、3 星、底部月牙团仔；切下绳 h_012–h_029 气球吊糖绕上叶蓝环摆到正上方并收顶星；h_030 戳气球；h_031–h_038 糖果落上叶向左滚；h_039 166.0 过关）；视频像素测量→世界坐标映射同前；确认原 1-8 与 1-7 重复，需整体替换。
+- **改动**：`levels.ts` 1-8 重写（数值如上）；`CandyRope.ts` `bottomPoints` 顶/底缘胶囊碰撞 + `handleTap` 1-8 单气球 `balloonPad=48`；`render.ts` `drawLeaf` 支持 `bottomPoints` 绘制月牙轮廓（默认路径不变）；未改 1-7/其他关卡/共享文件/资源。
+- **验证**（已实跑，写 `[x]`）：
+  - [x] `npm run typecheck` 0 错；
+  - [x] `node .zcode/tmp/verify-1-8-r38.mjs` 三视口真实指针/触摸切绳+戳气球：desktop 1280×900 / mobile 390×844 / landscape 844×390 共 93/93 PASS、problems 0、`result-r38-1-8.json`；覆盖初始 1 气球/2 绳/3 星 0 分/无旧木板 8 气球、真实滑动切 rope1 → 摆到顶收星 A、真实点按戳破气球 → 落上叶左滚收星 B 停左端、真实滑动切 rope0 → 收星 C 落嘴 3★ 500 `winOverlay`、空载 5s 不过关、重来按钮复位与连续重来 3 次无残留；截图 `analysis/verify/r38-1-8/{desktop,mobile,landscape}-{initial,swing-top,roll-left,win}.png`（本地不提交）；
+  - [x] 视觉复核：`mobile-initial.png` 与 `h_006.png` 对照（上叶厚叶平台、蓝环绳、右上气球吊糖、右下蓝环竖绳、左下月牙+团仔、3 星位置）；`swing-top`/`roll-left`/`win` 与 `h_024/h_038/h_039` 对照一致；
+  - [x] 回归：`CODES=1-8,1-7,1-6,1-5 MODE=both node .zcode/tmp/verify-levels.mjs` 全部 PASS（DEMO 3★500 / IDLE 0★0 playing）、problems 0（`.zcode/tmp/r38-verify-levels.log`）；`verify-1-7-r36.mjs` 三视口 89/89 PASS（`.zcode/tmp/r38-reg-1-7.log`）；
+  - [x] `npm run build` / `npm run smoke -- candy-rope-2-replica --build` 三视口（1280×720、390×844、844×390）全部通过；`npm run check:docs` 0 失败 0 警告；`check:game --gate G1 --local / G2 / G4 / G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过（`.zcode/tmp/r38-*.log`）；
+  - [ ] 待发布：提交推送 / Pages 部署 / 线上复验（完成后回填）。
+- **已知偏差/说明**：`starRadius` 放宽到 115 让左星 B 在糖果沿叶左滚时可靠收取（原视频攻略只收顶星 A；不影响星视觉大小）；右下蓝环绿色四瓣花与背景四叶草装饰未加（可选）；`balloonLift/airDamping/starRadius/mouthRadius` 按实跑调通；WorkBuddy（deepseek-v4.1-flash，key `candy-rope-2-replica-1-8-r38`）完成实现与本地验证脚本，其 Bash 被非交互权限拒绝，ZCode 独立实跑 typecheck/三视口/回归；未调用付费模型；未做真机触控/真实音频测试。
