@@ -242,7 +242,17 @@ interface HintSnapshot {
     readonly radius: number;
   }[];
   readonly covers: readonly { readonly active: boolean; readonly falling: boolean }[];
-  readonly roto: { readonly carrying: boolean; readonly omFalling: boolean } | null;
+  readonly roto: {
+    readonly x: number;
+    readonly y: number;
+    readonly carrying: boolean;
+    readonly omFalling: boolean;
+    readonly leaving: boolean;
+    readonly omX: number;
+    readonly omY: number;
+    readonly state: string;
+    readonly dir: number;
+  } | null;
   readonly ropes: readonly { readonly cut: boolean }[];
   readonly redRopes: readonly { readonly active: boolean }[];
   readonly mouth: { readonly x: number; readonly y: number };
@@ -417,6 +427,9 @@ function parseLayoutLandscape(): boolean {
 /** 1-6 顶部 HUD/顶栏安全区（CSS px）：左气球飞到世界顶部上方时也保持在 UI 下方可见可点 */
 const UI_TOP_INSET_16 = 120;
 
+/** 1-6 底部道具栏安全区（CSS px）：团仔/碗叶保持在底部提示/演示/重来按钮行上方 */
+const UI_BOTTOM_INSET_16 = 84;
+
 /** 关卡可见/交互对象世界包围盒（竖屏相机取景用；世界坐标仍 1280×900） */
 function levelCameraBounds(def: LevelDef): CameraBounds {
   let minX = Infinity;
@@ -503,6 +516,7 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
     add(r.trackX2, bottom, 24);
     add(r.trackX1, bottom, 24);
     add(r.trackX2, top, 24);
+    add(r.omStart.x, r.omStart.y, 110);
     add(r.candy.x, r.candy.y, 48);
   }
   if (!Number.isFinite(minX)) return { minX: 320, minY: 60, maxX: 960, maxY: 870 };
@@ -2318,7 +2332,11 @@ export class CandyRope implements GameModule {
     this.loadingWait = 0;
     this.loadingTimedOut = false;
     preloadLevelArt(def);
-    this.renderer.setLevelBounds(levelCameraBounds(def), def.code === '1-6' ? UI_TOP_INSET_16 : 0);
+    this.renderer.setLevelBounds(
+      levelCameraBounds(def),
+      def.code === '1-6' ? UI_TOP_INSET_16 : 0,
+      def.code === '1-6' ? UI_BOTTOM_INSET_16 : 0,
+    );
     if (options.remember !== false && this.progress.lastPlayed !== safeLevel) {
       this.progress.lastPlayed = safeLevel;
       saveProgress(this.progress);
@@ -2573,11 +2591,18 @@ export class CandyRope implements GameModule {
           bodyOffsetY: rd.bodyOffsetY,
           omNomDx: rd.omNomDx,
           omNomDy: rd.omNomDy,
-          carrying: true,
+          carrying: false,
           leaving: false,
           omFalling: false,
-          omX: rd.startX + rd.omNomDx,
-          omY: rd.trackY + rd.bodyOffsetY + rd.omNomDy,
+          state: 'wait',
+          waitT: 0,
+          waitSec: rd.waitSec ?? 2.4,
+          leapT: 0,
+          leapSec: rd.leapSec ?? 0.7,
+          omStartX: rd.omStart.x,
+          omStartY: rd.omStart.y,
+          omX: rd.omStart.x,
+          omY: rd.omStart.y,
           omVx: 0,
           omVy: 0,
           propeller: 0,
@@ -4307,15 +4332,47 @@ export class CandyRope implements GameModule {
   private updateRoto(h: number): void {
     const roto = this.roto;
     if (!roto) return;
-    roto.x += roto.dir * roto.speed * h;
-    if (roto.x >= roto.trackX2) {
-      roto.x = roto.trackX2;
-      roto.dir = -1;
-    } else if (roto.x <= roto.trackX1) {
-      roto.x = roto.trackX1;
-      roto.dir = 1;
-    }
     roto.y = roto.trackY + roto.bodyOffsetY;
+    if (roto.state === 'wait') {
+      roto.omX = roto.omStartX;
+      roto.omY = roto.omStartY;
+      roto.waitT += h;
+      if (roto.waitT >= roto.waitSec) {
+        roto.state = 'leap';
+        roto.leapT = 0;
+        roto.omVx = 0;
+        roto.omVy = 0;
+      }
+    } else if (roto.state === 'leap') {
+      roto.leapT = Math.min(1, roto.leapT + h / Math.max(0.05, roto.leapSec));
+      const t = roto.leapT;
+      const tx = roto.x + roto.omNomDx;
+      const ty = roto.y + roto.omNomDy;
+      const ease = t * t * (3 - 2 * t);
+      roto.omX = roto.omStartX + (tx - roto.omStartX) * ease;
+      roto.omY = roto.omStartY + (ty - roto.omStartY) * ease - Math.sin(Math.PI * t) * 70;
+      if (roto.leapT >= 1) {
+        roto.state = 'fly';
+        roto.carrying = true;
+        roto.dir = 1;
+        roto.omX = tx;
+        roto.omY = ty;
+      }
+    } else {
+      // fly：携带或已投放后 Roto 继续沿轨道往返巡逻
+      roto.x += roto.dir * roto.speed * h;
+      if (roto.x >= roto.trackX2) {
+        roto.x = roto.trackX2;
+        roto.dir = -1;
+      } else if (roto.x <= roto.trackX1) {
+        roto.x = roto.trackX1;
+        roto.dir = 1;
+      }
+      if (roto.carrying) {
+        roto.omX = roto.x + roto.omNomDx;
+        roto.omY = roto.y + roto.omNomDy;
+      }
+    }
     if (roto.omFalling) {
       roto.omVy += GRAVITY * h;
       roto.omX += roto.omVx * h;
@@ -4856,7 +4913,11 @@ export class CandyRope implements GameModule {
   private checkStarsAndOutcome(): void {
     const roto = this.roto;
     if (roto) {
-      // 1-10：由团仔（下落中的 Om Nom 实体）收星与落到碗叶糖果处过关
+      // 1-10：悬挂携带时由团仔实体位置自动收星；投放后下落收剩余星并判定进碗/落地
+      if (roto.carrying && !roto.omFalling) {
+        this.collectStars(roto.omX, roto.omY);
+        return;
+      }
       if (!roto.omFalling) return;
       const ox = roto.omX;
       const oy = roto.omY;
@@ -5235,7 +5296,19 @@ export class CandyRope implements GameModule {
         boardRightX: cv.boardRightX,
         boardRightY: cv.boardRightY,
       })),
-      roto: this.roto ? { carrying: this.roto.carrying, omFalling: this.roto.omFalling } : null,
+      roto: this.roto
+        ? {
+            x: this.roto.x,
+            y: this.roto.y,
+            carrying: this.roto.carrying,
+            omFalling: this.roto.omFalling,
+            leaving: this.roto.leaving,
+            omX: this.roto.omX,
+            omY: this.roto.omY,
+            state: this.roto.state,
+            dir: this.roto.dir,
+          }
+        : null,
       ropes: this.ropes.map((r) => ({ cut: r.cut })),
       redRopes: this.activeRedRopes.map((active) => ({ active })),
       mouth: { x: this.mouth.x, y: this.mouth.y },
@@ -5296,7 +5369,7 @@ export class CandyRope implements GameModule {
       case 'popSpare':
         return !this.balloons.some((b) => b.attach === 'spare' && b.alive);
       case 'dropRoto':
-        return !this.roto || !this.roto.carrying || this.roto.omFalling;
+        return !this.roto || this.roto.omFalling || this.roto.leaving;
       case 'useBalloon':
       case 'dropCandy':
         return this.performedActions.has(action);
@@ -5378,8 +5451,8 @@ export class CandyRope implements GameModule {
         return {
           kind: 'tap',
           ready,
-          x: roto.x + roto.omNomDx,
-          y: roto.y + roto.omNomDy,
+          x: roto.omX,
+          y: roto.omY,
           radius: 60,
         };
       }
@@ -5693,7 +5766,7 @@ export class CandyRope implements GameModule {
       case 'dropRoto': {
         const roto = this.roto;
         if (!roto || !roto.carrying || roto.omFalling) return true;
-        const p = this.demoTapPoint(roto.x + roto.omNomDx, roto.y + roto.omNomDy, 84, 'roto');
+        const p = this.demoTapPoint(roto.omX, roto.omY, 84, 'roto');
         this.demoDispatchTap(p.x, p.y);
         return this.isHintActionDone(action);
       }
@@ -6128,7 +6201,7 @@ export class CandyRope implements GameModule {
           this.inventoryBalloons < (this.level.inventoryBalloons ?? 0)
         );
       case 'roto':
-        return this.roto ? !this.roto.carrying || this.roto.omFalling : true;
+        return this.roto ? this.roto.leaving : true;
       default:
         return false;
     }
@@ -6169,8 +6242,8 @@ export class CandyRope implements GameModule {
     }
     if (def.id === 'roto') {
       const r = this.roto;
-      if (!r || !r.carrying) return null;
-      return { kind: 'tap', ready: true, x: r.x + r.omNomDx, y: r.y + r.omNomDy, radius: 64 };
+      if (!r || !r.carrying || r.omFalling) return null;
+      return { kind: 'tap', ready: true, x: r.omX, y: r.omY, radius: 64 };
     }
     return null;
   }
