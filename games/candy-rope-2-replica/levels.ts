@@ -102,6 +102,8 @@ export interface LeafDef {
   readonly thickness?: number;
   /** 每个顶点的实际叶厚（与 points 等长；1-5 左薄右厚月牙草叶，缺省时按 thickness 均匀） */
   readonly thicknessProfile?: readonly number[];
+  /** 自定义底缘折线（与 points 首尾相接；1-8 月牙叶的深绿外弧，缺省时按厚度向下挤出） */
+  readonly bottomPoints?: readonly Vec2[];
   /** leaf = 普通叶；bowl = 碗形/吊床叶；wall = 竖直叶墙 */
   readonly kind?: 'leaf' | 'bowl' | 'wall';
   /** wall 的厚度方向：-1 向左、1 向右（默认 1） */
@@ -870,81 +872,89 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 8,
     name: '复刻 1-8',
-    hint: '戳破木板右上的托举气球让木板右倾，糖果会在气球柱间弹着收星落进团仔嘴里。',
-    candy: { x: 568, y: 146 },
-    ropes: [],
-    stars: [
-      { x: 681, y: 235 },
-      { x: 538, y: 315 },
-      { x: 721, y: 383 },
+    hint: '先切右下绳让气球吊着糖果绕上叶蓝环摆到正上方；戳破气球让糖果沿厚叶滚到左端，再切上绳让糖果落进团仔嘴里。',
+    candy: { x: 850, y: 532 },
+    ropes: [
+      // rope0：上叶蓝环，自然长度≈210（初始松弛；摆到蓝环正上方时糖果≈(738,277)）
+      { ax: 738, ay: 490, slack: 1.7556 },
+      // rope1：右下蓝环，初始竖直拉直（长度≈191）
+      { ax: 849, ay: 723, slack: 1 },
     ],
-    mouth: { x: 828, y: 755 },
-    mouthRadius: 72,
-    starRadius: 58,
-    anchorRest: 2.0,
-    leafFriction: 0.12,
-    balloonLeafRadiusScale: 0.6,
+    stars: [
+      { x: 726, y: 277 },
+      { x: 568, y: 359 },
+      { x: 435, y: 616 },
+    ],
+    mouth: { x: 422, y: 745 },
+    mouthRadius: 80,
+    // 顶星/左星/底星按原版摆弧与滚叶路径放宽拾取半径（不影响星视觉大小）
+    starRadius: 115,
+    // 原版节奏：切下绳后上升+摆弧约 2.5–3.5s 稳定，破球滚叶约 1.5s，切上绳落嘴约 0.8s
+    balloonLift: 8000,
+    airDamping: 1.4,
+    balloonDamping: 1.4,
+    balloonLeafRadiusScale: 0.8,
+    leafFriction: 0.4,
     leaves: [
       {
+        // 上叶厚叶平台：顶面左低右高（约 12°），糖果落在上面向左滚；左尖薄、中右厚、右尖薄
         points: [
-          { x: 452, y: 160 },
-          { x: 452, y: 670 },
+          { x: 499, y: 490 },
+          { x: 521, y: 480 },
+          { x: 543, y: 477 },
+          { x: 565, y: 474 },
+          { x: 587, y: 471 },
+          { x: 609, y: 468 },
+          { x: 631, y: 465 },
+          { x: 653, y: 460 },
+          { x: 676, y: 454 },
+          { x: 698, y: 449 },
+          { x: 720, y: 443 },
+          { x: 742, y: 438 },
+          { x: 764, y: 433 },
+          { x: 786, y: 427 },
+          { x: 808, y: 429 },
+          { x: 822, y: 435 },
         ],
-        thickness: 100,
-        kind: 'wall',
-        side: -1,
-        seed: 81,
+        thickness: 120,
+        thicknessProfile: [6, 36, 55, 71, 85, 94, 107, 113, 117, 118, 117, 110, 104, 79, 39, 5],
+        kind: 'leaf',
+        seed: 85,
       },
       {
+        // 下叶月牙（团仔座位）：points 为凹形内弧/上表面，bottomPoints 为深绿外弧；整体右移 14 让左端落糖滑入凹窝
         points: [
-          { x: 818, y: 160 },
-          { x: 818, y: 670 },
+          { x: 380.8, y: 781.3 },
+          { x: 393.4, y: 775.0 },
+          { x: 420.2, y: 773.4 },
+          { x: 451.7, y: 779.7 },
+          { x: 483.2, y: 778.1 },
+          { x: 503.6, y: 762.4 },
+          { x: 517.8, y: 723.0 },
+          { x: 530.4, y: 667.9 },
+          { x: 539.9, y: 612.8 },
         ],
-        thickness: 105,
-        kind: 'wall',
-        side: 1,
-        seed: 82,
-      },
-      {
-        points: [
-          { x: 528, y: 830 },
-          { x: 580, y: 812 },
-          { x: 620, y: 807 },
-          { x: 680, y: 804 },
-          { x: 740, y: 803 },
-          { x: 800, y: 804 },
-          { x: 860, y: 806 },
-          { x: 900, y: 808 },
-          { x: 940, y: 818 },
+        bottomPoints: [
+          { x: 380.8, y: 781.3 },
+          { x: 401.3, y: 801.8 },
+          { x: 432.8, y: 825.4 },
+          { x: 472.1, y: 844.3 },
+          { x: 511.5, y: 852.2 },
+          { x: 550.9, y: 849.0 },
+          { x: 590.3, y: 833.3 },
+          { x: 610.7, y: 801.8 },
+          { x: 618.6, y: 770.3 },
+          { x: 606.0, y: 723.0 },
+          { x: 587.1, y: 675.8 },
+          { x: 558.8, y: 636.4 },
+          { x: 539.9, y: 612.8 },
         ],
-        thickness: 36,
-        kind: 'bowl',
-        seed: 83,
+        thickness: 120,
+        kind: 'leaf',
+        seed: 86,
       },
     ],
-    planks: [
-      {
-        x1: 440,
-        y1: 187,
-        x2: 812,
-        y2: 187,
-        thickness: 26,
-        leftPeg: null,
-        rightPeg: null,
-        supportBalloons: [0, 1],
-        color: 'red',
-      },
-    ],
-    balloons: [
-      { x: 477, y: 238, radius: 40, attach: 'anchor', anchor: { x: 385, y: 365 } },
-      { x: 788, y: 236, radius: 40, attach: 'anchor', anchor: { x: 884, y: 358 }, rest: 1.8 },
-      { x: 477, y: 328, radius: 40, attach: 'anchor', anchor: { x: 389, y: 459 } },
-      { x: 788, y: 326, radius: 40, attach: 'anchor', anchor: { x: 891, y: 462 }, rest: 1.8 },
-      { x: 482, y: 422, radius: 40, attach: 'anchor', anchor: { x: 387, y: 556 } },
-      { x: 787, y: 410, radius: 40, attach: 'anchor', anchor: { x: 884, y: 545 }, rest: 1.8 },
-      { x: 491, y: 521, radius: 40, attach: 'anchor', anchor: { x: 395, y: 641 } },
-      { x: 783, y: 498, radius: 40, attach: 'anchor', anchor: { x: 877, y: 618 }, rest: 1.8 },
-    ],
+    balloons: [{ x: 855, y: 413, radius: 38, attach: 'candy', rope: 120 }],
   },
 
   // ---------------------------------------------------------------- 1-9
@@ -1925,8 +1935,23 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   },
   '1-8': {
     code: '1-8',
-    steps: [{ kind: 'popBalloon', balloon: 1 }],
-    note: '戳破右上托举气球（788,236）→ 木板绕左端右倾，糖果沿板滚落收顶星；木板倾到约 0.505rad 从左侧托举气球滑落下坠，糖果在左右锚定气球柱间弹跳收其余两星，落进底部碗叶滚进团仔嘴（828,755）。',
+    steps: [
+      { kind: 'cut', rope: 1 },
+      {
+        kind: 'waitFor',
+        cond: 's.stars[0].collected && (s.candy.x - 738) * (s.candy.x - 738) + (s.candy.y - 277) * (s.candy.y - 277) < 2500 && Math.abs(s.candy.vx) < 60 && Math.abs(s.candy.vy) < 60',
+        maxMs: 10000,
+      },
+      { kind: 'popBalloon', balloon: 0 },
+      {
+        kind: 'waitFor',
+        cond: 's.stars[1].collected && s.candy.x >= 505 && s.candy.x <= 535 && s.candy.y >= 425 && s.candy.y <= 480 && Math.abs(s.candy.vx) < 60 && Math.abs(s.candy.vy) < 60',
+        maxMs: 10000,
+      },
+      { kind: 'cut', rope: 0 },
+      { kind: 'wait', sec: 3 },
+    ],
+    note: '切右下绳（rope1）→ 气球吊糖果上升，被上叶蓝环松弛绳（rope0，自然长≈210）兜住绕环摆到正上方收顶星 A（726,277）；戳破气球 → 糖果落在上叶厚叶平台向左滚收左星 B（568,359），到左端被 rope0 拉住；切上绳（rope0）→ 糖果下落掠过底星 C（435,616）滑入月牙叶凹窝落进团仔嘴（422,745），3★ 500 过关。',
   },
   '1-9': {
     code: '1-9',

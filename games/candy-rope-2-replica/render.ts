@@ -1560,46 +1560,63 @@ export class CanvasRenderer {
       const n = pts.length;
       const profile =
         leaf.thicknessProfile && leaf.thicknessProfile.length === n ? leaf.thicknessProfile : null;
-      // 第 27 轮：平滑上下叶缘（Catmull-Rom 采样），保留厚度轮廓与碰撞 points 不变
-      const rawBottom: { x: number; y: number }[] = [];
+      const bottomDef =
+        leaf.bottomPoints && leaf.bottomPoints.length >= 2 ? leaf.bottomPoints : null;
       let minX = pts[0].x;
       let maxX = pts[0].x;
       let minY = pts[0].y;
       let maxY = pts[0].y;
-      for (let i = 0; i < n; i++) {
-        const p = pts[i];
-        const t = i / (n - 1);
-        const taper = Math.sin(Math.PI * clamp(t, 0, 1));
-        const th = profile ? Math.max(2, profile[i]) : thickness * (0.35 + 0.65 * Math.pow(taper, 0.6));
+      for (const p of pts) {
         minX = Math.min(minX, p.x);
         maxX = Math.max(maxX, p.x);
         minY = Math.min(minY, p.y);
-        maxY = Math.max(maxY, p.y + th);
-        rawBottom.push({ x: p.x, y: p.y + th });
+        maxY = Math.max(maxY, p.y);
       }
-      const spanX = Math.max(1, maxX - minX);
-      // 下缘圆润叶瓣起伏（原版草块蓬松叶缘），两端收拢
-      const lobeCount = Math.max(2, Math.round(spanX / 62));
-      for (let i = 0; i < n; i++) {
-        const t = i / (n - 1);
-        const th = rawBottom[i].y - pts[i].y;
-        const wave = Math.pow(Math.abs(Math.sin(t * Math.PI * lobeCount)), 1.4);
-        rawBottom[i].y += wave * Math.min(7, th * 0.16) * Math.sin(Math.PI * t);
-        maxY = Math.max(maxY, rawBottom[i].y);
+      let bottomCurve: { x: number; y: number }[];
+      if (bottomDef) {
+        // 自定义底缘（1-8 月牙叶）：直接平滑外弧，不再按厚度向下挤出
+        for (const p of bottomDef) {
+          minX = Math.min(minX, p.x);
+          maxX = Math.max(maxX, p.x);
+          minY = Math.min(minY, p.y);
+          maxY = Math.max(maxY, p.y);
+        }
+        bottomCurve = smoothLeafPoints(bottomDef, 6);
+      } else {
+        // 第 27 轮：平滑上下叶缘（Catmull-Rom 采样），保留厚度轮廓与碰撞 points 不变
+        const rawBottom: { x: number; y: number }[] = [];
+        for (let i = 0; i < n; i++) {
+          const p = pts[i];
+          const t = i / (n - 1);
+          const taper = Math.sin(Math.PI * clamp(t, 0, 1));
+          const th = profile ? Math.max(2, profile[i]) : thickness * (0.35 + 0.65 * Math.pow(taper, 0.6));
+          maxY = Math.max(maxY, p.y + th);
+          rawBottom.push({ x: p.x, y: p.y + th });
+        }
+        const spanX = Math.max(1, maxX - minX);
+        // 下缘圆润叶瓣起伏（原版草块蓬松叶缘），两端收拢
+        const lobeCount = Math.max(2, Math.round(spanX / 62));
+        for (let i = 0; i < n; i++) {
+          const t = i / (n - 1);
+          const th = rawBottom[i].y - pts[i].y;
+          const wave = Math.pow(Math.abs(Math.sin(t * Math.PI * lobeCount)), 1.4);
+          rawBottom[i].y += wave * Math.min(7, th * 0.16) * Math.sin(Math.PI * t);
+          maxY = Math.max(maxY, rawBottom[i].y);
+        }
+        bottomCurve = smoothLeafPoints(rawBottom, 6);
       }
       const topCurve = smoothLeafPoints(pts, 6);
-      const bottomCurve = smoothLeafPoints(rawBottom, 6);
       const traceLeafBody = (): void => {
         ctx.beginPath();
         ctx.moveTo(topCurve[0].x, topCurve[0].y);
         for (let i = 1; i < topCurve.length; i++) ctx.lineTo(topCurve[i].x, topCurve[i].y);
         const tEnd = topCurve[topCurve.length - 1];
         const bEnd = bottomCurve[bottomCurve.length - 1];
-        ctx.quadraticCurveTo(tEnd.x + 14, (tEnd.y + bEnd.y) / 2, bEnd.x, bEnd.y);
+        ctx.quadraticCurveTo(bottomDef ? tEnd.x : tEnd.x + 14, (tEnd.y + bEnd.y) / 2, bEnd.x, bEnd.y);
         for (let i = bottomCurve.length - 2; i >= 0; i--) ctx.lineTo(bottomCurve[i].x, bottomCurve[i].y);
         const tStart = topCurve[0];
         const bStart = bottomCurve[0];
-        ctx.quadraticCurveTo(tStart.x - 14, (tStart.y + bStart.y) / 2, tStart.x, tStart.y);
+        ctx.quadraticCurveTo(bottomDef ? tStart.x : tStart.x - 14, (tStart.y + bStart.y) / 2, tStart.x, tStart.y);
         ctx.closePath();
       };
       // 1) 柔和落影：偏移深绿底层，让草块有厚度和浮起感
