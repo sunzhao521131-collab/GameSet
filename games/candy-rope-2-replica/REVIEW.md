@@ -804,7 +804,7 @@
 - **验证**：
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`smoke --build` 三视口通过；`check:game` G1 --local/G2/G4/G5 --local、`check:dist`、`check:docs` 通过（日志 `.zcode/tmp/r36-checks.log`）。
   - [x] 玩法回归：`verify-1-5-r27.mjs` desktop/mobile/mobile-land 全部 PASS（3★，切绳残段/气球绳路径无报错）；`verify-restart-r32.mjs` mobile PASS；笔记：`verify-props-row-r35.mjs` 手机运行时因并行会话正在改 `CandyRope.ts`/`levels.ts`（1-7 备用气球按钮暂时移除）导致 1-7 按钮数量断言失败，1-5 布局检查 `e15=[]` 正常，与本轮 `render.ts` 无关，未触碰并行改动。
-  - [ ] 发布与线上复验（待完成后补充）。
+  - [x] 发布与线上复验：本地提交 `d9b8c25`（render.ts / DESIGN.md / REVIEW.md）经 GitHub API 基于远端 `c8cb227` 发布为 `a43a67e5f053336eaf3bb44639387a65702c8fab`（未带入并行会话 1-7 WIP），GitHub Actions run `53108652848` success。线上复验（390×844 DPR1，`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，`LEVELS=1-2,1-7`，结果 `analysis/verify/rope-slim/online/online-mobile-390x844.json`）PASS：1-2/1-7 均 `phase=playing`、`problems=[]`，线上截图 `online-mobile-390x844-1-2.png` / `online-mobile-390x844-1-7.png` 可见细深棕绳与细高光，无粗描边/粗白虚线。
 - **说明**：WorkBuddy 登录态文件缺失按 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未做真机触控测试。
 
 
