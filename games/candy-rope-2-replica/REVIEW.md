@@ -938,3 +938,18 @@
   - 未做：真机触控/真实音频测试；原版商店/货币/内购/广告/库存购买累积不复刻；原版图标/美术/音频/文案未使用（道具按钮图标、冻结蒙版、手环、标签均为自有原创程序化/SVG）；未单独实现参考中无法确认用法的其它图标/角色道具；`verify-props-r43.mjs` 初版竖屏冻结标签位置问题已修复并复测。
   - 回归范围：正常未用道具的物理/机关时序未改；1-8 道具气球教学 246 项回归与 1-6/1-7/1-9/1-10 及线上关键关 DEMO/IDLE 均通过；其余未改关卡未逐关重放。
 
+
+## 第 44 轮 1-10 Roto 紧抓团仔与释放手势教程复核（2027-01-01）
+- **用户反馈**：「抓住角色时明显有很大空隙，我希望更贴近原版那种紧紧抓住的感觉，另外原版游戏这里会出个手势引导玩家点击释放角色，作为教程，我希望也补上」（附 1-10 竖屏截图，红框标出空隙）。
+- **根因**：`omNomDy=130` 时 Roto 脚底与团仔头顶/叶子间约 21 世界单位空隙（叶偏左更明显）；原版 Roto 脚直接压在头顶/叶上。教程手势虽已存在但 `waitFor` 仅 x>=715 显示、`starsForLevel>=1` 直接不装教程、旧 mastered 键 `10:roto` 会隐藏、14s 过期，导致正常游玩/老存档看不到手势。
+- **改动**：`levels.ts` 1-10 `roto.omNomDy: 104`、`tutorial.label='点按 Roto 松开团仔'`、`waitFor` 去掉 x>=715（携带即显示）；`CandyRope.ts` `setupTutorial` roto 绕过已星早退并使用 `10:roto:v2` key、`updateTutorial` 携带期间持续刷新教程时长、`buildTutorialGuide` 手势目标 `(r.x+r.omNomDx, r.y+round(r.omNomDy*0.52))` 半径 78、`masterLevelTutorials` 过关补写 `10:roto:v2`；`render.ts` 未改（`omNomDy=104` 后脚底 `roto.y+34.5` 已压在头顶 `roto.y+29.4`，Roto 绘制在团仔上层）。
+- **验证**（已实跑）：
+  - [x] `npm run typecheck` 0 错（`.zcode/tmp/r44-typecheck.log`）。
+  - [x] `node .zcode/tmp/verify-1-10-r44.mjs` 三视口真实鼠标/触摸（desktop 1280×720 鼠标、mobile 390×844 触摸、landscape 844×390 触摸）：本地与线上均 `PASS=63 FAIL=0 problems=[]`（`.zcode/tmp/r44-verify.log`、`.zcode/tmp/r44-online-verify.log`；截图 `analysis/verify/r44-1-10/{desktop,mobile,landscape}-{carrying-tight,carrying-right,tutorial,win,restart}.png` 与线上 `online/`，本地不提交）。覆盖：预注入老存档 `tutorials=['10:roto']` + `progress.stars['10']=3` 仍触发新版手势；carrying 时 `omNomDy=104`、`omY-roto.y∈[96,108]`、`feetBottom>=headTop-2`（旧 130 会失败）；Roto 在左侧 x<600 时 `tutorialActive`、`tutorialDef.id='roto'`、`tutorialGuideView.kind='tap'`、caption 含「点按」+「松/放」、guide 位于紧抓区容差内、0.8s 后仍显示（x 仍 <715）；等待至右侧三星收齐后真实点按 guide → 团仔下落、`winOverlay` 3★500、`roto.leaving`/`won`、localStorage 写入 `10:roto:v2`；重开再次携带时教程不再自动显示且仍能收星；道具库存 `hands/freezes/balloons/candies=1/1/3/1` 不变；全程无 console error/runtime exception/404。
+  - [x] `node .zcode/tmp/verify-1-10-r42.mjs`：91/91 PASS、problems 0（`.zcode/tmp/r44-reg-1-10-r42.log`），1-10 完整流程（等待/自动跳扑/横排三星/右侧投放 3★500/提前投放失败/重开/DEMO）无回归。
+  - [x] `node .zcode/tmp/verify-props-r43.mjs`：309/309 PASS、problems 0（`.zcode/tmp/r44-reg-props.log`）；`CODES=1-10 MODE=both node .zcode/tmp/verify-levels.mjs` 本地与线上 DEMO 1-10 PASS 3★500、IDLE 1-10 PASS 2★200、problems 0（`.zcode/tmp/r44-vl-1-10.log`、`.zcode/tmp/r44-online-levels.log`）。
+  - [x] 视觉复核：`mobile-carrying-tight.png`、`landscape-tutorial.png`、`desktop-tutorial.png` 等确认 Roto 脚底紧贴/略压团仔头顶与叶子，无原空隙；手势+脉冲圈+「点按 Roto 松开团仔」清晰位于 Roto/团仔紧抓处并随角色移动；重开无手势；与原版 `02-action.jpg` 紧抓相对位置一致（我方为原创手形/UI，非描摹）。
+  - [x] `SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- candy-rope-2-replica --build` 桌面 1280×720 / 手机竖屏 390×844 / 横屏 844×390 全通过；`check:game --gate G1 --local / G2 / G4 / G5 --local` 全通过；`npm run check:docs` 0 失败 0 警告；`SITE_REPO=GameSet npm run check:dist` 通过（`.zcode/tmp/r44-*.log`）。
+  - [x] 发布与线上复验：远端 `main` 代码提交 `1c3e5f1aa5b38e8dacb76f8ed0fe6420a18456b1`（`levels.ts`/`CandyRope.ts`），Pages `Deploy to GitHub Pages` run `53156867412` success；线上 `https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/` `verify-1-10-r44.mjs` 三视口 63/63 PASS、problems 0，线上 `verify-levels` 1-10 DEMO/IDLE PASS、problems 0。
+- **说明/已知偏差**：WorkBuddy `candy-rope-2-replica-roto-grip-r44`（`deepseek-v4.1-flash`）完成实现与验证脚本，非交互 Bash 被权限策略拒绝，typecheck/验证/构建/发布/线上复验由 ZCode 独立实跑；文档由 `hy4.1-flash` 追加。未做真机触控/真实音频测试；本轮未重放其余 23 关（共享代码仅 tutorial setup 对 roto 特判，`render.ts` 未改、1-10 DEMO/IDLE 与 1-8 246 项道具回归不受影响；R43 `verify-props-r43` 309/309 已回归）；手势为原创卡通手，非原版素材；旧版 `10:roto` 掌握记录被忽略，更新后所有玩家（即使已 3 星）会看到一次新版手势，成功过关后写入 `10:roto:v2` 不再自动显示，提前点按失败不会掌握、重试仍显示。
+
