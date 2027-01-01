@@ -641,9 +641,13 @@ export function computeLayout(
   height: number,
   bounds?: CameraBounds | null,
   forceLandscape = false,
+  uiTop = 0,
 ): StageLayout {
   if (!forceLandscape && height > width) {
-    const aspect = width / height;
+    // 顶部 HUD/顶栏安全区：只压缩可用高度，内容取景保持在安全区下方（uiTop=0 时与原布局一致）
+    const safeTop = Math.max(0, Math.min(uiTop, height * 0.45));
+    const availH = Math.max(1, height - safeTop);
+    const aspect = width / availH;
     const b = bounds ?? { minX: 320, minY: 60, maxX: 960, maxY: 870 };
     const pad = 22;
     const contentW = Math.max(1, b.maxX - b.minX);
@@ -654,9 +658,9 @@ export function computeLayout(
     const cy = (b.minY + b.maxY) / 2;
     const viewX = cx - viewW / 2;
     const viewY = cy - viewH / 2;
-    const scale = Math.max(0.05, Math.min(width / viewW, height / viewH));
+    const scale = Math.max(0.05, Math.min(width / viewW, availH / viewH));
     const originX = (width - viewW * scale) / 2 - viewX * scale;
-    const originY = (height - viewH * scale) / 2 - viewY * scale;
+    const originY = safeTop + (availH - viewH * scale) / 2 - viewY * scale;
     return {
       width,
       height,
@@ -695,6 +699,11 @@ export function computeLayout(
     topInset = 68;
     bottomInset = 18;
     sideInset = 16;
+  }
+  // 顶部 HUD 安全区（横屏 contain）：抬高顶边距并保留至少 120px 舞台高度
+  if (uiTop > 0) {
+    const safe = Math.min(uiTop, Math.max(0, height - bottomInset - 120));
+    topInset = Math.max(topInset, safe);
   }
   const availW = Math.max(80, width - sideInset * 2);
   const availH = Math.max(120, height - topInset - bottomInset);
@@ -874,12 +883,14 @@ export class CanvasRenderer {
   private bgKey = '';
   private cameraBounds: CameraBounds | null = null;
   private forceLandscape = false;
+  private uiTopInset = 0;
 
-  /** 关卡相机包围盒（竖屏取景用，世界坐标 1280×900 不变） */
-  setLevelBounds(bounds: CameraBounds | null): void {
+  /** 关卡相机包围盒（竖屏取景用，世界坐标 1280×900 不变）；uiTop 为顶部 HUD/顶栏安全区 CSS px */
+  setLevelBounds(bounds: CameraBounds | null, uiTop = 0): void {
     this.cameraBounds = bounds;
+    this.uiTopInset = Math.max(0, uiTop);
     if (this.layout.width > 1 || this.layout.height > 1) {
-      this.layout = computeLayout(this.layout.width, this.layout.height, this.cameraBounds, this.forceLandscape);
+      this.layout = computeLayout(this.layout.width, this.layout.height, this.cameraBounds, this.forceLandscape, this.uiTopInset);
     }
   }
 
@@ -887,7 +898,7 @@ export class CanvasRenderer {
   setForceLandscape(flag: boolean): void {
     this.forceLandscape = flag;
     if (this.layout.width > 1 || this.layout.height > 1) {
-      this.layout = computeLayout(this.layout.width, this.layout.height, this.cameraBounds, this.forceLandscape);
+      this.layout = computeLayout(this.layout.width, this.layout.height, this.cameraBounds, this.forceLandscape, this.uiTopInset);
     }
   }
 
@@ -933,7 +944,7 @@ export class CanvasRenderer {
     const h = Math.max(1, Math.round(height));
     const ratio = Math.min(Math.max(devicePixelRatio || 1, 1), 2);
     this.dpr = ratio;
-    this.layout = computeLayout(w, h, this.cameraBounds, this.forceLandscape);
+    this.layout = computeLayout(w, h, this.cameraBounds, this.forceLandscape, this.uiTopInset);
     const pw = Math.max(1, Math.round(w * ratio));
     const ph = Math.max(1, Math.round(h * ratio));
     if (this.canvas.width !== pw || this.canvas.height !== ph) {

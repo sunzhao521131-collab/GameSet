@@ -491,3 +491,11 @@
   - `CandyRope.ts`：profile 草叶碰撞用沿顶缘/底缘折线的细胶囊（`r=1`）+ 端帽近似真实轮廓，避免大半径胶囊在斜边外鼓；`collideBalloonGeometry(b,h)` 增加步长参数供切向摩擦使用；相机 bounds 取 `max(thickness, max(thicknessProfile))`；
   - `render.ts`：`drawLeaf` 支持按 `thicknessProfile` 变厚度绘制月牙叶（与并行第 27 轮草块美术优化的平滑叶缘/鳞片纹理渲染合并，碰撞 points 不变）。
 - 验证结果、已知偏差与发布记录见 `REVIEW.md` 第 28 轮。
+
+## 第 29 轮 1-6 顶部气球被 UI 遮挡无法点破修复（2027-01-01，ZCode）
+
+- 反馈与复现：用户附图 612×887（1-6 左气球飞到顶部红框贴着 UI）反馈「1-6，气球移动到上方时会被ui挡住，点击时没法点破气球」。CDP 实测 1-6 破右球后左气球停在世界约 (580,-5)：390×844 屏幕 (93.7,95.3) 被 HUD(58..102) 遮上半；612×887 屏幕 y=-67.7 完全在视口上方无法点击；844×390 屏幕 (403.9,85.8) 位于 HUD(56..100) 背后。根因：`levelCameraBounds` 只取到顶星/顶叶 minY≈91，未含左气球飞到世界顶部上方的活动范围；`computeLayout` 竖屏/横屏均未给顶部 HUD+顶栏预留安全区。
+- 实现（仅 `CandyRope.ts`、`render.ts`，不改关卡数据/物理/碰撞/绘制/音频/共享文件）：
+  - `CandyRope.ts`：新增 `UI_TOP_INSET_16 = 120` CSS px；`levelCameraBounds` 对 1-6 额外 `add(584,-6,60)` 纳入左气球顶部停留范围；`loadLevel` 调用 `renderer.setLevelBounds(levelCameraBounds(def), def.code === '1-6' ? UI_TOP_INSET_16 : 0)`。
+  - `render.ts`：`computeLayout(width,height,bounds?,forceLandscape=false,uiTop=0)` 新增可选顶部安全区（默认 0，其它关卡布局完全不变）。竖屏：`safeTop=clamp(uiTop,0,height*0.45)`、`availH=height-safeTop`、按 `aspect=width/availH` 重新取景，`originY=safeTop+(availH-viewH*scale)/2-viewY*scale`；横屏 contain：`topInset=max(topInset, min(uiTop, height-bottomInset-120))`。`CanvasRenderer` 保存 `uiTopInset` 并在 `setLevelBounds`/`setForceLandscape`/`resize` 复用。
+- 验证：真实触摸全流程（切底绳→点破右球→等左球升顶→点破左球→点破中球）在 390×844、612×887、844×390 三视口均 3★ 500 winOverlay，顶部左球位置均在 HUD 下方且直接命中 canvas；截图/日志在 `analysis/verify/1-6-top-ui/`（本地不提交）。检查与发布记录见 `REVIEW.md` 第 29 轮。
