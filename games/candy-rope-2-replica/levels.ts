@@ -143,6 +143,11 @@ export interface PlankDef {
   readonly rightPeg?: Vec2 | null;
   /** 1-8：静置时由两块顶部气球托住（索引指向 balloons）；气球被戳破后木板绕另一端转动 */
   readonly supportBalloons?: readonly [number, number] | null;
+  /**
+   * 1-7 气球柱托板平衡：木板始终架在左右两列最上层存活气球上，随破球重排/倾斜；
+   * 一侧无气球后木板绕另一侧支撑下摆并斜靠底部碗叶。左右为气球索引列表。
+   */
+  readonly balloonDeck?: { readonly left: readonly number[]; readonly right: readonly number[] } | null;
   /** 固定静态木板/木桩（不参与转动与掉落） */
   readonly fixed?: boolean;
   /** 可被糖果撞倒的木板（1-4 专属） */
@@ -782,53 +787,80 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 7,
     name: '复刻 1-7',
-    hint: '切底绳让气球把糖果吊到叶引脚上方；戳破后点糖果/气球按钮挂备用气球，再破球切绳落进碗叶。',
-    tutorials: [{ id: 'spare', kind: 'tap', label: '点糖果挂备用气球', trigger: 'spare-ready' }],
-    candy: { x: 856, y: 539 },
-    ropes: [
-      { ax: 731, ay: 491, slack: 1.5 },
-      { ax: 860, ay: 725, slack: 1 },
-    ],
+    hint: '戳破两侧的气球让木板倾斜，引导糖果滚过三颗星，最后从右端落入团仔嘴里。',
+    candy: { x: 611, y: 145 },
+    ropes: [],
     stars: [
-      { x: 429, y: 583 },
-      { x: 714, y: 284 },
-      { x: 562, y: 362 },
+      { x: 677, y: 236 },
+      { x: 546, y: 318 },
+      { x: 723, y: 381 },
     ],
-    mouth: { x: 432, y: 726 },
-    mouthRadius: 60,
-    starRadius: 50,
-    balloonLift: 8500,
-    airDamping: 1.2,
-    spareBalloon: true,
-    balloonCollideLeaves: false,
+    mouth: { x: 830, y: 750 },
+    mouthRadius: 82,
+    starRadius: 58,
+    leafFriction: 0.12,
+    balloonLeafRadiusScale: 0.6,
     leaves: [
       {
         points: [
-          { x: 510, y: 480 },
-          { x: 600, y: 462 },
-          { x: 700, y: 446 },
-          { x: 785, y: 433 },
+          { x: 452, y: 160 },
+          { x: 452, y: 670 },
         ],
-        thickness: 28,
-        kind: 'leaf',
-        seed: 71,
+        thickness: 100,
+        kind: 'wall',
+        side: -1,
+        seed: 81,
       },
       {
         points: [
-          { x: 600, y: 660 },
-          { x: 585, y: 715 },
-          { x: 560, y: 752 },
-          { x: 515, y: 776 },
-          { x: 460, y: 778 },
-          { x: 410, y: 768 },
-          { x: 383, y: 744 },
+          { x: 818, y: 160 },
+          { x: 818, y: 670 },
         ],
-        thickness: 30,
+        thickness: 105,
+        kind: 'wall',
+        side: 1,
+        seed: 82,
+      },
+      {
+        points: [
+          { x: 528, y: 830 },
+          { x: 580, y: 812 },
+          { x: 620, y: 807 },
+          { x: 680, y: 804 },
+          { x: 740, y: 803 },
+          { x: 800, y: 804 },
+          { x: 860, y: 806 },
+          { x: 900, y: 808 },
+          { x: 940, y: 818 },
+        ],
+        thickness: 36,
         kind: 'bowl',
-        seed: 73,
+        seed: 83,
       },
     ],
-    balloons: [{ x: 854, y: 412, radius: 40, attach: 'candy', rope: 127 }],
+    planks: [
+      {
+        x1: 440,
+        y1: 185,
+        x2: 812,
+        y2: 185,
+        thickness: 26,
+        leftPeg: null,
+        rightPeg: null,
+        balloonDeck: { left: [0, 2, 4, 6], right: [1, 3, 5, 7] },
+        color: 'wood',
+      },
+    ],
+    balloons: [
+      { x: 477, y: 238, radius: 40, attach: 'anchor', anchor: { x: 385, y: 365 } },
+      { x: 788, y: 238, radius: 40, attach: 'anchor', anchor: { x: 884, y: 358 } },
+      { x: 477, y: 328, radius: 40, attach: 'anchor', anchor: { x: 389, y: 459 } },
+      { x: 788, y: 326, radius: 40, attach: 'anchor', anchor: { x: 891, y: 462 } },
+      { x: 482, y: 422, radius: 40, attach: 'anchor', anchor: { x: 387, y: 556 } },
+      { x: 787, y: 410, radius: 40, attach: 'anchor', anchor: { x: 884, y: 545 } },
+      { x: 491, y: 521, radius: 40, attach: 'anchor', anchor: { x: 395, y: 641 } },
+      { x: 783, y: 498, radius: 40, attach: 'anchor', anchor: { x: 877, y: 618 } },
+    ],
   },
 
   // ---------------------------------------------------------------- 1-8
@@ -1861,16 +1893,35 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-7': {
     code: '1-7',
     steps: [
-      { kind: 'cut', rope: 1 },
-      { kind: 'wait', sec: 1.5 },
+      { kind: 'popBalloon', balloon: 1 },
+      {
+        kind: 'waitFor',
+        cond: 's.stars[0].collected && s.candy.x >= 782 && Math.abs(s.candy.vx) < 40',
+        maxMs: 9000,
+      },
+      { kind: 'wait', sec: 0.4 },
       { kind: 'popBalloon', balloon: 0 },
-      { kind: 'wait', sec: 1.6 },
-      { kind: 'useSpare' },
-      { kind: 'waitFor', cond: 's.balloons.some(b=>b.attach==="spare"&&b.alive) && s.candy.x <= 705 && s.candy.vx < 0 && s.candy.y < 350', maxMs: 12000 },
-      { kind: 'popSpare' },
-      { kind: 'cut', rope: 0 },
+      { kind: 'wait', sec: 0.8 },
+      { kind: 'popBalloon', balloon: 2 },
+      {
+        kind: 'waitFor',
+        cond: 's.stars[1].collected && s.candy.x <= 486 && Math.abs(s.candy.vx) < 40',
+        maxMs: 9000,
+      },
+      { kind: 'wait', sec: 0.4 },
+      { kind: 'popBalloon', balloon: 3 },
+      { kind: 'wait', sec: 0.8 },
+      { kind: 'popBalloon', balloon: 5 },
+      {
+        kind: 'waitFor',
+        cond: 's.stars[2].collected && s.candy.x >= 782 && Math.abs(s.candy.vx) < 40',
+        maxMs: 9000,
+      },
+      { kind: 'wait', sec: 0.4 },
+      { kind: 'popBalloon', balloon: 7 },
+      { kind: 'wait', sec: 2.5 },
     ],
-    note: '切底绳（860,725）→ 气球吊糖果绕叶引脚（731,491）上升并摆到引脚上方（收 714,284 星，约 1.5s）；戳破气球 → 糖果落回斜叶左端（约 1.6s）；点备用气球（关内自带机关）再次吊升并沿左弧收 562,362 星；等备用气球摆动到左侧最远端（x≤705、vx<0、y<350，约 7.3s）立刻戳破备用气球并切叶引脚绳 → 糖果落斜叶滚下左端，穿过 429,583 星落入 C 形碗叶团仔嘴（432,726）。',
+    note: '戳破右顶气球（1）→ 木板右倾、糖果右滚收顶星（677,236）停在右端；戳破左顶（0）→ 两侧均第二层、木板回平下降；戳破左二（2）→ 木板左倾、糖果左滚收左星（546,318）；戳破右二（3）→ 木板近水平；戳破右三（5）→ 木板右倾、糖果右滚收右星（723,381）；戳破右四（7）→ 右列无气球、木板绕左支撑下摆斜靠碗叶，糖果从右端竖直落入团仔嘴（830,750）3★过关。',
   },
   '1-8': {
     code: '1-8',
