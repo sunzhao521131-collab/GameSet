@@ -784,6 +784,32 @@ function smoothLeafPoints(points: readonly { readonly x: number; readonly y: num
   return out;
 }
 
+/** 第 33 轮：圆头草块叶荚轮廓（直段两侧带浅叶瓣起伏 + 两端半圆），与 27 轮草块风格统一 */
+function traceLeafPod(ctx: CanvasRenderingContext2D, straightHalf: number, r: number, lobes: number): void {
+  const steps = Math.max(18, lobes * 8);
+  const bumpAt = (t: number): number => Math.pow(Math.abs(Math.sin(t * Math.PI * lobes)), 1.5) * r * 0.1 * Math.sin(Math.PI * t);
+  const capSteps = 12;
+  ctx.beginPath();
+  ctx.moveTo(-straightHalf, -r);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    ctx.lineTo(-straightHalf + 2 * straightHalf * t, -r - bumpAt(t));
+  }
+  for (let i = 1; i <= capSteps; i++) {
+    const a = -Math.PI / 2 + (Math.PI * i) / capSteps;
+    ctx.lineTo(straightHalf + Math.cos(a) * r, Math.sin(a) * r);
+  }
+  for (let i = 1; i <= steps; i++) {
+    const t = 1 - i / steps;
+    ctx.lineTo(-straightHalf + 2 * straightHalf * t, r + bumpAt(t));
+  }
+  for (let i = 1; i < capSteps; i++) {
+    const a = Math.PI / 2 + (Math.PI * i) / capSteps;
+    ctx.lineTo(-straightHalf + Math.cos(a) * r, Math.sin(a) * r);
+  }
+  ctx.closePath();
+}
+
 function easeOutCubic(t: number): number {
   const x = clamp(t, 0, 1);
   return 1 - Math.pow(1 - x, 3);
@@ -1405,159 +1431,130 @@ export class CanvasRenderer {
     const leaves = state.level.leaves;
     if (!leaves) return;
     for (let i = 0; i < leaves.length; i++) {
-      this.drawLeaf(ctx, leaves[i], i);
+      this.drawLeaf(ctx, leaves[i]);
     }
   }
 
-  private drawLeaf(ctx: CanvasRenderingContext2D, leaf: LeafDef, index: number): void {
+  /** 第 33 轮：圆头草块叶荚/叶柱绘制（统一叶格纹理、体积渐变、受光高光与深绿粗描边） */
+  private drawLeafPod(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    angle: number,
+    straightHalf: number,
+    r: number,
+    alpha: number,
+    highlightSign: number,
+  ): void {
+    const totalHalf = straightHalf + r;
+    const lobes = Math.max(2, Math.min(7, Math.round((totalHalf * 2) / 70)));
+    // 1) 柔和落影
+    ctx.save();
+    ctx.translate(cx, cy + 5);
+    ctx.rotate(angle);
+    traceLeafPod(ctx, straightHalf, r, lobes);
+    ctx.fillStyle = 'rgba(14,54,22,0.24)';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    // 2) 体积渐变（顶部亮嫩绿受光 → 翡翠 → 底部深绿，与普通草块同色系）
+    const g = ctx.createLinearGradient(0, -r * 1.15, 0, r * 1.15);
+    g.addColorStop(0, '#8cd451');
+    g.addColorStop(0.24, '#54b23f');
+    g.addColorStop(0.58, '#2f8b32');
+    g.addColorStop(0.84, '#1c6128');
+    g.addColorStop(1, '#123f1e');
+    traceLeafPod(ctx, straightHalf, r, lobes);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // 3) 鳞片叶格纹理 + 明暗罩层 + 受光高光（裁剪在叶荚轮廓内）
+    ctx.save();
+    traceLeafPod(ctx, straightHalf, r, lobes);
+    ctx.clip();
+    const leafTex = getFacility('leafTex');
+    if (leafTex) {
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.86;
+      const texW = totalHalf * 2 + 16;
+      const texH = r * 2.3 + 10;
+      // 长叶墙按叶格比例横向/纵向平铺（短叶荚仅 1~2 片），避免纹理拉成长条
+      const tileSize = Math.max(48, r * 1.9);
+      const tiles = Math.max(1, Math.round(texW / tileSize));
+      const tileW = texW / tiles;
+      for (let i = 0; i < tiles; i++) {
+        ctx.drawImage(leafTex, -totalHalf - 8 + i * tileW, -r * 1.15 - 5, tileW, texH);
+      }
+      ctx.restore();
+    }
+    const shade = ctx.createLinearGradient(0, -r * 1.1, 0, r * 1.1);
+    shade.addColorStop(0, 'rgba(214,250,150,0.26)');
+    shade.addColorStop(0.32, 'rgba(70,150,60,0)');
+    shade.addColorStop(0.72, 'rgba(16,62,26,0.28)');
+    shade.addColorStop(1, 'rgba(7,34,18,0.55)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(-totalHalf - 10, -r * 1.3, totalHalf * 2 + 20, r * 2.6);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const hiY = highlightSign * r * 0.68;
+    ctx.strokeStyle = 'rgba(203,246,124,0.58)';
+    ctx.lineWidth = Math.max(2.4, r * 0.16);
+    ctx.beginPath();
+    ctx.moveTo(-totalHalf * 0.78, hiY);
+    ctx.lineTo(totalHalf * 0.78, hiY);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(238,255,190,0.38)';
+    ctx.lineWidth = Math.max(1.4, r * 0.07);
+    ctx.beginPath();
+    ctx.moveTo(-totalHalf * 0.64, hiY + highlightSign * r * 0.13);
+    ctx.lineTo(totalHalf * 0.64, hiY + highlightSign * r * 0.13);
+    ctx.stroke();
+    ctx.restore();
+
+    // 4) 深绿粗描边
+    traceLeafPod(ctx, straightHalf, r, lobes);
+    ctx.strokeStyle = '#184820';
+    ctx.lineWidth = 5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawLeaf(ctx: CanvasRenderingContext2D, leaf: LeafDef): void {
     const pts = leaf.points;
     if (pts.length < 2) return;
     const thickness = leaf.thickness ?? 26;
     const kind = leaf.kind ?? 'leaf';
-    const seed = leaf.seed ?? 100 + index;
     const collide = leaf.collide !== false;
     const alpha = collide ? 1 : 0.86;
     ctx.save();
     ctx.globalAlpha = alpha;
 
-    if (kind === 'wall' && leaf.centerline) {
-      // 倾斜叶墙（1-6 原版斜叶）：沿胶囊中轴线绘制圆头藤叶柱，中轴两端点 + 半径圆帽
-      const r = thickness / 2;
-      const ax = pts[0].x;
-      const ay = pts[0].y;
-      const bx = pts[1].x;
-      const by = pts[1].y;
-      const dx = bx - ax;
-      const dy = by - ay;
-      const len = Math.hypot(dx, dy) || 1;
-      const ang = Math.atan2(dy, dx);
-      const halfL = len / 2 + r;
-      const side = leaf.side ?? 1;
-      const wallImg = getFacility('leafWall');
-      ctx.save();
-      ctx.translate((ax + bx) / 2, (ay + by) / 2);
-      ctx.rotate(ang);
-      if (wallImg) {
-        ctx.save();
-        ctx.shadowColor = 'rgba(20,46,16,0.30)';
-        ctx.shadowBlur = 10;
-        ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = 5;
-        ctx.beginPath();
-        ctx.roundRect(-halfL, -r, halfL * 2, r * 2, r);
-        ctx.clip();
-        ctx.drawImage(wallImg, -halfL, -r, halfL * 2, r * 2);
-        ctx.restore();
-      } else {
-        const g = ctx.createLinearGradient(0, -r, 0, r);
-        g.addColorStop(0, '#4f9b37');
-        g.addColorStop(0.5, '#357a2b');
-        g.addColorStop(1, '#1e5320');
-        ctx.beginPath();
-        ctx.roundRect(-halfL, -r, halfL * 2, r * 2, r);
-        ctx.fillStyle = g;
-        ctx.fill();
-        ctx.save();
-        ctx.clip();
-        ctx.strokeStyle = 'rgba(36,86,32,0.42)';
-        ctx.lineWidth = 2.4;
-        ctx.lineCap = 'round';
-        const step = Math.max(24, r * 0.85);
-        for (let x = -halfL + r * 0.7; x < halfL - r * 0.5; x += step) {
-          const wob = (hash01((x + index * 17) * 0.07, seed) - 0.5) * 8;
-          ctx.beginPath();
-          ctx.moveTo(x, -r + 4 + wob);
-          ctx.quadraticCurveTo(x + 8, 0, x - 2, r - 4 + wob);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-      // 外侧叶缘高光（局部 +y 经旋转后对应世界左/下或左/上，由 side 选外侧）
-      ctx.strokeStyle = 'rgba(226,250,168,0.42)';
-      ctx.lineWidth = 3;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      const hy = -side * r * 0.78;
-      ctx.moveTo(-halfL + r * 0.95, hy);
-      ctx.lineTo(halfL - r * 0.95, hy);
-      ctx.stroke();
-      ctx.restore();
-      ctx.restore();
-      return;
-    }
-
     if (kind === 'wall') {
-      const side = leaf.side ?? 1;
-      const x0 = pts[0].x;
-      const yTop = Math.min(pts[0].y, pts[1].y);
-      const yBot = Math.max(pts[0].y, pts[1].y);
-      const x1 = x0 + side * thickness;
-      const wallImg = getFacility('leafWall');
-      if (wallImg) {
-        // 叶墙：竖直茂密藤叶柱精灵，外侧/上下略外扩 4px 保留自然叶尖，内侧边仍贴 x0
-        const innerX = side > 0 ? x0 - 2 : x0 + 2;
-        const outerX = x1 + side * 4;
-        const wx = Math.min(innerX, outerX);
-        const ww = Math.abs(outerX - innerX);
-        const wy = yTop - 4;
-        const wh = yBot - yTop + 8;
-        ctx.save();
-        ctx.shadowColor = 'rgba(20,46,16,0.30)';
-        ctx.shadowBlur = 10;
-        ctx.shadowOffsetX = side > 0 ? -3 : 3;
-        ctx.shadowOffsetY = 4;
-        ctx.drawImage(wallImg, wx, wy, ww, wh);
-        ctx.restore();
-        // 内侧叶缘高光（朝通道侧）
-        ctx.strokeStyle = 'rgba(226,250,168,0.42)';
-        ctx.lineWidth = 3;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(x0 + side * 5, yTop + 16);
-        ctx.lineTo(x0 + side * 5, yBot - 16);
-        ctx.stroke();
+      if (leaf.centerline) {
+        // 第 33 轮：斜叶夹口与普通草块统一风格 —— 沿胶囊中轴线绘制圆头草块叶荚
+        const r = thickness / 2;
+        const ax = pts[0].x;
+        const ay = pts[0].y;
+        const bx = pts[1].x;
+        const by = pts[1].y;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const len = Math.hypot(dx, dy) || 1;
+        const side = leaf.side ?? 1;
+        this.drawLeafPod(ctx, (ax + bx) / 2, (ay + by) / 2, Math.atan2(dy, dx), len / 2, r, alpha, -side);
       } else {
-        // 回退：程序化绿色矩形叶墙（增强立体渐变）
-        const g = ctx.createLinearGradient(x0, 0, x1, 0);
-        g.addColorStop(side > 0 ? 0 : 1, '#9bd75a');
-        g.addColorStop(0.45, '#5fae3c');
-        g.addColorStop(1, '#276523');
-        ctx.beginPath();
-        ctx.moveTo(x0, yTop);
-        ctx.lineTo(x0, yBot);
-        ctx.lineTo(x1, yBot);
-        ctx.lineTo(x1, yTop);
-        ctx.closePath();
-        ctx.fillStyle = g;
-        ctx.fill();
-        ctx.strokeStyle = '#24551f';
-        ctx.lineWidth = 5;
-        ctx.lineJoin = 'round';
-        ctx.stroke();
-        // 内侧叶缘波浪（朝通道侧）
-        ctx.fillStyle = 'rgba(210,246,140,0.32)';
-        for (let y = yTop + 26; y < yBot - 16; y += 62) {
-          const wob = (hash01(y * 0.07, seed) - 0.5) * 8;
-          ctx.beginPath();
-          ctx.ellipse(x0 + side * 3, y + wob, 8, 24, 0, 0, TAU);
-          ctx.fill();
-        }
-        // 叶脉横纹
-        ctx.strokeStyle = 'rgba(36,86,32,0.4)';
-        ctx.lineWidth = 2.4;
-        ctx.lineCap = 'round';
-        for (let y = yTop + 34; y < yBot - 20; y += 54) {
-          ctx.beginPath();
-          ctx.moveTo(x0 + side * 6, y);
-          ctx.quadraticCurveTo(x0 + side * thickness * 0.5, y + 10, x1 - side * 6, y - 4);
-          ctx.stroke();
-        }
-        ctx.strokeStyle = 'rgba(226,250,168,0.45)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(x0 + side * 9, yTop + 16);
-        ctx.lineTo(x0 + side * 9, yBot - 16);
-        ctx.stroke();
+        // 第 33 轮：竖叶墙统一草块风格，保持 x0..x0+thickness、yTop..yBot 的视觉范围
+        const side = leaf.side ?? 1;
+        const x0 = pts[0].x;
+        const yTop = Math.min(pts[0].y, pts[1].y);
+        const yBot = Math.max(pts[0].y, pts[1].y);
+        const r = thickness / 2;
+        const straightHalf = Math.max(0, (yBot - yTop) / 2 - r);
+        this.drawLeafPod(ctx, x0 + side * r, (yTop + yBot) / 2, Math.PI / 2, straightHalf, r, alpha, side);
       }
     } else {
       const n = pts.length;

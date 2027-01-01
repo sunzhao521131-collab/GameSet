@@ -526,3 +526,15 @@
   - 点击处理 `onRestartBtnClick`：允许于 `playing` / `intro` / `winOverlay` / `failOverlay`（未暂停、未开选关）；调用 `stopDemo` → 重置 `time`/`particleCursor` → `ctx.setScore(0)` → `loadLevel(levelIndex, 1, { showIntro:false, keepRun:false })`：立即回到当前关初始状态（糖果/气球/绳/星/粒子/提示/尝试次数×5/场景收集/本轮得分全部重置，保留关卡选择与已保存的进度星数/最高分），跳过开场横幅，方便连续重试调试；演示中点按会先停止演示再重置。
   - `updatePropsUi` 按键管理按钮显示/禁用（ready/ended 隐藏，暂停/选关禁用），`dispose` 移除按钮监听。
 - 验证与发布记录见 `REVIEW.md` 第 32 轮。
+
+## 第 33 轮 统一关卡草块障碍物风格（2027-01-01，ZCode）
+
+- 用户反馈（1-6 手机竖屏截图红框圈出顶部月牙草叶与下方两处草块）：「我希望关卡里面的草块障碍物都是统一风格的，现在关卡里面有两种风格的草块障碍物，看着不搭。你按照上面我圈中的那种风格统一草块」。
+- 原因：第 27 轮把普通草块叶改为圆润厚实 + 鳞片叶格纹理（`facility-leaf.jpg`），但 `kind: 'wall'` 的草块（含 1-6 斜叶夹口 centerline、1-8 左右竖叶墙、2-21 装饰叶柱）仍走旧藤蔓贴图 `leafWall`（`facility-leaf-wall.png`），同屏出现两种草块画风。
+- 实现（仅 `render.ts` 渲染层；不改关卡数据、碰撞点/厚度、物理、HUD）：
+  - 新增 `traceLeafPod(ctx, straightHalf, r, lobes)`：圆头叶荚/叶柱轮廓，直段两侧带浅叶瓣起伏，两端半圆封口。
+  - 新增 `drawLeafPod(ctx, cx, cy, angle, straightHalf, r, alpha, highlightSign)`：底部偏移投影 → 深绿体积渐变（`#8cd451→#54b23f→#2f8b32→#1c6128→#123f1e`）→ 裁切后平铺 `leafTex` 叶格纹理（alpha 0.86，瓦片宽 `max(48, r*1.9)`）→ 明暗渐变叠加 → 受光侧双高光 → `#184820` 5px 圆角粗描边。
+  - `drawLeaf`：`kind==='wall'` 且 `centerline`（1-6 斜叶夹口、2-21 装饰叶柱）沿胶囊中轴线 `(p0+p1)/2`、`atan2(dy,dx)` 绘制叶荚，`straightHalf=len/2`、`r=thickness/2`；`kind==='wall'` 竖叶墙（1-8）以 `(x0+side*r, (yTop+yBot)/2)` 为中心、`Math.PI/2` 朝向、`straightHalf=max(0,(yBot-yTop)/2-r)` 绘制叶柱，保持原 `x0..x0+thickness`、`yTop..yBot` 视觉范围；非 wall 叶沿用第 27 轮/第 28 轮圆润厚草块绘制。
+  - `drawLeaves` 调用简化为 `drawLeaf(ctx, leaves[i])`，移除未使用的 `index`/`seed`（strict `noUnusedParameters`）。
+  - 碰撞与关卡数据不变：1-6 四处斜叶夹口、1-8 两处竖叶墙、2-21 两处装饰叶柱的 points/thickness/厚度配置原样保留，玩家碰撞/通关手感不受影响；`leafWall` 资源仍按 prereq 加载但不再绘制。
+- 验证与发布记录见 `REVIEW.md` 第 33 轮。
