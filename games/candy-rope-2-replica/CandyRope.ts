@@ -170,6 +170,12 @@ const STOP_ICON_SVG =
   '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.9"/>' +
   '<rect x="9" y="9" width="6" height="6" rx="1.4" fill="currentColor"/>' +
   '</svg>';
+const RESTART_ICON_SVG =
+  '<svg class="cr-prop-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+  '<g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M20 12a8 8 0 1 1-2.35-5.65"/>' +
+  '<path d="M20 3.8v4.6h-4.6"/>' +
+  '</g></svg>';
 
 type FailReason = 'ground' | 'out';
 
@@ -724,6 +730,7 @@ export class CandyRope implements GameModule {
   private readonly hintBtn = document.createElement('button');
   private readonly spareBtn = document.createElement('button');
   private readonly demoBtn = document.createElement('button');
+  private readonly restartBtn = document.createElement('button');
   private readonly hintTip = document.createElement('div');
   private readonly levelsRoot = document.createElement('div');
   private readonly levelsTitle = document.createElement('h2');
@@ -1127,6 +1134,7 @@ export class CandyRope implements GameModule {
     this.hintBtn.removeEventListener('click', this.onHintBtnClick);
     this.spareBtn.removeEventListener('click', this.onSpareBtnClick);
     this.demoBtn.removeEventListener('click', this.onDemoBtnClick);
+    this.restartBtn.removeEventListener('click', this.onRestartBtnClick);
     this.hintTip.removeEventListener('click', this.onDemoTipClick);
     this.propsBar.replaceChildren();
     this.propsBar.remove();
@@ -1205,13 +1213,21 @@ export class CandyRope implements GameModule {
     this.demoBtn.innerHTML = `${DEMO_ICON_SVG}<span class="cr-prop-label">演示</span>`;
     this.demoBtn.addEventListener('click', this.onDemoBtnClick);
 
+    this.restartBtn.type = 'button';
+    this.restartBtn.className = 'cr-prop-btn';
+    this.restartBtn.dataset.prop = 'restart';
+    this.restartBtn.setAttribute('aria-label', '重新开始：立即重置当前关卡');
+    this.restartBtn.title = '重新开始当前关卡（重置本局得分与尝试次数）';
+    this.restartBtn.innerHTML = `${RESTART_ICON_SVG}<span class="cr-prop-label">重来</span>`;
+    this.restartBtn.addEventListener('click', this.onRestartBtnClick);
+
     this.hintTip.className = 'cr-hint-tip';
     this.hintTip.setAttribute('role', 'status');
     this.hintTip.setAttribute('aria-live', 'polite');
     this.hintTip.hidden = true;
     this.hintTip.addEventListener('click', this.onDemoTipClick);
 
-    this.propsBar.append(this.hintBtn, this.demoBtn, this.spareBtn);
+    this.propsBar.append(this.hintBtn, this.demoBtn, this.spareBtn, this.restartBtn);
     this.ctx.hud.append(this.propsBar, this.hintTip);
     this.updatePropsUi();
   }
@@ -1228,11 +1244,19 @@ export class CandyRope implements GameModule {
       : !playing || this.demoActive || !this.spareAvailable || this.spareUsed;
     const spareUsedUi = invMode ? this.inventoryBalloons <= 0 : this.spareUsed;
     const armedUi = invMode && this.balloonArmed;
+    const canRestart =
+      (this.phase === 'playing' ||
+        this.phase === 'intro' ||
+        this.phase === 'winOverlay' ||
+        this.phase === 'failOverlay') &&
+      !this.menuOpen &&
+      !this.paused;
+    const restartHidden = this.phase === 'ready' || this.phase === 'ended';
     const key = `${playing ? 1 : 0}|${hintActive ? 1 : 0}|${spareShown ? 1 : 0}|${
       spareDisabled ? 1 : 0
     }|${spareUsedUi ? 1 : 0}|${this.demoActive ? 1 : 0}|${demoAvailable ? 1 : 0}|${
       invMode ? this.inventoryBalloons : -1
-    }|${armedUi ? 1 : 0}`;
+    }|${armedUi ? 1 : 0}|${canRestart ? 1 : 0}|${restartHidden ? 1 : 0}`;
     if (key === this.lastPropsUiKey) return;
     this.lastPropsUiKey = key;
 
@@ -1282,6 +1306,9 @@ export class CandyRope implements GameModule {
         ? '气球：点按后选择糖果或可挂圆木盘放置气球'
         : '备用气球：每局 1 个，点按挂到糖果上',
     );
+
+    this.restartBtn.hidden = restartHidden;
+    this.restartBtn.disabled = !canRestart;
   }
 
   private readonly onHintBtnClick = (): void => {
@@ -1320,6 +1347,21 @@ export class CandyRope implements GameModule {
       return;
     }
     this.startDemo();
+  };
+
+  private readonly onRestartBtnClick = (): void => {
+    if (this.menuOpen || this.paused) return;
+    const phase = this.phase;
+    if (phase !== 'playing' && phase !== 'intro' && phase !== 'winOverlay' && phase !== 'failOverlay') return;
+    this.sfx.unlock();
+    this.sfx.play('ui');
+    this.stopDemo('restart');
+    this.time = 0;
+    this.particleCursor = 0;
+    this.ctx.setScore(0);
+    this.loadLevel(this.levelIndex, 1, { showIntro: false, keepRun: false });
+    this.syncView();
+    this.renderer.draw(this.view);
   };
 
   private readonly onDemoTipClick = (): void => {

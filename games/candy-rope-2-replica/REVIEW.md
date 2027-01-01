@@ -717,3 +717,22 @@
   - [x] `npm run typecheck`、`SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build`（三视口）、`check:game --gate G1 --local/G2/G4/G5 --local`、`check:dist` 全部通过。
 - **过程说明**：WorkBuddy 登录态文件缺失（`workbuddy.mjs check` 显示 `workbuddy-desktop-ai.info` 不存在），由 ZCode 直接修复；未做真机测试。
 - **发布记录**：本地提交 `386fc91`（`render.ts`、`DESIGN.md`、`REVIEW.md`，基于 `1eb6df4`）；GitHub API 发布远端 main `1baa536`（base `1effc19`）；GitHub Actions run `53095688565`（build + deploy-pages）completed success。线上复验（`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，CDP 9712，慢网等待放宽后）：`DEMO 1-6 PASS 3★ 500 winOverlay`、`IDLE 1-6 PASS 0/3`、`DEMO 1-5 PASS 3★ 500 winOverlay`、`IDLE 1-5 PASS 0/3`、problems 0（`.zcode/tmp/r31-online2.log`）；线上 1-6 手机 390×844 截图 `analysis/verify/r29/online-1-6-390x844.png` 顶部 HUD 后为连续天空，无灰暗条带/接缝。未做真机测试。
+
+## 第 32 轮 关卡内「重新开始」按钮复核（2027-01-01，ZCode）
+
+- **用户需求**：「加一个重新开始的按钮，方便我多次调试同一个关卡。」
+- **实现**（`CandyRope.ts`、`style.css`）：
+  - `.cr-props` 新增 `data-prop="restart"` 按钮（循环箭头图标 + 显示「重来」，aria-label/标题「重新开始…」），列在提示/演示/备用气球之后；纸盒风格蓝/米配色与 hover；触控尺寸三视口实测均 ≥44×44。
+  - `onRestartBtnClick`：`playing`/`intro`/`winOverlay`/`failOverlay` 且未暂停/未开选关可用；`stopDemo('restart')` → `time=0`、`particleCursor=0`、`ctx.setScore(0)` → `loadLevel(levelIndex, 1, { showIntro:false, keepRun:false })`；立即重置当前关全部运行态（糖果/气球/绳/星/粒子/提示/尝试次数×5/场景星/本轮得分），保留关卡选择与已保存进度，跳过开场横幅。演示中点击先停演示。
+  - `updatePropsUi` 纳入 key 同步隐藏/禁用状态；`dispose` 移除监听。
+- **验证**（`.zcode/tmp/verify-restart-r32.mjs`，本地 dev localhost:5173，真实指针触摸/鼠标，截图与结果 `analysis/verify/restart/` 本地不提交）：
+  - [x] 390×844、844×390、桌面 1280×720（desktop 手机竖屏框）三视口全部 PASS，按钮命中为按钮/子图标，无 console/page error：
+    - 点击后 phase=playing、关卡仍为 1-5、物理时间约 0.15~0.44s、尝试次数恢复 5、得分归零、三星未收集、`sceneCollected=0`、气球回到初始位且存活、糖果回初始位；
+    - 连续点击 3 次（其间人为破坏气球）后：仅 1 只气球存活并回初始位、rope/星/粒子/floats 无残留（particlesActive=0、floatActive=0）、phase=playing；
+    - intro 阶段点击：直接由 intro → playing 且气球存活、时间<0.3s；
+    - 演示中点击：demoActive true → false、phase=playing、气球存活回初始位。
+  - [x] 视觉复核：三视口按钮位于左下道具栏/横排第三项，不遮挡提示/演示/玩法主体（`mobile-390x844-after-restart.png`、`mobile-land-844x390-after-restart.png`、`desktop-1280x720-after-restart.png`）；文案改为「重来」避免与开始按钮「开始」文本冲突。
+  - [x] 回归：1-5 手机 390×844 真实触摸（`verify-1-5-r27.mjs`）PASS 3★ 500 `winOverlay`、problems 0（新按钮不遮挡/不干扰玩法）；其它关卡物理/关卡数据未改。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口通过；`check:game --gate G1 --local`、`G2`、`G4`、`G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
+  - [ ] 发布与线上复验（待完成后补充）。
+- **说明**：WorkBuddy 登录态缺失（`workbuddy-desktop-ai.info` 不存在）按 8.8 由 ZCode 直接实现/验证，未调用付费模型；未做真机触控测试。

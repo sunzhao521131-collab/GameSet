@@ -517,3 +517,12 @@
   - 图片分支：计算画布顶端对应世界 y `topWorld = originY>0 ? -originY/scale : viewY`；背景图顶部对齐可见窗口时 `gapTop = dy - topWorld > 0.5`，取 `bgSlopeImage` 顶部 1px 边缘行按当前 cover 横向映射（`sx/sw`）向上拉伸铺满 `[viewX, topWorld, viewW, gapTop+0.5]`，再按原 cover 绘制主背景；天空/光晕连续延伸到 HUD 后方。
   - 图片未加载 fallback：先用渐变色顶部同色 `#8fd6ea` 补齐 `[viewX, topWorld, viewW, viewY-topWorld]`，再画原竖屏渐变。
 - 验证与发布记录见 `REVIEW.md` 第 31 轮。
+
+## 第 32 轮 关卡内「重新开始」按钮（2027-01-01，ZCode）
+
+- 用户需求：「加一个重新开始的按钮，方便我多次调试同一个关卡。」
+- 实现（`CandyRope.ts`、`style.css`，不改关卡数据/物理/共享文件）：
+  - 左下 `.cr-props` 道具栏新增常驻按钮 `data-prop="restart"`：循环箭头图标 + 显示文案「重来」（aria-label/标题为「重新开始…」），与提示/演示/备用气球同款纸盒按钮风格（蓝/米色），移动端 ≥44×44 触控目标（实测 390×844 为 68×52，844×390 横排为 52.4×46）。
+  - 点击处理 `onRestartBtnClick`：允许于 `playing` / `intro` / `winOverlay` / `failOverlay`（未暂停、未开选关）；调用 `stopDemo` → 重置 `time`/`particleCursor` → `ctx.setScore(0)` → `loadLevel(levelIndex, 1, { showIntro:false, keepRun:false })`：立即回到当前关初始状态（糖果/气球/绳/星/粒子/提示/尝试次数×5/场景收集/本轮得分全部重置，保留关卡选择与已保存的进度星数/最高分），跳过开场横幅，方便连续重试调试；演示中点按会先停止演示再重置。
+  - `updatePropsUi` 按键管理按钮显示/禁用（ready/ended 隐藏，暂停/选关禁用），`dispose` 移除按钮监听。
+- 验证与发布记录见 `REVIEW.md` 第 32 轮。
