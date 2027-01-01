@@ -790,3 +790,19 @@
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`smoke --build` 三视口通过；`check:game` G1 --local/G2/G4/G5 --local、`check:dist`、`check:docs` 通过（日志 `.zcode/tmp/r35-checks.log`）。
   - [x] 发布与线上复验：本地提交 `5698f00`（style.css / DESIGN.md / REVIEW.md）经 GitHub API 基于远端 `cafc368` 发布为 `e0f96ce6203a7d77f15806605379c3fc48bf283f`，GitHub Actions run `53106760888` success。线上复验（390×844 DPR1，`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，真实触摸，结果 `analysis/verify/props-row/online/mobile-390x844.json`）PASS：1-7 四按钮底部居中一行（行宽 248、底距 10px；按钮 54×52/68×52）、1-5 三按钮居中、互不重叠、命中正常；点击提示后提示条位于按钮行上方（bottom 774 < barTop 782）；暂停按钮保持隐藏；`problems=[]`。
 - **说明**：WorkBuddy 登录态文件缺失按 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未做真机触控测试。
+
+
+## 第 36 轮 绳子美术纤细化复核（2027-01-01，ZCode）
+
+- **用户反馈**：「绳子的美术做的再纤细些，参照原版游戏美术效果」。
+- **改动**：见 `DESIGN.md` 第 36 轮，仅修改 `render.ts` 绳子绘制层；物理/碰撞/关卡坐标不变。
+- **对照与截图复核**（`analysis/verify/rope-slim/`，本地不提交）：
+  - 原版参考 `analysis/reference/final/L02.png` 实测斜绳垂直截面约 8px（换算垂直绳宽约 4.75px），主体深棕 `rgb(78,53,32)`、仅单侧极细浅棕高光，无粗描边/粗白虚线。
+  - 本地 dev `node .zcode/tmp/verify-rope-r36.mjs`（`TAG=before` / `TAG=after`）对 1-2（主绳）、1-3（木板吊绳）、1-7（气球锚定绳）在手机竖屏 390×844、桌面 1280×720 竖屏框、桌面横屏 `?layout=landscape` 1280×720 截屏；1-2 桌面横屏水平绳截面从 6~7px（不含深描边）收窄到 3~4px，`problems=[]`；全屏观感为细深棕绳 + 极细高光，接近原版细绳比例。
+  - 额外截屏复核 1-9（木墩/吊索）、1-14、1-15（多气球 + 吊板）三种吊绳路径：`phase=playing`、`problems=[]`，`after-desktop-1280x720-1-9.png` 等已保存。
+  - 对照图：`before-*`/`after-*` 同名成对（如 `before-desktop-1280x720-1-2.png` vs `after-desktop-1280x720-1-2.png`、`before-mobile-390x844-1-7.png` vs `after-mobile-390x844-1-7.png`）。
+- **验证**：
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`smoke --build` 三视口通过；`check:game` G1 --local/G2/G4/G5 --local、`check:dist`、`check:docs` 通过（日志 `.zcode/tmp/r36-checks.log`）。
+  - [x] 玩法回归：`verify-1-5-r27.mjs` desktop/mobile/mobile-land 全部 PASS（3★，切绳残段/气球绳路径无报错）；`verify-restart-r32.mjs` mobile PASS；笔记：`verify-props-row-r35.mjs` 手机运行时因并行会话正在改 `CandyRope.ts`/`levels.ts`（1-7 备用气球按钮暂时移除）导致 1-7 按钮数量断言失败，1-5 布局检查 `e15=[]` 正常，与本轮 `render.ts` 无关，未触碰并行改动。
+  - [ ] 发布与线上复验（待完成后补充）。
+- **说明**：WorkBuddy 登录态文件缺失按 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未做真机触控测试。
