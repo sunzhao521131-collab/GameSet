@@ -983,6 +983,9 @@ export class CandyRope implements GameModule {
     this.unsubscribeResize = ctx.on('resize', this.handleResize);
     window.addEventListener('blur', this.onGameBlur);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+    // 本游戏不需要暂停：捕获阶段拦截 P/Esc 与切后台，避免外壳触发暂停面板
+    window.addEventListener('keydown', this.onBlockPauseKey, true);
+    document.addEventListener('visibilitychange', this.onBlockVisibilityPause, true);
     this.resize();
     // 本地复刻测试钩子（dev 或 URL 带 ?test 时生效，供逐关自动化实测读取/驱动状态）
     if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('test')) {
@@ -1129,6 +1132,8 @@ export class CandyRope implements GameModule {
     this.unsubscribeResize();
     window.removeEventListener('blur', this.onGameBlur);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    window.removeEventListener('keydown', this.onBlockPauseKey, true);
+    document.removeEventListener('visibilitychange', this.onBlockVisibilityPause, true);
     this.stopDemo('dispose');
     this.cancelPointer();
     this.hintBtn.removeEventListener('click', this.onHintBtnClick);
@@ -1374,6 +1379,20 @@ export class CandyRope implements GameModule {
 
   private readonly onVisibilityChange = (): void => {
     if (document.hidden && this.demoActive) this.stopDemo('visibility');
+  };
+
+  private readonly onBlockPauseKey = (event: KeyboardEvent): void => {
+    if (event.code !== 'KeyP' && event.code !== 'Escape') return;
+    // 选关弹层打开时把 Esc/P 留给弹层处理（只关闭弹层，不会进入暂停）
+    if (this.menuOpen) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+
+  private readonly onBlockVisibilityPause = (event: Event): void => {
+    if (!document.hidden) return;
+    if (this.demoActive) this.stopDemo('visibility');
+    event.stopImmediatePropagation();
   };
 
   // ---------- 选关弹层 ----------
