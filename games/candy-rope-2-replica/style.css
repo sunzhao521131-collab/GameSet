@@ -283,6 +283,11 @@ body,
   color: #1f563b;
 }
 
+.cr-prop-btn[data-prop="restart"] {
+  background: linear-gradient(180deg, #eaf4ff, #bdd9f2);
+  color: #21486b;
+}
+
 .cr-prop-btn[hidden] {
   display: none !important;
 }
@@ -311,6 +316,10 @@ body,
 
 .cr-prop-btn[data-prop="demo"]:hover:not(:disabled) {
   background: linear-gradient(180deg, #ebfaef, #bde9d2);
+}
+
+.cr-prop-btn[data-prop="restart"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #f4f9ff, #cfe4f7);
 }
 
 .cr-prop-btn:active:not(:disabled) {
