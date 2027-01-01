@@ -859,3 +859,20 @@
   - [x] `npm run check:docs` 0 失败 0 警告；`check:game --gate G1 --local / G2 / G4 / G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过（`.zcode/tmp/r39-*.log`）；
   - [x] 发布：remote `main` 提交 `8b93c2bc21d5b4f3cf51569ac1949128b269d790`（`levels.ts`/`DESIGN.md`/`REVIEW.md`），Pages run `53126017632` success；线上 `https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/` 复验：`verify-levels.mjs` 1-8/1-7/1-6/1-5 DEMO+IDLE 全 PASS、problems 0（`.zcode/tmp/r39-online-levels.log`）；增强版 `verify-1-8-r38.mjs` 三视口 102/102 PASS、problems 0、三颗星收星距离断言全通过（`.zcode/tmp/r39-online-verify.log`，线上截图 `analysis/verify/r39-1-8/online/`）。
 - **说明**：WorkBuddy 任务 `candy-rope-2-replica-1-8-star-r39`（`deepseek-v4.1-flash`）启动时共享登录态失效（401，not_logged_in，全部账号不可调用），按工作流 8.8 降级由 ZCode 直接完成并验证；未调用付费模型；左星 B 下移 43 世界单位以在默认接触半径内被糖果碰到；未做真机触控/真实音频测试。
+
+
+## 第 40 轮 1-9 气球场记复刻复核（2027-01-01，ZCode）
+
+- **用户反馈**：「这是1-9的原版游戏截图，现在我割了绳子但糖果却会把气球撞破，这在原版游戏里面是不会出现的，你继续复刻这个关卡」。
+- **原版核对**：p01.mp4 1-9 约 188.5–203s，4fps 帧 `analysis/reference/guide/r40-1-9/hi/`：h_003 初始布局（3 绳、气球绳连木板右端、木墩压木板盖住团仔）；h_010–h_021 切上两绳后弹性摆动；h_025 糖果经过气球附近但气球完好；h_026/h_029 糖果撞落圆木墩向左滚出；h_030/h_036/h_041 气球拉木板竖起露团仔；h_044/h_045 糖果入嘴 3★ 过关、气球才破。
+- **根因**：`CandyRope.ts checkCoverTouch()` 在糖果进入 cover.balloon 的 `touchRadius=78` 内直接 `popCover()`，糖果摆经气球（实测最小中心距约 72）就把气球撞破；旧 cover 系统只有 pop 后整体下落，绳还错误地画到木墩，木板不能随气球拉起。
+- **改动**：`levels.ts` 1-9 数据/提示/解法（见 DESIGN 第 40 轮）；`CandyRope.ts` 禁用糖果 proximity 破气球、实现撞落圆木墩（knocked/滚动/出画 logGone）与气球拉起木板竖挂（1.8s、rise 345，气球保持 intact）、删除无用静态圆碰撞；`render.ts` 气球绳接木板右端、动态端点绘制木板并显示木墩滚动、气球保持完好；未改其他关卡/共享文件。
+- **验证**（已实跑，写 `[x]`）：
+  - [x] `npm run typecheck` 0 错；
+  - [x] `node .zcode/tmp/verify-1-9-r40.mjs` 三视口真实指针/触摸：desktop 1280×900 / mobile 390×844 / landscape 844×390 共 81/81 PASS、problems 0（`.zcode/tmp/r40-verify-1-9.log`）；覆盖初始布局/气球完好、空载 5s、真实滑动切 rope0/rope1、糖果近距离经过气球（tracker 最小中心距约 72<95）时 `maxPop=0`/`everFalling=false`/气球始终 intact、撞落木墩且滚出左侧、气球升至 y≈53 且木板竖挂露出团仔、按摆荡时机真实滑动切 rope2、3/3 星 500 分 winOverlay、气球全程未破、重来 3 次复位、无运行时错误；截图 `analysis/verify/r40-1-9/{desktop,mobile,landscape}-{initial,knocked,lifted,win}.png`；
+  - [x] 视觉复核：`mobile-initial.png` 对照 h_003（3 绳/糖果/气球/木墩压木板/团仔/3 星）；`mobile-knocked.png` 对照 h_025/h_026（气球完好、木墩向左滚、木板开始倾斜、糖果摆左收星）；`mobile-lifted.png` 对照 h_041（气球升顶、绳垂直吊起竖挂木板、团仔露出）；`mobile-win.png` 3/3 星 500 分且气球未破；
+  - [x] 回归：`CODES=1-9,1-8,1-7,1-6,1-5 MODE=both node .zcode/tmp/verify-levels.mjs` 全 PASS、problems 0（`.zcode/tmp/r40-verify-levels.log`）；`verify-1-7-r36.mjs` 三视口 89/89 PASS（`.zcode/tmp/r40-reg-1-7.log`）；`verify-1-8-r38.mjs` 三视口 102/102 PASS（`.zcode/tmp/r40-reg-1-8.log`）；
+  - [x] `SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- candy-rope-2-replica --build` 三视口（1280×720、390×844、844×390）通过（`.zcode/tmp/r40-build.log`、`.zcode/tmp/r40-smoke.log`）；
+  - [x] `npm run check:docs` 0 失败 0 警告；`check:game --gate G1 --local / G2 / G4 / G5 --local` 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过（`.zcode/tmp/r40-*.log`）；
+  - [ ] 待发布：提交推送 / Pages 部署 / 线上复验。
+- **说明**：WorkBuddy 任务 `candy-rope-2-replica-1-9-r40`（`deepseek-v4.1-flash`）启动时共享登录态失效（401，自动标 failed），按工作流 8.8 降级由 ZCode 直接完成并验证；未调用付费模型。保留玩家点按气球的旧兜底（正常割绳流程不触发），糖果摆荡永远不会破气球；原版过关瞬间气球破裂庆祝暂未做（保持气球完好）；弹性绳初始静置会有轻微松弛下垂（不影响操作/判星公式）；未做真机触控/真实音频测试。
