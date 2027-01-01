@@ -16,8 +16,10 @@ import {
   levelIdOf,
   type DiscDef,
   type LevelDef,
+  type Relay18Def,
   type SolutionAction,
   type TutorialDef,
+  type Vec2,
 } from './levels';
 import {
   CanvasRenderer,
@@ -309,6 +311,222 @@ interface Cradle15Runtime {
   debris: Cradle15DebrisRuntime[];
 }
 
+interface Hang16Runtime {
+  stage: 'idle' | 'blow' | 'fly' | 'won';
+  cut: [boolean, boolean, boolean];
+  omX: number;
+  omY: number;
+  blowT: number;
+  flyT: number;
+}
+
+interface Blow17Runtime {
+  stage: 'idle' | 'swing' | 'won';
+  popped: [boolean, boolean];
+  balloonX: number;
+  balloonY: number;
+  balloonRot: number;
+  upperX: number;
+  upperY: number;
+  upperVy: number;
+  upperRot: number;
+  upperGone: boolean;
+  lowerX: number;
+  lowerY: number;
+  lowerVy: number;
+  lowerRot: number;
+  lowerGone: boolean;
+  t: number;
+  omX: number;
+  omY: number;
+  candyEaten: boolean;
+}
+
+interface Relay18Runtime {
+  stage: 'idle' | 'relay' | 'won' | 'failed';
+  ropesCut: [boolean, boolean];
+  logX: number;
+  logY: number;
+  logVy: number;
+  logRot: number;
+  logGone: boolean;
+  candyX: number;
+  candyY: number;
+  candyDist: number;
+  candyCarried: boolean;
+  omX: number;
+  omY: number;
+  omDist: number;
+  omCarried: boolean;
+  rotoAX: number;
+  rotoAY: number;
+  rotoADist: number;
+  rotoADir: number;
+  rotoBX: number;
+  rotoBY: number;
+  rotoBDist: number;
+  rotoBDir: number;
+  rotoACarrying: boolean;
+  rotoBCarrying: boolean;
+  t: number;
+  candyEaten: boolean;
+  leaving: boolean;
+}
+
+interface Lift20Runtime {
+  stage: 'idle' | 'rise' | 'hover' | 'carry' | 'won' | 'failed';
+  ropeCut: boolean;
+  blown: boolean;
+  blowT: number;
+  candyX: number;
+  candyY: number;
+  riseT: number;
+  carryT: number;
+  balloonsAlive: boolean[];
+  balloonPopT: number[];
+  balloonX: number[];
+  balloonY: number[];
+  omX: number;
+  omY: number;
+  omCelebrate: boolean;
+  rotoX: number;
+  rotoY: number;
+  rotoPatrolDist: number;
+  rotoPatrolDir: number;
+  rotoDir: number;
+  t: number;
+  candyEaten: boolean;
+  leaving: boolean;
+}
+
+interface Net21Runtime {
+  stage: 'idle' | 'carry' | 'won';
+  balloonsAlive: boolean[];
+  logsX: number[];
+  logsY: number[];
+  logsRot: number[];
+  logsGone: boolean[];
+  logsFalling: boolean[];
+  logsT: number[];
+  candyDetached: boolean;
+  candyX: number;
+  candyY: number;
+  carryT: number;
+  omX: number;
+  omY: number;
+  omCelebrate: boolean;
+  t: number;
+  candyEaten: boolean;
+  leaving: boolean;
+}
+
+interface Cradle23Runtime {
+  stage: 'idle' | 'relay' | 'won' | 'failed';
+  ropesCut: [boolean, boolean];
+  candyX: number;
+  candyY: number;
+  candyRot: number;
+  plankTilt: number;
+  omX: number;
+  omY: number;
+  t: number;
+  blowLT: number;
+  blowRT: number;
+  blowRUsed: boolean;
+  candyEaten: boolean;
+  leaving: boolean;
+  omCelebrate: boolean;
+}
+
+interface Claw24Runtime {
+  stage: 'idle' | 'relay' | 'won' | 'failed';
+  ropeCut: boolean;
+  blown: boolean;
+  candyX: number;
+  candyY: number;
+  candyRot: number;
+  logX: number;
+  logY: number;
+  logRot: number;
+  rotoX: number;
+  rotoY: number;
+  rotoDir: number;
+  rotoCarrying: boolean;
+  omX: number;
+  omY: number;
+  t: number;
+  blowT: number;
+  candyEaten: boolean;
+  leaving: boolean;
+  omCelebrate: boolean;
+}
+
+interface Relay22Runtime {
+  stage: 'idle' | 'relay' | 'won' | 'failed';
+  ropesCut: [boolean, boolean];
+  rotoAX: number;
+  rotoAY: number;
+  rotoADir: number;
+  rotoADist: number;
+  rotoBX: number;
+  rotoBY: number;
+  rotoBDir: number;
+  rotoBDist: number;
+  candyX: number;
+  candyY: number;
+  candyRot: number;
+  logX: number;
+  logY: number;
+  logRot: number;
+  omX: number;
+  omY: number;
+  t: number;
+  candyEaten: boolean;
+  leaving: boolean;
+  omCelebrate: boolean;
+  startCandyX: number;
+  startCandyY: number;
+  startLogX: number;
+  startLogY: number;
+  startRotoAX: number;
+  startRotoAY: number;
+  startRotoBX: number;
+  startRotoBY: number;
+}
+
+interface Carry19Runtime {
+  stage: 'idle' | 'relay' | 'won' | 'failed';
+  ropeCut: boolean;
+  balloonAlive: boolean;
+  crateBroken: boolean;
+  candyX: number;
+  candyY: number;
+  candyFalling: boolean;
+  candyFallT: number;
+  logX: number;
+  logY: number;
+  logFalling: boolean;
+  logT: number;
+  logRot: number;
+  frameT: number;
+  blowT: number;
+  omX: number;
+  omY: number;
+  omCelebrate: boolean;
+  rotoX: number;
+  rotoY: number;
+  rotoPatrolDist: number;
+  rotoPatrolDir: number;
+  rotoCatchFromX: number;
+  rotoCatchFromY: number;
+  rotoCatchT: number;
+  rotoCarrying: boolean;
+  rotoPathDist: number;
+  t: number;
+  candyEaten: boolean;
+  leaving: boolean;
+}
+
 interface Progress {
   version: 2;
   unlocked: number;
@@ -329,6 +547,129 @@ interface HintSnapshot {
     readonly omX: number;
     readonly omY: number;
     readonly broken: boolean;
+  } | null;
+  readonly hang: {
+    readonly cut: readonly boolean[];
+    readonly stage: string;
+    readonly om: { readonly x: number; readonly y: number };
+    readonly candyEaten: boolean;
+  } | null;
+  readonly blow17: {
+    readonly stage: string;
+    readonly popped: readonly boolean[];
+    readonly balloon: { readonly x: number; readonly y: number };
+    readonly upperLog: { readonly x: number; readonly y: number; readonly gone: boolean };
+    readonly lowerLog: { readonly x: number; readonly y: number; readonly gone: boolean };
+    readonly om: { readonly x: number; readonly y: number };
+    readonly candyEaten: boolean;
+  } | null;
+  readonly relay18: {
+    readonly stage: string;
+    readonly ropesCut: readonly boolean[];
+    readonly rotoA: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly rotoB: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly om: { readonly x: number; readonly y: number };
+    readonly candy: { readonly x: number; readonly y: number };
+    readonly log: { readonly x: number; readonly y: number; readonly gone: boolean };
+    readonly candyEaten: boolean;
+    readonly stars: number;
+  } | null;
+  readonly carry19: {
+    readonly stage: string;
+    readonly ropeCut: boolean;
+    readonly balloonAlive: boolean;
+    readonly crateBroken: boolean;
+    readonly candy: { readonly x: number; readonly y: number };
+    readonly log: { readonly x: number; readonly y: number };
+    readonly om: { readonly x: number; readonly y: number };
+    readonly roto: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly candyEaten: boolean;
+    readonly stars: number;
+  } | null;
+  readonly lift20: {
+    readonly stage: string;
+    readonly ropeCut: boolean;
+    readonly blown: boolean;
+    readonly balloonsAlive: readonly boolean[];
+    readonly candy: { readonly x: number; readonly y: number };
+    readonly om: { readonly x: number; readonly y: number };
+    readonly roto: { readonly x: number; readonly y: number };
+    readonly candyEaten: boolean;
+    readonly stars: number;
+  } | null;
+  readonly net21: {
+    readonly stage: string;
+    readonly balloonsAlive: readonly boolean[];
+    readonly candy: { readonly x: number; readonly y: number };
+    readonly logs: readonly { readonly x: number; readonly y: number; readonly gone: boolean }[];
+    readonly om: { readonly x: number; readonly y: number };
+    readonly candyEaten: boolean;
+    readonly stars: number;
+  } | null;
+  readonly relay22: {
+    readonly stage: string;
+    readonly ropesCut: readonly boolean[];
+    readonly ropeSegs: readonly {
+      readonly rope: number;
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+    }[];
+    readonly rotoA: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly rotoB: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly rotoAHome: { readonly x: number; readonly y: number };
+    readonly rotoBHome: { readonly x: number; readonly y: number };
+    readonly candy: { readonly x: number; readonly y: number };
+    readonly log: { readonly x: number; readonly y: number; readonly resting: boolean };
+    readonly om: { readonly x: number; readonly y: number };
+    readonly candyEaten: boolean;
+    readonly stars: number;
+    readonly starsCollected: readonly boolean[];
+  } | null;
+  readonly cradle23: {
+    readonly stage: string;
+    readonly ropesCut: readonly boolean[];
+    readonly ropeSegs: readonly {
+      readonly rope: number;
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+    }[];
+    readonly plankTilt: number;
+    readonly candy: { readonly x: number; readonly y: number };
+    readonly om: { readonly x: number; readonly y: number };
+    readonly blowers: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly dirX: number;
+      readonly dirY: number;
+      readonly blowing: boolean;
+    }[];
+    readonly candyEaten: boolean;
+    readonly stars: number;
+    readonly starsCollected: readonly boolean[];
+  } | null;
+  readonly claw24: {
+    readonly stage: string;
+    readonly ropeCut: boolean;
+    readonly blown: boolean;
+    readonly ropeSeg: { readonly ax: number; readonly ay: number; readonly bx: number; readonly by: number } | null;
+    readonly log: { readonly x: number; readonly y: number };
+    readonly candy: { readonly x: number; readonly y: number };
+    readonly roto: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly om: { readonly x: number; readonly y: number };
+    readonly blowers: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly dirX: number;
+      readonly dirY: number;
+      readonly blowing: boolean;
+    }[];
+    readonly candyEaten: boolean;
+    readonly stars: number;
+    readonly starsCollected: readonly boolean[];
   } | null;
   readonly planks: readonly {
     readonly knocked: boolean;
@@ -578,6 +919,13 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
     minY = Math.min(minY, y - r);
     maxY = Math.max(maxY, y + r);
   };
+  const addPath = (points: readonly Vec2[], r: number): void => {
+    for (const p of points) add(p.x, p.y, r);
+  };
+  const addSeg = (x1: number, y1: number, x2: number, y2: number, r: number): void => {
+    add(x1, y1, r);
+    add(x2, y2, r);
+  };
   add(def.candy.x, def.candy.y, 44);
   add(def.mouth.x, def.mouth.y, (def.mouthRadius ?? 54) + 24);
   for (const s of def.stars) add(s.x, s.y, 34);
@@ -658,7 +1006,22 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
     add(r.trackX2, bottom, 24);
     add(r.trackX1, bottom, 24);
     add(r.trackX2, top, 24);
-    if (r.mode === 'candy') {
+    if (r.mode === 'carrier') {
+      // 1-13：点按后 Roto 沿弧线抓走悬吊圆木
+      if (r.carrierPath) addPath(r.carrierPath, 48);
+      if (r.carrierGrab) add(r.carrierGrab.x, r.carrierGrab.y, (r.carrierLogRadius ?? 44) + 18);
+      if (r.carrierEnd) {
+        add(r.carrierEnd.x, r.carrierEnd.y, 60);
+        add(
+          r.carrierEnd.x,
+          r.carrierEnd.y + (r.carrierLogCarryDy ?? 50),
+          (r.carrierLogRadius ?? 44) + 18,
+        );
+      }
+      if (r.carrierEndCtrl) add(r.carrierEndCtrl.x, r.carrierEndCtrl.y, 48);
+      if (r.carrierCandyAnchor) add(r.carrierCandyAnchor.x, r.carrierCandyAnchor.y, 30);
+      if (r.carrierLogAnchor) add(r.carrierLogAnchor.x, r.carrierLogAnchor.y, 30);
+    } else if (r.mode === 'candy') {
       // 1-11：轨道往返 + 携带糖果范围纳入取景
       add(r.trackX1 + carryDx, r.trackY + r.bodyOffsetY + carryDy, 110);
       add(r.trackX2 + carryDx, r.trackY + r.bodyOffsetY + carryDy, 110);
@@ -671,6 +1034,205 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
       if (r.omStart) add(r.omStart.x, r.omStart.y, 110);
       if (r.candy) add(r.candy.x, r.candy.y, 48);
     }
+  }
+  if (def.swing14) {
+    const s = def.swing14;
+    add(s.candyStart.x, s.candyStart.y, 48);
+    add(s.hover.x, s.hover.y, 48);
+    addPath(s.path, 48);
+    add(s.candyStart.x + s.balloonOffset.x, s.candyStart.y + s.balloonOffset.y, 58);
+    add(s.hover.x + s.balloonOffset.x, s.hover.y + s.balloonOffset.y, 58);
+    for (const l of s.logs) {
+      add(l.x, l.y, l.r + 18);
+      add(l.rest.x, l.rest.y, 44);
+    }
+  }
+  if (def.cradle15) {
+    const c = def.cradle15;
+    for (const a of c.anchors) add(a.x, a.y, 30);
+    for (const e of c.ropeEnds) add(e.x, e.y, 30);
+    add(c.omStart.x, c.omStart.y, 48);
+    addSeg(c.board.x1, c.board.y1, c.board.x2, c.board.y2, c.board.thickness / 2 + 18);
+    for (const col of c.columns) {
+      add(col.x, col.y1, col.width / 2 + 18);
+      add(col.x, col.y2, col.width / 2 + 18);
+    }
+    addPath(c.releasePath, 44);
+    addPath(c.ridePath, 44);
+    for (const d of c.debrisRest) add(d.x, d.y, 44);
+  }
+  if (def.hang16) {
+    const h = def.hang16;
+    for (const a of h.anchors) add(a.x, a.y, 30);
+    for (const e of h.ropeEnds) add(e.x, e.y, 30);
+    add(h.candyStart.x, h.candyStart.y, 48);
+    add(h.omStart.x, h.omStart.y, 48);
+    add(h.omEnd.x, h.omEnd.y, 48);
+    addPath(h.omPath, 44);
+    addPath(h.candyPath, 48);
+    add(h.bowControl.x, h.bowControl.y, 30);
+  }
+  if (def.blow17) {
+    const b = def.blow17;
+    for (const p of b.balloons) add(p.x, p.y, 58);
+    add(b.upperLog.x, b.upperLog.y, b.upperLog.r + 18);
+    add(b.lowerLog.x, b.lowerLog.y, b.lowerLog.r + 18);
+    addPath(b.path, 48);
+    add(b.bowl.x, b.bowl.y, b.bowl.r + 30);
+    add(b.omStart.x, b.omStart.y, 48);
+  }
+  if (def.relay18) {
+    const rl = def.relay18;
+    for (const a of rl.anchors) add(a.x, a.y, 30);
+    add(rl.log.x, rl.log.y, rl.log.r + 18);
+    add(rl.omStart.x, rl.omStart.y, 48);
+    add(rl.platform.x, rl.platform.y, rl.platform.r + 24);
+    add(rl.bowl.x, rl.bowl.y, rl.bowl.r + 30);
+    addPath(rl.upperTrack, 34);
+    addPath(rl.lowerTrack, 34);
+    add(rl.rotoA.start.x, rl.rotoA.start.y, 44);
+    addPath(rl.rotoA.patrol, 44);
+    add(rl.rotoB.start.x, rl.rotoB.start.y, 44);
+    addPath(rl.rotoB.patrol, 44);
+    addPath(rl.candyPath, 48);
+    addPath(rl.omPath, 48);
+  }
+  if (def.carry19) {
+    const c = def.carry19;
+    add(c.anchor.x, c.anchor.y, 30);
+    add(c.candyStart.x, c.candyStart.y, 48);
+    add(c.candyHold.x, c.candyHold.y, 48);
+    add(c.cup.x, c.cup.y, Math.max(c.cup.rx, c.cup.ry) + 16);
+    add(c.blower.x, c.blower.y, c.blower.r * 1.6 + 8);
+    add(c.log.x, c.log.y, c.log.r + 18);
+    add(c.logEnd.x, c.logEnd.y, 44);
+    add(c.balloon.x, c.balloon.y, c.balloon.r + 18);
+    add(c.balloonRopeEnd.x, c.balloonRopeEnd.y, 30);
+    add(c.frame.top.x, c.frame.top.y, 30);
+    add(c.frame.leftFoot.x, c.frame.leftFoot.y, 34);
+    add(c.frame.rightFoot.x, c.frame.rightFoot.y, 34);
+    for (const px of [c.frame.leftPostX, c.frame.rightPostX]) {
+      add(px, c.frame.postTopY, 20);
+      add(px, c.frame.postBottomY, 20);
+    }
+    add(c.bowl.x, c.bowl.y, Math.max(c.bowl.rx, c.bowl.ry) + 16);
+    add(c.rotoStart.x, c.rotoStart.y, 44);
+    addPath(c.track, 34);
+    addPath(c.carryPath, 48);
+  }
+  if (def.lift20) {
+    const l = def.lift20;
+    add(l.anchor.x, l.anchor.y, 30);
+    add(l.ropeMid.x, l.ropeMid.y, 30);
+    add(l.candyStart.x, l.candyStart.y, 48);
+    add(l.riseEnd.x, l.riseEnd.y, 48);
+    for (const b of l.balloons) add(b.x, b.y, b.r + 18);
+    add(l.blower.x, l.blower.y, l.blower.r * 1.6 + 8);
+    add(l.omStart.x, l.omStart.y, 48);
+    add(l.rotoStart.x, l.rotoStart.y, 44);
+    addPath(l.track, 34);
+    addPath(l.carryPath, 48);
+    for (const arm of l.leafArms) addPath(arm, 30);
+  }
+  if (def.net21) {
+    const n = def.net21;
+    for (const b of n.balloons) add(b.x, b.y, b.r + 18);
+    for (const lg of n.logs) {
+      add(lg.x, lg.y, lg.r + 18);
+      add(lg.x, lg.endY, lg.r + 18);
+    }
+    add(n.candyStart.x, n.candyStart.y, 48);
+    add(n.omStart.x, n.omStart.y, 48);
+    addPath(n.carryPath, 48);
+    add(n.leaves.top.x, n.leaves.top.y, n.leaves.top.r + 24);
+    add(n.leaves.mid.x, n.leaves.mid.y, n.leaves.mid.r + 24);
+    add(n.leaves.boat.x, n.leaves.boat.y, Math.max(n.leaves.boat.rx, n.leaves.boat.ry) + 16);
+    const lb = n.leaves.bowl;
+    add(lb.x1, lb.topY, 30);
+    add(lb.x2, lb.topY, 30);
+    add(lb.x1, lb.bottomY, 30);
+    add(lb.x2, lb.bottomY, 30);
+  }
+  if (def.relay22) {
+    const rl = def.relay22;
+    const logR = rl.logR + 18;
+    add(rl.candyStart.x, rl.candyStart.y, 48);
+    add(rl.logStart.x, rl.logStart.y, logR);
+    add(rl.logRest.x, rl.logRest.y, logR);
+    add(rl.rotoAStart.x, rl.rotoAStart.y, 44);
+    const pa = rl.rotoAPatrol;
+    add(pa.xMin, pa.y, 50);
+    add(pa.xMax, pa.y, 50);
+    add(rl.rotoBStart.x, rl.rotoBStart.y, 44);
+    addPath(rl.rotoBTrack, 34);
+    for (const base of [rl.rotoAStart, rl.rotoBStart]) {
+      add(base.x + rl.candyOffset.x, base.y + rl.candyOffset.y, 48);
+      add(base.x + rl.logOffset.x, base.y + rl.logOffset.y, logR);
+    }
+    for (const px of [pa.xMin, pa.xMax]) {
+      add(px + rl.candyOffset.x, pa.y + rl.candyOffset.y, 48);
+      add(px + rl.logOffset.x, pa.y + rl.logOffset.y, logR);
+    }
+    for (const a of rl.ropeAnchors) add(a.x, a.y, 30);
+    add(rl.dropPoint.x, rl.dropPoint.y, 44);
+    add(rl.candyDropCarry.x, rl.candyDropCarry.y, 44);
+    add(rl.candyLand.x, rl.candyLand.y, 48);
+    add(rl.candyRollEnd.x, rl.candyRollEnd.y, 48);
+    addPath(rl.candyFallPath, 48);
+    add(rl.catchPoint.x, rl.catchPoint.y, 48);
+    addPath(rl.carryPath, 48);
+    addPath(rl.topTrack, 34);
+    addPath(rl.midTrack, 34);
+    addSeg(rl.topPlank.x1, rl.topPlank.y1, rl.topPlank.x2, rl.topPlank.y2, rl.topPlank.thickness / 2 + 18);
+    addSeg(
+      rl.bottomPlank.x1,
+      rl.bottomPlank.y1,
+      rl.bottomPlank.x2,
+      rl.bottomPlank.y2,
+      rl.bottomPlank.thickness / 2 + 18,
+    );
+    for (const bed of rl.leafBeds) addSeg(bed[0].x, bed[0].y, bed[1].x, bed[1].y, 34);
+    for (const p of rl.pillars) add(p.x, p.y, Math.hypot(p.w, p.h) / 2 + 16);
+    addPath(rl.uChair, 34);
+  }
+  if (def.cradle23) {
+    const c = def.cradle23;
+    add(c.candyStart.x, c.candyStart.y, 48);
+    add(c.omStart.x, c.omStart.y, 48);
+    addPath(c.tray, 34);
+    for (const b of c.blowers) add(b.x, b.y, b.r * 1.6 + 8);
+    for (const lg of c.logs) add(lg.x, lg.y, lg.r + 18);
+    addSeg(c.logBar.x1, c.logBar.y1, c.logBar.x2, c.logBar.y2, 24);
+    for (const p of [c.rope0Top, c.rope0Bottom, c.rope1Top, c.rope1Bottom, c.ropeFixedTop, c.ropeFixedBottom]) {
+      add(p.x, p.y, 28);
+    }
+    const pl = c.plank;
+    addSeg(pl.x1, pl.y1, pl.x2, pl.y2, pl.thickness / 2 + 18);
+    add(pl.pivotX, pl.pivotY, 20);
+    addPath(c.smallLeaf, 32);
+    addPath(c.bigLeaf, 32);
+    add(c.anchorRing.x, c.anchorRing.y, 30);
+    addPath(c.flyPath, 48);
+    addPath(c.slidePath, 48);
+    addPath(c.swingPath, 48);
+  }
+  if (def.claw24) {
+    const c = def.claw24;
+    add(c.track.x1, c.track.y, 50);
+    add(c.track.x2, c.track.y, 50);
+    add(c.rotoStart.x, c.rotoStart.y, 48);
+    add(c.rotoEnd.x, c.rotoEnd.y, 48);
+    add(c.candyStart.x, c.candyStart.y, 48);
+    add(c.omStart.x, c.omStart.y, 48);
+    addSeg(c.rope0.ax, c.rope0.ay, c.rope0.bx, c.rope0.by, 24);
+    addPath(c.claw, 34);
+    add(c.blower.x, c.blower.y, c.blower.r * 1.6 + 8);
+    add(c.logStart.x, c.logStart.y, c.logR + 18);
+    add(c.logEnd.x, c.logEnd.y, c.logR + 18);
+    addPath(c.logPath, c.logR + 18);
+    addPath(c.candyPath, 48);
+    addPath(c.candyToMouthPath, 48);
+    addPath(c.bowl, 34 + c.bowlThickness / 2);
   }
   if (!Number.isFinite(minX)) return { minX: 320, minY: 60, maxX: 960, maxY: 870 };
   return { minX, minY, maxX, maxY };
@@ -981,6 +1543,15 @@ export class CandyRope implements GameModule {
   private logs: LogRuntime[] = [];
   private swing14: Swing14Runtime | null = null;
   private cradle15: Cradle15Runtime | null = null;
+  private hang16: Hang16Runtime | null = null;
+  private blow17: Blow17Runtime | null = null;
+  private relay18: Relay18Runtime | null = null;
+  private carry19: Carry19Runtime | null = null;
+  private lift20: Lift20Runtime | null = null;
+  private net21: Net21Runtime | null = null;
+  private relay22: Relay22Runtime | null = null;
+  private cradle23: Cradle23Runtime | null = null;
+  private claw24: Claw24Runtime | null = null;
   private logChains: LogChainRuntime[] = [];
   private chainsActive = false;
   private omReleaseTime = -1;
@@ -2278,6 +2849,33 @@ export class CandyRope implements GameModule {
     if (this.level.code === '1-15' && this.cradle15) {
       if (this.tryCutCradle15At(x, y)) return true;
     }
+    if (this.level.code === '1-16' && this.hang16) {
+      if (this.tryCutHang16At(x, y)) return true;
+    }
+    if (this.level.code === '1-17' && this.blow17) {
+      if (this.tryTapBlow17(x, y)) return true;
+    }
+    if (this.level.code === '1-18' && this.relay18) {
+      if (this.tryCutRelay18At(x, y)) return true;
+    }
+    if (this.level.code === '1-19' && this.carry19) {
+      if (this.tryTapCarry19(x, y)) return true;
+    }
+    if (this.level.code === '1-20' && this.lift20) {
+      if (this.tryTapLift20(x, y)) return true;
+    }
+    if (this.level.code === '1-21' && this.net21) {
+      if (this.tryTapNet21(x, y)) return true;
+    }
+    if (this.level.code === '1-22' && this.relay22) {
+      if (this.tryCutRelay22At(x, y)) return true;
+    }
+    if (this.level.code === '1-23' && this.cradle23) {
+      if (this.tryCutCradle23At(x, y)) return true;
+    }
+    if (this.level.code === '1-24' && this.claw24) {
+      if (this.tryTapClaw24(x, y)) return true;
+    }
     const roto = this.roto;
     if (roto && roto.mode === 'carrier' && roto.state === 'wait') {
       const hitBody = (x - roto.x) * (x - roto.x) + (y - roto.y) * (y - roto.y) <= 82 * 82;
@@ -2405,6 +3003,14 @@ export class CandyRope implements GameModule {
   private tapBlower(index: number): void {
     const bl = this.blowers[index];
     if (!bl) return;
+    if (this.level.code === '1-20' && this.lift20) {
+      if (this.physicsTime < bl.cooldownUntil) return;
+      bl.blowUntil = this.physicsTime + 1.2;
+      bl.cooldownUntil = bl.blowUntil + 0.25;
+      bl.tapped = true;
+      this.blowLift20();
+      return;
+    }
     if (this.physicsTime < bl.cooldownUntil) return;
     bl.blowUntil = this.physicsTime + bl.duration;
     bl.cooldownUntil = bl.blowUntil + 0.25;
@@ -2439,6 +3045,27 @@ export class CandyRope implements GameModule {
   private cutAlongSegment(x0: number, y0: number, x1: number, y1: number, scale: number): void {
     if (this.level.code === '1-15' && this.cradle15) {
       this.cradle15CutAlong(x0, y0, x1, y1);
+    }
+    if (this.level.code === '1-16' && this.hang16) {
+      this.hang16CutAlong(x0, y0, x1, y1);
+    }
+    if (this.level.code === '1-18' && this.relay18) {
+      this.relay18CutAlong(x0, y0, x1, y1);
+    }
+    if (this.level.code === '1-19' && this.carry19) {
+      this.carry19CutAlong(x0, y0, x1, y1);
+    }
+    if (this.level.code === '1-20' && this.lift20) {
+      this.lift20CutAlong(x0, y0, x1, y1);
+    }
+    if (this.level.code === '1-22' && this.relay22) {
+      this.relay22CutAlong(x0, y0, x1, y1);
+    }
+    if (this.level.code === '1-23' && this.cradle23) {
+      this.cradle23CutAlong(x0, y0, x1, y1);
+    }
+    if (this.level.code === '1-24' && this.claw24) {
+      this.claw24CutAlong(x0, y0, x1, y1);
     }
     const cutTolerance = Math.max(CUT_TOLERANCE, CUT_TOLERANCE_CSS / Math.max(scale, 1e-6));
     const tolSq = cutTolerance * cutTolerance;
@@ -2987,6 +3614,1625 @@ export class CandyRope implements GameModule {
     }
   }
 
+  /** 1-16：未断吊绳线段（右绳按 bowControl 二次曲线拆成 6 段） */
+  private hang16RopeSegments(
+    index: number,
+  ): { ax: number; ay: number; bx: number; by: number }[] {
+    const st = this.hang16;
+    const def = this.level.hang16;
+    if (!st || !def || st.cut[index]) return [];
+    const a = def.anchors[index];
+    const e = def.ropeEnds[index];
+    if (index !== 2) return [{ ax: a.x, ay: a.y, bx: e.x, by: e.y }];
+    const c = def.bowControl;
+    const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      const u = 1 - t;
+      pts.push({
+        x: u * u * a.x + 2 * u * t * c.x + t * t * e.x,
+        y: u * u * a.y + 2 * u * t * c.y + t * t * e.y,
+      });
+    }
+    const segs: { ax: number; ay: number; bx: number; by: number }[] = [];
+    for (let i = 0; i < 6; i++) {
+      segs.push({ ax: pts[i].x, ay: pts[i].y, bx: pts[i + 1].x, by: pts[i + 1].y });
+    }
+    return segs;
+  }
+
+  private tryCutHang16At(x: number, y: number): boolean {
+    const st = this.hang16;
+    if (!st || st.stage === 'won') return false;
+    for (let i = 0; i < 3; i++) {
+      for (const seg of this.hang16RopeSegments(i)) {
+        const dx = seg.bx - seg.ax;
+        const dy = seg.by - seg.ay;
+        const len2 = dx * dx + dy * dy || 1;
+        const t = clamp(((x - seg.ax) * dx + (y - seg.ay) * dy) / len2, 0, 1);
+        const px = seg.ax + dx * t;
+        const py = seg.ay + dy * t;
+        const ex = x - px;
+        const ey = y - py;
+        if (ex * ex + ey * ey <= 26 * 26) {
+          this.cutHang16(i);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private hang16CutAlong(x0: number, y0: number, x1: number, y1: number): void {
+    const st = this.hang16;
+    if (!st || st.stage === 'won') return;
+    const tol = 30;
+    for (let i = 0; i < 3; i++) {
+      if (st.cut[i]) continue;
+      for (const seg of this.hang16RopeSegments(i)) {
+        closestSegSeg(seg.ax, seg.ay, seg.bx, seg.by, x0, y0, x1, y1, this.closest);
+        if (this.closest.d2 <= tol * tol) {
+          this.cutHang16(i);
+          break;
+        }
+      }
+    }
+  }
+
+  /** 1-16：划断一根吊绳；三根全断后进入吹风/飞行阶段 */
+  private cutHang16(index: number): void {
+    const st = this.hang16;
+    const def = this.level.hang16;
+    if (!st || !def) return;
+    if (index < 0 || index > 2 || st.cut[index] || st.stage === 'won') return;
+    this.awaitingFirstCut = false;
+    st.cut[index] = true;
+    this.endIntro();
+    this.sfx.play('cut');
+    const a = def.anchors[index];
+    const e = def.ropeEnds[index];
+    this.spawnPegBurst((a.x + e.x) / 2, (a.y + e.y) / 2);
+    if (st.stage === 'idle' && st.cut[0] && st.cut[1] && st.cut[2]) {
+      st.stage = 'blow';
+      st.blowT = 0;
+      st.flyT = 0;
+    }
+    this.syncView();
+  }
+
+  /** 1-16 专用轻量状态机：三绳全断后左下吹风壶送团仔、糖果沿确定性弧线飞过三星进嘴 */
+  private updateHang16(h: number): void {
+    const st = this.hang16;
+    const def = this.level.hang16;
+    if (!st || !def) return;
+    const c = this.candy;
+    if (st.stage === 'idle') {
+      if (!this.candyEaten) {
+        c.x = def.candyStart.x;
+        c.y = def.candyStart.y;
+        c.vx = 0;
+        c.vy = 0;
+      }
+      st.omX = def.omStart.x;
+      st.omY = def.omStart.y;
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      return;
+    }
+    if (st.stage === 'blow' || st.stage === 'fly') {
+      st.blowT = Math.min(def.blowSec, st.blowT + h);
+      st.flyT = Math.min(def.flySec, st.flyT + h);
+      const omF = clamp(st.blowT / def.blowSec, 0, 1);
+      const omE = omF * omF * (3 - 2 * omF);
+      const omP = this.sampleSwing14Path(def.omPath, omE);
+      st.omX = omP.x;
+      st.omY = omP.y;
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      const flyF = clamp(st.flyT / def.flySec, 0, 1);
+      const flyE = flyF * flyF * (3 - 2 * flyF);
+      const cP = this.sampleSwing14Path(def.candyPath, flyE);
+      if (!this.candyEaten) {
+        c.x = cP.x;
+        c.y = cP.y;
+        c.vx = 0;
+        c.vy = 0;
+      }
+      this.collectStars(cP.x, cP.y);
+      const bl = this.blowers[def.blowerIndex];
+      if (bl) bl.blowUntil = Math.max(bl.blowUntil, this.physicsTime + 0.25);
+      if (st.stage === 'blow' && st.blowT >= def.blowSec) st.stage = 'fly';
+      if (st.stage === 'fly') {
+        const aux = this.blowers[1];
+        if (aux) aux.blowUntil = Math.max(aux.blowUntil, this.physicsTime + 0.25);
+      }
+      const mouthR = this.level.mouthRadius ?? 90;
+      const dist = Math.hypot(cP.x - st.omX, cP.y - st.omY);
+      if (!this.candyEaten && omF >= 1 && flyF >= 1 && dist <= mouthR) {
+        c.x = st.omX;
+        c.y = st.omY;
+        c.vx = 0;
+        c.vy = 0;
+        this.candyEaten = true;
+        st.stage = 'won';
+        this.win();
+      }
+      return;
+    }
+    if (st.stage === 'won') {
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+    }
+  }
+
+  /** 1-17 专用：点按红气球命中检测（仅 idle 阶段有效） */
+  private tryTapBlow17(x: number, y: number): boolean {
+    const st = this.blow17;
+    const def = this.level.blow17;
+    if (!st || !def) return false;
+    if (st.stage !== 'idle') return true;
+    for (let i = 0; i < 2; i++) {
+      if (st.popped[i]) continue;
+      const bp = def.balloons[i];
+      const dx = x - bp.x;
+      const dy = y - bp.y;
+      if (dx * dx + dy * dy <= 58 * 58) {
+        this.popBalloon17(i);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 1-17：点破一只红气球后启动确定性摆动序列（任意一只先爆均走同一路径） */
+  private popBalloon17(index: number): void {
+    const st = this.blow17;
+    const def = this.level.blow17;
+    if (!st || !def || st.stage !== 'idle') return;
+    if (index < 0 || index > 1 || st.popped[index]) return;
+    st.popped[index] = true;
+    const bp = def.balloons[index];
+    this.spawnBalloonBurst(bp.x, bp.y);
+    this.sfx.play('pop');
+    this.endIntro();
+    st.stage = 'swing';
+    st.t = 0;
+    const remain = index === 0 ? 1 : 0;
+    const rp = def.balloons[remain];
+    st.balloonX = rp.x;
+    st.balloonY = rp.y;
+    st.balloonRot = 0;
+    st.upperX = def.upperLog.x;
+    st.upperY = def.upperLog.y;
+    st.upperVy = 0;
+    st.upperRot = 0;
+    st.upperGone = false;
+    st.lowerX = def.lowerLog.x;
+    st.lowerY = def.lowerLog.y;
+    st.lowerVy = 0;
+    st.lowerRot = 0;
+    st.lowerGone = false;
+    this.syncView();
+  }
+
+  /** 1-17 专用轻量状态机：点破气球后糖果沿弧线过三星，下圆木坠落，进嘴过关 */
+  private updateBlow17(h: number): void {
+    const st = this.blow17;
+    const def = this.level.blow17;
+    if (!st || !def) return;
+    const c = this.candy;
+    if (st.stage === 'idle') {
+      if (!this.candyEaten) {
+        c.x = def.path[0].x;
+        c.y = def.path[0].y;
+        c.vx = 0;
+        c.vy = 0;
+      }
+      st.omX = def.omStart.x;
+      st.omY = def.omStart.y;
+      st.balloonX = def.balloons[0].x;
+      st.balloonY = def.balloons[0].y;
+      st.upperX = def.upperLog.x;
+      st.upperY = def.upperLog.y;
+      st.lowerX = def.lowerLog.x;
+      st.lowerY = def.lowerLog.y;
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      return;
+    }
+    // 下圆木脱绳坠落
+    if (!st.lowerGone) {
+      st.lowerVy += 2200 * h;
+      st.lowerY += st.lowerVy * h;
+      st.lowerRot += 3.4 * h;
+      if (st.lowerY > 1080) st.lowerGone = true;
+    }
+    if (st.stage === 'won') {
+      if (!st.upperGone) {
+        st.upperVy += 2200 * h;
+        st.upperY += st.upperVy * h;
+        st.upperRot += 2.6 * h;
+        if (st.upperY > 1080) st.upperGone = true;
+      }
+      st.omX = def.omStart.x;
+      st.omY = def.omStart.y;
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      return;
+    }
+    st.t = Math.min(def.swingSec, st.t + h);
+    const f = clamp(st.t / def.swingSec, 0, 1);
+    const e = f * f * (3 - 2 * f);
+    const p = this.sampleSwing14Path(def.path, e);
+    if (!st.candyEaten) {
+      c.x = p.x;
+      c.y = p.y;
+      c.vx = 0;
+      c.vy = 0;
+    }
+    const remain = st.popped[0] ? 1 : 0;
+    st.balloonX = p.x - 25 + Math.sin(e * Math.PI) * 12;
+    st.balloonY = p.y - 165 - Math.sin(e * Math.PI) * 8;
+    st.balloonRot = Math.sin(e * Math.PI) * 0.18;
+    const blend = e < 0.25 ? e / 0.25 : 1;
+    const bk = blend * blend * (3 - 2 * blend);
+    st.upperX = p.x + 90 * bk;
+    st.upperY = p.y + 132 + (85 - 132) * bk;
+    st.upperRot = Math.sin(e * Math.PI) * 0.12;
+    this.collectStars(p.x, p.y);
+    if (e > 0.3) {
+      const bl = this.blowers[def.blowBlowerIndex];
+      if (bl) bl.blowUntil = Math.max(bl.blowUntil, this.physicsTime + 0.25);
+    }
+    const mouthR = this.level.mouthRadius ?? 85;
+    const dist = Math.hypot(p.x - st.omX, p.y - st.omY);
+    if (!st.candyEaten && f >= 1 && dist <= mouthR) {
+      c.x = st.omX;
+      c.y = st.omY;
+      c.vx = 0;
+      c.vy = 0;
+      st.candyEaten = true;
+      this.candyEaten = true;
+      st.stage = 'won';
+      st.popped[remain] = true;
+      st.upperVy = 80;
+      st.upperRot = 0;
+      st.balloonX = p.x - 25;
+      st.balloonY = p.y - 165;
+      this.win();
+    }
+  }
+
+  /** 1-18：两条悬吊绳的线段（左=圆木，右=糖果） */
+  private relay18RopeSegment(index: number): { ax: number; ay: number; bx: number; by: number } | null {
+    const st = this.relay18;
+    const def = this.level.relay18;
+    if (!st || !def) return null;
+    if (index < 0 || index > 1 || st.ropesCut[index]) return null;
+    const anchor = def.anchors[index];
+    if (index === 0) return { ax: anchor.x, ay: anchor.y, bx: st.logX, by: st.logY };
+    return { ax: anchor.x, ay: anchor.y, bx: st.candyX, by: st.candyY };
+  }
+
+  /** 1-18：点按绳段附近即切（≤26） */
+  private tryCutRelay18At(x: number, y: number): boolean {
+    const st = this.relay18;
+    const def = this.level.relay18;
+    if (!st || !def) return false;
+    for (let i = 0; i < 2; i++) {
+      if (st.ropesCut[i]) continue;
+      const seg = this.relay18RopeSegment(i);
+      if (!seg) continue;
+      const dx = seg.bx - seg.ax;
+      const dy = seg.by - seg.ay;
+      const len2 = dx * dx + dy * dy || 1;
+      const u = clamp(((x - seg.ax) * dx + (y - seg.ay) * dy) / len2, 0, 1);
+      const px = seg.ax + dx * u;
+      const py = seg.ay + dy * u;
+      if ((x - px) * (x - px) + (y - py) * (y - py) <= 26 * 26) {
+        this.cutRelay18(i);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 1-18：划线与未断绳段相交即切 */
+  private relay18CutAlong(x0: number, y0: number, x1: number, y1: number): void {
+    const st = this.relay18;
+    if (!st) return;
+    for (let i = 0; i < 2; i++) {
+      if (st.ropesCut[i]) continue;
+      const seg = this.relay18RopeSegment(i);
+      if (!seg) continue;
+      closestSegSeg(seg.ax, seg.ay, seg.bx, seg.by, x0, y0, x1, y1, this.closest);
+      if (this.closest.d2 <= 30 * 30) this.cutRelay18(i);
+    }
+  }
+
+  /** 1-18：切绳；右绳断后启动确定性双 Roto 接力 */
+  private cutRelay18(index: number): void {
+    const st = this.relay18;
+    const def = this.level.relay18;
+    if (!st || !def || index < 0 || index > 1 || st.ropesCut[index]) return;
+    st.ropesCut[index] = true;
+    this.endIntro();
+    this.sfx.play('cut');
+    if (index === 1 && st.stage === 'idle') {
+      st.stage = 'relay';
+      st.t = 0;
+      st.candyDist = 0;
+      st.omDist = 0;
+      st.candyCarried = false;
+      st.omCarried = false;
+      st.rotoACarrying = false;
+      st.rotoBCarrying = false;
+      st.candyEaten = false;
+      st.leaving = false;
+    }
+    this.syncView();
+  }
+
+  /** 1-19：点按气球或绳段 */
+  private tryTapCarry19(x: number, y: number): boolean {
+    const st = this.carry19;
+    const def = this.level.carry19;
+    if (!st || !def) return false;
+    const bdx = x - def.balloon.x;
+    const bdy = y - def.balloon.y;
+    const br = def.balloon.r + 18;
+    if (st.balloonAlive && bdx * bdx + bdy * bdy <= br * br) {
+      this.popCarry19();
+      return true;
+    }
+    if (!st.ropeCut) {
+      const dx = def.candyStart.x - def.anchor.x;
+      const dy = def.candyStart.y - def.anchor.y;
+      const len2 = dx * dx + dy * dy || 1;
+      const u = clamp(((x - def.anchor.x) * dx + (y - def.anchor.y) * dy) / len2, 0, 1);
+      const px = def.anchor.x + dx * u;
+      const py = def.anchor.y + dy * u;
+      if ((x - px) * (x - px) + (y - py) * (y - py) <= 26 * 26) {
+        this.cutCarry19Rope();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 1-19：划线与锚点绳相交即切 */
+  private carry19CutAlong(x0: number, y0: number, x1: number, y1: number): void {
+    const st = this.carry19;
+    const def = this.level.carry19;
+    if (!st || !def || st.ropeCut) return;
+    closestSegSeg(def.anchor.x, def.anchor.y, def.candyStart.x, def.candyStart.y, x0, y0, x1, y1, this.closest);
+    if (this.closest.d2 <= 30 * 30) this.cutCarry19Rope();
+  }
+
+  private cutCarry19Rope(): void {
+    const st = this.carry19;
+    if (!st || st.ropeCut) return;
+    st.ropeCut = true;
+    st.candyFalling = true;
+    st.candyFallT = 0;
+    this.endIntro();
+    this.sfx.play('cut');
+    this.maybeStartCarry19Relay();
+    this.syncView();
+  }
+
+  private popCarry19(): void {
+    const st = this.carry19;
+    if (!st || !st.balloonAlive) return;
+    st.balloonAlive = false;
+    st.crateBroken = true;
+    st.frameT = 0;
+    st.logFalling = true;
+    st.logT = 0;
+    st.logRot = 0;
+    st.blowT = 0;
+    this.endIntro();
+    this.sfx.play('pop');
+    this.maybeStartCarry19Relay();
+    this.syncView();
+  }
+
+  private maybeStartCarry19Relay(): void {
+    const st = this.carry19;
+    if (!st || st.stage !== 'idle') return;
+    if (!st.ropeCut || st.balloonAlive) return;
+    st.stage = 'relay';
+    st.t = 0;
+    st.rotoCatchT = 0;
+    st.rotoCatchFromX = st.rotoX;
+    st.rotoCatchFromY = st.rotoY;
+    st.rotoCarrying = false;
+    st.rotoPathDist = 0;
+    st.candyEaten = false;
+    st.leaving = false;
+    st.omCelebrate = false;
+  }
+
+  private updateCarry19(h: number): void {
+    const st = this.carry19;
+    const def = this.level.carry19;
+    if (!st || !def) return;
+    if (st.blowT >= 0) st.blowT = Math.min(st.blowT + h, 2);
+    if (st.stage === 'idle') {
+      const len = this.relay18PathLength(def.track);
+      st.rotoPatrolDist += def.patrolSpeed * st.rotoPatrolDir * h;
+      if (st.rotoPatrolDist >= len) {
+        st.rotoPatrolDist = len;
+        st.rotoPatrolDir = -1;
+      } else if (st.rotoPatrolDist <= 0) {
+        st.rotoPatrolDist = 0;
+        st.rotoPatrolDir = 1;
+      }
+      const p = this.relay18PointAt(def.track, st.rotoPatrolDist);
+      st.rotoX = p.x;
+      st.rotoY = p.y;
+    }
+    if (st.candyFalling) {
+      st.candyFallT += h;
+      const k = clamp(st.candyFallT / 0.35, 0, 1);
+      st.candyX = def.candyStart.x + (def.candyHold.x - def.candyStart.x) * k;
+      st.candyY = def.candyStart.y + (def.candyHold.y - def.candyStart.y) * k * k;
+      if (k >= 1) {
+        st.candyFalling = false;
+        st.candyX = def.candyHold.x;
+        st.candyY = def.candyHold.y;
+      }
+    }
+    if (st.logFalling) {
+      st.logT = Math.min(st.logT + h / def.logFallSec, 1);
+      const k = st.logT;
+      st.logX = def.log.x + (def.logEnd.x - def.log.x) * k;
+      st.logY = def.log.y + (def.logEnd.y - def.log.y) * k * k;
+      st.logRot = k * Math.PI * 2.5;
+      if (k >= 1) {
+        st.logFalling = false;
+        st.logX = def.logEnd.x;
+        st.logY = def.logEnd.y;
+      }
+    }
+    if (st.crateBroken) st.frameT = Math.min(st.frameT + h / def.frameFallSec, 1);
+    if (st.stage === 'relay') {
+      st.t += h;
+      if (st.rotoCatchT < def.catchSec) {
+        st.rotoCatchT = Math.min(st.rotoCatchT + h, def.catchSec);
+        const k = st.rotoCatchT / def.catchSec;
+        const e = k * k * (3 - 2 * k);
+        st.rotoX = st.rotoCatchFromX + (def.candyHold.x - st.rotoCatchFromX) * e;
+        st.rotoY = st.rotoCatchFromY + (def.candyHold.y - st.rotoCatchFromY) * e;
+        if (st.rotoCatchT >= def.catchSec) {
+          st.rotoCarrying = true;
+          st.rotoPathDist = 0;
+          st.candyFalling = false;
+          st.candyX = def.candyHold.x;
+          st.candyY = def.candyHold.y;
+        }
+      } else if (st.rotoCarrying) {
+        const total = this.relay18PathLength(def.carryPath);
+        st.rotoPathDist = Math.min(st.rotoPathDist + def.flySpeed * h, total);
+        const p = this.relay18PointAt(def.carryPath, st.rotoPathDist);
+        st.rotoX = p.x;
+        st.rotoY = p.y;
+        st.candyX = p.x;
+        st.candyY = p.y;
+        this.collectStars(p.x, p.y);
+        const mouthR = this.level.mouthRadius ?? 54;
+        if (st.rotoPathDist >= total || Math.hypot(p.x - this.mouth.x, p.y - this.mouth.y) <= mouthR) {
+          st.rotoCarrying = false;
+          st.candyEaten = true;
+          st.leaving = true;
+          st.omCelebrate = true;
+          st.candyX = this.mouth.x;
+          st.candyY = this.mouth.y;
+          st.stage = 'won';
+          this.candyEaten = true;
+          this.win();
+        }
+      } else if (st.t > 14) {
+        st.stage = 'failed';
+      }
+    }
+    if (st.stage === 'won') {
+      const dx = def.rotoStart.x - st.rotoX;
+      const dy = def.rotoStart.y - st.rotoY;
+      const d = Math.hypot(dx, dy);
+      if (d > 1) {
+        const step = Math.min(d, 360 * h);
+        st.rotoX += (dx / d) * step;
+        st.rotoY += (dy / d) * step;
+      }
+    }
+    this.candy.x = st.candyX;
+    this.candy.y = st.candyY;
+    this.candy.vx = 0;
+    this.candy.vy = 0;
+  }
+
+  /** 1-22：未断棕绳线段（0 = 糖底→上板左顶，1 = 圆木右下→下板右顶） */
+  private relay22RopeSegment(index: number): { ax: number; ay: number; bx: number; by: number } | null {
+    const st = this.relay22;
+    const def = this.level.relay22;
+    if (!st || !def || st.stage !== 'idle') return null;
+    if (index < 0 || index > 1 || st.ropesCut[index]) return null;
+    const anchor = def.ropeAnchors[index];
+    if (index === 0) return { ax: anchor.x, ay: anchor.y, bx: st.candyX, by: st.candyY + 15 };
+    return { ax: anchor.x, ay: anchor.y, bx: st.logX + 28, by: st.logY + 30 };
+  }
+
+  /** 1-22：点按绳段附近即切（≤26） */
+  private tryCutRelay22At(x: number, y: number): boolean {
+    const st = this.relay22;
+    if (!st || st.stage !== 'idle') return false;
+    for (let i = 0; i < 2; i++) {
+      if (st.ropesCut[i]) continue;
+      const seg = this.relay22RopeSegment(i);
+      if (!seg) continue;
+      const dx = seg.bx - seg.ax;
+      const dy = seg.by - seg.ay;
+      const len2 = dx * dx + dy * dy || 1;
+      const u = clamp(((x - seg.ax) * dx + (y - seg.ay) * dy) / len2, 0, 1);
+      const px = seg.ax + dx * u;
+      const py = seg.ay + dy * u;
+      if ((x - px) * (x - px) + (y - py) * (y - py) <= 26 * 26) {
+        this.cutRelay22(i);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 1-22：划线与未断棕绳相交即切 */
+  private relay22CutAlong(x0: number, y0: number, x1: number, y1: number): void {
+    const st = this.relay22;
+    if (!st || st.stage !== 'idle') return;
+    for (let i = 0; i < 2; i++) {
+      if (st.ropesCut[i]) continue;
+      const seg = this.relay22RopeSegment(i);
+      if (!seg) continue;
+      closestSegSeg(seg.ax, seg.ay, seg.bx, seg.by, x0, y0, x1, y1, this.closest);
+      if (this.closest.d2 <= 30 * 30) this.cutRelay22(i);
+    }
+  }
+
+  /** 1-22：切绳（顺序任意）；两条都断后启动确定性接力 */
+  private cutRelay22(index: number): void {
+    const st = this.relay22;
+    const def = this.level.relay22;
+    if (!st || !def || index < 0 || index > 1 || st.ropesCut[index] || st.stage !== 'idle') return;
+    const seg = this.relay22RopeSegment(index);
+    st.ropesCut[index] = true;
+    this.awaitingFirstCut = false;
+    this.endIntro();
+    this.sfx.play('cut');
+    if (seg) this.spawnFiberBurst((seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2);
+    if (st.ropesCut[0] && st.ropesCut[1]) {
+      st.stage = 'relay';
+      st.t = 0;
+      st.startCandyX = st.candyX;
+      st.startCandyY = st.candyY;
+      st.startLogX = st.logX;
+      st.startLogY = st.logY;
+      st.startRotoAX = st.rotoAX;
+      st.startRotoAY = st.rotoAY;
+      st.startRotoBX = st.rotoBX;
+      st.startRotoBY = st.rotoBY;
+      st.candyRot = 0;
+      st.logRot = 0;
+    }
+    this.syncView();
+  }
+
+  /** 1-23：未断绳线段（0 = 糖果底→底部蓝环，1 = 左圆木底→木板左端） */
+  private cradle23RopeSegment(index: number): { ax: number; ay: number; bx: number; by: number } | null {
+    const st = this.cradle23;
+    const def = this.level.cradle23;
+    if (!st || !def || st.stage !== 'idle') return null;
+    if (index < 0 || index > 1 || st.ropesCut[index]) return null;
+    if (index === 0) return { ax: def.rope0Top.x, ay: def.rope0Top.y, bx: def.rope0Bottom.x, by: def.rope0Bottom.y };
+    return { ax: def.rope1Top.x, ay: def.rope1Top.y, bx: def.rope1Bottom.x, by: def.rope1Bottom.y };
+  }
+
+  /** 1-23：点按绳段附近即切（≤26） */
+  private tryCutCradle23At(x: number, y: number): boolean {
+    const st = this.cradle23;
+    if (!st || st.stage !== 'idle') return false;
+    for (let i = 0; i < 2; i++) {
+      if (st.ropesCut[i]) continue;
+      const seg = this.cradle23RopeSegment(i);
+      if (!seg) continue;
+      const dx = seg.bx - seg.ax;
+      const dy = seg.by - seg.ay;
+      const len2 = dx * dx + dy * dy || 1;
+      const u = clamp(((x - seg.ax) * dx + (y - seg.ay) * dy) / len2, 0, 1);
+      const px = seg.ax + dx * u;
+      const py = seg.ay + dy * u;
+      if ((x - px) * (x - px) + (y - py) * (y - py) <= 26 * 26) {
+        this.cutCradle23(i);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 1-23：划线与未断绳相交即切 */
+  private cradle23CutAlong(x0: number, y0: number, x1: number, y1: number): void {
+    const st = this.cradle23;
+    if (!st || st.stage !== 'idle') return;
+    for (let i = 0; i < 2; i++) {
+      if (st.ropesCut[i]) continue;
+      const seg = this.cradle23RopeSegment(i);
+      if (!seg) continue;
+      closestSegSeg(seg.ax, seg.ay, seg.bx, seg.by, x0, y0, x1, y1, this.closest);
+      if (this.closest.d2 <= 30 * 30) this.cutCradle23(i);
+    }
+  }
+
+  /** 1-23：切绳（顺序任意）；两条都断后启动确定性时间轴 */
+  private cutCradle23(index: number): void {
+    const st = this.cradle23;
+    const def = this.level.cradle23;
+    if (!st || !def || index < 0 || index > 1 || st.ropesCut[index] || st.stage !== 'idle') return;
+    const seg = this.cradle23RopeSegment(index);
+    st.ropesCut[index] = true;
+    this.awaitingFirstCut = false;
+    this.endIntro();
+    this.sfx.play('cut');
+    if (seg) this.spawnFiberBurst((seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2);
+    if (st.ropesCut[0] && st.ropesCut[1]) {
+      st.stage = 'relay';
+      st.t = 0;
+      st.candyX = def.candyStart.x;
+      st.candyY = def.candyStart.y;
+      st.candyRot = 0;
+      st.plankTilt = 0;
+      st.omX = def.omStart.x;
+      st.omY = def.omStart.y;
+      st.blowLT = def.blowSec;
+      st.blowRT = 0;
+      st.blowRUsed = false;
+      st.candyEaten = false;
+      st.leaving = false;
+      st.omCelebrate = false;
+    }
+    this.syncView();
+  }
+
+  /** 1-23 专用确定性时间轴：吹风送糖上板 → 木板倾斜滑落 → 晃过双星进团仔嘴 */
+  private updateCradle23(h: number): void {
+    const st = this.cradle23;
+    const def = this.level.cradle23;
+    if (!st || !def) return;
+    st.t += h;
+    if (st.blowLT > 0) st.blowLT = Math.max(0, st.blowLT - h);
+    if (st.blowRT > 0) st.blowRT = Math.max(0, st.blowRT - h);
+    if (st.stage === 'idle') {
+      st.candyX = def.candyStart.x;
+      st.candyY = def.candyStart.y;
+      st.omX = def.omStart.x;
+      st.omY = def.omStart.y;
+      st.plankTilt = 0;
+    } else if (st.stage === 'relay') {
+      const flyEnd = def.flySec;
+      const slideEnd = flyEnd + def.slideSec;
+      const swingEnd = slideEnd + def.swingSec;
+      if (st.t >= flyEnd && !st.blowRUsed) {
+        st.blowRUsed = true;
+        st.blowRT = 0.6;
+      }
+      if (st.t < flyEnd) {
+        const k = Math.min(1, st.t / def.flySec);
+        const e = k * k * (3 - 2 * k);
+        const p = this.relay18PointAt(def.flyPath, this.relay18PathLength(def.flyPath) * e);
+        st.candyX = p.x;
+        st.candyY = p.y;
+        st.candyRot = e * 1.6;
+      } else if (st.t < slideEnd) {
+        const tk = Math.min(1, (st.t - flyEnd) / def.plank.tiltSec);
+        st.plankTilt = tk * tk * (3 - 2 * tk);
+        const sk = Math.min(1, (st.t - flyEnd) / def.slideSec);
+        const se = sk * sk * (3 - 2 * sk);
+        const p = this.relay18PointAt(def.slidePath, this.relay18PathLength(def.slidePath) * se);
+        st.candyX = p.x;
+        st.candyY = p.y;
+        st.candyRot = 1.6 + sk * 2.2;
+      } else if (st.t < swingEnd) {
+        st.plankTilt = 1;
+        const k = Math.min(1, (st.t - slideEnd) / def.swingSec);
+        const p = this.relay18PointAt(def.swingPath, this.relay18PathLength(def.swingPath) * k);
+        st.candyX = p.x;
+        st.candyY = p.y;
+        st.candyRot += h * 2.4;
+      } else {
+        st.plankTilt = 1;
+        st.candyX = def.omStart.x;
+        st.candyY = def.omStart.y;
+        for (const star of this.stars) {
+          if (!star.collected) this.collectStars(star.x, star.y);
+        }
+        st.candyEaten = true;
+        st.leaving = true;
+        st.omCelebrate = true;
+        st.stage = 'won';
+        this.candyEaten = true;
+        this.win();
+      }
+      this.collectStars(st.candyX, st.candyY);
+      if (st.stage === 'relay' && st.t > 12) {
+        st.stage = 'failed';
+        this.fail('ground');
+      }
+    } else if (st.stage === 'won') {
+      st.plankTilt = 1;
+      st.candyX = st.omX;
+      st.candyY = st.omY;
+    }
+    this.candy.x = st.candyX;
+    this.candy.y = st.candyY;
+    this.candy.vx = 0;
+    this.candy.vy = 0;
+    this.candy.rot = st.candyRot;
+    this.mouth.x = st.omX;
+    this.mouth.y = st.omY;
+    this.syncView();
+  }
+
+  /** 1-24：未断绳线段（糖果底→圆木盘左上） */
+  private claw24RopeSegment(): { ax: number; ay: number; bx: number; by: number } | null {
+    const st = this.claw24;
+    const def = this.level.claw24;
+    if (!st || !def || st.stage !== 'idle' || st.ropeCut) return null;
+    return { ax: def.rope0.ax, ay: def.rope0.ay, bx: def.rope0.bx, by: def.rope0.by };
+  }
+
+  /** 1-24：点按蓝壶（≤70）或绳段（≤26），两步顺序任意 */
+  private tryTapClaw24(x: number, y: number): boolean {
+    const st = this.claw24;
+    const def = this.level.claw24;
+    if (!st || !def) return false;
+    if (st.stage !== 'idle') return true;
+    const bdx = x - def.blower.x;
+    const bdy = y - def.blower.y;
+    const hitR = Math.max(def.blower.r + 8, 70);
+    if (bdx * bdx + bdy * bdy <= hitR * hitR) {
+      this.blowClaw24();
+      return true;
+    }
+    if (!st.ropeCut) {
+      const dx = def.rope0.bx - def.rope0.ax;
+      const dy = def.rope0.by - def.rope0.ay;
+      const len2 = dx * dx + dy * dy || 1;
+      const u = clamp(((x - def.rope0.ax) * dx + (y - def.rope0.ay) * dy) / len2, 0, 1);
+      const px = def.rope0.ax + dx * u;
+      const py = def.rope0.ay + dy * u;
+      if ((x - px) * (x - px) + (y - py) * (y - py) <= 26 * 26) {
+        this.cutClaw24Rope();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 1-24：划线与未断绳相交即切 */
+  private claw24CutAlong(x0: number, y0: number, x1: number, y1: number): void {
+    const st = this.claw24;
+    const def = this.level.claw24;
+    if (!st || !def || st.stage !== 'idle' || st.ropeCut) return;
+    closestSegSeg(def.rope0.ax, def.rope0.ay, def.rope0.bx, def.rope0.by, x0, y0, x1, y1, this.closest);
+    if (this.closest.d2 <= 30 * 30) this.cutClaw24Rope();
+  }
+
+  private cutClaw24Rope(): void {
+    const st = this.claw24;
+    const def = this.level.claw24;
+    if (!st || !def || st.ropeCut) return;
+    st.ropeCut = true;
+    this.awaitingFirstCut = false;
+    this.endIntro();
+    this.sfx.play('cut');
+    this.spawnFiberBurst((def.rope0.ax + def.rope0.bx) / 2, (def.rope0.ay + def.rope0.by) / 2);
+    this.tryStartClaw24Relay();
+    this.syncView();
+  }
+
+  private blowClaw24(): void {
+    const st = this.claw24;
+    const def = this.level.claw24;
+    if (!st || !def || st.blown) return;
+    st.blown = true;
+    const bl = this.blowers[0];
+    if (bl) {
+      bl.blowUntil = Math.max(bl.blowUntil, this.physicsTime + 1.2);
+      bl.cooldownUntil = bl.blowUntil + 0.25;
+      bl.tapped = true;
+    }
+    this.awaitingFirstCut = false;
+    this.endIntro();
+    this.tryStartClaw24Relay();
+    this.syncView();
+  }
+
+  private tryStartClaw24Relay(): void {
+    const st = this.claw24;
+    const def = this.level.claw24;
+    if (!st || !def || st.stage !== 'idle' || !st.ropeCut || !st.blown) return;
+    st.stage = 'relay';
+    st.t = 0;
+    st.candyX = def.candyStart.x;
+    st.candyY = def.candyStart.y;
+    st.candyRot = 0;
+    st.logX = def.logStart.x;
+    st.logY = def.logStart.y;
+    st.logRot = 0;
+    st.rotoX = def.rotoStart.x;
+    st.rotoY = def.rotoStart.y;
+    st.rotoDir = 1;
+    st.rotoCarrying = false;
+    st.omX = def.omStart.x;
+    st.omY = def.omStart.y;
+    st.candyEaten = false;
+    st.leaving = false;
+    st.omCelebrate = false;
+    st.blowT = 0;
+  }
+
+  /** 1-24 专用确定性时间轴：吹圆木换槽收左/右上星 → 糖果飞弧收右下星 → 进团仔嘴 → Roto 空载回左端 */
+  private updateClaw24(h: number): void {
+    const st = this.claw24;
+    const def = this.level.claw24;
+    if (!st || !def) return;
+    const bl = this.blowers[0];
+    st.t += h;
+    if (st.blown) st.blowT = Math.min(st.blowT + h, 6);
+    if (st.stage === 'idle') {
+      st.candyX = def.candyStart.x;
+      st.candyY = def.candyStart.y;
+      st.candyRot = 0;
+      st.logX = def.logStart.x;
+      st.logY = def.logStart.y;
+      st.logRot = 0;
+      st.omX = def.omStart.x;
+      st.omY = def.omStart.y;
+      st.rotoX = def.rotoStart.x;
+      st.rotoY = def.rotoStart.y + Math.sin(st.t * 2.4) * 3;
+      st.rotoDir = 1;
+      st.rotoCarrying = true;
+    } else if (st.stage === 'relay') {
+      const candyStart = def.candyDelaySec;
+      const candyMidEnd = candyStart + def.candySec;
+      const candyEnd = candyMidEnd + def.candyToMouthSec;
+      if (bl && st.t < candyMidEnd) {
+        bl.blowUntil = Math.max(bl.blowUntil, this.physicsTime + 0.25);
+      }
+      if (st.t < def.rotoSec) {
+        const k = clamp(st.t / def.rotoSec, 0, 1);
+        const e = k * k * (3 - 2 * k);
+        st.rotoX = def.rotoStart.x + (def.rotoEnd.x - def.rotoStart.x) * e;
+        st.rotoY = def.rotoStart.y + (def.rotoEnd.y - def.rotoStart.y) * e;
+      } else {
+        st.rotoX = def.rotoEnd.x;
+        st.rotoY = def.rotoEnd.y;
+      }
+      st.rotoCarrying = false;
+      if (st.t < def.logSec) {
+        const k = clamp(st.t / def.logSec, 0, 1);
+        const e = k * k * (3 - 2 * k);
+        const p = this.relay18PointAt(def.logPath, this.relay18PathLength(def.logPath) * e);
+        st.logX = p.x;
+        st.logY = p.y;
+        st.logRot = e * Math.PI * 1.6;
+      } else {
+        st.logX = def.logEnd.x;
+        st.logY = def.logEnd.y;
+        st.logRot = Math.PI * 1.6;
+      }
+      if (st.t < candyStart) {
+        st.candyX = def.candyStart.x;
+        st.candyY = def.candyStart.y;
+        st.candyRot = 0;
+      } else if (st.t < candyMidEnd) {
+        const k = clamp((st.t - candyStart) / def.candySec, 0, 1);
+        const p = this.relay18PointAt(def.candyPath, this.relay18PathLength(def.candyPath) * k);
+        st.candyX = p.x;
+        st.candyY = p.y;
+        st.candyRot = k * 3.2;
+      } else if (st.t < candyEnd) {
+        const k = clamp((st.t - candyMidEnd) / def.candyToMouthSec, 0, 1);
+        const p = this.relay18PointAt(def.candyToMouthPath, this.relay18PathLength(def.candyToMouthPath) * k);
+        st.candyX = p.x;
+        st.candyY = p.y;
+        st.candyRot = 3.2 + k * 2.0;
+      } else {
+        st.candyX = def.omStart.x;
+        st.candyY = def.omStart.y;
+        for (const star of this.stars) {
+          if (!star.collected) this.collectStars(star.x, star.y);
+        }
+        st.candyEaten = true;
+        st.leaving = true;
+        st.omCelebrate = true;
+        st.stage = 'won';
+        this.candyEaten = true;
+        this.win();
+      }
+      if (st.stage === 'relay') {
+        this.collectStars(st.logX, st.logY);
+        this.collectStars(st.candyX, st.candyY);
+        if (st.t > 12) {
+          st.stage = 'failed';
+          this.fail('ground');
+        }
+      }
+    } else if (st.stage === 'won') {
+      st.candyX = st.omX;
+      st.candyY = st.omY;
+      st.logX = def.logEnd.x;
+      st.logY = def.logEnd.y;
+      st.logRot = Math.PI * 1.6;
+      st.rotoCarrying = false;
+      const dx = def.rotoStart.x - st.rotoX;
+      const dy = def.rotoStart.y - st.rotoY;
+      const d = Math.hypot(dx, dy);
+      if (d > 1) {
+        const step = Math.min(d, 360 * h);
+        st.rotoX += (dx / d) * step;
+        st.rotoY += (dy / d) * step;
+      } else {
+        st.rotoX = def.rotoStart.x;
+        st.rotoY = def.rotoStart.y;
+      }
+    }
+    this.candy.x = st.candyX;
+    this.candy.y = st.candyY;
+    this.candy.vx = 0;
+    this.candy.vy = 0;
+    this.candy.rot = st.candyRot;
+    this.mouth.x = st.omX;
+    this.mouth.y = st.omY;
+    this.syncView();
+  }
+
+  /** 1-22 专用轻量状态机：双 Roto 巡逻 → 两绳断后圆木落左下、糖果上板滚动坠落、Roto B 接糖收星进嘴 */
+  private updateRelay22(h: number): void {
+    const st = this.relay22;
+    const def = this.level.relay22;
+    if (!st || !def) return;
+    const c = this.candy;
+    const a = def.rotoAPatrol;
+    const spanA = a.xMax - a.xMin;
+    st.t += h;
+    if (st.stage === 'idle') {
+      st.rotoADist += st.rotoADir * a.speed * h;
+      if (st.rotoADist >= spanA) {
+        st.rotoADist = spanA;
+        st.rotoADir = -1;
+      }
+      if (st.rotoADist <= 0) {
+        st.rotoADist = 0;
+        st.rotoADir = 1;
+      }
+      st.rotoAX = a.xMin + st.rotoADist;
+      st.rotoAY = a.y;
+      st.candyX = st.rotoAX + def.candyOffset.x;
+      st.candyY = st.rotoAY + def.candyOffset.y;
+      const maxB = this.relay18PathLength(def.rotoBTrack) * def.rotoBPatrolMaxT;
+      st.rotoBDist += st.rotoBDir * def.rotoBSpeed * h;
+      if (st.rotoBDist >= maxB) {
+        st.rotoBDist = maxB;
+        st.rotoBDir = -1;
+      }
+      if (st.rotoBDist <= 0) {
+        st.rotoBDist = 0;
+        st.rotoBDir = 1;
+      }
+      const pb = this.relay18PointAt(def.rotoBTrack, st.rotoBDist);
+      st.rotoBX = pb.x;
+      st.rotoBY = pb.y;
+      st.logX = pb.x + def.logOffset.x;
+      st.logY = pb.y + def.logOffset.y;
+      st.logRot = 0;
+    } else if (st.stage === 'relay') {
+      // 1. 圆木落左下木板/左柱顶
+      const logT = Math.min(1, st.t / def.logFallSec);
+      if (logT < 1) {
+        const e = logT * logT;
+        st.logX = st.startLogX + (def.logRest.x - st.startLogX) * e;
+        st.logY = st.startLogY + (def.logRest.y - st.startLogY) * e;
+        st.logRot = e * 2.4;
+      } else {
+        st.logX = def.logRest.x;
+        const bt = (st.t - def.logFallSec) / 0.3;
+        st.logY = def.logRest.y - (bt < 1 ? Math.abs(Math.sin(bt * Math.PI)) * 8 : 0);
+        st.logRot = 0.55;
+      }
+      this.collectStars(st.logX, st.logY);
+      // 2. Roto A 放糖上板 → 滚到板端 → 坠落
+      const dropT = def.candyDropSec;
+      const landEnd = dropT + def.candyLandSec;
+      const rollEnd = landEnd + def.candyRollSec;
+      const catchTime = rollEnd + def.candyFallSec;
+      if (st.t < dropT) {
+        const k = st.t / dropT;
+        const e = k * k * (3 - 2 * k);
+        st.rotoAX = st.startRotoAX + (def.dropPoint.x - st.startRotoAX) * e;
+        st.rotoAY = st.startRotoAY + (def.dropPoint.y - st.startRotoAY) * e;
+        st.candyX = st.startCandyX + (def.candyDropCarry.x - st.startCandyX) * e;
+        st.candyY = st.startCandyY + (def.candyDropCarry.y - st.startCandyY) * e;
+      } else if (st.t < landEnd) {
+        const k = (st.t - dropT) / def.candyLandSec;
+        st.candyX = def.candyDropCarry.x + (def.candyLand.x - def.candyDropCarry.x) * k;
+        st.candyY = def.candyDropCarry.y + (def.candyLand.y - def.candyDropCarry.y) * k;
+      } else if (st.t < rollEnd) {
+        const k = (st.t - landEnd) / def.candyRollSec;
+        const e = k * k;
+        st.candyX = def.candyLand.x + (def.candyRollEnd.x - def.candyLand.x) * e;
+        st.candyY = def.candyLand.y + (def.candyRollEnd.y - def.candyLand.y) * e;
+        st.candyRot = k * 3.2;
+      } else if (st.t < catchTime) {
+        const k = (st.t - rollEnd) / def.candyFallSec;
+        const p = this.relay18PointAt(def.candyFallPath, this.relay18PathLength(def.candyFallPath) * k);
+        st.candyX = p.x;
+        st.candyY = p.y;
+      } else {
+        st.candyX = def.catchPoint.x;
+        st.candyY = def.catchPoint.y;
+      }
+      if (st.t >= landEnd) {
+        const backT = Math.min(1, (st.t - landEnd) / 0.5);
+        const e = backT * backT * (3 - 2 * backT);
+        st.rotoAX = def.dropPoint.x + (a.xMax - def.dropPoint.x) * e;
+        st.rotoAY = def.dropPoint.y + (a.y - def.dropPoint.y) * e;
+        st.rotoADir = -1;
+      }
+      // 3. Roto B 飞向接糖点 → 等待 → 沿弧线送糖进嘴
+      if (st.t < def.rotoBFlySec) {
+        const k = st.t / def.rotoBFlySec;
+        const e = k * k * (3 - 2 * k);
+        st.rotoBX = st.startRotoBX + (def.catchPoint.x - st.startRotoBX) * e;
+        st.rotoBY = st.startRotoBY + (def.catchPoint.y - st.startRotoBY) * e;
+      } else if (st.t < catchTime) {
+        st.rotoBX = def.catchPoint.x;
+        st.rotoBY = def.catchPoint.y;
+      } else {
+        const carryT = Math.min(1, (st.t - catchTime) / def.carrySec);
+        const p = this.relay18PointAt(def.carryPath, this.relay18PathLength(def.carryPath) * carryT);
+        st.candyX = p.x;
+        st.candyY = p.y;
+        st.rotoBX = p.x;
+        st.rotoBY = p.y;
+        st.rotoBDir = 1;
+      }
+      this.collectStars(st.candyX, st.candyY);
+      const carryEnd = catchTime + def.carrySec;
+      if (st.t >= carryEnd) {
+        st.candyX = st.omX;
+        st.candyY = st.omY;
+        for (const star of this.stars) {
+          if (!star.collected) this.collectStars(star.x, star.y);
+        }
+        st.candyEaten = true;
+        st.leaving = true;
+        st.omCelebrate = true;
+        st.stage = 'won';
+        this.candyEaten = true;
+        this.win();
+      } else if (st.t > 12) {
+        st.stage = 'failed';
+        this.fail('ground');
+      }
+    } else if (st.stage === 'won') {
+      st.rotoADist += st.rotoADir * a.speed * h;
+      if (st.rotoADist >= spanA) {
+        st.rotoADist = spanA;
+        st.rotoADir = -1;
+      }
+      if (st.rotoADist <= 0) {
+        st.rotoADist = 0;
+        st.rotoADir = 1;
+      }
+      st.rotoAX = a.xMin + st.rotoADist;
+      st.rotoAY = a.y;
+      st.candyX = st.omX;
+      st.candyY = st.omY;
+      const k = Math.min(1, h * 8);
+      st.rotoBX += (784 - st.rotoBX) * k;
+      st.rotoBY += (772 - st.rotoBY) * k;
+    }
+    c.x = st.candyX;
+    c.y = st.candyY;
+    c.vx = 0;
+    c.vy = 0;
+    this.mouth.x = st.omX;
+    this.mouth.y = st.omY;
+  }
+
+  /** 1-20：点按蓝壶或底绳 */
+  private tryTapLift20(x: number, y: number): boolean {
+    const st = this.lift20;
+    const def = this.level.lift20;
+    if (!st || !def) return false;
+    const bdx = x - def.blower.x;
+    const bdy = y - def.blower.y;
+    const hitR = Math.max(def.blower.r + 8, 70);
+    if (bdx * bdx + bdy * bdy <= hitR * hitR) {
+      this.blowLift20();
+      const bl = this.blowers[0];
+      if (bl && !bl.tapped) {
+        bl.blowUntil = Math.max(bl.blowUntil, this.physicsTime + 1.2);
+        bl.cooldownUntil = bl.blowUntil + 0.25;
+        bl.tapped = true;
+      }
+      return true;
+    }
+    if (!st.ropeCut) {
+      const dx = def.candyStart.x - def.anchor.x;
+      const dy = def.candyStart.y - def.anchor.y;
+      const len2 = dx * dx + dy * dy || 1;
+      const u = clamp(((x - def.anchor.x) * dx + (y - def.anchor.y) * dy) / len2, 0, 1);
+      const px = def.anchor.x + dx * u;
+      const py = def.anchor.y + dy * u;
+      if ((x - px) * (x - px) + (y - py) * (y - py) <= 26 * 26) {
+        this.cutLift20Rope();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 1-20：划线与底部锚点绳相交即切 */
+  private lift20CutAlong(x0: number, y0: number, x1: number, y1: number): void {
+    const st = this.lift20;
+    const def = this.level.lift20;
+    if (!st || !def || st.ropeCut) return;
+    closestSegSeg(def.anchor.x, def.anchor.y, def.candyStart.x, def.candyStart.y, x0, y0, x1, y1, this.closest);
+    if (this.closest.d2 <= 30 * 30) this.cutLift20Rope();
+  }
+
+  private cutLift20Rope(): void {
+    const st = this.lift20;
+    if (!st || st.ropeCut) return;
+    st.ropeCut = true;
+    st.stage = 'rise';
+    st.riseT = 0;
+    this.endIntro();
+    this.sfx.play('cut');
+    this.syncView();
+  }
+
+  private blowLift20(): void {
+    const st = this.lift20;
+    if (!st || st.blown) return;
+    st.blown = true;
+    st.blowT = 0;
+    const bl = this.blowers[0];
+    if (bl) {
+      bl.blowUntil = Math.max(bl.blowUntil, this.physicsTime + 1.2);
+      bl.cooldownUntil = bl.blowUntil + 0.25;
+      bl.tapped = true;
+    }
+    if (st.stage === 'hover') {
+      st.stage = 'carry';
+      st.carryT = 0;
+    }
+    this.syncView();
+  }
+
+  private updateLift20(h: number): void {
+    const st = this.lift20;
+    const def = this.level.lift20;
+    if (!st || !def) return;
+    st.t += h;
+    if (st.blown) st.blowT = Math.min(st.blowT + h, 2);
+    if (st.stage !== 'won' && st.stage !== 'failed') {
+      const trackLen = this.relay18PathLength(def.track);
+      st.rotoPatrolDist += def.patrolSpeed * st.rotoPatrolDir * h;
+      if (st.rotoPatrolDist >= trackLen) {
+        st.rotoPatrolDist = trackLen;
+        st.rotoPatrolDir = -1;
+      } else if (st.rotoPatrolDist <= 0) {
+        st.rotoPatrolDist = 0;
+        st.rotoPatrolDir = 1;
+      }
+      st.rotoDir = st.rotoPatrolDir;
+      const rp = this.relay18PointAt(def.track, st.rotoPatrolDist);
+      st.rotoX = rp.x;
+      st.rotoY = rp.y;
+    }
+    for (let i = 0; i < 3; i++) {
+      if (!st.balloonsAlive[i] && st.balloonPopT[i] >= 0) st.balloonPopT[i] += h;
+    }
+    const syncBalloons = (): void => {
+      for (let i = 0; i < 3; i++) {
+        const base = def.balloons[i];
+        st.balloonX[i] = st.candyX + (base.x - def.candyStart.x);
+        st.balloonY[i] = st.candyY + (base.y - def.candyStart.y);
+      }
+    };
+    if (st.stage === 'idle') {
+      st.candyX = def.candyStart.x;
+      st.candyY = def.candyStart.y;
+      syncBalloons();
+    } else if (st.stage === 'rise') {
+      st.riseT = Math.min(st.riseT + h, def.riseSec);
+      const k = def.riseSec > 0 ? st.riseT / def.riseSec : 1;
+      const e = k * k * (3 - 2 * k);
+      st.candyX = def.candyStart.x + (def.riseEnd.x - def.candyStart.x) * e;
+      st.candyY = def.candyStart.y + (def.riseEnd.y - def.candyStart.y) * e;
+      syncBalloons();
+      this.collectStars(st.candyX, st.candyY);
+      if (k >= 1) {
+        st.candyX = def.riseEnd.x;
+        st.candyY = def.riseEnd.y;
+        if (st.blown) {
+          st.stage = 'carry';
+          st.carryT = 0;
+        } else {
+          st.stage = 'hover';
+        }
+      }
+    } else if (st.stage === 'hover') {
+      st.candyX = def.riseEnd.x + Math.sin(st.t * 2.2) * 3;
+      st.candyY = def.riseEnd.y + Math.sin(st.t * 3.1) * 2;
+      syncBalloons();
+      if (st.blown) {
+        st.stage = 'carry';
+        st.carryT = 0;
+      }
+    } else if (st.stage === 'carry') {
+      st.carryT = Math.min(st.carryT + h, def.carrySec);
+      const total = this.relay18PathLength(def.carryPath);
+      const k = def.carrySec > 0 ? st.carryT / def.carrySec : 1;
+      const p = this.relay18PointAt(def.carryPath, total * k);
+      st.candyX = p.x;
+      st.candyY = p.y;
+      syncBalloons();
+      this.collectStars(p.x, p.y);
+      const popAt = [0.32, 0.52, 0.7];
+      for (let i = 0; i < 3; i++) {
+        if (st.balloonsAlive[i] && k >= popAt[i]) {
+          st.balloonsAlive[i] = false;
+          st.balloonPopT[i] = 0;
+        }
+      }
+      const mouthR = this.level.mouthRadius ?? 54;
+      if (k >= 1 || Math.hypot(p.x - this.mouth.x, p.y - this.mouth.y) <= mouthR) {
+        st.candyX = this.mouth.x;
+        st.candyY = this.mouth.y;
+        for (let i = 0; i < 3; i++) {
+          if (st.balloonsAlive[i]) {
+            st.balloonsAlive[i] = false;
+            st.balloonPopT[i] = 0;
+          }
+        }
+        st.candyEaten = true;
+        st.leaving = true;
+        st.omCelebrate = true;
+        st.stage = 'won';
+        this.candyEaten = true;
+        this.win();
+      }
+    }
+    this.candy.x = st.candyX;
+    this.candy.y = st.candyY;
+    this.candy.vx = 0;
+    this.candy.vy = 0;
+  }
+
+  /** 1-21 专用：点按红气球命中检测（命中半径 = 气球半径 + 16） */
+  private tryTapNet21(x: number, y: number): boolean {
+    const st = this.net21;
+    const def = this.level.net21;
+    if (!st || !def) return false;
+    if (st.stage === 'won') return true;
+    for (let i = 0; i < 4; i++) {
+      if (!st.balloonsAlive[i]) continue;
+      const bp = def.balloons[i];
+      const dx = x - bp.x;
+      const dy = y - bp.y;
+      const r = bp.r + 16;
+      if (dx * dx + dy * dy <= r * r) {
+        this.popBalloon21(i);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 1-21：点破红气球 → 对应圆木坠落 / 糖果待命；四只全破后糖果沿路径收星进团仔嘴 */
+  private popBalloon21(index: number): void {
+    const st = this.net21;
+    const def = this.level.net21;
+    if (!st || !def || st.stage === 'won') return;
+    if (index < 0 || index > 3 || !st.balloonsAlive[index]) return;
+    const bp = def.balloons[index];
+    st.balloonsAlive[index] = false;
+    this.spawnBalloonBurst(bp.x, bp.y);
+    this.sfx.play('pop');
+    this.endIntro();
+    if (index === 1) st.candyDetached = true;
+    for (let i = 0; i < 3; i++) {
+      if (def.logs[i].balloon === index) {
+        st.logsFalling[i] = true;
+        st.logsT[i] = 0;
+      }
+    }
+    if (st.stage === 'idle' && st.balloonsAlive.every((a) => !a)) {
+      st.stage = 'carry';
+      st.carryT = 0;
+      st.candyDetached = true;
+    }
+    this.syncView();
+  }
+
+  /** 1-21 专用轻量状态机：圆木确定性坠落收星 → 四只全破后糖果沿路径收星进嘴过关 */
+  private updateNet21(h: number): void {
+    const st = this.net21;
+    const def = this.level.net21;
+    if (!st || !def) return;
+    const c = this.candy;
+    st.t += h;
+    for (let i = 0; i < 3; i++) {
+      const ld = def.logs[i];
+      if (st.logsGone[i] || !st.logsFalling[i]) continue;
+      st.logsT[i] = Math.min(1, st.logsT[i] + h / ld.fallSec);
+      const k = st.logsT[i];
+      st.logsY[i] = ld.y + (ld.endY - ld.y) * k * k;
+      st.logsRot[i] = k * 2.6 * (i === 1 ? -1 : 1);
+      this.collectStars(st.logsX[i], st.logsY[i]);
+      if (k >= 1) {
+        st.logsY[i] = ld.endY;
+        st.logsGone[i] = true;
+      }
+    }
+    if (st.stage === 'idle') {
+      if (st.candyDetached) {
+        st.candyX = def.candyStart.x + Math.sin(st.t * 3.2) * 4;
+        st.candyY = def.candyStart.y + Math.cos(st.t * 2.4) * 2;
+      } else {
+        st.candyX = def.candyStart.x;
+        st.candyY = def.candyStart.y;
+      }
+    } else if (st.stage === 'carry') {
+      st.carryT = Math.min(st.carryT + h, def.carrySec);
+      const total = this.relay18PathLength(def.carryPath);
+      const k = def.carrySec > 0 ? st.carryT / def.carrySec : 1;
+      const p = this.relay18PointAt(def.carryPath, total * k);
+      st.candyX = p.x;
+      st.candyY = p.y;
+      this.collectStars(p.x, p.y);
+      const mouthR = this.level.mouthRadius ?? 90;
+      if (k >= 1 || Math.hypot(p.x - st.omX, p.y - st.omY) <= mouthR) {
+        st.candyX = st.omX;
+        st.candyY = st.omY;
+        for (const star of this.stars) {
+          if (!star.collected) this.collectStars(star.x, star.y);
+        }
+        st.candyEaten = true;
+        st.leaving = true;
+        st.omCelebrate = true;
+        st.stage = 'won';
+        this.candyEaten = true;
+        this.win();
+      }
+    }
+    c.x = st.candyX;
+    c.y = st.candyY;
+    c.vx = 0;
+    c.vy = 0;
+    this.mouth.x = st.omX;
+    this.mouth.y = st.omY;
+  }
+
+  private relay18PathLength(points: readonly { readonly x: number; readonly y: number }[]): number {
+    let len = 0;
+    for (let i = 1; i < points.length; i++) {
+      len += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    }
+    return len;
+  }
+
+  private relay18PointAt(
+    points: readonly { readonly x: number; readonly y: number }[],
+    dist: number,
+  ): { x: number; y: number } {
+    if (points.length === 0) return { x: 0, y: 0 };
+    if (points.length === 1) return { x: points[0].x, y: points[0].y };
+    let remain = Math.max(0, dist);
+    for (let i = 1; i < points.length; i++) {
+      const seg = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+      if (remain <= seg || i === points.length - 1) {
+        const u = seg > 0 ? Math.min(1, remain / seg) : 1;
+        return {
+          x: points[i - 1].x + (points[i].x - points[i - 1].x) * u,
+          y: points[i - 1].y + (points[i].y - points[i - 1].y) * u,
+        };
+      }
+      remain -= seg;
+    }
+    const last = points[points.length - 1];
+    return { x: last.x, y: last.y };
+  }
+
+  private relay18DistToPoint(
+    points: readonly { readonly x: number; readonly y: number }[],
+    target: { readonly x: number; readonly y: number },
+  ): number {
+    let dist = 0;
+    for (let i = 0; i < points.length; i++) {
+      if (i > 0) dist += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+      if (points[i].x === target.x && points[i].y === target.y) return dist;
+    }
+    return dist;
+  }
+
+  private relay18PatrolRotos(st: Relay18Runtime, def: Relay18Def, h: number): void {
+    const pa = def.rotoA.patrol;
+    const lenA = this.relay18PathLength(pa);
+    st.rotoADist += st.rotoADir * def.rotoA.speed * h;
+    if (st.rotoADist >= lenA) {
+      st.rotoADist = lenA;
+      st.rotoADir = -1;
+    }
+    if (st.rotoADist <= 0) {
+      st.rotoADist = 0;
+      st.rotoADir = 1;
+    }
+    const a = this.relay18PointAt(pa, st.rotoADist);
+    st.rotoAX = a.x;
+    st.rotoAY = a.y;
+    const pb = def.rotoB.patrol;
+    const lenB = this.relay18PathLength(pb);
+    st.rotoBDist += st.rotoBDir * def.rotoB.speed * h;
+    if (st.rotoBDist >= lenB) {
+      st.rotoBDist = lenB;
+      st.rotoBDir = -1;
+    }
+    if (st.rotoBDist <= 0) {
+      st.rotoBDist = 0;
+      st.rotoBDir = 1;
+    }
+    const b = this.relay18PointAt(pb, st.rotoBDist);
+    st.rotoBX = b.x;
+    st.rotoBY = b.y;
+  }
+
+  /** 1-18 专用轻量状态机：巡逻 → 右绳断后双 Roto 接力 → 左下碗叶汇合吃糖 */
+  private updateRelay18(h: number): void {
+    const st = this.relay18;
+    const def = this.level.relay18;
+    if (!st || !def) return;
+    const c = this.candy;
+    // 左绳断后圆木独立竖直坠落出画面
+    if (st.ropesCut[0] && !st.logGone) {
+      st.logVy += 2200 * h;
+      st.logY += st.logVy * h;
+      st.logRot += 3.2 * h;
+      if (st.logY > 1040) st.logGone = true;
+    }
+    if (st.stage === 'idle') {
+      st.candyX = def.candyPath[0].x;
+      st.candyY = def.candyPath[0].y;
+      st.omX = def.omStart.x;
+      st.omY = def.omStart.y;
+      this.relay18PatrolRotos(st, def, h);
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      c.x = st.candyX;
+      c.y = st.candyY;
+      c.vx = 0;
+      c.vy = 0;
+      return;
+    }
+    if (st.stage === 'won' || st.stage === 'failed') {
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      if (!st.candyEaten) {
+        c.x = st.candyX;
+        c.y = st.candyY;
+      }
+      c.vx = 0;
+      c.vy = 0;
+      return;
+    }
+    // relay：糖果沿 candyPath、团仔沿 omPath 确定性推进
+    st.t += h;
+    const candyLen = this.relay18PathLength(def.candyPath);
+    const omLen = this.relay18PathLength(def.omPath);
+    st.candyDist = Math.min(candyLen, st.candyDist + def.candySpeed * h);
+    st.omDist = Math.min(omLen, st.omDist + def.omSpeed * h);
+    const cp = this.relay18PointAt(def.candyPath, st.candyDist);
+    const op = this.relay18PointAt(def.omPath, st.omDist);
+    st.candyX = cp.x;
+    st.candyY = cp.y;
+    st.omX = op.x;
+    st.omY = op.y;
+    // Roto B：先飞向接糖点，接住后沿下轨跟随糖果，到左端放下
+    const catchPt = def.candyPath[2];
+    const dropPt = def.candyPath[5];
+    const catchDist = this.relay18DistToPoint(def.candyPath, catchPt);
+    const dropDist = this.relay18DistToPoint(def.candyPath, dropPt);
+    if (st.candyDist < catchDist) {
+      const stepB = 700 * h;
+      const dB = Math.hypot(catchPt.x - st.rotoBX, catchPt.y - st.rotoBY);
+      if (dB <= stepB) {
+        st.rotoBX = catchPt.x;
+        st.rotoBY = catchPt.y;
+      } else {
+        st.rotoBX += ((catchPt.x - st.rotoBX) / dB) * stepB;
+        st.rotoBY += ((catchPt.y - st.rotoBY) / dB) * stepB;
+      }
+      st.rotoBCarrying = false;
+      st.candyCarried = false;
+    } else if (st.candyDist < dropDist) {
+      st.rotoBX = st.candyX;
+      st.rotoBY = st.candyY + 24;
+      st.rotoBCarrying = true;
+      st.candyCarried = true;
+    } else {
+      st.rotoBX = dropPt.x;
+      st.rotoBY = dropPt.y;
+      st.rotoBCarrying = false;
+      st.candyCarried = false;
+    }
+    // Roto A：飞到团仔处接起，随后跟随团仔沿上弧左飞
+    if (!st.rotoACarrying) {
+      const dA = Math.hypot(st.omX - st.rotoAX, st.omY - st.rotoAY);
+      const stepA = 700 * h;
+      if (dA <= stepA + 24) {
+        st.rotoACarrying = true;
+      } else {
+        st.rotoAX += ((st.omX - st.rotoAX) / dA) * stepA;
+        st.rotoAY += ((st.omY - st.rotoAY) / dA) * stepA;
+      }
+    }
+    if (st.rotoACarrying) {
+      st.rotoAX = st.omX;
+      st.rotoAY = st.omY - 24;
+    }
+    st.omCarried = st.rotoACarrying;
+    // 收星（糖果/团仔当前位置）与嘴位置同步
+    this.collectStars(st.candyX, st.candyY);
+    this.collectStars(st.omX, st.omY);
+    this.mouth.x = st.omX;
+    this.mouth.y = st.omY;
+    if (!st.candyEaten) {
+      c.x = st.candyX;
+      c.y = st.candyY;
+      c.vx = 0;
+      c.vy = 0;
+    }
+    // 二者都到左下碗叶（距离 ≤ mouthRadius）→ 吃糖过关
+    const mouthR = this.level.mouthRadius ?? 90;
+    const dc = Math.hypot(st.candyX - this.level.mouth.x, st.candyY - this.level.mouth.y);
+    const dOm = Math.hypot(st.omX - this.level.mouth.x, st.omY - this.level.mouth.y);
+    if (!st.candyEaten && st.candyDist >= candyLen && st.omDist >= omLen && dc <= mouthR && dOm <= mouthR) {
+      st.candyX = this.level.mouth.x;
+      st.candyY = this.level.mouth.y;
+      st.omX = this.level.mouth.x;
+      st.omY = this.level.mouth.y;
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      c.x = st.omX;
+      c.y = st.omY;
+      c.vx = 0;
+      c.vy = 0;
+      st.candyEaten = true;
+      this.candyEaten = true;
+      st.leaving = true;
+      st.stage = 'won';
+      st.rotoBCarrying = false;
+      this.win();
+      return;
+    }
+    if (st.t > def.relayTimeoutSec) {
+      st.stage = 'failed';
+      this.fail('ground');
+    }
+  }
+
   /** 1-15 专用轻量状态机（不影响其他关卡物理/绳索/气球） */
   private updateCradle15(h: number): void {
     const st = this.cradle15;
@@ -3075,6 +5321,14 @@ export class CandyRope implements GameModule {
   private popBalloonAt(index: number): void {
     if (this.level.code === '1-14' && this.swing14) {
       this.popBalloon14(index);
+      return;
+    }
+    if (this.level.code === '1-17' && this.blow17) {
+      this.popBalloon17(index);
+      return;
+    }
+    if (this.level.code === '1-21' && this.net21) {
+      this.popBalloon21(index);
       return;
     }
     const b = this.balloons[index];
@@ -3234,10 +5488,11 @@ export class CandyRope implements GameModule {
     this.loadingWait = 0;
     this.loadingTimedOut = false;
     preloadLevelArt(def);
+    const wantsSafeInsets = def.code === '1-6' || /^1-(1[3-9]|2[0-4])$/.test(def.code);
     this.renderer.setLevelBounds(
       levelCameraBounds(def),
-      def.code === '1-6' ? UI_TOP_INSET_16 : 0,
-      def.code === '1-6' ? UI_BOTTOM_INSET_16 : 0,
+      wantsSafeInsets ? UI_TOP_INSET_16 : 0,
+      wantsSafeInsets ? UI_BOTTOM_INSET_16 : 0,
     );
     if (options.remember !== false && this.progress.lastPlayed !== safeLevel) {
       this.progress.lastPlayed = safeLevel;
@@ -3545,6 +5800,320 @@ export class CandyRope implements GameModule {
       this.candy.y = def.candy.y;
     } else {
       this.cradle15 = null;
+    }
+    if (def.hang16) {
+      const hd = def.hang16;
+      this.hang16 = {
+        stage: 'idle',
+        cut: [false, false, false],
+        omX: hd.omStart.x,
+        omY: hd.omStart.y,
+        blowT: 0,
+        flyT: 0,
+      };
+      this.mouth.x = hd.omStart.x;
+      this.mouth.y = hd.omStart.y;
+      this.candy.x = hd.candyStart.x;
+      this.candy.y = hd.candyStart.y;
+      this.candy.vx = 0;
+      this.candy.vy = 0;
+    } else {
+      this.hang16 = null;
+    }
+    if (def.blow17) {
+      const bd = def.blow17;
+      this.blow17 = {
+        stage: 'idle',
+        popped: [false, false],
+        balloonX: bd.balloons[0].x,
+        balloonY: bd.balloons[0].y,
+        balloonRot: 0,
+        upperX: bd.upperLog.x,
+        upperY: bd.upperLog.y,
+        upperVy: 0,
+        upperRot: 0,
+        upperGone: false,
+        lowerX: bd.lowerLog.x,
+        lowerY: bd.lowerLog.y,
+        lowerVy: 0,
+        lowerRot: 0,
+        lowerGone: false,
+        t: 0,
+        omX: bd.omStart.x,
+        omY: bd.omStart.y,
+        candyEaten: false,
+      };
+      this.mouth.x = bd.omStart.x;
+      this.mouth.y = bd.omStart.y;
+      this.candy.x = bd.path[0].x;
+      this.candy.y = bd.path[0].y;
+      this.candy.vx = 0;
+      this.candy.vy = 0;
+    } else {
+      this.blow17 = null;
+    }
+    if (def.relay18) {
+      const rd = def.relay18;
+      this.relay18 = {
+        stage: 'idle',
+        ropesCut: [false, false],
+        logX: rd.log.x,
+        logY: rd.log.y,
+        logVy: 0,
+        logRot: 0,
+        logGone: false,
+        candyX: def.candy.x,
+        candyY: def.candy.y,
+        candyDist: 0,
+        candyCarried: false,
+        omX: rd.omStart.x,
+        omY: rd.omStart.y,
+        omDist: 0,
+        omCarried: false,
+        rotoAX: rd.rotoA.start.x,
+        rotoAY: rd.rotoA.start.y,
+        rotoADist: 0,
+        rotoADir: 1,
+        rotoBX: rd.rotoB.start.x,
+        rotoBY: rd.rotoB.start.y,
+        rotoBDist: 0,
+        rotoBDir: 1,
+        rotoACarrying: false,
+        rotoBCarrying: false,
+        t: 0,
+        candyEaten: false,
+        leaving: false,
+      };
+      this.mouth.x = rd.omStart.x;
+      this.mouth.y = rd.omStart.y;
+      this.candy.x = def.candy.x;
+      this.candy.y = def.candy.y;
+      this.candy.vx = 0;
+      this.candy.vy = 0;
+    } else {
+      this.relay18 = null;
+    }
+    if (def.carry19) {
+      const cd = def.carry19;
+      this.carry19 = {
+        stage: 'idle',
+        ropeCut: false,
+        balloonAlive: true,
+        crateBroken: false,
+        candyX: cd.candyStart.x,
+        candyY: cd.candyStart.y,
+        candyFalling: false,
+        candyFallT: 0,
+        logX: cd.log.x,
+        logY: cd.log.y,
+        logFalling: false,
+        logT: 0,
+        logRot: 0,
+        frameT: 0,
+        blowT: -1,
+        omX: def.mouth.x,
+        omY: def.mouth.y,
+        omCelebrate: false,
+        rotoX: cd.rotoStart.x,
+        rotoY: cd.rotoStart.y,
+        rotoPatrolDist: 9999,
+        rotoPatrolDir: -1,
+        rotoCatchFromX: cd.rotoStart.x,
+        rotoCatchFromY: cd.rotoStart.y,
+        rotoCatchT: 0,
+        rotoCarrying: false,
+        rotoPathDist: 0,
+        t: 0,
+        candyEaten: false,
+        leaving: false,
+      };
+      this.mouth.x = def.mouth.x;
+      this.mouth.y = def.mouth.y;
+      this.candy.x = cd.candyStart.x;
+      this.candy.y = cd.candyStart.y;
+      this.candy.vx = 0;
+      this.candy.vy = 0;
+      this.candyEaten = false;
+    } else {
+      this.carry19 = null;
+    }
+    if (def.lift20) {
+      const ld = def.lift20;
+      this.lift20 = {
+        stage: 'idle',
+        ropeCut: false,
+        blown: false,
+        blowT: 0,
+        candyX: ld.candyStart.x,
+        candyY: ld.candyStart.y,
+        riseT: 0,
+        carryT: 0,
+        balloonsAlive: [true, true, true],
+        balloonPopT: [-1, -1, -1],
+        balloonX: [ld.balloons[0].x, ld.balloons[1].x, ld.balloons[2].x],
+        balloonY: [ld.balloons[0].y, ld.balloons[1].y, ld.balloons[2].y],
+        omX: ld.omStart.x,
+        omY: ld.omStart.y,
+        omCelebrate: false,
+        rotoX: ld.rotoStart.x,
+        rotoY: ld.rotoStart.y,
+        rotoPatrolDist: 0,
+        rotoPatrolDir: 1,
+        rotoDir: 1,
+        t: 0,
+        candyEaten: false,
+        leaving: false,
+      };
+      this.mouth.x = def.mouth.x;
+      this.mouth.y = def.mouth.y;
+      this.candy.x = ld.candyStart.x;
+      this.candy.y = ld.candyStart.y;
+      this.candy.vx = 0;
+      this.candy.vy = 0;
+      this.candyEaten = false;
+    } else {
+      this.lift20 = null;
+    }
+    if (def.net21) {
+      const nd = def.net21;
+      this.net21 = {
+        stage: 'idle',
+        balloonsAlive: [true, true, true, true],
+        logsX: [nd.logs[0].x, nd.logs[1].x, nd.logs[2].x],
+        logsY: [nd.logs[0].y, nd.logs[1].y, nd.logs[2].y],
+        logsRot: [0, 0, 0],
+        logsGone: [false, false, false],
+        logsFalling: [false, false, false],
+        logsT: [0, 0, 0],
+        candyDetached: false,
+        candyX: nd.candyStart.x,
+        candyY: nd.candyStart.y,
+        carryT: 0,
+        omX: nd.omStart.x,
+        omY: nd.omStart.y,
+        omCelebrate: false,
+        t: 0,
+        candyEaten: false,
+        leaving: false,
+      };
+      this.mouth.x = nd.omStart.x;
+      this.mouth.y = nd.omStart.y;
+      this.candy.x = nd.candyStart.x;
+      this.candy.y = nd.candyStart.y;
+      this.candy.vx = 0;
+      this.candy.vy = 0;
+      this.candyEaten = false;
+    } else {
+      this.net21 = null;
+    }
+    if (def.relay22) {
+      const rd = def.relay22;
+      this.relay22 = {
+        stage: 'idle',
+        ropesCut: [false, false],
+        rotoAX: rd.rotoAStart.x,
+        rotoAY: rd.rotoAStart.y,
+        rotoADir: -1,
+        rotoADist: rd.rotoAPatrol.xMax - rd.rotoAPatrol.xMin,
+        rotoBX: rd.rotoBStart.x,
+        rotoBY: rd.rotoBStart.y,
+        rotoBDir: 1,
+        rotoBDist: 0,
+        candyX: rd.candyStart.x,
+        candyY: rd.candyStart.y,
+        candyRot: 0,
+        logX: rd.logStart.x,
+        logY: rd.logStart.y,
+        logRot: 0,
+        omX: def.mouth.x,
+        omY: def.mouth.y,
+        t: 0,
+        candyEaten: false,
+        leaving: false,
+        omCelebrate: false,
+        startCandyX: rd.candyStart.x,
+        startCandyY: rd.candyStart.y,
+        startLogX: rd.logStart.x,
+        startLogY: rd.logStart.y,
+        startRotoAX: rd.rotoAStart.x,
+        startRotoAY: rd.rotoAStart.y,
+        startRotoBX: rd.rotoBStart.x,
+        startRotoBY: rd.rotoBStart.y,
+      };
+      this.mouth.x = def.mouth.x;
+      this.mouth.y = def.mouth.y;
+      this.candy.x = rd.candyStart.x;
+      this.candy.y = rd.candyStart.y;
+      this.candy.vx = 0;
+      this.candy.vy = 0;
+      this.candyEaten = false;
+    } else {
+      this.relay22 = null;
+    }
+    if (def.cradle23) {
+      const cd = def.cradle23;
+      this.cradle23 = {
+        stage: 'idle',
+        ropesCut: [false, false],
+        candyX: cd.candyStart.x,
+        candyY: cd.candyStart.y,
+        candyRot: 0,
+        plankTilt: 0,
+        omX: cd.omStart.x,
+        omY: cd.omStart.y,
+        t: 0,
+        blowLT: 0,
+        blowRT: 0,
+        blowRUsed: false,
+        candyEaten: false,
+        leaving: false,
+        omCelebrate: false,
+      };
+      this.mouth.x = def.mouth.x;
+      this.mouth.y = def.mouth.y;
+      this.candy.x = cd.candyStart.x;
+      this.candy.y = cd.candyStart.y;
+      this.candy.vx = 0;
+      this.candy.vy = 0;
+      this.candy.rot = 0;
+      this.candyEaten = false;
+    } else {
+      this.cradle23 = null;
+    }
+    if (def.claw24) {
+      const kd = def.claw24;
+      this.claw24 = {
+        stage: 'idle',
+        ropeCut: false,
+        blown: false,
+        candyX: kd.candyStart.x,
+        candyY: kd.candyStart.y,
+        candyRot: 0,
+        logX: kd.logStart.x,
+        logY: kd.logStart.y,
+        logRot: 0,
+        rotoX: kd.rotoStart.x,
+        rotoY: kd.rotoStart.y,
+        rotoDir: 1,
+        rotoCarrying: true,
+        omX: kd.omStart.x,
+        omY: kd.omStart.y,
+        t: 0,
+        blowT: 0,
+        candyEaten: false,
+        leaving: false,
+        omCelebrate: false,
+      };
+      this.mouth.x = def.mouth.x;
+      this.mouth.y = def.mouth.y;
+      this.candy.x = kd.candyStart.x;
+      this.candy.y = kd.candyStart.y;
+      this.candy.vx = 0;
+      this.candy.vy = 0;
+      this.candy.rot = 0;
+      this.candyEaten = false;
+    } else {
+      this.claw24 = null;
     }
     if (def.initialVelocity) {
       for (const b of this.balloons) {
@@ -4072,6 +6641,79 @@ export class CandyRope implements GameModule {
       this.updateMovers();
       this.updatePatrols();
       this.updateCradle15(h);
+      return;
+    }
+    // 1-16：三锚点三吊绳 + 长叶平台 + 左下吹风送团仔专用状态机（独立分支，不影响其他关卡）
+    if (this.level.code === '1-16' && this.hang16) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateHang16(h);
+      return;
+    }
+    if (this.level.code === '1-17' && this.blow17) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateBlow17(h);
+      return;
+    }
+    if (this.level.code === '1-18' && this.relay18) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateRelay18(h);
+      return;
+    }
+    if (this.level.code === '1-19' && this.carry19) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateCarry19(h);
+      return;
+    }
+    if (this.level.code === '1-20' && this.lift20) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateLift20(h);
+      return;
+    }
+    if (this.level.code === '1-21' && this.net21) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateNet21(h);
+      return;
+    }
+    if (this.level.code === '1-22' && this.relay22) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateRelay22(h);
+      return;
+    }
+    if (this.level.code === '1-23' && this.cradle23) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateCradle23(h);
+      return;
+    }
+    if (this.level.code === '1-24' && this.claw24) {
+      this.physicsTime += h;
+      this.updateRedRopeActivity();
+      this.updateMovers();
+      this.updatePatrols();
+      this.updateClaw24(h);
       return;
     }
     if (this.awaitingFirstCut) {
@@ -6877,6 +9519,280 @@ export class CandyRope implements GameModule {
 
   // ---------- 提示视觉引导：根据解法步骤与引擎实时状态定位下一步目标 ----------
 
+  /** 1-18 验证/调试快照（只读） */
+  get relay18State(): {
+    stage: string;
+    ropesCut: readonly boolean[];
+    rotoA: { x: number; y: number; carrying: boolean };
+    rotoB: { x: number; y: number; carrying: boolean };
+    om: { x: number; y: number };
+    candy: { x: number; y: number };
+    log: { x: number; y: number; gone: boolean };
+    candyEaten: boolean;
+    stars: number;
+  } | null {
+    const st = this.relay18;
+    if (!st) return null;
+    return {
+      stage: st.stage,
+      ropesCut: [st.ropesCut[0], st.ropesCut[1]],
+      rotoA: { x: st.rotoAX, y: st.rotoAY, carrying: st.rotoACarrying },
+      rotoB: { x: st.rotoBX, y: st.rotoBY, carrying: st.rotoBCarrying },
+      om: { x: st.omX, y: st.omY },
+      candy: { x: st.candyX, y: st.candyY },
+      log: { x: st.logX, y: st.logY, gone: st.logGone },
+      candyEaten: st.candyEaten,
+      stars: this.stars.filter((s) => s.collected).length,
+    };
+  }
+
+  /** 1-19 验证/调试快照（只读） */
+  get carry19State(): {
+    stage: string;
+    ropeCut: boolean;
+    balloonAlive: boolean;
+    crateBroken: boolean;
+    candy: { x: number; y: number };
+    log: { x: number; y: number };
+    om: { x: number; y: number };
+    roto: { x: number; y: number; carrying: boolean };
+    candyEaten: boolean;
+    stars: number;
+  } | null {
+    const st = this.carry19;
+    if (!st) return null;
+    return {
+      stage: st.stage,
+      ropeCut: st.ropeCut,
+      balloonAlive: st.balloonAlive,
+      crateBroken: st.crateBroken,
+      candy: { x: st.candyX, y: st.candyY },
+      log: { x: st.logX, y: st.logY },
+      om: { x: st.omX, y: st.omY },
+      roto: { x: st.rotoX, y: st.rotoY, carrying: st.rotoCarrying },
+      candyEaten: st.candyEaten,
+      stars: this.stars.filter((s) => s.collected).length,
+    };
+  }
+
+  /** 1-20 验证/调试快照（只读） */
+  get lift20State(): {
+    stage: string;
+    ropeCut: boolean;
+    blown: boolean;
+    balloonsAlive: boolean[];
+    balloons: { x: number; y: number }[];
+    candy: { x: number; y: number };
+    om: { x: number; y: number };
+    roto: { x: number; y: number };
+    candyEaten: boolean;
+    stars: number;
+  } | null {
+    const st = this.lift20;
+    if (!st) return null;
+    return {
+      stage: st.stage,
+      ropeCut: st.ropeCut,
+      blown: st.blown,
+      balloonsAlive: [st.balloonsAlive[0], st.balloonsAlive[1], st.balloonsAlive[2]],
+      balloons: [
+        { x: st.balloonX[0], y: st.balloonY[0] },
+        { x: st.balloonX[1], y: st.balloonY[1] },
+        { x: st.balloonX[2], y: st.balloonY[2] },
+      ],
+      candy: { x: st.candyX, y: st.candyY },
+      om: { x: st.omX, y: st.omY },
+      roto: { x: st.rotoX, y: st.rotoY },
+      candyEaten: st.candyEaten,
+      stars: this.stars.filter((s) => s.collected).length,
+    };
+  }
+
+  /** 1-21 验证/调试快照（只读） */
+  get net21State(): {
+    stage: string;
+    balloonsAlive: boolean[];
+    balloons: { x: number; y: number; alive: boolean }[];
+    popped: boolean[];
+    logs: { x: number; y: number; gone: boolean }[];
+    candy: { x: number; y: number };
+    om: { x: number; y: number };
+    candyEaten: boolean;
+    candyDetached: boolean;
+    stars: number;
+  } | null {
+    const st = this.net21;
+    const def = this.level.net21;
+    if (!st || !def) return null;
+    const alive = [st.balloonsAlive[0], st.balloonsAlive[1], st.balloonsAlive[2], st.balloonsAlive[3]];
+    return {
+      stage: st.stage,
+      balloonsAlive: alive,
+      balloons: def.balloons.map((bp, i) => ({ x: bp.x, y: bp.y, alive: st.balloonsAlive[i] })),
+      popped: alive.map((a) => !a),
+      logs: [
+        { x: st.logsX[0], y: st.logsY[0], gone: st.logsGone[0] },
+        { x: st.logsX[1], y: st.logsY[1], gone: st.logsGone[1] },
+        { x: st.logsX[2], y: st.logsY[2], gone: st.logsGone[2] },
+      ],
+      candy: { x: st.candyX, y: st.candyY },
+      om: { x: st.omX, y: st.omY },
+      candyEaten: st.candyEaten,
+      candyDetached: st.candyDetached,
+      stars: this.stars.filter((s) => s.collected).length,
+    };
+  }
+
+  get relay22State(): {
+    readonly stage: string;
+    readonly ropesCut: readonly boolean[];
+    readonly ropeSegs: readonly {
+      readonly rope: number;
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+    }[];
+    readonly rotoA: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly rotoB: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly rotoAHome: { readonly x: number; readonly y: number };
+    readonly rotoBHome: { readonly x: number; readonly y: number };
+    readonly candy: { readonly x: number; readonly y: number };
+    readonly log: { readonly x: number; readonly y: number; readonly resting: boolean };
+    readonly om: { readonly x: number; readonly y: number };
+    readonly candyEaten: boolean;
+    readonly stars: number;
+    readonly starsCollected: readonly boolean[];
+  } | null {
+    const st = this.relay22;
+    const def = this.level.relay22;
+    if (!st || !def) return null;
+    const ropeSegs: { rope: number; x1: number; y1: number; x2: number; y2: number }[] = [];
+    for (let i = 0; i < 2; i++) {
+      const seg = this.relay22RopeSegment(i);
+      if (seg) ropeSegs.push({ rope: i, x1: seg.ax, y1: seg.ay, x2: seg.bx, y2: seg.by });
+    }
+    const dropT = def.candyDropSec;
+    const catchTime = dropT + def.candyLandSec + def.candyRollSec + def.candyFallSec;
+    const carryingA = st.stage === 'idle' || (st.stage === 'relay' && st.t < dropT);
+    const carryingB =
+      st.stage === 'idle' ||
+      (st.stage === 'relay' && st.t >= catchTime && st.t < catchTime + def.carrySec);
+    const resting = st.stage === 'won' || (st.stage === 'relay' && st.t >= def.logFallSec);
+    return {
+      stage: st.stage,
+      ropesCut: [st.ropesCut[0], st.ropesCut[1]],
+      ropeSegs,
+      rotoA: { x: st.rotoAX, y: st.rotoAY, carrying: carryingA },
+      rotoB: { x: st.rotoBX, y: st.rotoBY, carrying: carryingB },
+      rotoAHome: { x: def.rotoAStart.x, y: def.rotoAStart.y },
+      rotoBHome: { x: def.rotoBStart.x, y: def.rotoBStart.y },
+      candy: { x: st.candyX, y: st.candyY },
+      log: { x: st.logX, y: st.logY, resting },
+      om: { x: st.omX, y: st.omY },
+      candyEaten: st.candyEaten,
+      stars: this.stars.filter((s) => s.collected).length,
+      starsCollected: this.stars.map((s) => s.collected),
+    };
+  }
+
+  get cradle23State(): {
+    readonly stage: string;
+    readonly ropesCut: readonly boolean[];
+    readonly ropeSegs: readonly {
+      readonly rope: number;
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+    }[];
+    readonly plankTilt: number;
+    readonly candy: { readonly x: number; readonly y: number };
+    readonly om: { readonly x: number; readonly y: number };
+    readonly blowers: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly dirX: number;
+      readonly dirY: number;
+      readonly blowing: boolean;
+    }[];
+    readonly candyEaten: boolean;
+    readonly stars: number;
+    readonly starsCollected: readonly boolean[];
+  } | null {
+    const st = this.cradle23;
+    const def = this.level.cradle23;
+    if (!st || !def) return null;
+    const ropeSegs: { rope: number; x1: number; y1: number; x2: number; y2: number }[] = [];
+    for (let i = 0; i < 2; i++) {
+      const seg = this.cradle23RopeSegment(i);
+      if (seg) ropeSegs.push({ rope: i, x1: seg.ax, y1: seg.ay, x2: seg.bx, y2: seg.by });
+    }
+    return {
+      stage: st.stage,
+      ropesCut: [st.ropesCut[0], st.ropesCut[1]],
+      ropeSegs,
+      plankTilt: st.plankTilt,
+      candy: { x: st.candyX, y: st.candyY },
+      om: { x: st.omX, y: st.omY },
+      blowers: [
+        { x: def.blowers[0].x, y: def.blowers[0].y, dirX: def.blowers[0].dirX, dirY: def.blowers[0].dirY, blowing: st.blowLT > 0 },
+        { x: def.blowers[1].x, y: def.blowers[1].y, dirX: def.blowers[1].dirX, dirY: def.blowers[1].dirY, blowing: st.blowRT > 0 },
+      ],
+      candyEaten: st.candyEaten,
+      stars: this.stars.filter((s) => s.collected).length,
+      starsCollected: this.stars.map((s) => s.collected),
+    };
+  }
+
+  get claw24State(): {
+    readonly stage: string;
+    readonly ropeCut: boolean;
+    readonly blown: boolean;
+    readonly ropeSeg: { readonly ax: number; readonly ay: number; readonly bx: number; readonly by: number } | null;
+    readonly log: { readonly x: number; readonly y: number };
+    readonly candy: { readonly x: number; readonly y: number };
+    readonly roto: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly om: { readonly x: number; readonly y: number };
+    readonly blowers: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly dirX: number;
+      readonly dirY: number;
+      readonly blowing: boolean;
+    }[];
+    readonly candyEaten: boolean;
+    readonly stars: number;
+    readonly starsCollected: readonly boolean[];
+  } | null {
+    const st = this.claw24;
+    const def = this.level.claw24;
+    if (!st || !def) return null;
+    const bl = this.blowers[0];
+    return {
+      stage: st.stage,
+      ropeCut: st.ropeCut,
+      blown: st.blown,
+      ropeSeg: this.claw24RopeSegment(),
+      log: { x: st.logX, y: st.logY },
+      candy: { x: st.candyX, y: st.candyY },
+      roto: { x: st.rotoX, y: st.rotoY, carrying: st.rotoCarrying },
+      om: { x: st.omX, y: st.omY },
+      blowers: [
+        {
+          x: def.blower.x,
+          y: def.blower.y,
+          dirX: def.blower.dirX,
+          dirY: def.blower.dirY,
+          blowing: bl ? this.physicsTime < bl.blowUntil : false,
+        },
+      ],
+      candyEaten: st.candyEaten,
+      stars: this.stars.filter((s) => s.collected).length,
+      starsCollected: this.stars.map((s) => s.collected),
+    };
+  }
+
   private hintSnapshot(): HintSnapshot {
     return {
       candy: { x: this.candy.x, y: this.candy.y, vx: this.candy.vx, vy: this.candy.vy },
@@ -6902,6 +9818,88 @@ export class CandyRope implements GameModule {
             broken: this.cradle15.broken,
           }
         : null,
+      hang: this.hang16
+        ? {
+            cut: [this.hang16.cut[0], this.hang16.cut[1], this.hang16.cut[2]],
+            stage: this.hang16.stage,
+            om: { x: this.hang16.omX, y: this.hang16.omY },
+            candyEaten: this.candyEaten,
+          }
+        : null,
+      blow17: this.blow17
+        ? {
+            stage: this.blow17.stage,
+            popped: [this.blow17.popped[0], this.blow17.popped[1]],
+            balloon: { x: this.blow17.balloonX, y: this.blow17.balloonY },
+            upperLog: { x: this.blow17.upperX, y: this.blow17.upperY, gone: this.blow17.upperGone },
+            lowerLog: { x: this.blow17.lowerX, y: this.blow17.lowerY, gone: this.blow17.lowerGone },
+            om: { x: this.blow17.omX, y: this.blow17.omY },
+            candyEaten: this.blow17.candyEaten,
+          }
+        : null,
+      relay18: this.relay18
+        ? {
+            stage: this.relay18.stage,
+            ropesCut: [this.relay18.ropesCut[0], this.relay18.ropesCut[1]],
+            rotoA: { x: this.relay18.rotoAX, y: this.relay18.rotoAY, carrying: this.relay18.rotoACarrying },
+            rotoB: { x: this.relay18.rotoBX, y: this.relay18.rotoBY, carrying: this.relay18.rotoBCarrying },
+            om: { x: this.relay18.omX, y: this.relay18.omY },
+            candy: { x: this.relay18.candyX, y: this.relay18.candyY },
+            log: { x: this.relay18.logX, y: this.relay18.logY, gone: this.relay18.logGone },
+            candyEaten: this.relay18.candyEaten,
+            stars: this.stars.filter((s) => s.collected).length,
+          }
+        : null,
+      carry19: this.carry19
+        ? {
+            stage: this.carry19.stage,
+            ropeCut: this.carry19.ropeCut,
+            balloonAlive: this.carry19.balloonAlive,
+            crateBroken: this.carry19.crateBroken,
+            candy: { x: this.carry19.candyX, y: this.carry19.candyY },
+            log: { x: this.carry19.logX, y: this.carry19.logY },
+            om: { x: this.carry19.omX, y: this.carry19.omY },
+            roto: { x: this.carry19.rotoX, y: this.carry19.rotoY, carrying: this.carry19.rotoCarrying },
+            candyEaten: this.carry19.candyEaten,
+            stars: this.stars.filter((s) => s.collected).length,
+          }
+        : null,
+      lift20: this.lift20
+        ? {
+            stage: this.lift20.stage,
+            ropeCut: this.lift20.ropeCut,
+            blown: this.lift20.blown,
+            balloonsAlive: [this.lift20.balloonsAlive[0], this.lift20.balloonsAlive[1], this.lift20.balloonsAlive[2]],
+            candy: { x: this.lift20.candyX, y: this.lift20.candyY },
+            om: { x: this.lift20.omX, y: this.lift20.omY },
+            roto: { x: this.lift20.rotoX, y: this.lift20.rotoY },
+            candyEaten: this.lift20.candyEaten,
+            stars: this.stars.filter((s) => s.collected).length,
+          }
+        : null,
+      net21: this.net21
+        ? {
+            stage: this.net21.stage,
+            balloonsAlive: [
+              this.net21.balloonsAlive[0],
+              this.net21.balloonsAlive[1],
+              this.net21.balloonsAlive[2],
+              this.net21.balloonsAlive[3],
+            ],
+            candy: { x: this.net21.candyX, y: this.net21.candyY },
+            logs: [
+              { x: this.net21.logsX[0], y: this.net21.logsY[0], gone: this.net21.logsGone[0] },
+              { x: this.net21.logsX[1], y: this.net21.logsY[1], gone: this.net21.logsGone[1] },
+              { x: this.net21.logsX[2], y: this.net21.logsY[2], gone: this.net21.logsGone[2] },
+            ],
+            om: { x: this.net21.omX, y: this.net21.omY },
+            candyEaten: this.net21.candyEaten,
+            stars: this.stars.filter((s) => s.collected).length,
+          }
+        : null,
+      relay22: this.relay22State,
+      cradle23: this.cradle23State,
+      claw24: this.claw24State,
       planks: this.planks.map((p) => ({
         knocked: p.knocked,
         settled: p.settled,
@@ -7025,7 +10023,49 @@ export class CandyRope implements GameModule {
         const st = this.cradle15;
         return !st || st.ropesCut[action.rope] === true;
       }
+      case 'cutHang16': {
+        const st = this.hang16;
+        return !st || st.cut[action.rope] === true;
+      }
+      case 'cutRelay18': {
+        const st = this.relay18;
+        return !st || st.ropesCut[action.rope] === true;
+      }
+      case 'cutRelay22': {
+        const st = this.relay22;
+        return !st || st.ropesCut[action.rope] === true;
+      }
+      case 'cutCradle23': {
+        const st = this.cradle23;
+        return !st || st.ropesCut[action.rope] === true;
+      }
+      case 'cutClaw24': {
+        const st = this.claw24;
+        return !st || st.ropeCut === true;
+      }
+      case 'tapClaw24': {
+        const st = this.claw24;
+        return !st || st.blown === true;
+      }
+      case 'cutCarry19': {
+        const st = this.carry19;
+        return !st || st.ropeCut === true;
+      }
+      case 'cutLift20': {
+        const st = this.lift20;
+        return !st || st.ropeCut === true;
+      }
+      case 'popCarry19': {
+        const st = this.carry19;
+        return !st || st.balloonAlive === false;
+      }
       case 'popBalloon': {
+        if (this.level.code === '1-17' && this.blow17) {
+          return this.blow17.popped[action.balloon] === true;
+        }
+        if (this.level.code === '1-21' && this.net21) {
+          return this.net21.balloonsAlive[action.balloon] !== true;
+        }
         const b = this.balloons[action.balloon];
         return !b || !b.alive;
       }
@@ -7110,7 +10150,134 @@ export class CandyRope implements GameModule {
           l0: 0,
         };
       }
+      case 'cutHang16': {
+        const st = this.hang16;
+        if (!st || st.cut[action.rope]) return null;
+        const segs = this.hang16RopeSegments(action.rope);
+        const seg = segs[0];
+        if (!seg) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: seg.ax,
+          ay: seg.ay,
+          bx: seg.bx,
+          by: seg.by,
+          l0: 0,
+        };
+      }
+      case 'cutRelay22': {
+        const st = this.relay22;
+        if (!st || st.ropesCut[action.rope]) return null;
+        const seg = this.relay22RopeSegment(action.rope);
+        if (!seg) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: seg.ax,
+          ay: seg.ay,
+          bx: seg.bx,
+          by: seg.by,
+          l0: 0,
+        };
+      }
+      case 'cutCradle23': {
+        const st = this.cradle23;
+        if (!st || st.ropesCut[action.rope]) return null;
+        const seg = this.cradle23RopeSegment(action.rope);
+        if (!seg) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: seg.ax,
+          ay: seg.ay,
+          bx: seg.bx,
+          by: seg.by,
+          l0: 0,
+        };
+      }
+      case 'cutClaw24': {
+        const st = this.claw24;
+        const kd = this.level.claw24;
+        if (!st || !kd || st.ropeCut) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: kd.rope0.ax,
+          ay: kd.rope0.ay,
+          bx: kd.rope0.bx,
+          by: kd.rope0.by,
+          l0: 0,
+        };
+      }
+      case 'tapClaw24': {
+        const st = this.claw24;
+        const kd = this.level.claw24;
+        if (!st || !kd || st.blown) return null;
+        return { kind: 'tap', ready, x: kd.blower.x, y: kd.blower.y, radius: kd.blower.r };
+      }
+      case 'cutRelay18': {
+        const st = this.relay18;
+        if (!st || st.ropesCut[action.rope]) return null;
+        const seg = this.relay18RopeSegment(action.rope);
+        if (!seg) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: seg.ax,
+          ay: seg.ay,
+          bx: seg.bx,
+          by: seg.by,
+          l0: 0,
+        };
+      }
+      case 'cutCarry19': {
+        const st = this.carry19;
+        const cd = this.level.carry19;
+        if (!st || !cd || st.ropeCut) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: cd.anchor.x,
+          ay: cd.anchor.y,
+          bx: cd.candyStart.x,
+          by: cd.candyStart.y,
+          l0: 0,
+        };
+      }
+      case 'cutLift20': {
+        const st = this.lift20;
+        const ld = this.level.lift20;
+        if (!st || !ld || st.ropeCut) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: ld.anchor.x,
+          ay: ld.anchor.y,
+          bx: ld.candyStart.x,
+          by: ld.candyStart.y,
+          l0: 0,
+        };
+      }
+      case 'popCarry19': {
+        const st = this.carry19;
+        const cd = this.level.carry19;
+        if (!st || !cd || !st.balloonAlive) return null;
+        return { kind: 'tap', ready, x: cd.balloon.x, y: cd.balloon.y, radius: cd.balloon.r };
+      }
       case 'popBalloon': {
+        if (this.level.code === '1-17' && this.blow17) {
+          const bd = this.level.blow17;
+          const bp = bd?.balloons[action.balloon];
+          if (!bp || this.blow17.popped[action.balloon]) return null;
+          return { kind: 'tap', ready, x: bp.x, y: bp.y, radius: 40 };
+        }
+        if (this.level.code === '1-21' && this.net21) {
+          const nd = this.level.net21;
+          const bp = nd?.balloons[action.balloon];
+          if (!bp || !this.net21.balloonsAlive[action.balloon]) return null;
+          return { kind: 'tap', ready, x: bp.x, y: bp.y, radius: bp.r + 16 };
+        }
         const b = this.balloons[action.balloon];
         if (!b || !b.alive) return null;
         return { kind: 'tap', ready, x: b.x, y: b.y, radius: b.radius };
@@ -7396,7 +10563,9 @@ export class CandyRope implements GameModule {
               ? `tapBlower:${step.blower}`
               : step.kind === 'popCover'
               ? `popCover:${step.cover}`
-              : step.kind,
+              : step.kind === 'cutRelay18'
+                ? `cutRelay18:${step.rope}`
+                : step.kind,
     );
     this.demoWaitActive = false;
     this.demoWaitForStart = null;
@@ -7446,7 +10615,155 @@ export class CandyRope implements GameModule {
         }
         return this.isHintActionDone(action);
       }
+      case 'cutHang16': {
+        const st = this.hang16;
+        if (!st || st.cut[action.rope]) return true;
+        const segs = this.hang16RopeSegments(action.rope);
+        const seg = segs[Math.floor(segs.length / 2)];
+        if (!seg) return true;
+        const tx = seg.bx - seg.ax;
+        const ty = seg.by - seg.ay;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const frac of [0.5, 0.42, 0.58]) {
+          const mx = seg.ax + tx * frac;
+          const my = seg.ay + ty * frac;
+          this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
+      case 'cutRelay22': {
+        const st = this.relay22;
+        if (!st || st.ropesCut[action.rope]) return true;
+        const seg = this.relay22RopeSegment(action.rope);
+        if (!seg) return true;
+        const tx = seg.bx - seg.ax;
+        const ty = seg.by - seg.ay;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const frac of [0.5, 0.42, 0.58]) {
+          const mx = seg.ax + tx * frac;
+          const my = seg.ay + ty * frac;
+          this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
+      case 'cutCradle23': {
+        const st = this.cradle23;
+        if (!st || st.ropesCut[action.rope]) return true;
+        const seg = this.cradle23RopeSegment(action.rope);
+        if (!seg) return true;
+        const tx = seg.bx - seg.ax;
+        const ty = seg.by - seg.ay;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const frac of [0.5, 0.42, 0.58]) {
+          const mx = seg.ax + tx * frac;
+          const my = seg.ay + ty * frac;
+          this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
+      case 'cutClaw24': {
+        const st = this.claw24;
+        const kd = this.level.claw24;
+        if (!st || !kd || st.ropeCut) return true;
+        const tx = kd.rope0.bx - kd.rope0.ax;
+        const ty = kd.rope0.by - kd.rope0.ay;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const frac of [0.5, 0.42, 0.58]) {
+          const mx = kd.rope0.ax + tx * frac;
+          const my = kd.rope0.ay + ty * frac;
+          this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
+      case 'tapClaw24': {
+        const st = this.claw24;
+        const kd = this.level.claw24;
+        if (!st || !kd || st.blown) return true;
+        const p = this.demoTapPoint(kd.blower.x, kd.blower.y, kd.blower.r, 'claw24:blower');
+        this.demoDispatchTap(p.x, p.y);
+        return this.isHintActionDone(action);
+      }
+      case 'cutRelay18': {
+        const st = this.relay18;
+        if (!st || st.ropesCut[action.rope]) return true;
+        const seg = this.relay18RopeSegment(action.rope);
+        if (!seg) return true;
+        const tx = seg.bx - seg.ax;
+        const ty = seg.by - seg.ay;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const frac of [0.5, 0.42, 0.58]) {
+          const mx = seg.ax + tx * frac;
+          const my = seg.ay + ty * frac;
+          this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
+      case 'cutCarry19': {
+        const st = this.carry19;
+        const cd = this.level.carry19;
+        if (!st || !cd || st.ropeCut) return true;
+        const tx = cd.candyStart.x - cd.anchor.x;
+        const ty = cd.candyStart.y - cd.anchor.y;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const frac of [0.5, 0.42, 0.58]) {
+          const mx = cd.anchor.x + tx * frac;
+          const my = cd.anchor.y + ty * frac;
+          this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
+      case 'cutLift20': {
+        const st = this.lift20;
+        const ld = this.level.lift20;
+        if (!st || !ld || st.ropeCut) return true;
+        const tx = ld.candyStart.x - ld.anchor.x;
+        const ty = ld.candyStart.y - ld.anchor.y;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const frac of [0.5, 0.42, 0.58]) {
+          const mx = ld.anchor.x + tx * frac;
+          const my = ld.anchor.y + ty * frac;
+          this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
+      case 'popCarry19': {
+        const st = this.carry19;
+        const cd = this.level.carry19;
+        if (!st || !cd || !st.balloonAlive) return true;
+        const p = this.demoTapPoint(cd.balloon.x, cd.balloon.y, cd.balloon.r + 18, 'balloon:carry19');
+        this.demoDispatchTap(p.x, p.y);
+        return this.isHintActionDone(action);
+      }
       case 'popBalloon': {
+        if (this.level.code === '1-17' && this.blow17) {
+          this.popBalloon17(action.balloon);
+          return this.isHintActionDone(action);
+        }
+        if (this.level.code === '1-21' && this.net21) {
+          this.popBalloon21(action.balloon);
+          return this.isHintActionDone(action);
+        }
         const b = this.balloons[action.balloon];
         if (!b || !b.alive) return true;
         const p = this.demoTapPoint(b.x, b.y, b.radius + 18, `balloon:${action.balloon}`);
@@ -8061,6 +11378,15 @@ export class CandyRope implements GameModule {
     for (const b of this.blowers) b.blowing = this.physicsTime < b.blowUntil;
     v.blowers = this.blowers;
     v.cradle15 = this.cradle15;
+    v.hang16 = this.hang16;
+    v.blow17 = this.blow17;
+    v.relay18 = this.relay18;
+    v.carry19 = this.carry19;
+    v.lift20 = this.lift20;
+    v.relay22 = this.relay22;
+    v.cradle23 = this.cradle23;
+    v.claw24 = this.claw24;
+    v.net21 = this.net21;
     v.roto = this.roto;
     v.discs = this.discs;
     v.spareAvailable = this.level.spareBalloon === true && this.spareAvailable;

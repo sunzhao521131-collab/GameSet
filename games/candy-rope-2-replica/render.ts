@@ -621,6 +621,23 @@ export interface Cradle15DebrisDraw {
   settled: boolean;
 }
 
+interface Cradle23Draw {
+  stage: string;
+  ropesCut: readonly boolean[];
+  candyX: number;
+  candyY: number;
+  candyRot: number;
+  plankTilt: number;
+  omX: number;
+  omY: number;
+  t: number;
+  blowLT: number;
+  blowRT: number;
+  candyEaten: boolean;
+  leaving: boolean;
+  omCelebrate: boolean;
+}
+
 export interface Cradle15Draw {
   stage: string;
   ropesCut: readonly [boolean, boolean];
@@ -631,6 +648,103 @@ export interface Cradle15Draw {
   omX: number;
   omY: number;
   debris: readonly Cradle15DebrisDraw[];
+}
+
+export interface Blow17Draw {
+  stage: 'idle' | 'swing' | 'won';
+  popped: [boolean, boolean];
+  balloonX: number;
+  balloonY: number;
+  balloonRot: number;
+  upperX: number;
+  upperY: number;
+  upperVy: number;
+  upperRot: number;
+  upperGone: boolean;
+  lowerX: number;
+  lowerY: number;
+  lowerVy: number;
+  lowerRot: number;
+  lowerGone: boolean;
+  t: number;
+  omX: number;
+  omY: number;
+  candyEaten: boolean;
+}
+
+export interface Relay18Draw {
+  stage: 'idle' | 'relay' | 'won' | 'failed';
+  ropesCut: [boolean, boolean];
+  logX: number;
+  logY: number;
+  logRot: number;
+  logGone: boolean;
+  candyX: number;
+  candyY: number;
+  omX: number;
+  omY: number;
+  rotoAX: number;
+  rotoAY: number;
+  rotoADir: number;
+  rotoBX: number;
+  rotoBY: number;
+  rotoBDir: number;
+  rotoACarrying: boolean;
+  rotoBCarrying: boolean;
+  candyEaten: boolean;
+}
+
+export interface Hang16Draw {
+  stage: string;
+  cut: readonly [boolean, boolean, boolean];
+  omX: number;
+  omY: number;
+  blowT: number;
+  flyT: number;
+}
+
+export interface Net21Draw {
+  stage: 'idle' | 'carry' | 'won';
+  balloonsAlive: readonly boolean[];
+  logsX: readonly number[];
+  logsY: readonly number[];
+  logsRot: readonly number[];
+  logsGone: readonly boolean[];
+  logsFalling: readonly boolean[];
+  logsT: readonly number[];
+  candyDetached: boolean;
+  candyX: number;
+  candyY: number;
+  carryT: number;
+  omX: number;
+  omY: number;
+  omCelebrate: boolean;
+  t: number;
+  candyEaten: boolean;
+  leaving: boolean;
+}
+
+interface Relay22Draw {
+  stage: string;
+  ropesCut: readonly boolean[];
+  rotoAX: number;
+  rotoAY: number;
+  rotoADir: number;
+  rotoBX: number;
+  rotoBY: number;
+  rotoBDir: number;
+  candyX: number;
+  candyY: number;
+  candyRot: number;
+  logX: number;
+  logY: number;
+  logRot: number;
+  omX: number;
+  omY: number;
+  omCelebrate: boolean;
+  candyEaten: boolean;
+  leaving: boolean;
+  t: number;
 }
 
 export interface DrawState {
@@ -652,6 +766,70 @@ export interface DrawState {
   covers: readonly CoverRuntime[];
   blowers: readonly BlowerRuntime[];
   cradle15?: Cradle15Draw | null;
+  hang16?: Hang16Draw | null;
+  blow17?: Blow17Draw | null;
+  relay18?: Relay18Draw | null;
+  carry19?: {
+    stage: string;
+    ropeCut: boolean;
+    balloonAlive: boolean;
+    crateBroken: boolean;
+    candyX: number;
+    candyY: number;
+    logX: number;
+    logY: number;
+    logRot: number;
+    frameT: number;
+    blowT: number;
+    omX: number;
+    omY: number;
+    omCelebrate: boolean;
+    rotoX: number;
+    rotoY: number;
+    rotoCarrying: boolean;
+  } | null;
+  lift20?: {
+    stage: string;
+    ropeCut: boolean;
+    blown: boolean;
+    blowT: number;
+    candyX: number;
+    candyY: number;
+    balloonsAlive: readonly boolean[];
+    balloonPopT: readonly number[];
+    balloonX: readonly number[];
+    balloonY: readonly number[];
+    omCelebrate: boolean;
+    rotoX: number;
+    rotoY: number;
+    rotoDir: number;
+    candyEaten: boolean;
+  } | null;
+  net21?: Net21Draw | null;
+  relay22?: Relay22Draw | null;
+  cradle23?: Cradle23Draw | null;
+  claw24?: {
+    stage: string;
+    ropeCut: boolean;
+    blown: boolean;
+    blowT: number;
+    candyX: number;
+    candyY: number;
+    candyRot: number;
+    logX: number;
+    logY: number;
+    logRot: number;
+    rotoX: number;
+    rotoY: number;
+    rotoDir: number;
+    rotoCarrying: boolean;
+    omX: number;
+    omY: number;
+    t: number;
+    candyEaten: boolean;
+    leaving: boolean;
+    omCelebrate: boolean;
+  } | null;
   roto: RotoRuntime | null;
   discs: readonly DiscDef[];
   /** 运行时团仔嘴位置（mouthMotion 可移动） */
@@ -1236,6 +1414,15 @@ export class CanvasRenderer {
     this.drawMovers(ctx, state);
     this.drawBlowers(ctx, state);
     if (state.level.code === '1-15' && state.cradle15) this.drawCradle15(ctx, state);
+    if (state.level.code === '1-16' && state.hang16) this.drawHang16(ctx, state);
+    if (state.level.code === '1-17' && state.blow17) this.drawBlow17(ctx, state);
+    if (state.level.code === '1-18' && state.relay18) this.drawRelay18(ctx, state);
+    if (state.level.code === '1-19' && state.carry19) this.drawCarry19(ctx, state);
+    if (state.level.code === '1-20' && state.lift20) this.drawLift20(ctx, state);
+    if (state.level.code === '1-21' && state.net21) this.drawNet21(ctx, state);
+    if (state.level.code === '1-22' && state.relay22) this.drawRelay22(ctx, state);
+    if (state.level.code === '1-23' && state.cradle23) this.drawCradle23(ctx, state);
+    if (state.level.code === '1-24' && state.claw24) this.drawClaw24(ctx, state);
     this.drawCovers(ctx, state);
     this.drawRemnants(ctx, state);
     this.drawRopes(ctx, state);
@@ -2881,6 +3068,180 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
+  private drawHang16(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const st = state.hang16;
+    const def = state.level.hang16;
+    if (!st || !def) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const a = def.anchors[i];
+      const e = def.ropeEnds[i];
+      this.drawAnchor(ctx, a.x, a.y, !st.cut[i]);
+      if (st.cut[i]) {
+        ctx.strokeStyle = '#7a4b26';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y + 12);
+        ctx.quadraticCurveTo(
+          a.x + (i === 0 ? 6 : -6),
+          a.y + 26,
+          a.x + (i === 0 ? -2 : 2),
+          a.y + 38,
+        );
+        ctx.stroke();
+        continue;
+      }
+      if (i === 2) {
+        const c = def.bowControl;
+        ctx.strokeStyle = '#8a5a2e';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(c.x, c.y, e.x, e.y);
+        ctx.stroke();
+      } else {
+        this.drawSimpleRope(ctx, a.x, a.y + 10, e.x, e.y);
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawBlow17(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const st = state.blow17;
+    const def = state.level.blow17;
+    if (!st || !def) return;
+    const time = state.time;
+    // 底部大圆深绿叶碗（原创厚叶圆丘，托住团仔）
+    ctx.save();
+    const bowl = def.bowl;
+    const bg = ctx.createRadialGradient(
+      bowl.x - bowl.r * 0.3,
+      bowl.y - bowl.r * 0.75,
+      bowl.r * 0.15,
+      bowl.x,
+      bowl.y,
+      bowl.r * 1.15,
+    );
+    bg.addColorStop(0, '#3f8f46');
+    bg.addColorStop(0.55, '#22602f');
+    bg.addColorStop(1, '#12381c');
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.ellipse(bowl.x, bowl.y, bowl.r, bowl.r * 0.86, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#0e2f17';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.fillStyle = '#2c7437';
+    ctx.beginPath();
+    ctx.ellipse(bowl.x, bowl.y - bowl.r * 0.58, bowl.r * 0.86, bowl.r * 0.26, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(16,54,24,0.55)';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 5; i++) {
+      const a = -0.9 + i * 0.45;
+      ctx.beginPath();
+      ctx.moveTo(bowl.x + Math.sin(a) * bowl.r * 0.2, bowl.y - bowl.r * 0.45);
+      ctx.quadraticCurveTo(
+        bowl.x + Math.sin(a) * bowl.r * 0.72,
+        bowl.y - bowl.r * 0.05,
+        bowl.x + Math.sin(a) * bowl.r * 0.9,
+        bowl.y + bowl.r * 0.42,
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+    // 细棕绳
+    const candyX = state.candyX;
+    const candyY = state.candyY;
+    ctx.save();
+    ctx.lineCap = 'round';
+    if (st.stage === 'idle') {
+      for (let i = 0; i < 2; i++) {
+        if (st.popped[i]) continue;
+        const bp = def.balloons[i];
+        this.drawSimpleRope(ctx, bp.x, bp.y + 34, candyX, candyY - 16);
+      }
+      this.drawSimpleRope(ctx, candyX, candyY + 20, def.upperLog.x, def.upperLog.y - def.upperLog.r + 6);
+      this.drawSimpleRope(
+        ctx,
+        def.upperLog.x,
+        def.upperLog.y + def.upperLog.r - 6,
+        def.lowerLog.x,
+        def.lowerLog.y - def.lowerLog.r + 6,
+      );
+    } else {
+      if (!st.popped[0] || !st.popped[1]) {
+        this.drawSimpleRope(ctx, st.balloonX, st.balloonY + 34, candyX, candyY - 16);
+      }
+      if (!st.upperGone) {
+        this.drawSimpleRope(ctx, candyX, candyY + 20, st.upperX, st.upperY - def.upperLog.r + 6);
+        if (!st.lowerGone) {
+          this.drawSimpleRope(
+            ctx,
+            st.upperX,
+            st.upperY + def.upperLog.r - 6,
+            st.lowerX,
+            st.lowerY - def.lowerLog.r + 6,
+          );
+        }
+      }
+    }
+    ctx.restore();
+    // 圆木盘（年轮木切片）
+    const drawLog = (x: number, y: number, r: number, rot: number, seed: number): void => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.fillStyle = 'rgba(30,48,18,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(3, 6, r, r * 0.94, 0, 0, TAU);
+      ctx.fill();
+      this.drawWoodSlice(ctx, r, seed);
+      ctx.restore();
+    };
+    if (st.stage === 'idle') {
+      drawLog(def.upperLog.x, def.upperLog.y, def.upperLog.r, 0, 17);
+      drawLog(def.lowerLog.x, def.lowerLog.y, def.lowerLog.r, 0, 18);
+    } else {
+      if (!st.upperGone) drawLog(st.upperX, st.upperY, def.upperLog.r, st.upperRot, 17);
+      if (!st.lowerGone) drawLog(st.lowerX, st.lowerY, def.lowerLog.r, st.lowerRot, 18);
+    }
+    // 红气球
+    if (st.stage === 'idle') {
+      for (let i = 0; i < 2; i++) {
+        if (st.popped[i]) continue;
+        const bp = def.balloons[i];
+        this.drawBalloonShape(ctx, bp.x, bp.y + Math.sin(time * 1.8 + i * 1.3) * 3, 40, time + i);
+      }
+    } else if (!st.popped[0] || !st.popped[1]) {
+      ctx.save();
+      ctx.translate(st.balloonX, st.balloonY + Math.sin(time * 2.2) * 2);
+      ctx.rotate(st.balloonRot);
+      this.drawBalloonShape(ctx, 0, 0, 40, time);
+      ctx.restore();
+    }
+    // 左吹风壶吹气风线
+    const bl = state.blowers[def.blowBlowerIndex];
+    if (bl && bl.blowing) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(180,225,255,0.72)';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const y0 = bl.y - 16 + i * 16;
+        const phase = (time * 3 + i * 0.6) % 1;
+        const x0 = bl.x + 34 + phase * 24;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(x0 + 26, y0 - 8, x0 + 54, y0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   private drawCarrierRig(ctx: CanvasRenderingContext2D, state: DrawState): void {
     const roto = state.roto;
     if (!roto || roto.mode !== 'carrier') return;
@@ -2987,6 +3348,1311 @@ export class CanvasRenderer {
   }
 
   // ---------- 1-10 Roto ----------
+
+  private drawClaw24(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const st = state.claw24;
+    const def = state.level.claw24;
+    if (!st || !def) return;
+    const time = state.time || 0;
+
+    // 顶部奶白圆点轨道
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,248,230,0.92)';
+    for (let x = def.track.x1; x <= def.track.x2 + 0.01; x += def.track.gap) {
+      ctx.beginPath();
+      ctx.arc(x, def.track.y, 5, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 底部宽平深绿大叶碗
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(def.bowl[0].x, def.bowl[0].y);
+    for (let i = 1; i < def.bowl.length; i++) ctx.lineTo(def.bowl[i].x, def.bowl[i].y);
+    ctx.strokeStyle = '#123f26';
+    ctx.lineWidth = def.bowlThickness;
+    ctx.stroke();
+    ctx.strokeStyle = '#2f7d46';
+    ctx.lineWidth = def.bowlThickness * 0.42;
+    ctx.stroke();
+    ctx.restore();
+
+    // 中央深绿三爪厚叶杯
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(def.claw[0].x, def.claw[0].y);
+    for (let i = 1; i < def.claw.length; i++) ctx.lineTo(def.claw[i].x, def.claw[i].y);
+    ctx.closePath();
+    ctx.fillStyle = '#1f6b3d';
+    ctx.fill();
+    ctx.strokeStyle = '#0d3520';
+    ctx.lineWidth = 12;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(def.claw[1].x, def.claw[1].y);
+    ctx.quadraticCurveTo(def.claw[2].x, def.claw[2].y + 26, def.claw[4].x, def.claw[4].y);
+    ctx.strokeStyle = '#2a8048';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.restore();
+
+    // 吹气高亮环（壶身与风线由 drawBlowers 绘制）
+    if (st.blown && st.blowT > 0 && state.blowers[0] && state.blowers[0].blowing) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(160,225,255,0.75)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(def.blower.x, def.blower.y, def.blower.r + 10 + Math.sin(time * 12) * 4, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 棕色可切绳 rope0（断后消失）
+    if (!st.ropeCut) {
+      ctx.save();
+      ctx.strokeStyle = '#7a4a24';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(def.rope0.ax, def.rope0.ay);
+      ctx.quadraticCurveTo(
+        (def.rope0.ax + def.rope0.bx) / 2 + 10,
+        (def.rope0.ay + def.rope0.by) / 2 - 14,
+        def.rope0.bx,
+        def.rope0.by,
+      );
+      ctx.stroke();
+      ctx.strokeStyle = '#b07a44';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 年轮圆木盘（左槽 → 被吹到右槽）
+    ctx.save();
+    ctx.translate(st.logX, st.logY);
+    ctx.rotate(st.logRot);
+    this.drawWoodSlice(ctx, def.logR, 24);
+    ctx.restore();
+
+    // 轨道 Roto
+    this.drawRelay18Roto(ctx, st.rotoX, st.rotoY, time, st.rotoCarrying, st.rotoDir);
+  }
+
+  private drawCradle23(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const st = state.cradle23;
+    const def = state.level.cradle23;
+    if (!st || !def) return;
+    const time = state.time || 0;
+    const leafPath = (pts: readonly { readonly x: number; readonly y: number }[]): void => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        const p = pts[i];
+        const prev = pts[i - 1];
+        const mx = (prev.x + p.x) / 2;
+        const my = (prev.y + p.y) / 2;
+        ctx.quadraticCurveTo(prev.x, prev.y, mx, my);
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last.x, last.y);
+      ctx.closePath();
+    };
+    // 底部深绿大微笑叶
+    leafPath(def.bigLeaf);
+    const bigGrad = ctx.createLinearGradient(360, 620, 900, 820);
+    bigGrad.addColorStop(0, '#2f7a42');
+    bigGrad.addColorStop(0.55, '#1e5c38');
+    bigGrad.addColorStop(1, '#164a2f');
+    ctx.fillStyle = bigGrad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(10,44,28,0.7)';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.save();
+    ctx.strokeStyle = 'rgba(126,201,120,0.55)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(400, 640);
+    ctx.quadraticCurveTo(560, 770, 790, 735);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(20,72,42,0.75)';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(560, 712);
+    ctx.quadraticCurveTo(680, 748, 820, 704);
+    ctx.stroke();
+    ctx.restore();
+    // 左侧小深绿叶台
+    leafPath(def.smallLeaf);
+    const smallGrad = ctx.createLinearGradient(355, 425, 490, 505);
+    smallGrad.addColorStop(0, '#3a8a4a');
+    smallGrad.addColorStop(1, '#1c5836');
+    ctx.fillStyle = smallGrad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(10,44,28,0.65)';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    // 顶部深绿弯叶托盘/摇篮
+    leafPath(def.tray);
+    const trayGrad = ctx.createLinearGradient(335, 150, 955, 285);
+    trayGrad.addColorStop(0, '#2f7a42');
+    trayGrad.addColorStop(0.5, '#1f6139');
+    trayGrad.addColorStop(1, '#174d30');
+    ctx.fillStyle = trayGrad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(9,40,26,0.75)';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.save();
+    ctx.strokeStyle = 'rgba(140,214,130,0.6)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(350, 185);
+    ctx.quadraticCurveTo(645, 160, 940, 190);
+    ctx.stroke();
+    for (const vx of [430, 560, 645, 760, 880]) {
+      ctx.beginPath();
+      ctx.moveTo(vx, 205);
+      ctx.lineTo(vx + (vx - 645) * 0.06, 262);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // 蓝环锚点
+    this.drawAnchor(ctx, def.anchorRing.x, def.anchorRing.y, !st.ropesCut[0]);
+    // 悬吊绳（左可切 / 右固定）
+    const drawRope = (ax: number, ay: number, bx: number, by: number): void => {
+      ctx.save();
+      ctx.strokeStyle = '#8a5a2b';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(214,166,104,0.55)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawRope(def.ropeFixedTop.x, def.ropeFixedTop.y, def.ropeFixedBottom.x, def.ropeFixedBottom.y);
+    if (!st.ropesCut[1]) drawRope(def.rope1Top.x, def.rope1Top.y, def.rope1Bottom.x, def.rope1Bottom.y);
+    if (!st.ropesCut[0]) drawRope(def.rope0Top.x, def.rope0Top.y, def.rope0Bottom.x, def.rope0Bottom.y);
+    // 悬吊木板（绕右端固定点倾斜）
+    const tilt = st.plankTilt * def.plank.tiltAngle;
+    ctx.save();
+    ctx.translate(def.plank.pivotX, def.plank.pivotY);
+    ctx.rotate(tilt);
+    ctx.translate(-def.plank.pivotX, -def.plank.pivotY);
+    const px1 = Math.min(def.plank.x1, def.plank.x2);
+    const px2 = Math.max(def.plank.x1, def.plank.x2);
+    const pcy = (def.plank.y1 + def.plank.y2) / 2;
+    const th = def.plank.thickness;
+    ctx.fillStyle = '#c98a4b';
+    ctx.strokeStyle = '#6f4420';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(px1 + 10, pcy - th / 2);
+    ctx.lineTo(px2 - 10, pcy - th / 2);
+    ctx.quadraticCurveTo(px2, pcy - th / 2, px2, pcy);
+    ctx.quadraticCurveTo(px2, pcy + th / 2, px2 - 10, pcy + th / 2);
+    ctx.lineTo(px1 + 10, pcy + th / 2);
+    ctx.quadraticCurveTo(px1, pcy + th / 2, px1, pcy);
+    ctx.quadraticCurveTo(px1, pcy - th / 2, px1 + 10, pcy - th / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(122,74,32,0.55)';
+    ctx.lineWidth = 3;
+    for (let i = 1; i <= 3; i++) {
+      const ly = pcy - th / 2 + (th * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(px1 + 14, ly);
+      ctx.lineTo(px2 - 14, ly);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // 顶部两圆木 + 短连接杆
+    const wob = st.stage === 'relay' ? Math.sin(time * 9) * 0.08 * (st.blowLT > 0 || st.blowRT > 0 ? 1 : 0) : 0;
+    ctx.save();
+    ctx.strokeStyle = '#8a5a2b';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(def.logBar.x1, def.logBar.y1);
+    ctx.lineTo(def.logBar.x2, def.logBar.y2);
+    ctx.stroke();
+    ctx.restore();
+    for (let i = 0; i < def.logs.length; i++) {
+      const lg = def.logs[i];
+      ctx.save();
+      ctx.translate(lg.x, lg.y);
+      ctx.rotate(wob * (i === 0 ? 1 : -1));
+      this.drawWoodSlice(ctx, lg.r, 31 + i);
+      ctx.restore();
+    }
+    // 两只蓝色吹风壶
+    for (let i = 0; i < def.blowers.length; i++) {
+      const b = def.blowers[i];
+      const blowing = i === 0 ? st.blowLT > 0 : st.blowRT > 0;
+      const ang = Math.atan2(b.dirY, b.dirX);
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(ang);
+      ctx.fillStyle = blowing ? '#4fb6f2' : '#3a97d4';
+      ctx.strokeStyle = '#1f5f92';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = blowing ? '#7fd2ff' : '#4aa7e0';
+      ctx.beginPath();
+      ctx.moveTo(b.r * 0.62, -b.r * 0.38);
+      ctx.lineTo(b.r * 1.22, -b.r * 0.16);
+      ctx.lineTo(b.r * 1.22, b.r * 0.16);
+      ctx.lineTo(b.r * 0.62, b.r * 0.38);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(230,248,255,0.6)';
+      ctx.beginPath();
+      ctx.ellipse(-b.r * 0.28, -b.r * 0.32, b.r * 0.34, b.r * 0.2, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      if (blowing) {
+        ctx.strokeStyle = 'rgba(200,240,255,0.85)';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        for (let k = 0; k < 3; k++) {
+          const yoff = (k - 1) * 16;
+          const shift = ((time * 260 + k * 26) % 60);
+          ctx.beginPath();
+          ctx.moveTo(b.r * 1.3 + shift, yoff);
+          ctx.lineTo(b.r * 1.3 + shift + 26, yoff);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+    // 糖果由通用 drawCandy 按 state.candyX/Y/rot 绘制
+  }
+
+  private drawRelay22(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const st = state.relay22;
+    const def = state.level.relay22;
+    if (!st || !def) return;
+    const time = state.time || 0;
+
+    const drawDots = (pts: readonly { readonly x: number; readonly y: number }[], spacing: number): void => {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,250,228,0.92)';
+      let carry = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const ax = pts[i - 1].x;
+        const ay = pts[i - 1].y;
+        const bx = pts[i].x;
+        const by = pts[i].y;
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len <= 0) continue;
+        let d = carry;
+        while (d < len) {
+          const u = d / len;
+          ctx.beginPath();
+          ctx.arc(ax + (bx - ax) * u, ay + (by - ay) * u, 4.5, 0, TAU);
+          ctx.fill();
+          d += spacing;
+        }
+        carry = d - len;
+      }
+      ctx.restore();
+    };
+
+    const drawLeafBar = (
+      a: { readonly x: number; readonly y: number },
+      b: { readonly x: number; readonly y: number },
+      width: number,
+    ): void => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#143d20';
+      ctx.lineWidth = width + 6;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      const grad = ctx.createLinearGradient(a.x, a.y - width / 2, a.x, a.y + width / 2);
+      grad.addColorStop(0, '#2f7a3e');
+      grad.addColorStop(0.55, '#1f5a2e');
+      grad.addColorStop(1, '#123a1e');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const drawWoodBoard = (p: {
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+      readonly thickness: number;
+    }): void => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#4a2c14';
+      ctx.lineWidth = p.thickness + 6;
+      ctx.beginPath();
+      ctx.moveTo(p.x1, p.y1);
+      ctx.lineTo(p.x2, p.y2);
+      ctx.stroke();
+      const grad = ctx.createLinearGradient(p.x1, p.y1, p.x2, p.y2);
+      grad.addColorStop(0, '#e8b877');
+      grad.addColorStop(0.5, '#c98a4c');
+      grad.addColorStop(1, '#8a5626');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = p.thickness;
+      ctx.beginPath();
+      ctx.moveTo(p.x1, p.y1);
+      ctx.lineTo(p.x2, p.y2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(74,44,20,0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x1 + 6, p.y1 - 4);
+      ctx.lineTo(p.x2 - 6, p.y2 - 4);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    drawDots(def.topTrack, 26);
+    drawDots(def.midTrack, 26);
+
+    for (const pl of def.pillars) {
+      ctx.save();
+      const r = Math.min(pl.w, pl.h) / 2;
+      const x = pl.x - pl.w / 2;
+      const y = pl.y - pl.h / 2;
+      ctx.fillStyle = '#143d20';
+      ctx.beginPath();
+      ctx.roundRect(x - 3, y - 3, pl.w + 6, pl.h + 6, r + 3);
+      ctx.fill();
+      const g = ctx.createLinearGradient(x, y, x + pl.w, y + pl.h);
+      g.addColorStop(0, '#2f7a3e');
+      g.addColorStop(0.55, '#1f5a2e');
+      g.addColorStop(1, '#123a1e');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.roundRect(x, y, pl.w, pl.h, r);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const bed of def.leafBeds) drawLeafBar(bed[0], bed[1], 34);
+    drawWoodBoard(def.topPlank);
+    drawWoodBoard(def.bottomPlank);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const chair = def.uChair;
+    const strokeChair = (color: string, w: number): void => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(chair[0].x, chair[0].y);
+      for (let i = 1; i < chair.length; i++) ctx.lineTo(chair[i].x, chair[i].y);
+      ctx.stroke();
+    };
+    strokeChair('#143d20', 48);
+    strokeChair('#1f5a2e', 42);
+    ctx.restore();
+
+    if (st.stage === 'idle') {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#7a4a22';
+      ctx.lineWidth = 8;
+      if (!st.ropesCut[0]) {
+        ctx.beginPath();
+        ctx.moveTo(def.ropeAnchors[0].x, def.ropeAnchors[0].y);
+        ctx.lineTo(st.candyX, st.candyY + 15);
+        ctx.stroke();
+      }
+      if (!st.ropesCut[1]) {
+        ctx.beginPath();
+        ctx.moveTo(def.ropeAnchors[1].x, def.ropeAnchors[1].y);
+        ctx.lineTo(st.logX + 28, st.logY + 30);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(st.logX, st.logY);
+    ctx.rotate(st.logRot);
+    this.drawWoodSlice(ctx, def.logR, 22);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(st.candyX, st.candyY);
+    ctx.rotate(st.candyRot + Math.sin(time * 2.2) * 0.06);
+    ctx.fillStyle = '#b3202c';
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#7d1320';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff4e6';
+    ctx.lineWidth = 5;
+    for (let i = 0; i < 2; i++) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, i * Math.PI, i * Math.PI + Math.PI * 0.85);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    const dropT = def.candyDropSec;
+    const catchTime = dropT + def.candyLandSec + def.candyRollSec + def.candyFallSec;
+    const carryingA = st.stage === 'idle' || (st.stage === 'relay' && st.t < dropT);
+    const carryingB =
+      st.stage === 'idle' ||
+      (st.stage === 'relay' && st.t >= catchTime && st.t < catchTime + def.carrySec);
+    this.drawRelay18Roto(ctx, st.rotoAX, st.rotoAY, time, carryingA, st.rotoADir);
+    this.drawRelay18Roto(ctx, st.rotoBX, st.rotoBY, time + 0.6, carryingB, st.rotoBDir);
+  }
+
+  private drawRelay18(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const st = state.relay18;
+    const def = state.level.relay18;
+    if (!st || !def) return;
+    const time = state.time;
+    // 顶部弯曲深绿树枝
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#173d24';
+    ctx.lineWidth = 30;
+    ctx.beginPath();
+    ctx.moveTo(446, 112);
+    ctx.quadraticCurveTo(660, 46, 876, 112);
+    ctx.stroke();
+    ctx.strokeStyle = '#2f6b3a';
+    ctx.lineWidth = 20;
+    ctx.beginPath();
+    ctx.moveTo(450, 108);
+    ctx.quadraticCurveTo(660, 46, 872, 108);
+    ctx.stroke();
+    ctx.strokeStyle = '#66a84e';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(470, 94);
+    ctx.quadraticCurveTo(660, 42, 850, 94);
+    ctx.stroke();
+    ctx.fillStyle = '#255a33';
+    ctx.beginPath();
+    ctx.ellipse(430, 118, 30, 13, -0.5, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(892, 118, 30, 13, 0.5, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // 奶白圆点轨道
+    this.drawRelay18Dots(ctx, def.upperTrack, 28, 4.2, 'rgba(255,248,224,0.92)');
+    this.drawRelay18Dots(ctx, def.lowerTrack, 28, 4.2, 'rgba(255,248,224,0.92)');
+
+    // 中间圆形深绿叶台
+    const pf = def.platform;
+    ctx.fillStyle = 'rgba(10,26,16,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(pf.x, pf.y + pf.r * 0.55, pf.r * 0.95, pf.r * 0.32, 0, 0, TAU);
+    ctx.fill();
+    const platGrad = ctx.createRadialGradient(pf.x - 14, pf.y - 24, 6, pf.x, pf.y, pf.r);
+    platGrad.addColorStop(0, '#3f8448');
+    platGrad.addColorStop(0.65, '#28613a');
+    platGrad.addColorStop(1, '#173f27');
+    ctx.fillStyle = platGrad;
+    ctx.beginPath();
+    ctx.arc(pf.x, pf.y, pf.r, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#122f1e';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(150,214,120,0.35)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(pf.x, pf.y - 2, pf.r - 10, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(20,54,32,0.55)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * TAU + 0.4;
+      ctx.beginPath();
+      ctx.moveTo(pf.x + Math.cos(ang) * 10, pf.y + Math.sin(ang) * 10);
+      ctx.lineTo(pf.x + Math.cos(ang) * (pf.r - 8), pf.y + Math.sin(ang) * (pf.r - 8));
+      ctx.stroke();
+    }
+
+    // 底部左侧深绿碗叶
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,22,14,0.32)';
+    ctx.beginPath();
+    ctx.ellipse(490, 814, 136, 24, 0, 0, TAU);
+    ctx.fill();
+    const bowlGrad = ctx.createLinearGradient(360, 766, 620, 824);
+    bowlGrad.addColorStop(0, '#3b7d43');
+    bowlGrad.addColorStop(0.55, '#255a34');
+    bowlGrad.addColorStop(1, '#163c25');
+    ctx.fillStyle = bowlGrad;
+    ctx.beginPath();
+    ctx.moveTo(356, 786);
+    ctx.quadraticCurveTo(400, 830, 490, 832);
+    ctx.quadraticCurveTo(580, 830, 624, 794);
+    ctx.quadraticCurveTo(560, 762, 490, 762);
+    ctx.quadraticCurveTo(420, 762, 356, 786);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#102e1c';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(160,222,128,0.4)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(386, 778);
+    ctx.quadraticCurveTo(490, 756, 594, 784);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(16,44,28,0.5)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(490, 768);
+    ctx.lineTo(490, 826);
+    ctx.stroke();
+    ctx.restore();
+
+    // 蓝锚点
+    this.drawAnchor(ctx, def.anchors[0].x, def.anchors[0].y, !st.ropesCut[0]);
+    this.drawAnchor(ctx, def.anchors[1].x, def.anchors[1].y, !st.ropesCut[1]);
+
+    // 悬吊绳（断后留短垂头）
+    if (!st.ropesCut[0]) {
+      this.drawSimpleRope(ctx, def.anchors[0].x, def.anchors[0].y + 12, st.logX, st.logY - def.log.r * 0.5);
+    } else {
+      this.drawSimpleRope(ctx, def.anchors[0].x, def.anchors[0].y + 12, def.anchors[0].x + 3, def.anchors[0].y + 38);
+    }
+    if (!st.ropesCut[1]) {
+      this.drawSimpleRope(ctx, def.anchors[1].x, def.anchors[1].y + 12, st.candyX, st.candyY - 26);
+    } else {
+      this.drawSimpleRope(ctx, def.anchors[1].x, def.anchors[1].y + 12, def.anchors[1].x - 3, def.anchors[1].y + 38);
+    }
+
+    // 圆木盘
+    if (!st.logGone) {
+      ctx.save();
+      ctx.translate(st.logX, st.logY);
+      ctx.rotate(st.logRot);
+      this.drawWoodSlice(ctx, def.log.r, 18);
+      ctx.restore();
+    }
+
+    // 两只 Roto
+    this.drawRelay18Roto(ctx, st.rotoAX, st.rotoAY, time, st.rotoACarrying, st.rotoADir);
+    this.drawRelay18Roto(ctx, st.rotoBX, st.rotoBY, time + 0.6, st.rotoBCarrying, st.rotoBDir);
+
+    // 团仔被携带时的蓝色星形光环
+    if (st.rotoACarrying && !st.candyEaten) {
+      const pulse = 1 + Math.sin(time * 8) * 0.08;
+      ctx.save();
+      ctx.translate(st.omX, st.omY);
+      ctx.scale(pulse, pulse);
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = 'rgba(92,176,255,0.24)';
+      ctx.strokeStyle = 'rgba(120,206,255,0.9)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rr = i % 2 === 0 ? 44 : 20;
+        const px = Math.cos(ang) * rr;
+        const py = Math.sin(ang) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawRelay18Dots(
+    ctx: CanvasRenderingContext2D,
+    points: readonly { readonly x: number; readonly y: number }[],
+    spacing: number,
+    radius: number,
+    color: string,
+  ): void {
+    ctx.save();
+    ctx.fillStyle = color;
+    for (let i = 1; i < points.length; i++) {
+      const ax = points[i - 1].x;
+      const ay = points[i - 1].y;
+      const bx = points[i].x;
+      const by = points[i].y;
+      const seg = Math.hypot(bx - ax, by - ay);
+      if (seg <= 0) continue;
+      const n = Math.max(1, Math.round(seg / spacing));
+      for (let k = 0; k < n; k++) {
+        const u = k / n;
+        ctx.beginPath();
+        ctx.arc(ax + (bx - ax) * u, ay + (by - ay) * u, radius, 0, TAU);
+        ctx.fill();
+      }
+    }
+    const last = points[points.length - 1];
+    if (last) {
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, radius, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawRelay18Roto(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    time: number,
+    carrying: boolean,
+    dir: number,
+  ): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.sin(time * 5) * 0.06);
+    const spin = time * 26;
+    ctx.save();
+    ctx.translate(0, -24);
+    ctx.globalAlpha = 0.5;
+    ctx.strokeStyle = '#dff4ff';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(spin) * 19, Math.sin(spin) * 5);
+    ctx.lineTo(-Math.cos(spin) * 19, -Math.sin(spin) * 5);
+    ctx.stroke();
+    ctx.globalAlpha = 0.95;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-19, 0);
+    ctx.lineTo(19, 0);
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = '#4b6b7a';
+    ctx.beginPath();
+    ctx.rect(-2.5, -24, 5, 10);
+    ctx.fill();
+    const body = ctx.createRadialGradient(-6, -8, 3, 0, 0, 22);
+    body.addColorStop(0, '#ffffff');
+    body.addColorStop(0.6, '#f2f7f5');
+    body.addColorStop(1, '#c9d8d2');
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 19, 17, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#4c6470';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#23343d';
+    ctx.beginPath();
+    ctx.arc(dir >= 0 ? 5 : -5, -3, 3, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(dir >= 0 ? 12 : -12, -3, 3, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#6a818c';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-7, 13);
+    ctx.lineTo(-9, carrying ? 23 : 19);
+    ctx.moveTo(7, 13);
+    ctx.lineTo(9, carrying ? 23 : 19);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** 1-19 专用：W 形深绿叶枝 + 菱形叶杯蓝壶 + 圆木 + 红气球 + A 字木屋 + 碗叶 + 轨道/Roto */
+  private drawCarry19(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const st = state.carry19;
+    const def = state.level.carry19;
+    if (!st || !def) return;
+    const time = state.time || 0;
+
+    // 顶部 W 形深绿叶枝
+    const branch = (x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, w: number, color: string) => {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(cx, cy, x1, y1);
+      ctx.lineWidth = w;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    };
+    branch(480, 110, 560, 158, def.anchor.x, def.anchor.y, 17, '#235a31');
+    branch(def.anchor.x, def.anchor.y, 752, 152, 840, 80, 17, '#235a31');
+    branch(492, 108, 566, 148, def.anchor.x, def.anchor.y - 3, 4, '#3c7d48');
+    branch(def.anchor.x, def.anchor.y - 3, 748, 142, 830, 80, 4, '#3c7d48');
+    for (const [lx, ly, lr] of [
+      [512, 126, 10],
+      [548, 142, 9],
+      [592, 136, 10],
+      [630, 118, 9],
+      [690, 122, 10],
+      [734, 136, 9],
+      [782, 116, 10],
+      [814, 94, 9],
+    ] as const) {
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, lr, lr * 0.55, -0.35, 0, Math.PI * 2);
+      ctx.fillStyle = '#2f6d3b';
+      ctx.fill();
+    }
+
+    // 锚点与锚点绳
+    this.drawAnchor(ctx, def.anchor.x, def.anchor.y, !st.ropeCut);
+    if (!st.ropeCut) {
+      ctx.beginPath();
+      ctx.moveTo(def.anchor.x, def.anchor.y + 6);
+      ctx.lineTo(def.candyStart.x, def.candyStart.y);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#9a7444';
+      ctx.stroke();
+    }
+
+    // 圆点弧线轨道
+    let acc = 0;
+    let nextD = 0;
+    for (let i = 1; i < def.track.length; i++) {
+      const a = def.track[i - 1];
+      const b = def.track[i];
+      const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+      while (nextD <= acc + segLen) {
+        const u = segLen > 0 ? (nextD - acc) / segLen : 0;
+        const px = a.x + (b.x - a.x) * u;
+        const py = a.y + (b.y - a.y) * u;
+        ctx.beginPath();
+        ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(247,241,222,0.85)';
+        ctx.fill();
+        nextD += 28;
+      }
+      acc += segLen;
+    }
+
+    // 底部深绿碗叶
+    const rimY = def.bowl.y - def.bowl.ry * 0.8;
+    const bottomY = def.bowl.y + def.bowl.ry * 0.9;
+    ctx.beginPath();
+    ctx.moveTo(def.bowl.x - def.bowl.rx, rimY);
+    ctx.quadraticCurveTo(def.bowl.x - def.bowl.rx * 0.5, rimY - 14, def.bowl.x, rimY - 6);
+    ctx.quadraticCurveTo(def.bowl.x + def.bowl.rx * 0.5, rimY - 14, def.bowl.x + def.bowl.rx, rimY);
+    ctx.quadraticCurveTo(def.bowl.x + def.bowl.rx * 0.72, bottomY, def.bowl.x, bottomY);
+    ctx.quadraticCurveTo(def.bowl.x - def.bowl.rx * 0.72, bottomY, def.bowl.x - def.bowl.rx, rimY);
+    ctx.closePath();
+    ctx.fillStyle = '#255c33';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#173f22';
+    ctx.stroke();
+
+    // 中央深绿菱形叶杯
+    const cup = def.cup;
+    ctx.beginPath();
+    ctx.moveTo(cup.x - cup.rx, cup.y);
+    ctx.quadraticCurveTo(cup.x - cup.rx * 0.35, cup.y - cup.ry, cup.x, cup.y - cup.ry);
+    ctx.quadraticCurveTo(cup.x + cup.rx * 0.35, cup.y - cup.ry, cup.x + cup.rx, cup.y);
+    ctx.quadraticCurveTo(cup.x + cup.rx * 0.35, cup.y + cup.ry, cup.x, cup.y + cup.ry);
+    ctx.quadraticCurveTo(cup.x - cup.rx * 0.35, cup.y + cup.ry, cup.x - cup.rx, cup.y);
+    ctx.closePath();
+    ctx.fillStyle = '#2c6b3a';
+    ctx.fill();
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#1c4827';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cup.x - cup.rx * 0.72, cup.y);
+    ctx.quadraticCurveTo(cup.x, cup.y - cup.ry * 0.62, cup.x + cup.rx * 0.72, cup.y);
+    ctx.quadraticCurveTo(cup.x, cup.y + cup.ry * 0.62, cup.x - cup.rx * 0.72, cup.y);
+    ctx.closePath();
+    ctx.fillStyle = '#3d8049';
+    ctx.fill();
+
+    // 叶杯内嵌蓝壶（触发时吹气高亮与风线）
+    const bl = def.blower;
+    const blowing = st.blowT >= 0 && st.blowT < 1.2;
+    const dirLen = Math.hypot(bl.dirX, bl.dirY) || 1;
+    const ux = bl.dirX / dirLen;
+    const uy = bl.dirY / dirLen;
+    ctx.beginPath();
+    ctx.arc(bl.x, bl.y, 34, 0, Math.PI * 2);
+    ctx.fillStyle = blowing ? '#57a8ef' : '#3f8fd8';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#235a94';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(bl.x + ux * 28 - uy * 13, bl.y + uy * 28 + ux * 13);
+    ctx.lineTo(bl.x + ux * 62 - uy * 9, bl.y + uy * 62 + ux * 9);
+    ctx.lineTo(bl.x + ux * 62 + uy * 9, bl.y + uy * 62 - ux * 9);
+    ctx.lineTo(bl.x + ux * 28 + uy * 13, bl.y + uy * 28 - ux * 13);
+    ctx.closePath();
+    ctx.fillStyle = '#2f78bd';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#235a94';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(bl.x, bl.y, 12, 0, Math.PI * 2);
+    ctx.fillStyle = '#bfe0ff';
+    ctx.fill();
+    if (blowing) {
+      const alpha = Math.max(0, 1 - st.blowT / 1.2);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = '#eaf6ff';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const off = (i - 1) * 22;
+        const startD = 74 + i * 14 + ((time * 180) % 20);
+        ctx.beginPath();
+        ctx.moveTo(bl.x + ux * startD - uy * off, bl.y + uy * startD + ux * off);
+        ctx.lineTo(bl.x + ux * (startD + 44) - uy * off, bl.y + uy * (startD + 44) + ux * off);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 木质 A 字架小屋（蓝弧铰链），点破气球后向两侧倾倒
+    const f = def.frame;
+    const wood = '#b07a3e';
+    const hinge = '#3f8fd8';
+    const beam = (x0: number, y0: number, x1: number, y1: number, w: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.lineWidth = w;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = wood;
+      ctx.stroke();
+      ctx.lineWidth = Math.max(2, w * 0.28);
+      ctx.strokeStyle = 'rgba(125,82,36,0.55)';
+      ctx.stroke();
+    };
+    if (!st.crateBroken) {
+      beam(f.top.x, f.top.y, f.leftFoot.x, f.leftFoot.y, 23);
+      beam(f.top.x, f.top.y, f.rightFoot.x, f.rightFoot.y, 23);
+      beam(f.leftPostX, f.postTopY, f.leftPostX, f.postBottomY, 18);
+      beam(f.rightPostX, f.postTopY, f.rightPostX, f.postBottomY, 18);
+      const arc = (x: number, y: number, r: number, a0: number, a1: number) => {
+        ctx.beginPath();
+        ctx.arc(x, y, r, a0, a1);
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = hinge;
+        ctx.stroke();
+      };
+      arc(f.top.x, f.top.y + 18, 20, Math.PI * 1.1, Math.PI * 1.9);
+      arc(f.leftFoot.x, f.leftFoot.y - 12, 18, Math.PI * 1.2, Math.PI * 1.95);
+      arc(f.rightFoot.x, f.rightFoot.y - 12, 18, Math.PI * 1.05, Math.PI * 1.8);
+    } else {
+      const e = st.frameT * st.frameT;
+      const fallSide = (pivotX: number, pivotY: number, dir: number, fn: () => void) => {
+        ctx.save();
+        ctx.translate(pivotX + dir * e * 22, pivotY + e * 24);
+        ctx.rotate(dir * e * 2.3);
+        ctx.translate(-pivotX, -pivotY);
+        fn();
+        ctx.restore();
+      };
+      fallSide(f.leftFoot.x, f.leftFoot.y, -1, () => {
+        beam(f.top.x, f.top.y, f.leftFoot.x, f.leftFoot.y, 23);
+        beam(f.leftPostX, f.postTopY, f.leftPostX, f.postBottomY, 18);
+      });
+      fallSide(f.rightFoot.x, f.rightFoot.y, 1, () => {
+        beam(f.top.x, f.top.y, f.rightFoot.x, f.rightFoot.y, 23);
+        beam(f.rightPostX, f.postTopY, f.rightPostX, f.postBottomY, 18);
+      });
+    }
+
+    // 年轮圆木盘
+    const lr = def.log.r;
+    ctx.save();
+    ctx.translate(st.logX, st.logY);
+    ctx.rotate(st.logRot);
+    ctx.beginPath();
+    ctx.arc(0, 0, lr, 0, Math.PI * 2);
+    ctx.fillStyle = '#c08a45';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#7a4e20';
+    ctx.stroke();
+    for (const rr of [lr * 0.68, lr * 0.4, lr * 0.16]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, rr, 0, Math.PI * 2);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#9a6a2f';
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(lr * 0.62, -lr * 0.3);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-lr * 0.5, lr * 0.44);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#8a5a26';
+    ctx.stroke();
+    ctx.restore();
+
+    // 红气球与气绳
+    if (st.balloonAlive) {
+      ctx.beginPath();
+      ctx.moveTo(def.balloon.x, def.balloon.y + def.balloon.r + 2);
+      ctx.lineTo(def.balloonRopeEnd.x, def.balloonRopeEnd.y);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#9a7444';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(def.balloon.x, def.balloon.y, def.balloon.r * 0.86, def.balloon.r, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#e23b3b';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#a82222';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(def.balloon.x - def.balloon.r * 0.28, def.balloon.y - def.balloon.r * 0.32, def.balloon.r * 0.2, def.balloon.r * 0.32, -0.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,220,220,0.55)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(def.balloon.x - 7, def.balloon.y + def.balloon.r);
+      ctx.lineTo(def.balloon.x + 7, def.balloon.y + def.balloon.r);
+      ctx.lineTo(def.balloon.x, def.balloon.y + def.balloon.r + 12);
+      ctx.closePath();
+      ctx.fillStyle = '#b02c2c';
+      ctx.fill();
+    }
+
+    // Roto（白色螺旋桨小飞虫）
+    ctx.save();
+    ctx.translate(st.rotoX, st.rotoY);
+    ctx.rotate(time * 16);
+    ctx.beginPath();
+    ctx.ellipse(0, -13, 26, 7, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(250,248,240,0.92)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, 13, 26, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(st.rotoX, st.rotoY, 16, 0, Math.PI * 2);
+    ctx.fillStyle = '#f4f1e8';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#8a8a80';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(st.rotoX - 5, st.rotoY - 2, 2.4, 0, Math.PI * 2);
+    ctx.arc(st.rotoX + 5, st.rotoY - 2, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#2b2b2b';
+    ctx.fill();
+    if (st.rotoCarrying) {
+      ctx.beginPath();
+      ctx.moveTo(st.rotoX, st.rotoY + 16);
+      ctx.lineTo(st.rotoX, st.rotoY + 28);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#9a7444';
+      ctx.stroke();
+    }
+  }
+
+  /** 1-20 专用：四条深绿弯叶臂 + 三红气球 + 弧形棕绳 + 底锚点 + Roto/圆点弧线轨道 */
+  /** 1-21 专用：深绿大叶/碗叶平台 + 四红气球细棕绳 + 三只年轮圆木 + 木棍连接（原创程序化绘制） */
+  private drawNet21(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const st = state.net21;
+    const def = state.level.net21;
+    if (!st || !def) return;
+    const time = state.time || 0;
+    const lv = def.leaves;
+
+    const drawRoundLeaf = (cx: number, cy: number, r: number, seed: number): void => {
+      ctx.save();
+      const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.15, cx, cy, r);
+      g.addColorStop(0, '#2f7a3e');
+      g.addColorStop(0.55, '#1f5a2e');
+      g.addColorStop(1, '#143d20');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = '#12351c';
+      ctx.lineWidth = Math.max(4, r * 0.06);
+      ctx.stroke();
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.92, 0, TAU);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(120,190,120,0.28)';
+      ctx.lineWidth = Math.max(2, r * 0.03);
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * TAU + seed * 0.7;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * r * 0.18, cy + Math.sin(a) * r * 0.18);
+        ctx.quadraticCurveTo(
+          cx + Math.cos(a + 0.35) * r * 0.6,
+          cy + Math.sin(a + 0.35) * r * 0.6,
+          cx + Math.cos(a) * r * 0.95,
+          cy + Math.sin(a) * r * 0.95,
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.restore();
+    };
+    drawRoundLeaf(lv.top.x, lv.top.y, lv.top.r, 1);
+    drawRoundLeaf(lv.mid.x, lv.mid.y, lv.mid.r, 2);
+
+    // 右侧小船形叶
+    ctx.save();
+    ctx.translate(lv.boat.x, lv.boat.y);
+    const bg = ctx.createLinearGradient(0, -lv.boat.ry, 0, lv.boat.ry);
+    bg.addColorStop(0, '#2f7a3e');
+    bg.addColorStop(1, '#143d20');
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, lv.boat.rx, lv.boat.ry, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#12351c';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.restore();
+
+    // 底部碗叶平台
+    const bw = lv.bowl;
+    const bowlG = ctx.createLinearGradient(0, bw.topY, 0, bw.bottomY);
+    bowlG.addColorStop(0, '#2f7a3e');
+    bowlG.addColorStop(0.55, '#1f5a2e');
+    bowlG.addColorStop(1, '#0f3018');
+    ctx.fillStyle = bowlG;
+    ctx.beginPath();
+    ctx.moveTo(bw.x1, bw.topY);
+    ctx.quadraticCurveTo((bw.x1 + bw.x2) / 2, bw.topY - 14, bw.x2, bw.topY);
+    ctx.quadraticCurveTo(bw.x2 - 6, bw.bottomY, (bw.x1 + bw.x2) / 2, bw.bottomY);
+    ctx.quadraticCurveTo(bw.x1 + 6, bw.bottomY, bw.x1, bw.topY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#12351c';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(120,190,120,0.25)';
+    ctx.lineWidth = 3;
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 5;
+      const x = bw.x1 + (bw.x2 - bw.x1) * t;
+      ctx.beginPath();
+      ctx.moveTo(x, bw.topY + 12);
+      ctx.quadraticCurveTo(x + (t - 0.5) * 30, (bw.topY + bw.bottomY) / 2, x + (t - 0.5) * 60, bw.bottomY - 12);
+      ctx.stroke();
+    }
+
+    const nodePos = (name: string): { x: number; y: number } | null => {
+      if (name === 'candy') return { x: st.candyX, y: st.candyY };
+      const idx = name === 'log0' ? 0 : name === 'log1' ? 1 : 2;
+      if (st.logsGone[idx]) return null;
+      return { x: st.logsX[idx], y: st.logsY[idx] };
+    };
+
+    // 棕色木棍连接（圆木断落后对应木棍消失）
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#8a5a2c';
+    ctx.lineWidth = 7;
+    for (const [a, b] of def.sticks) {
+      const pa = nodePos(a);
+      const pb = nodePos(b);
+      if (!pa || !pb) continue;
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 四只红气球 + 细棕绳（爆掉后消失）
+    for (let i = 0; i < 4; i++) {
+      const bp = def.balloons[i];
+      if (!st.balloonsAlive[i]) continue;
+      const target = nodePos(def.ropeTargets[i]);
+      if (target) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bp.x, bp.y + bp.r * 0.9);
+        ctx.quadraticCurveTo((bp.x + target.x) / 2, (bp.y + target.y) / 2, target.x, target.y);
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = '#8a6438';
+        ctx.stroke();
+        ctx.restore();
+      }
+      this.drawBalloonShape(ctx, bp.x, bp.y + Math.sin(time * 2.2 + i) * 2.2, bp.r, time * 2 + i);
+    }
+
+    // 三只大年轮圆木盘（坠落旋转）
+    for (let i = 0; i < 3; i++) {
+      if (st.logsGone[i]) continue;
+      const ld = def.logs[i];
+      ctx.save();
+      ctx.translate(st.logsX[i], st.logsY[i]);
+      ctx.rotate(st.logsRot[i]);
+      this.drawWoodSlice(ctx, ld.r, 20 + i);
+      ctx.restore();
+    }
+  }
+
+  private drawLift20(ctx: CanvasRenderingContext2D, state: DrawState): void {
+    const st = state.lift20;
+    const def = state.level.lift20;
+    if (!st || !def) return;
+    const time = state.time || 0;
+
+    // 四条深绿弯叶臂
+    const drawArm = (pts: readonly { readonly x: number; readonly y: number }[], w: number): void => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length - 1; i++) {
+        const mx = (pts[i].x + pts[i + 1].x) / 2;
+        const my = (pts[i].y + pts[i + 1].y) / 2;
+        ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last.x, last.y);
+      ctx.strokeStyle = '#1f5a2e';
+      ctx.lineWidth = w;
+      ctx.stroke();
+      ctx.strokeStyle = '#2f7a3e';
+      ctx.lineWidth = Math.max(3, w * 0.32);
+      ctx.stroke();
+      ctx.restore();
+    };
+    for (const arm of def.leafArms) drawArm(arm, 26);
+
+    // 奶白圆点弧线轨道
+    let acc = 0;
+    let nextD = 0;
+    for (let i = 1; i < def.track.length; i++) {
+      const a = def.track[i - 1];
+      const b = def.track[i];
+      const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+      while (nextD <= acc + segLen) {
+        const u = segLen > 0 ? (nextD - acc) / segLen : 0;
+        const px = a.x + (b.x - a.x) * u;
+        const py = a.y + (b.y - a.y) * u;
+        ctx.beginPath();
+        ctx.arc(px, py, 4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(247,241,222,0.85)';
+        ctx.fill();
+        nextD += 24;
+      }
+      acc += segLen;
+    }
+
+    // Roto（白色螺旋桨小飞虫）
+    this.drawRelay18Roto(ctx, st.rotoX, st.rotoY, time, false, st.rotoDir);
+
+    // 底部蓝色锚点
+    this.drawAnchor(ctx, def.anchor.x, def.anchor.y, !st.ropeCut);
+
+    // 底部锚点→糖果 细棕绳（断后消失）
+    if (!st.ropeCut && !st.candyEaten) {
+      ctx.beginPath();
+      ctx.moveTo(def.anchor.x, def.anchor.y - 6);
+      ctx.lineTo(st.candyX, st.candyY);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#9a7444';
+      ctx.stroke();
+    }
+
+    // 三只红气球 + 弧形棕绳（左/中/右 → 糖果）
+    const ropeStroke = (
+      x0: number,
+      y0: number,
+      cx: number,
+      cy: number,
+      x1: number,
+      y1: number,
+      w: number,
+    ): void => {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(cx, cy, x1, y1);
+      ctx.lineWidth = w;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#8a6438';
+      ctx.stroke();
+    };
+    for (let i = 0; i < 3; i++) {
+      const bx = st.balloonX[i];
+      const by = st.balloonY[i];
+      if (!st.balloonsAlive[i]) {
+        const pt = st.balloonPopT[i];
+        if (pt >= 0 && pt < 0.4) {
+          const k = pt / 0.4;
+          ctx.save();
+          ctx.globalAlpha = 1 - k;
+          ctx.strokeStyle = '#e2574c';
+          ctx.lineWidth = 4;
+          for (let j = 0; j < 6; j++) {
+            const ang = (j / 6) * Math.PI * 2;
+            const r0 = 14 + k * 26;
+            const r1 = r0 + 14;
+            ctx.beginPath();
+            ctx.moveTo(bx + Math.cos(ang) * r0, by + Math.sin(ang) * r0);
+            ctx.lineTo(bx + Math.cos(ang) * r1, by + Math.sin(ang) * r1);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        continue;
+      }
+      if (!st.candyEaten) {
+        if (i === 0) {
+          ropeStroke(bx, by + 40, bx, (by + st.candyY) / 2 + 10, st.candyX, st.candyY, 3.5);
+        } else if (i === 1) {
+          ropeStroke(bx, by + 40, bx + 40, st.candyY + 40, st.candyX - 12, st.candyY, 3.5);
+        } else {
+          ropeStroke(bx, by + 40, bx - 40, st.candyY + 40, st.candyX + 12, st.candyY, 3.5);
+        }
+      }
+      this.drawBalloonShape(ctx, bx, by, def.balloons[i].r, time * 2 + i);
+    }
+  }
 
   private drawRoto(ctx: CanvasRenderingContext2D, state: DrawState, roto: RotoRuntime): void {
     const time = state.time;
