@@ -126,7 +126,7 @@ const MAX_FLOATS = 6;
 const MAX_ATTEMPTS = 5;
 const INTRO_TIME = 0.8;
 // 滚动关入场镜头平移时长，秒
-const CAMERA_INTRO_TIME = 1.5;
+const CAMERA_INTRO_TIME = 2.6;
 const WIN_TIME = 2.8;
 const FAIL_TIME = 1.0;
 const EMPTY_TIME = 0.6;
@@ -1093,7 +1093,7 @@ export class CandyRope implements GameModule {
     if (this.cameraIntroActive) {
       this.cameraIntroElapsed += dt;
       const t = Math.min(1, this.cameraIntroElapsed / CAMERA_INTRO_TIME);
-      const ease = 1 - Math.pow(1 - t, 3);
+      const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
       this.cameraX = this.cameraIntroFromX + (this.cameraIntroToX - this.cameraIntroFromX) * ease;
       this.cameraY = this.cameraIntroFromY + (this.cameraIntroToY - this.cameraIntroFromY) * ease;
       if (t >= 1) {
