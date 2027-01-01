@@ -757,3 +757,20 @@
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口（desktop 1280×720 / mobile-portrait 390×844 / mobile-landscape 844×390）全部通过（`analysis/smoke/report.json`，日志 `.zcode/tmp/r33-smoke.log`）；`check:game` G1 --local / G2 / G4 / G5 --local 全部通过；`SITE_REPO=GameSet npm run check:dist` 通过；`npm run check:docs` 0 失败 0 警告。
   - [x] 发布与线上复验：提交 `4c827f0`（`render.ts` / `DESIGN.md` / `REVIEW.md`）经 GitHub API 发布为 `146727002e83150bb06b592c6f3ffde985bae690`（基于远端 `0c8b190`，未覆盖第 32 轮发布记录），GitHub Actions run `53103976193` success。线上复验（`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，`CODES=1-6,1-8,2-21 MODE=both`）：6 项全部 PASS（DEMO 3★ 500 winOverlay / IDLE 0★ 0 playing），problems 0；线上截图 `analysis/verify/r32/online-1-6-390x844.png`（1-6 斜叶夹口为圆头鳞片叶格草块，与顶部月牙叶同风格）、`online-1-8-390x844.png`（左右竖叶墙为圆头叶格草叶柱）、`online-2-21-1280x900.png`（装饰叶柱同风格）复核通过。
 - **说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未跑真机触控。
+
+
+## 第 34 轮 移除暂停功能复核（2027-01-01，ZCode）
+
+- **用户反馈**：「不需要这个暂停功能」。
+- **改动**：见 `DESIGN.md` 第 34 轮（`style.css` 隐藏 `.gs-pause`/`.gs-toast`；`CandyRope.ts` 捕获阶段拦截 P/Esc 与切后台自动暂停；`game.json` 删除暂停操作说明）；未改共享外壳及其它游戏文件。
+- **验证**：
+  - [x] `node .zcode/tmp/verify-no-pause-r34.mjs`（本地 dev `localhost:5173`，真实键盘/触摸事件，三视口 390×844、844×390、1280×720，结果 `analysis/verify/no-pause/*.json` 本地不提交）全部 PASS：
+    - 开局后 `.gs-pause` 与 `.gs-toast` 均 `display:none` 且无布局尺寸，开始面板操作说明不含「暂停」；
+    - 按 P、按 Esc 后仍为 `playing`、`paused=false`、`.gs-modal` 保持 hidden、无「暂停」面板文案；
+    - 模拟 `document.hidden=true` + `visibilitychange` 后不暂停、无暂停面板；
+    - 选关弹层打开时按 Esc 正常关闭弹层且不暂停；
+    - 「重来」按钮仍可点击重置（attempts=5、phase=playing、不暂停）；三视口 `problems=[]`。
+  - [x] 视觉复核：`analysis/verify/no-pause/mobile-390x844-playing.png` 顶栏仅「返回首页」+ 标题，无暂停按钮；底部无 P/Esc 提示；HUD/选关/道具栏布局正常。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- candy-rope-2-replica --build` 三视口通过；`check:game` G1 --local/G2/G4/G5 --local 全部通过；`check:dist`、`check:docs` 通过（日志 `.zcode/tmp/r34-checks.log`）。
+  - [ ] 发布与线上复验（待完成后补充）。
+- **说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未做真机触控测试；共享外壳的暂停代码保留（仅本游戏内隐藏与拦截）。

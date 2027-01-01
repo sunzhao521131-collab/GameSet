@@ -538,3 +538,14 @@
   - `drawLeaves` 调用简化为 `drawLeaf(ctx, leaves[i])`，移除未使用的 `index`/`seed`（strict `noUnusedParameters`）。
   - 碰撞与关卡数据不变：1-6 四处斜叶夹口、1-8 两处竖叶墙、2-21 两处装饰叶柱的 points/thickness/厚度配置原样保留，玩家碰撞/通关手感不受影响；`leafWall` 资源仍按 prereq 加载但不再绘制。
 - 验证与发布记录见 `REVIEW.md` 第 33 轮。
+
+
+## 第 34 轮 移除暂停功能（2027-01-01，ZCode）
+
+- **用户反馈**：「不需要这个暂停功能」（暂停中面板 / 按 P 或 Esc 暂停 / 继续 / 再来一局）。
+- **方案**（仅游戏目录内处理，不改共享外壳）：外壳的暂停入口统一隐藏并拦截触发，避免出现暂停面板：
+  - `style.css`：`#app .gs-pause`（顶栏暂停按钮）与 `#app .gs-toast`（底部 P/Esc 提示）设为 `display: none !important`。
+  - `CandyRope.ts`：构造时在 `window` 注册捕获阶段 `keydown`，非选关弹层打开时拦截 `KeyP` / `Escape` 并 `preventDefault + stopImmediatePropagation`；选关弹层打开时放行给 `onLevelsKeyDown` 正常关闭弹层。构造时在 `document` 注册捕获阶段 `visibilitychange`，`document.hidden` 时仍停止演示并阻止事件继续传播到外壳的自动暂停监听；`dispose()` 同步解绑。
+  - `game.json`：`controls` 删除「P / Esc 暂停（触屏用屏幕暂停按钮）」。
+  - 游戏内 `onPause/onResume` 保留为外壳接口兼容，但已无用户可达触发路径；不涉及关卡/物理数据。
+- 验证与发布记录见 `REVIEW.md` 第 34 轮。

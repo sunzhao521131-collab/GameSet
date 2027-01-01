@@ -19,6 +19,12 @@ body,
   contain: layout paint;
 }
 
+/* 第 34 轮：本游戏不需要暂停，隐藏外壳暂停按钮与底部键盘提示（P / Esc 暂停也不再生效） */
+#app .gs-pause,
+#app .gs-toast {
+  display: none !important;
+}
+
 /* ---------- 桌面横屏：居中 9:16 手机竖屏框（竖屏相机取景，画面填满框）；?layout=landscape 回退全屏横屏 ---------- */
 @media (orientation: landscape) and (min-width: 900px) and (min-height: 480px) {
   html,
