@@ -774,3 +774,19 @@
   - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`npm run smoke -- candy-rope-2-replica --build` 三视口通过；`check:game` G1 --local/G2/G4/G5 --local 全部通过；`check:dist`、`check:docs` 通过（日志 `.zcode/tmp/r34-checks.log`）。
   - [x] 发布与线上复验：本地提交 `062b8de`（CandyRope.ts / style.css / game.json / DESIGN.md / REVIEW.md）经 GitHub API 基于远端 `eac0a24` 发布为 `eed12a5a184c7fa1929d03c19f4953996e78f8c5`（未覆盖并行会话第 33 轮文档记录），GitHub Actions run `53105239040` success。线上复验（390×844 DPR1，`REPLICA_URL=https://sunzhao521131-collab.github.io/GameSet/games/candy-rope-2-replica/`，真实键盘/触摸事件，结果 `analysis/verify/no-pause/online/mobile-390x844.json`）PASS：`.gs-pause`/`.gs-toast` 隐藏且无布局尺寸；P/Esc 不暂停、无暂停面板；模拟切后台不暂停；选关 Esc 正常关闭不暂停；重来按钮正常重置；开始面板无「暂停」文案；`problems=[]`。
 - **说明**：WorkBuddy 登录态文件缺失（`workbuddy-desktop-ai.info` 不存在），按工作流 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未做真机触控测试；共享外壳的暂停代码保留（仅本游戏内隐藏与拦截）。
+
+
+## 第 35 轮 道具按钮移至底部一行复核（2027-01-01，ZCode）
+
+- **用户反馈**：「把这些按钮都放在底部一行，避免遮挡关卡内容」。
+- **改动**：见 `DESIGN.md` 第 35 轮，仅修改 `style.css` 的 `.cr-props` 与 `.cr-hint-tip` 定位规则。
+- **验证**：
+  - [x] `node .zcode/tmp/verify-props-row-r35.mjs`（本地 dev，真实触摸/鼠标，结果 `analysis/verify/props-row/*.json`、截图同目录本地不提交）四视口（手机竖屏 390×844、手机横屏 844×390、桌面 1280×720 竖屏框、桌面 `?layout=landscape` 1280×720）全部 PASS：
+    - 1-7 四个按钮（提示/演示/备用气球/重来）与 1-5 三个按钮（无备用气球）均同一行、底边对齐、整体居中（误差 ≤2.5px）、位于 #app 底部 8~10px；
+    - 按钮互不重叠、全部在 #app 内、命中为按钮自身、最小触控 52×46 ≥44×44；暂停按钮保持隐藏；
+    - 1-7 点击提示后 `.cr-hint-tip` 显示且底边在按钮行上方（不重叠），四视口 `problems=[]`。
+  - [x] 视觉复核：`mobile-390x844-1-7-row.png`（四按钮底部居中一行，不再遮挡左侧团仔/草叶）、`desktop-1280x720-1-7-row.png`（竖屏框底部行列整齐）、`desktop-land-1280x720-1-7-hint.png`（横屏底部一行 + 提示条在行上方）通过；`1-5-row.png` 三按钮居中。
+  - [x] 回归：`verify-no-pause-r34.mjs` 三视口 PASS；`verify-restart-r32.mjs` 手机 PASS；`verify-1-5-r27.mjs` desktop/mobile/mobile-land 全部 PASS（3★）。
+  - [x] `npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build`、`smoke --build` 三视口通过；`check:game` G1 --local/G2/G4/G5 --local、`check:dist`、`check:docs` 通过（日志 `.zcode/tmp/r35-checks.log`）。
+  - [ ] 发布与线上复验（待完成后补充）。
+- **说明**：WorkBuddy 登录态文件缺失按 8.8 降级由 ZCode 直接实现/验证；未调用付费模型；未做真机触控测试。

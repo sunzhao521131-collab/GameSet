@@ -549,3 +549,13 @@
   - `game.json`：`controls` 删除「P / Esc 暂停（触屏用屏幕暂停按钮）」。
   - 游戏内 `onPause/onResume` 保留为外壳接口兼容，但已无用户可达触发路径；不涉及关卡/物理数据。
 - 验证与发布记录见 `REVIEW.md` 第 34 轮。
+
+
+## 第 35 轮 道具按钮移至底部一行（2027-01-01，ZCode）
+
+- **用户反馈**：「把这些按钮都放在底部一行，避免遮挡关卡内容」。
+- **布局调整**（仅 `style.css`）：
+  - `.cr-props` 由左下角竖排改为底部居中横排：`left: 50%` + `transform: translateX(-50%)`、`flex-direction: row`、`align-items: flex-end`、`justify-content: center`、`bottom: 10px`、`gap: 8px`、`max-width: calc(100cqw - 16px)`；基础、≤640 竖屏、短屏横屏（≤460 高且宽>461）、`?layout=landscape` 四套规则统一为底部居中一行（横屏保持紧凑 46/50px 高）。
+  - 提示条 `.cr-hint-tip` 改为位于按钮行上方居中/各模式相应底部偏移（基础 76px、≤640 70px、短屏横屏 60px、layout=landscape 68px），避免与底部按钮重叠。
+  - 按钮触控尺寸保持 ≥44×44（实测最小 52×46 / 54×52 / 58×50）；未改按钮文案、图标、功能与关卡/物理。
+- 验证与发布记录见 `REVIEW.md` 第 35 轮。

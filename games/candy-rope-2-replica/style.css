@@ -215,15 +215,20 @@ body,
   pointer-events: none;
 }
 
-/* ---------- HUD 道具栏：舞台内左下角竖排（窄屏/横屏自动紧凑） ---------- */
+/* ---------- HUD 道具栏：舞台底部居中一行（窄屏/横屏自动紧凑） ---------- */
 
 .cr-props {
   position: fixed;
-  left: calc(16px + env(safe-area-inset-left, 0px));
-  bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  justify-content: center;
   gap: 8px;
+  max-width: calc(100cqw - 16px);
   pointer-events: none;
 }
 
@@ -445,7 +450,7 @@ body,
 .cr-hint-tip {
   position: fixed;
   left: 50%;
-  bottom: calc(42px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   box-sizing: border-box;
   max-width: min(360px, calc(100cqw - 24px));
@@ -1216,8 +1221,7 @@ body,
   }
 
   .cr-props {
-    left: calc(10px + env(safe-area-inset-left, 0px));
-    bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     gap: 6px;
   }
 
@@ -1232,9 +1236,9 @@ body,
     font-size: 9.5px;
   }
 
-  /* 手机竖屏：提示条贴底部居中，位于道具栏下方，不压道具按钮 */
+  /* 手机竖屏：提示条位于底部道具按钮行上方，不压道具按钮 */
   .cr-hint-tip {
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
     max-width: calc(100cqw - 20px);
     padding: 5px 10px 6px;
     font-size: 11.5px;
@@ -1368,11 +1372,9 @@ body,
     font-size: 9px;
   }
 
-  /* 横屏手机：道具栏改横排，贴舞台左下角，不挡中间玩法 */
+  /* 横屏手机：道具栏底部居中横排，尽量不挡中间玩法 */
   .cr-props {
-    left: calc(12px + env(safe-area-inset-left, 0px));
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    flex-direction: row;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     gap: 6px;
   }
 
@@ -1392,16 +1394,12 @@ body,
     font-size: 9px;
   }
 
-  /* 手机横屏：道具栏左下横排，提示条放右下侧空白区，不压舞台 / 团仔嘴 / 道具栏 */
+  /* 手机横屏：提示条位于底部道具按钮行上方居中，不压道具栏 */
   .cr-hint-tip {
-    left: auto;
-    right: calc(12px + env(safe-area-inset-right, 0px));
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    transform: none;
-    max-width: min(320px, calc(100cqw - 220px));
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+    max-width: min(360px, calc(100cqw - 24px));
     padding: 4px 10px 5px;
     font-size: 11px;
-    text-align: right;
   }
 
   .cr-levels {
@@ -1583,10 +1581,12 @@ body,
   }
 
   html.cr-layout-landscape #app .cr-props {
-    left: calc(12px + env(safe-area-inset-left, 0px));
+    left: 50%;
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
     flex-direction: row;
     align-items: flex-end;
+    justify-content: center;
     gap: 8px;
   }
 
@@ -1612,13 +1612,9 @@ body,
   }
 
   html.cr-layout-landscape #app .cr-hint-tip {
-    left: auto;
-    right: calc(12px + env(safe-area-inset-right, 0px));
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    transform: none;
-    max-width: min(320px, calc(100cqw - 300px));
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    max-width: min(360px, calc(100cqw - 24px));
     font-size: 12.5px;
-    text-align: right;
   }
 }
 
