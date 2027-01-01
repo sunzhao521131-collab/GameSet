@@ -248,7 +248,7 @@ export interface RotoDef {
 
 /** 新机制首次出现的手势引导教程（自动显示，完成后持久化不再自动显示） */
 export interface TutorialDef {
-  readonly id: 'cut' | 'balloon' | 'spare' | 'roto';
+  readonly id: 'cut' | 'balloon' | 'spare' | 'item' | 'roto';
   readonly kind: 'cut' | 'tap';
   readonly label: string;
   readonly rope?: number;
@@ -257,6 +257,8 @@ export interface TutorialDef {
   readonly trigger?: 'start' | 'spare-ready';
   /** 可选：满足 hint 条件表达式后才显示手势（1-5 等气球贴叶滑到左侧停稳后再提示点按） */
   readonly waitFor?: string;
+  /** 可选：道具按钮待点阶段的气泡提示文案（1-8 道具气球教学，原创文案） */
+  readonly prompt?: string;
 }
 
 export interface LevelDef {
@@ -872,7 +874,17 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 8,
     name: '复刻 1-8',
-    hint: '先切右下绳让气球吊着糖果绕上叶蓝环摆到正上方；戳破气球让糖果沿厚叶滚到左端，再切上绳让糖果落进团仔嘴里。',
+    hint: '先切右下绳让内置气球把糖果吊到上叶蓝环正上方收顶星并戳破；糖果落到厚叶滚到左端后，点底部「气球」道具再点糖果，用道具气球把糖果吊起收中星；再戳破气球、切上绳让糖果滚落进团仔嘴。',
+    tutorials: [
+      {
+        id: 'item',
+        kind: 'tap',
+        label: '点按糖果挂上气球',
+        prompt: '用气球道具把糖果吊起来！',
+        waitFor:
+          "!s.stars[1].collected && s.inventoryBalloons > 0 && !s.balloons.some(b => b.attach === 'candy' && b.alive) && !s.balloons.some(b => b.attach === 'spare' && b.alive) && s.candy.x <= 640 && s.candy.y >= 400 && s.candy.y <= 500 && Math.abs(s.candy.vx) < 90 && Math.abs(s.candy.vy) < 90",
+      },
+    ],
     candy: { x: 850, y: 532 },
     ropes: [
       // rope0：上叶蓝环，自然长度≈210（初始松弛；摆到蓝环正上方时糖果≈(738,277)）
@@ -882,13 +894,16 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     stars: [
       { x: 726, y: 277 },
-      { x: 568, y: 402 },
+      // 中左星 B 回到原版位置：在厚叶滚道上方约 70 单位，正常滚叶碰不到；道具气球沿 rope0 圆弧吊起糖果时经过
+      { x: 568, y: 378 },
       { x: 435, y: 616 },
     ],
     mouth: { x: 422, y: 745 },
     mouthRadius: 80,
-    // 收星判定保持接触半径（默认 46），左星下移到上叶滚道上方，糖果滚过时贴近收取
+    // 收星判定保持接触半径（默认 46）
     starRadius: 46,
+    // 原版 1-8 道具教学：底部/右下显示 9 个道具气球
+    inventoryBalloons: 9,
     // 原版节奏：切下绳后上升+摆弧约 2.5–3.5s 稳定，破球滚叶约 1.5s，切上绳落嘴约 0.8s
     balloonLift: 8000,
     airDamping: 1.4,
@@ -1945,13 +1960,25 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
       { kind: 'popBalloon', balloon: 0 },
       {
         kind: 'waitFor',
-        cond: 's.stars[1].collected && s.candy.x >= 505 && s.candy.x <= 535 && s.candy.y >= 425 && s.candy.y <= 480 && Math.abs(s.candy.vx) < 60 && Math.abs(s.candy.vy) < 60',
-        maxMs: 10000,
+        cond: '!s.balloons[0].alive && s.candy.x >= 505 && s.candy.x <= 580 && s.candy.y >= 415 && s.candy.y <= 490 && Math.abs(s.candy.vx) < 60 && Math.abs(s.candy.vy) < 60',
+        maxMs: 12000,
+      },
+      { kind: 'useBalloon', target: 'candy' },
+      {
+        kind: 'waitFor',
+        cond: 's.stars[1].collected && s.balloons[1] && s.balloons[1].alive',
+        maxMs: 6000,
+      },
+      { kind: 'popBalloon', balloon: 1 },
+      {
+        kind: 'waitFor',
+        cond: 's.balloons[1] && !s.balloons[1].alive && s.candy.x >= 505 && s.candy.x <= 580 && s.candy.y >= 415 && s.candy.y <= 490 && Math.abs(s.candy.vx) < 60 && Math.abs(s.candy.vy) < 60',
+        maxMs: 12000,
       },
       { kind: 'cut', rope: 0 },
       { kind: 'wait', sec: 3 },
     ],
-    note: '切右下绳（rope1）→ 气球吊糖果上升，被上叶蓝环松弛绳（rope0，自然长≈210）兜住绕环摆到正上方收顶星 A（726,277）；戳破气球 → 糖果落在上叶厚叶平台向左滚收左星 B（568,359），到左端被 rope0 拉住；切上绳（rope0）→ 糖果下落掠过底星 C（435,616）滑入月牙叶凹窝落进团仔嘴（422,745），3★ 500 过关。',
+    note: '切右下绳（rope1）→ 内置气球吊糖果上升，被上叶蓝环松弛绳（rope0，自然长≈210）兜住绕环摆到正上方收顶星 A（726,277）；戳破内置气球 → 糖果落在上叶厚叶平台向左滚到左端停稳（中左星 B（568,378）在滚道上方，正常滚叶收不到）；点底部「气球」道具按钮再点糖果，在糖果上方挂上道具气球（inventoryBalloons 9→8，balloons[1] attach=spare）→ 道具气球把糖果沿 rope0 圆弧吊起经过 B 收中星；戳破道具气球 → 糖果落回上叶滚到左端停稳；切上绳（rope0）→ 糖果下落掠过底星 C（435,616）滑入月牙叶凹窝落进团仔嘴（422,745），3★ 500 过关。',
   },
   '1-9': {
     code: '1-9',

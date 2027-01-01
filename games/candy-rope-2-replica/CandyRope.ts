@@ -194,6 +194,16 @@ const RESTART_ICON_SVG =
   '<path d="M20 12a8 8 0 1 1-2.35-5.65"/>' +
   '<path d="M20 3.8v4.6h-4.6"/>' +
   '</g></svg>';
+/** 1-8 道具气球教学：指向底部气球按钮的原创向下手形 */
+const ITEM_TIP_HAND_SVG =
+  '<svg viewBox="0 0 36 44" aria-hidden="true" focusable="false">' +
+  '<g fill="#ffe9b8" stroke="#4a2c17" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">' +
+  '<path d="M9 5.5h18a3 3 0 0 1 3 3v9.5a8 8 0 0 1-8 8h-8a8 8 0 0 1-8-8V8.5a3 3 0 0 1 3-3z"/>' +
+  '<rect x="13" y="20" width="10" height="21" rx="5"/>' +
+  '<path d="M27.5 11.5c2.4-.4 4.3 1 4.8 3.2l.5 2.4" fill="none"/>' +
+  '</g>' +
+  '<path d="M13 9.5h10" fill="none" stroke="#4a2c17" stroke-width="2" stroke-linecap="round" opacity=".4"/>' +
+  '</svg>';
 
 type FailReason = 'ground' | 'out';
 
@@ -898,6 +908,12 @@ export class CandyRope implements GameModule {
   private tutorialUntil = 0;
   private tutorialGuideView: HintGuide | null = null;
   private tutorialLabelView = '';
+  /** 1-8 道具气球教学：未武装时在气球按钮上方显示气泡提示（DOM 覆盖，不参与判定） */
+  private itemTipOn = false;
+  private itemTipShown = false;
+  private itemTipText = '';
+  private itemTipPosKey = '';
+  private readonly itemTip = document.createElement('div');
   private readonly hintCondCache = new Map<string, (s: HintSnapshot) => boolean>();
   private lastHintTipText = '';
   private lastPropsUiKey = '';
@@ -1139,6 +1155,8 @@ export class CandyRope implements GameModule {
     this.tutorialActive = false;
     this.tutorialGuideView = null;
     this.tutorialLabelView = '';
+    this.itemTipOn = false;
+    this.applyItemTutorialTip(false);
     this.renderer.draw(this.view);
   }
 
@@ -1164,6 +1182,8 @@ export class CandyRope implements GameModule {
     this.introTimer = 0;
     this.winTimer = 0;
     this.failTimer = 0;
+    this.itemTipOn = false;
+    this.applyItemTutorialTip(false);
     this.updatePropsUi();
     this.syncView();
     this.renderer.draw(this.view);
@@ -1188,6 +1208,7 @@ export class CandyRope implements GameModule {
     this.demoBtn.removeEventListener('click', this.onDemoBtnClick);
     this.restartBtn.removeEventListener('click', this.onRestartBtnClick);
     this.hintTip.removeEventListener('click', this.onDemoTipClick);
+    this.itemTip.remove();
     this.propsBar.replaceChildren();
     this.propsBar.remove();
     this.hintTip.remove();
@@ -1280,7 +1301,16 @@ export class CandyRope implements GameModule {
     this.hintTip.hidden = true;
     this.hintTip.addEventListener('click', this.onDemoTipClick);
 
-    this.propsBar.append(this.hintBtn, this.demoBtn, this.spareBtn, this.restartBtn);
+    this.itemTip.className = 'cr-item-tip';
+    this.itemTip.setAttribute('role', 'status');
+    this.itemTip.setAttribute('aria-live', 'polite');
+    this.itemTip.hidden = true;
+    this.itemTip.style.display = 'none';
+    this.itemTip.innerHTML =
+      '<span class="cr-item-tip-text"></span>' +
+      `<span class="cr-item-tip-hand" aria-hidden="true">${ITEM_TIP_HAND_SVG}</span>`;
+
+    this.propsBar.append(this.hintBtn, this.demoBtn, this.spareBtn, this.restartBtn, this.itemTip);
     this.ctx.hud.append(this.propsBar, this.hintTip);
     this.updatePropsUi();
   }
@@ -1504,6 +1534,8 @@ export class CandyRope implements GameModule {
     this.menuOpen = true;
     this.cancelPointer();
     this.view.hintGuide = null;
+    this.itemTipOn = false;
+    this.applyItemTutorialTip(false);
     this.renderer.draw(this.view);
     this.updatePropsUi();
     this.levelsLastFocus =
@@ -1885,6 +1917,8 @@ export class CandyRope implements GameModule {
             this.useSpare();
             return true;
           }
+        } else if (this.tutorialDef.id === 'item' && this.balloonArmed) {
+          if (this.placeInventoryBalloon('candy')) return true;
         } else if (this.tutorialDef.id === 'roto' && this.roto && this.roto.carrying && !this.roto.omFalling) {
           this.dropRoto();
           return true;
@@ -3732,6 +3766,7 @@ export class CandyRope implements GameModule {
     if (this.inventoryBalloons < INFINITE_INVENTORY) this.inventoryBalloons -= 1;
     this.balloonArmed = false;
     this.markSolutionAction('useBalloon');
+    if (this.tutorialDef?.id === 'item') this.completeTutorial();
     this.endIntro();
     this.sfx.play('bounce');
     this.spawnPegBurst(bx, by + 20);
@@ -5987,6 +6022,8 @@ export class CandyRope implements GameModule {
     this.tutorialKey = '';
     this.tutorialUntil = 0;
     this.tutorialStartAt = this.physicsTime + 0.55;
+    this.itemTipOn = false;
+    this.applyItemTutorialTip(false);
     if (this.starsForLevel(levelIndex) >= 1) return;
     for (const t of def.tutorials ?? []) {
       const key = `${levelIndex}:${t.id}`;
@@ -5999,6 +6036,7 @@ export class CandyRope implements GameModule {
   }
 
   private updateTutorial(): void {
+    this.itemTipOn = false;
     if (!this.tutorialDef) {
       this.tutorialActive = false;
       this.tutorialGuideView = null;
@@ -6053,10 +6091,23 @@ export class CandyRope implements GameModule {
       this.tutorialLabelView = '';
       return;
     }
+    // 1-8 道具气球教学：糖果离开叶左端（如直接切绳落下）或已放球后撤回提示
+    if (
+      this.tutorialDef.id === 'item' &&
+      this.tutorialDef.waitFor &&
+      !this.balloonArmed &&
+      !this.evalHintCond(this.tutorialDef.waitFor)
+    ) {
+      this.tutorialActive = false;
+      this.tutorialGuideView = null;
+      this.tutorialLabelView = '';
+      return;
+    }
     const guide = this.buildTutorialGuide(this.tutorialDef);
     if (!guide) {
       this.tutorialGuideView = null;
       this.tutorialLabelView = '';
+      if (this.tutorialDef.id === 'item' && !this.balloonArmed) this.itemTipOn = true;
       return;
     }
     this.tutorialGuideView = guide;
@@ -6071,6 +6122,11 @@ export class CandyRope implements GameModule {
         return this.balloons[def.balloon ?? 0]?.alive === false;
       case 'spare':
         return this.spareUsed || this.balloons.some((b) => b.attach === 'spare' && b.alive);
+      case 'item':
+        return (
+          this.balloons.some((b) => b.attach === 'spare') ||
+          this.inventoryBalloons < (this.level.inventoryBalloons ?? 0)
+        );
       case 'roto':
         return this.roto ? !this.roto.carrying || this.roto.omFalling : true;
       default:
@@ -6107,6 +6163,10 @@ export class CandyRope implements GameModule {
       if (!this.spareAvailable || this.spareUsed) return null;
       return { kind: 'tap', ready: true, x: this.candy.x, y: this.candy.y, radius: 48 };
     }
+    if (def.id === 'item') {
+      if (!this.balloonArmed) return null;
+      return { kind: 'tap', ready: true, x: this.candy.x, y: this.candy.y, radius: 48 };
+    }
     if (def.id === 'roto') {
       const r = this.roto;
       if (!r || !r.carrying) return null;
@@ -6126,6 +6186,8 @@ export class CandyRope implements GameModule {
     this.tutorialActive = false;
     this.tutorialGuideView = null;
     this.tutorialLabelView = '';
+    this.itemTipOn = false;
+    this.applyItemTutorialTip(false);
   }
 
   private masterLevelTutorials(): void {
@@ -6142,6 +6204,34 @@ export class CandyRope implements GameModule {
     this.tutorialActive = false;
     this.tutorialGuideView = null;
     this.tutorialLabelView = '';
+    this.itemTipOn = false;
+    this.applyItemTutorialTip(false);
+  }
+
+  /** 1-8 道具气球教学：显示/隐藏气球按钮高亮与气泡提示（DOM 覆盖，pointer-events:none 不挡输入） */
+  private applyItemTutorialTip(visible: boolean): void {
+    if (this.itemTipShown !== visible) {
+      this.itemTipShown = visible;
+      this.itemTip.hidden = !visible;
+      this.itemTip.style.display = visible ? '' : 'none';
+      this.spareBtn.classList.toggle('is-tutorial', visible);
+    }
+    if (!visible) return;
+    const text = this.tutorialDef?.prompt || '用气球道具把糖果吊起来！';
+    if (text !== this.itemTipText) {
+      this.itemTipText = text;
+      const textEl = this.itemTip.querySelector('.cr-item-tip-text');
+      if (textEl) textEl.textContent = text;
+    }
+    const btn = this.spareBtn;
+    if (btn.offsetWidth > 0) {
+      const left = btn.offsetLeft + btn.offsetWidth / 2;
+      const posKey = `${left}|${btn.offsetWidth}`;
+      if (posKey !== this.itemTipPosKey) {
+        this.itemTipPosKey = posKey;
+        this.itemTip.style.left = `${left}px`;
+      }
+    }
   }
 
   private syncView(): void {
@@ -6211,6 +6301,18 @@ export class CandyRope implements GameModule {
       this.tutorialGuideView !== null;
     v.tutorialGuide = tutorialVisible ? this.tutorialGuideView : null;
     v.tutorialLabel = tutorialVisible ? this.tutorialLabelView : '';
+    const itemTipVisible =
+      this.itemTipOn &&
+      this.tutorialDef?.id === 'item' &&
+      this.tutorialActive &&
+      !this.balloonArmed &&
+      (this.phase === 'playing' || this.phase === 'intro') &&
+      !this.menuOpen &&
+      !this.paused &&
+      !this.demoActive &&
+      !hintActive &&
+      !this.tutorialMastered.has(this.tutorialKey);
+    this.applyItemTutorialTip(itemTipVisible);
     const tipText = this.demoActive
       ? `演示中 · 点击「停止演示」可随时取消`
       : hintActive
