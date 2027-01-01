@@ -125,6 +125,8 @@ const MAX_PARTICLES = 120;
 const MAX_FLOATS = 6;
 const MAX_ATTEMPTS = 5;
 const INTRO_TIME = 0.8;
+// 滚动关入场镜头平移时长，秒
+const CAMERA_INTRO_TIME = 1.5;
 const WIN_TIME = 2.8;
 const FAIL_TIME = 1.0;
 const EMPTY_TIME = 0.6;
@@ -741,6 +743,12 @@ export class CandyRope implements GameModule {
   private cameraY = 0;
   /** 横向滚动关卡的镜头 X 偏移（0..worldWidth-STAGE_WIDTH；普通关卡恒为 0） */
   private cameraX = 0;
+  private cameraIntroActive = false;
+  private cameraIntroElapsed = 0;
+  private cameraIntroFromX = 0;
+  private cameraIntroFromY = 0;
+  private cameraIntroToX = 0;
+  private cameraIntroToY = 0;
   private time = 0;
   private physicsStarted = false;
   private accumulator = 0;
@@ -1082,6 +1090,19 @@ export class CandyRope implements GameModule {
   }
 
   private updateCamera(dt: number): void {
+    if (this.cameraIntroActive) {
+      this.cameraIntroElapsed += dt;
+      const t = Math.min(1, this.cameraIntroElapsed / CAMERA_INTRO_TIME);
+      const ease = 1 - Math.pow(1 - t, 3);
+      this.cameraX = this.cameraIntroFromX + (this.cameraIntroToX - this.cameraIntroFromX) * ease;
+      this.cameraY = this.cameraIntroFromY + (this.cameraIntroToY - this.cameraIntroFromY) * ease;
+      if (t >= 1) {
+        this.cameraIntroActive = false;
+        this.cameraX = this.cameraIntroToX;
+        this.cameraY = this.cameraIntroToY;
+      }
+      return;
+    }
     const step = 620 * dt;
     const worldWidth = this.level.worldWidth ?? STAGE_WIDTH;
     const maxX = Math.max(0, worldWidth - STAGE_WIDTH);
@@ -2549,11 +2570,28 @@ export class CandyRope implements GameModule {
     this.sceneIndex = safeScene;
     this.requestedLevel = safeLevel;
     this.level = def;
-    // 初始镜头跟随糖果，避免滚动关开局糖果在画外
     const worldWidth = def.worldWidth ?? STAGE_WIDTH;
     const worldHeight = def.worldHeight ?? STAGE_HEIGHT;
-    this.cameraX = clamp(def.candy.x - STAGE_WIDTH * 0.5, 0, Math.max(0, worldWidth - STAGE_WIDTH));
-    this.cameraY = clamp(def.candy.y - STAGE_HEIGHT * 0.5, 0, Math.max(0, worldHeight - STAGE_HEIGHT));
+    const maxX = Math.max(0, worldWidth - STAGE_WIDTH);
+    const maxY = Math.max(0, worldHeight - STAGE_HEIGHT);
+    const restX = clamp(def.candy.x - STAGE_WIDTH * 0.5, 0, maxX);
+    const restY = clamp(def.candy.y - STAGE_HEIGHT * 0.5, 0, maxY);
+    this.cameraX = restX;
+    this.cameraY = restY;
+    this.cameraIntroActive = false;
+    this.cameraIntroElapsed = 0;
+    this.cameraIntroFromX = restX;
+    this.cameraIntroFromY = restY;
+    this.cameraIntroToX = restX;
+    this.cameraIntroToY = restY;
+    // 滚动长关入场镜头：从关卡另一端平滑平移到以糖果为中心的起始视野，先展示关卡与角色位置
+    if (options.showIntro && (maxX > 0 || maxY > 0)) {
+      this.cameraIntroFromX = maxX > 0 ? (restX <= maxX * 0.5 ? maxX : 0) : restX;
+      this.cameraIntroFromY = maxY > 0 ? (restY <= maxY * 0.5 ? maxY : 0) : restY;
+      this.cameraX = this.cameraIntroFromX;
+      this.cameraY = this.cameraIntroFromY;
+      this.cameraIntroActive = true;
+    }
     this.candy.x = def.candy.x;
     this.candy.y = def.candy.y;
     this.candy.vx = 0;
