@@ -882,13 +882,13 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     stars: [
       { x: 726, y: 277 },
-      { x: 568, y: 359 },
+      { x: 568, y: 402 },
       { x: 435, y: 616 },
     ],
     mouth: { x: 422, y: 745 },
     mouthRadius: 80,
-    // 顶星/左星/底星按原版摆弧与滚叶路径放宽拾取半径（不影响星视觉大小）
-    starRadius: 115,
+    // 收星判定保持接触半径（默认 46），左星下移到上叶滚道上方，糖果滚过时贴近收取
+    starRadius: 46,
     // 原版节奏：切下绳后上升+摆弧约 2.5–3.5s 稳定，破球滚叶约 1.5s，切上绳落嘴约 0.8s
     balloonLift: 8000,
     airDamping: 1.4,
