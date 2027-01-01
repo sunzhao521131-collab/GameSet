@@ -371,7 +371,8 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
   for (const s of def.stars) add(s.x, s.y, 34);
   for (const r of def.ropes) add(r.ax, r.ay, 20);
   for (const l of def.leaves ?? []) {
-    const th = (l.thickness ?? 26) / 2 + 10;
+    const maxProfile = l.thicknessProfile && l.thicknessProfile.length > 0 ? Math.max(...l.thicknessProfile) : 0;
+    const th = Math.max(l.thickness ?? 26, maxProfile) / 2 + 10;
     for (const p of l.points) {
       add(p.x, p.y, th);
       if (l.kind === 'wall' && !l.centerline) add(p.x + (l.side ?? 1) * (l.thickness ?? 26) / 2, p.y, th);
@@ -2371,6 +2372,28 @@ export class CandyRope implements GameModule {
       const kind = leaf.kind ?? 'leaf';
       const side = leaf.side ?? 1;
       const r = th / 2;
+      const profile =
+        kind !== 'wall' && leaf.thicknessProfile && leaf.thicknessProfile.length === pts.length
+          ? leaf.thicknessProfile
+          : null;
+      if (profile) {
+        // 变厚度月牙叶（1-5）：碰撞沿顶缘/底缘折线的小半径胶囊，匹配视觉轮廓且斜边不外鼓
+        const edgeR = 1;
+        const botPts = pts.map((p, i) => ({ x: p.x, y: p.y + Math.max(2, profile[i]) }));
+        const pushSeg = (ax: number, ay: number, bx: number, by: number): void => {
+          const seg: LeafSegment = { ax, ay, bx, by, r: edgeR };
+          if (candyCollide) segs.push(seg);
+          if (balloonCollide) balloonSegs.push(seg);
+        };
+        for (let i = 0; i < pts.length - 1; i++) {
+          pushSeg(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y);
+          pushSeg(botPts[i].x, botPts[i].y, botPts[i + 1].x, botPts[i + 1].y);
+        }
+        for (const idx of [0, pts.length - 1]) {
+          pushSeg(pts[idx].x, pts[idx].y, botPts[idx].x, botPts[idx].y);
+        }
+        continue;
+      }
       for (let i = 0; i < pts.length - 1; i++) {
         let ax = pts[i].x;
         let ay = pts[i].y;
@@ -2839,7 +2862,7 @@ export class CandyRope implements GameModule {
           this.solveLogRopes();
           for (const b of this.balloons) {
             if (!b.alive) continue;
-            this.collideBalloonGeometry(b);
+            this.collideBalloonGeometry(b, h);
           }
         }
       } else {
@@ -2848,7 +2871,7 @@ export class CandyRope implements GameModule {
         for (let pass = 0; pass < 2; pass++) {
           for (const b of this.balloons) {
             if (!b.alive || b.attach === 'anchor') continue;
-            this.collideBalloonGeometry(b);
+            this.collideBalloonGeometry(b, h);
           }
           if (pass === 0) {
             for (let iter = 0; iter < 2; iter++) {
@@ -4000,7 +4023,7 @@ export class CandyRope implements GameModule {
   }
 
   /** 气球被叶片 / 木板 / 吊盖板 / 圆盘挡住（动态与锚定气球共用；1-7 关闭） */
-  private collideBalloonGeometry(b: BalloonRuntime): void {
+  private collideBalloonGeometry(b: BalloonRuntime, h: number): void {
     let x = b.x;
     let y = b.y;
     const leafR = b.radius * (this.level.balloonLeafRadiusScale ?? 1);
@@ -4032,6 +4055,15 @@ export class CandyRope implements GameModule {
       if (vn < 0) {
         b.vx -= nx * vn;
         b.vy -= ny * vn;
+      }
+      const leafFriction = this.level.balloonLeafFriction ?? 0;
+      if (leafFriction > 0) {
+        const tx = -ny;
+        const ty = nx;
+        const vt = b.vx * tx + b.vy * ty;
+        const k = 1 - Math.exp(-leafFriction * h);
+        b.vx -= tx * vt * k;
+        b.vy -= ty * vt * k;
       }
     }
     for (const p of this.planks) {

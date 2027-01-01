@@ -100,6 +100,8 @@ export interface LeafDef {
   readonly points: readonly Vec2[];
   /** 视觉厚度（leaf/bowl 向下，wall 沿 side 方向） */
   readonly thickness?: number;
+  /** 每个顶点的实际叶厚（与 points 等长；1-5 左薄右厚月牙草叶，缺省时按 thickness 均匀） */
+  readonly thicknessProfile?: readonly number[];
   /** leaf = 普通叶；bowl = 碗形/吊床叶；wall = 竖直叶墙 */
   readonly kind?: 'leaf' | 'bowl' | 'wall';
   /** wall 的厚度方向：-1 向左、1 向右（默认 1） */
@@ -288,6 +290,8 @@ export interface LevelDef {
   readonly balloonLift?: number;
   /** 动态气球空气阻尼（1/s，默认 0.12；1-6 加大以贴合原版爬叶/单摆节奏） */
   readonly balloonDamping?: number;
+  /** 气球贴叶滑动时的切向摩擦（1/s，默认 0；1-5 草叶让气球沿叶缓滑并停在叶拱顶） */
+  readonly balloonLeafFriction?: number;
   /** 气球是否与叶片/木板碰撞（默认 true；1-7 关闭以保持既有 3★ 路径，仅做气球互撞） */
   readonly balloonCollideLeaves?: boolean;
   /** 气球与叶片/叶墙碰撞的有效半径倍率（默认 1；1-8 用 0.6 模拟软气球压墙，避免初始硬推跳变） */
@@ -595,9 +599,9 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 5,
     name: '复刻 1-5',
-    hint: '点按气球戳破它，糖果会竖直穿过糖星落进团仔嘴里。',
-    tutorials: [{ id: 'balloon', kind: 'tap', balloon: 0, label: '点按气球' }],
-    candy: { x: 601, y: 339 },
+    hint: '看准气球顺着草叶滑到左侧停稳的位置，让糖果穿过三颗星落进团仔嘴里。',
+    tutorials: [{ id: 'balloon', kind: 'tap', balloon: 0, label: '' }],
+    candy: { x: 753, y: 575 },
     ropes: [],
     stars: [
       { x: 589, y: 429 },
@@ -606,22 +610,36 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     mouth: { x: 568, y: 690 },
     mouthRadius: 58,
-    // 糖果竖直下落 x≈610，第二颗星在 (672,508)，水平差 62px，放宽本关拾取半径。
-    starRadius: 80,
-    balloonLift: 6350,
+    // 糖果从左侧落下 x≈590，第二颗星在 (672,508)，水平差约 80px，保留本关放宽拾取半径。
+    starRadius: 74,
+    balloonLift: 7000,
+    balloonLeafFriction: 4.0,
     leaves: [
       {
+        // 原版 1-5 月牙草叶：顶缘左低→中拱→右下垂，左薄右厚（按攻略录屏 1P 90s 轮廓逐点测量）
         points: [
-          { x: 480, y: 230 },
-          { x: 560, y: 168 },
-          { x: 680, y: 142 },
-          { x: 800, y: 150 },
-          { x: 900, y: 200 },
-          { x: 928, y: 270 },
+          { x: 486, y: 209 },
+          { x: 502, y: 189 },
+          { x: 517, y: 177 },
+          { x: 546, y: 159 },
+          { x: 575, y: 147 },
+          { x: 590, y: 143 },
+          { x: 605, y: 140 },
+          { x: 634, y: 133 },
+          { x: 664, y: 134 },
+          { x: 693, y: 137 },
+          { x: 723, y: 143 },
+          { x: 752, y: 152 },
+          { x: 782, y: 163 },
+          { x: 811, y: 181 },
+          { x: 840, y: 208 },
+          { x: 860, y: 230 },
+          { x: 872, y: 255 },
         ],
-        thickness: 60,
+        thickness: 120,
+        thicknessProfile: [2, 23, 34, 41, 40, 41, 47, 57, 69, 82, 97, 116, 140, 155, 131, 92, 45],
         kind: 'leaf',
-        collide: false,
+        collide: true,
         seed: 51,
       },
       {
@@ -637,7 +655,7 @@ export const LEVELS: readonly LevelDef[] = [
         seed: 52,
       },
     ],
-    balloons: [{ x: 597, y: 188, radius: 40, attach: 'candy', rope: 151 }],
+    balloons: [{ x: 754, y: 450, radius: 36, attach: 'candy', rope: 125 }],
   },
 
   // ---------------------------------------------------------------- 1-6
@@ -1792,8 +1810,17 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   },
   '1-5': {
     code: '1-5',
-    steps: [{ kind: 'popBalloon', balloon: 0 }],
-    note: '戳破唯一红气球，糖果竖直下落穿 3 星进嘴（第二颗星水平差 62px，本关拾取半径 72）。',
+    steps: [
+      {
+        kind: 'waitFor',
+        cond: 's.balloons[0] && s.balloons[0].x <= 610 && Math.abs(s.balloons[0].vx) < 30 && Math.abs(s.balloons[0].vy) < 30',
+        maxMs: 9000,
+      },
+      { kind: 'waitFor', cond: 's.candy.x >= 596 && s.candy.vx > 0', maxMs: 5000 },
+      { kind: 'popBalloon', balloon: 0 },
+      { kind: 'wait', sec: 3.2 },
+    ],
+    note: '等气球浮起贴着上方草叶滑到左侧拱顶停稳，糖果摆到右侧时戳破，糖果下落穿过 3 星进团仔嘴。',
   },
   '1-6': {
     code: '1-6',
