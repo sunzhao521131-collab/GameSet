@@ -1638,7 +1638,7 @@ export const LEVELS: readonly LevelDef[] = [
       speed: 90,
       bodyOffsetY: -15,
       omNomDx: 0,
-      omNomDy: 77,
+      omNomDy: 54,
       candy: { x: 693, y: 779 },
       dropRadius: 96,
       releaseVxScale: 0.3,
