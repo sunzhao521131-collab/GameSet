@@ -717,7 +717,20 @@ interface HintSnapshot {
     readonly toFlying: boolean;
     readonly logX: number;
     readonly logY: number;
+    readonly logR: number;
+    readonly logRot: number;
     readonly logHeld: boolean;
+    readonly logCarryDy: number;
+    readonly carrierPath: readonly { readonly x: number; readonly y: number }[];
+    readonly carrierGrabX: number;
+    readonly carrierGrabY: number;
+    readonly carrierEndX: number;
+    readonly carrierEndY: number;
+    readonly carrierT: number;
+    readonly carrierCandyRopeCut: boolean;
+    readonly carrierLogCut: boolean;
+    readonly carrierLogFalling: boolean;
+    readonly carrierLogGone: boolean;
   } | null;
   readonly ropes: readonly { readonly cut: boolean }[];
   readonly redRopes: readonly { readonly active: boolean }[];
@@ -2882,15 +2895,8 @@ export class CandyRope implements GameModule {
       if (this.tryTapClaw24(x, y)) return true;
     }
     const roto = this.roto;
-    if (roto && roto.mode === 'carrier' && roto.state === 'wait') {
-      const hitBody = (x - roto.x) * (x - roto.x) + (y - roto.y) * (y - roto.y) <= 82 * 82;
-      const hitLog = (x - roto.logX) * (x - roto.logX) + (y - roto.logY) * (y - roto.logY) <= 78 * 78;
-      if (hitBody || hitLog) {
-        this.dropRoto();
-        return true;
-      }
-    }
-    if (roto && roto.carrying && !roto.omFalling) {
+    // 1-13 carrier 不再由点按 Roto 触发旧飞行（改由真实滑动割断圆盘绳/糖果绳）
+    if (roto && roto.mode !== 'carrier' && roto.carrying && !roto.omFalling) {
       const bx = roto.x;
       const by = roto.y;
       const ox = roto.x + roto.omNomDx;
@@ -3138,6 +3144,36 @@ export class CandyRope implements GameModule {
         }
       }
     }
+    // 1-13 carrier：左右两根悬吊绳可被真实划动割断（右侧圆盘绳 / 左侧糖果绳）
+    if (this.level.code === '1-13' && this.roto && this.roto.mode === 'carrier') {
+      const roto = this.roto;
+      const def = this.level.roto;
+      if (!roto.carrierCandyRopeCut) {
+        const ax = def?.carrierCandyAnchor?.x ?? 697;
+        const ay = (def?.carrierCandyAnchor?.y ?? 98) + 14;
+        const bx = this.candy.x;
+        const by = this.candy.y - 24;
+        closestSegSeg(ax, ay, bx, by, x0, y0, x1, y1, this.closest);
+        if (this.closest.d2 <= tolSq) {
+          this.cutCarrierRope(0, this.closest.x, this.closest.y);
+        }
+      }
+      if (
+        !roto.carrierLogCut &&
+        !roto.logHeld &&
+        !roto.carrierLogGone &&
+        !roto.carrierLogFalling
+      ) {
+        const ax = def?.carrierLogAnchor?.x ?? 841;
+        const ay = (def?.carrierLogAnchor?.y ?? 94) + 14;
+        const bx = roto.logX;
+        const by = roto.logY - roto.logR + 4;
+        closestSegSeg(ax, ay, bx, by, x0, y0, x1, y1, this.closest);
+        if (this.closest.d2 <= tolSq) {
+          this.cutCarrierRope(1, this.closest.x, this.closest.y);
+        }
+      }
+    }
     // 1-12 圆木链：每段链绳都可被真实划动割断（一条划动可同时割断多条链/多段）
     for (const chain of this.logChains) {
       const n = chain.logs.length;
@@ -3205,6 +3241,34 @@ export class CandyRope implements GameModule {
         log.vx = i < segment ? -CHAIN_RELEASE_PUSH : CHAIN_RELEASE_PUSH;
         log.vy = 0;
       }
+    }
+    this.awaitingFirstCut = false;
+    this.spawnFiberBurst(cutX, cutY);
+    this.sfx.play('cut');
+    this.endIntro();
+    this.syncView();
+  }
+
+  /**
+   * 1-13 划断 carrier 悬吊绳：rope=0 左侧糖果绳（释放糖果，给初速度），
+   * rope=1 右侧圆盘绳（圆盘开始下落，由下方等待的 Roto 接住）。
+   */
+  private cutCarrierRope(rope: number, cutX: number, cutY: number): void {
+    const roto = this.roto;
+    if (!roto || roto.mode !== 'carrier') return;
+    if (rope === 0) {
+      if (roto.carrierCandyRopeCut) return;
+      roto.carrierCandyRopeCut = true;
+      roto.released = true;
+      this.candy.vx = this.level.roto?.carrierReleaseVx ?? -450;
+      this.candy.vy = this.level.roto?.carrierReleaseVy ?? 0;
+    } else if (rope === 1) {
+      if (roto.carrierLogCut) return;
+      roto.carrierLogCut = true;
+      roto.carrierLogFalling = true;
+      roto.carrierLogVy = 0;
+    } else {
+      return;
     }
     this.awaitingFirstCut = false;
     this.spawnFiberBurst(cutX, cutY);
@@ -5456,13 +5520,7 @@ export class CandyRope implements GameModule {
     const roto = this.roto;
     if (!roto) return;
     if (roto.mode === 'carrier') {
-      if (roto.state !== 'wait') return;
-      roto.state = 'toLog';
-      roto.carrierT = 0;
-      roto.toFlying = true;
-      this.sfx.play('bounce');
-      this.endIntro();
-      this.syncView();
+      // 1-13：不再支持点按 Roto 触发旧飞行；由滑动割断圆盘绳驱动
       return;
     }
     if (!roto.carrying) return;
@@ -6266,11 +6324,13 @@ export class CandyRope implements GameModule {
       const rdOmStartY = rd.omStart?.y ?? rd.trackY + rd.bodyOffsetY;
       const rdCandyX = rd.candy?.x ?? def.mouth.x;
       const rdCandyY = rd.candy?.y ?? def.mouth.y;
+      const rdCarrierPath = rd.carrierPath ? rd.carrierPath.map((p) => ({ x: p.x, y: p.y })) : [];
+      const rdCarrierStart = rdMode === 'carrier' ? rdCarrierPath[0] : undefined;
       this.roto = {
         mode: rdMode,
         carryFromStart,
-        x: rd.startX,
-        y: rd.trackY + rd.bodyOffsetY,
+        x: rdCarrierStart?.x ?? rd.startX,
+        y: rdCarrierStart?.y ?? rd.trackY + rd.bodyOffsetY,
         dir: rd.startDir,
         speed: rd.speed,
         trackX1: rd.trackX1,
@@ -6309,7 +6369,7 @@ export class CandyRope implements GameModule {
         dropRadius: rd.dropRadius ?? 48,
         candyX: rdCandyX,
         candyY: rdCandyY,
-        carrierPath: rd.carrierPath ? rd.carrierPath.map((p) => ({ x: p.x, y: p.y })) : [],
+        carrierPath: rdCarrierPath,
         carrierGrabX: rd.carrierGrab?.x ?? rd.startX,
         carrierGrabY: rd.carrierGrab?.y ?? rd.trackY + rd.bodyOffsetY,
         carrierEndX: rd.carrierEnd?.x ?? rd.startX,
@@ -6326,6 +6386,11 @@ export class CandyRope implements GameModule {
         logRot: 0,
         logHeld: false,
         logCarryDy: rd.carrierLogCarryDy ?? 50,
+        carrierCandyRopeCut: false,
+        carrierLogCut: false,
+        carrierLogFalling: false,
+        carrierLogVy: 0,
+        carrierLogGone: false,
       };
       if (candyMode) {
         // 1-11：开局糖果即被 Roto 抓在正下方，随 Roto 沿轨道移动
@@ -6836,8 +6901,8 @@ export class CandyRope implements GameModule {
     this.updateCovers(h);
     if (this.roto) this.updateRoto(h);
 
-    // 1-13 carrier：抓走圆木前糖果静止悬吊在初始位（不参与重力/碰撞），点按后飞行阶段同样保持
-    if (this.roto && this.roto.mode === 'carrier' && !this.roto.released) {
+    // 1-13 carrier：糖果绳未划断前糖果静止悬吊在初始位（不参与重力/碰撞）
+    if (this.roto && this.roto.mode === 'carrier' && !this.roto.carrierCandyRopeCut) {
       c.x = this.roto.candyX;
       c.y = this.roto.candyY;
       c.vx = 0;
@@ -8180,49 +8245,60 @@ export class CandyRope implements GameModule {
     const roto = this.roto;
     if (!roto) return;
     if (roto.mode === 'carrier') {
-      if (roto.state === 'toLog') {
+      const path = roto.carrierPath;
+      const p0 = path[0] ?? { x: roto.x, y: roto.y };
+      const p1 = path[1] ?? { x: (p0.x + roto.carrierEndX) / 2, y: (p0.y + roto.carrierEndY) / 2 };
+      const p2 = path[2] ?? { x: roto.carrierEndX, y: roto.carrierEndY };
+      if (roto.state === 'wait') {
+        roto.x = p0.x;
+        roto.y = p0.y;
+        if (roto.carrierLogFalling && !roto.logHeld) {
+          roto.carrierLogVy += GRAVITY * h;
+          roto.logY += roto.carrierLogVy * h;
+          roto.logX += (roto.x - roto.logX) * Math.min(1, h * 6);
+          roto.logRot += h * 1.5;
+          if (roto.logY >= roto.y + roto.logCarryDy) {
+            roto.logX = roto.x;
+            roto.logY = roto.y + roto.logCarryDy;
+            roto.logHeld = true;
+            roto.carrierLogFalling = false;
+            roto.carrierLogVy = 0;
+            roto.state = 'carry';
+            roto.carrierT = 0;
+            roto.carrying = true;
+            roto.toFlying = false;
+            this.sfx.play('bounce');
+          }
+        }
+      } else if (roto.state === 'carry') {
         roto.carrierT = Math.min(1, roto.carrierT + h / Math.max(0.05, roto.carrierFlySec));
         const e = roto.carrierT * roto.carrierT * (3 - 2 * roto.carrierT);
-        const p0 = roto.carrierPath[0] ?? { x: roto.x, y: roto.y };
-        const p1 = roto.carrierPath[1] ?? p0;
-        const p2 = roto.carrierPath[2] ?? { x: roto.carrierGrabX, y: roto.carrierGrabY };
         const u = 1 - e;
         roto.x = u * u * p0.x + 2 * u * e * p1.x + e * e * p2.x;
         roto.y = u * u * p0.y + 2 * u * e * p1.y + e * e * p2.y;
         if (roto.carrierT >= 1) {
-          roto.x = roto.carrierGrabX;
-          roto.y = roto.carrierGrabY - roto.logCarryDy;
-          roto.state = 'toEnd';
-          roto.carrierT = 0;
-          roto.toFlying = false;
-          roto.carrying = true;
-          roto.logHeld = true;
-          roto.logX = roto.carrierGrabX;
-          roto.logY = roto.carrierGrabY;
-          roto.released = true;
-          this.candy.x = roto.candyX;
-          this.candy.y = roto.candyY;
-          this.candy.vx = this.level.roto?.carrierReleaseVx ?? -450;
-          this.candy.vy = this.level.roto?.carrierReleaseVy ?? 0;
-          this.sfx.play('bounce');
-        }
-      } else if (roto.state === 'toEnd') {
-        roto.carrierT = Math.min(1, roto.carrierT + h / Math.max(0.05, roto.carrierReturnSec));
-        const e = roto.carrierT * roto.carrierT * (3 - 2 * roto.carrierT);
-        const sx = roto.carrierGrabX;
-        const sy = roto.carrierGrabY - roto.logCarryDy;
-        const u = 1 - e;
-        roto.x = u * u * sx + 2 * u * e * roto.carrierEndCtrlX + e * e * roto.carrierEndX;
-        roto.y = u * u * sy + 2 * u * e * roto.carrierEndCtrlY + e * e * roto.carrierEndY;
-        if (roto.carrierT >= 1) {
           roto.x = roto.carrierEndX;
           roto.y = roto.carrierEndY;
-          roto.state = 'hold';
+          roto.carrierLogGone = true;
+          roto.logHeld = false;
+          roto.carrying = false;
+          roto.state = 'return';
           roto.carrierT = 0;
         }
-      } else if (roto.state === 'hold') {
-        roto.x = roto.carrierEndX;
-        roto.y = roto.carrierEndY + Math.sin(this.physicsTime * 3.2) * 4;
+      } else if (roto.state === 'return') {
+        roto.carrierT = Math.min(1, roto.carrierT + h / Math.max(0.05, roto.carrierReturnSec));
+        const e = roto.carrierT * roto.carrierT * (3 - 2 * roto.carrierT);
+        roto.x = p2.x + (p0.x - p2.x) * e;
+        roto.y = p2.y + (p0.y - p2.y) * e;
+        if (roto.carrierT >= 1) {
+          roto.x = p0.x;
+          roto.y = p0.y;
+          roto.state = 'done';
+          roto.carrierT = 0;
+        }
+      } else if (roto.state === 'done') {
+        roto.x = p0.x;
+        roto.y = p0.y;
       }
       if (roto.logHeld) {
         roto.logX = roto.x;
@@ -10026,7 +10102,20 @@ export class CandyRope implements GameModule {
             toFlying: this.roto.toFlying,
             logX: this.roto.logX,
             logY: this.roto.logY,
+            logR: this.roto.logR,
+            logRot: this.roto.logRot,
             logHeld: this.roto.logHeld,
+            logCarryDy: this.roto.logCarryDy,
+            carrierPath: this.roto.carrierPath,
+            carrierGrabX: this.roto.carrierGrabX,
+            carrierGrabY: this.roto.carrierGrabY,
+            carrierEndX: this.roto.carrierEndX,
+            carrierEndY: this.roto.carrierEndY,
+            carrierT: this.roto.carrierT,
+            carrierCandyRopeCut: this.roto.carrierCandyRopeCut,
+            carrierLogCut: this.roto.carrierLogCut,
+            carrierLogFalling: this.roto.carrierLogFalling,
+            carrierLogGone: this.roto.carrierLogGone,
           }
         : null,
       ropes: this.ropes.map((r) => ({ cut: r.cut })),
@@ -10091,6 +10180,11 @@ export class CandyRope implements GameModule {
       case 'cutCradle': {
         const st = this.cradle15;
         return !st || st.ropesCut[action.rope] === true;
+      }
+      case 'cutCarrierRope': {
+        const r = this.roto;
+        if (!r || r.mode !== 'carrier') return true;
+        return action.rope === 0 ? r.carrierCandyRopeCut === true : r.carrierLogCut === true;
       }
       case 'cutChain': {
         const ch = this.logChains[action.chain];
@@ -10158,7 +10252,7 @@ export class CandyRope implements GameModule {
         return !this.balloons.some((b) => b.attach === 'spare' && b.alive);
       case 'dropRoto':
         if (this.roto && this.roto.mode === 'carrier') {
-          return this.roto.state !== 'wait';
+          return true;
         }
         if (this.roto && this.roto.mode === 'candy') {
           return !this.roto.carrying || this.roto.released;
@@ -10224,6 +10318,38 @@ export class CandyRope implements GameModule {
           by: seg.by,
           l0: 0,
         };
+      }
+      case 'cutCarrierRope': {
+        const r = this.roto;
+        const def = this.level.roto;
+        if (!r || r.mode !== 'carrier' || !def) return null;
+        if (action.rope === 0) {
+          if (r.carrierCandyRopeCut) return null;
+          const a = def.carrierCandyAnchor ?? { x: 697, y: 98 };
+          return {
+            kind: 'cut',
+            ready,
+            ax: a.x,
+            ay: a.y + 14,
+            bx: this.candy.x,
+            by: this.candy.y - 24,
+            l0: 0,
+          };
+        }
+        if (action.rope === 1) {
+          if (r.carrierLogCut || r.logHeld || r.carrierLogGone) return null;
+          const a = def.carrierLogAnchor ?? { x: 841, y: 94 };
+          return {
+            kind: 'cut',
+            ready,
+            ax: a.x,
+            ay: a.y + 14,
+            bx: r.logX,
+            by: r.logY - r.logR + 4,
+            l0: 0,
+          };
+        }
+        return null;
       }
       case 'cutChain': {
         const ch = this.logChains[action.chain];
@@ -10401,8 +10527,7 @@ export class CandyRope implements GameModule {
       case 'dropRoto': {
         const roto = this.roto;
         if (roto && roto.mode === 'carrier') {
-          if (roto.state !== 'wait') return null;
-          return { kind: 'tap', ready, x: roto.x, y: roto.y, radius: 74 };
+          return null;
         }
         if (!roto || !roto.carrying || roto.omFalling) return null;
         return {
@@ -10657,9 +10782,11 @@ export class CandyRope implements GameModule {
               ? `popCover:${step.cover}`
               : step.kind === 'cutRelay18'
                 ? `cutRelay18:${step.rope}`
-                : step.kind === 'cutChain'
-                  ? `cutChain:${step.chain}.${step.segment ?? ''}`
-                  : step.kind,
+                : step.kind === 'cutCarrierRope'
+                  ? `cutCarrierRope:${step.rope}`
+                  : step.kind === 'cutChain'
+                    ? `cutChain:${step.chain}.${step.segment ?? ''}`
+                    : step.kind,
     );
     this.demoWaitActive = false;
     this.demoWaitForStart = null;
@@ -10706,6 +10833,27 @@ export class CandyRope implements GameModule {
           const my = seg.ay + ty * frac;
           this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
           if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
+      case 'cutCarrierRope': {
+        const roto = this.roto;
+        if (!roto || roto.mode !== 'carrier') return true;
+        if (this.isHintActionDone(action)) return true;
+        const g = this.guideForHintAction(action, true);
+        if (!g || g.kind !== 'cut') return true;
+        const tx = g.bx - g.ax;
+        const ty = g.by - g.ay;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const half of [34, 44, 50]) {
+          for (const frac of [0.5, 0.42, 0.58]) {
+            const mx = g.ax + tx * frac;
+            const my = g.ay + ty * frac;
+            this.demoDispatchSwipe(mx + nx * half, my + ny * half, mx - nx * half, my - ny * half);
+            if (this.isHintActionDone(action)) return true;
+          }
         }
         return this.isHintActionDone(action);
       }
@@ -10915,9 +11063,7 @@ export class CandyRope implements GameModule {
       case 'dropRoto': {
         const roto = this.roto;
         if (roto && roto.mode === 'carrier') {
-          if (roto.state !== 'wait') return true;
-          this.dropRoto();
-          return this.isHintActionDone(action);
+          return true;
         }
         if (!roto || !roto.carrying || roto.omFalling) return true;
         const p = this.demoTapPoint(roto.omX, roto.omY, 84, 'roto');
