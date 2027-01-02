@@ -273,13 +273,13 @@ export interface RotoDef {
   readonly carryFromStart?: boolean;
   /** 松开时团仔保留的水平速度倍率（默认 0；1-12 取 0.3，接近垂直下落） */
   readonly releaseVxScale?: number;
-  /** carrier 模式（1-13）：圆点直线轨迹 [起点, 中点控制点, 终点]（二次贝塞尔控制点取中点即直线） */
+  /** carrier 模式（1-13）：点按后沿二次贝塞尔弧线 [起点, 控制点, 抓取点] 飞到悬吊圆木 */
   readonly carrierPath?: readonly Vec2[];
   /** 悬吊圆木静止中心（默认 trackY+bodyOffsetY） */
   readonly carrierGrab?: Vec2;
-  /** 携带圆木飞行终点 */
+  /** 抓走圆木后 Roto 停靠/盘旋的终点 */
   readonly carrierEnd?: Vec2;
-  /** 旧抓取点到终点的二次贝塞尔控制点（兼容保留；carrier 飞行改用 carrierPath） */
+  /** 抓取点到终点的二次贝塞尔控制点 */
   readonly carrierEndCtrl?: Vec2;
   readonly carrierFlySec?: number;
   readonly carrierReturnSec?: number;
@@ -1652,7 +1652,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 13,
     name: '复刻 1-13',
-    hint: '先划断右边绑着圆木盘的绳子，让小飞侠接住圆木盘带走；再划断糖果绳，糖果会穿过三颗星滚进团仔嘴里。',
+    hint: '点按小飞侠，让它抓走圆木，糖果会顺着叶片滚进团仔嘴里。',
     candy: { x: 699, y: 254 },
     ropes: [],
     stars: [
@@ -1724,13 +1724,13 @@ export const LEVELS: readonly LevelDef[] = [
       dropRadius: 100,
       carrierPath: [
         { x: 833, y: 568 },
-        { x: 693, y: 394.5 },
-        { x: 553, y: 221 },
+        { x: 690, y: 380 },
+        { x: 842, y: 206 },
       ],
       carrierGrab: { x: 842, y: 256 },
-      carrierEnd: { x: 553, y: 221 },
-      carrierEndCtrl: { x: 693, y: 394.5 },
-      carrierFlySec: 1.8,
+      carrierEnd: { x: 420, y: 120 },
+      carrierEndCtrl: { x: 600, y: 150 },
+      carrierFlySec: 0.9,
       carrierReturnSec: 0.8,
       carrierLogRadius: 44,
       carrierLogCarryDy: 50,
@@ -2680,7 +2680,6 @@ export type SolutionAction =
   | { readonly kind: 'dropCandy' }
   | { readonly kind: 'dropRoto'; readonly atX?: number }
   | { readonly kind: 'cutCradle'; readonly rope: number }
-  | { readonly kind: 'cutCarrierRope'; readonly rope: number }
   | { readonly kind: 'cutChain'; readonly chain: number; readonly segment?: number }
   | { readonly kind: 'cutHang16'; readonly rope: number }
   | { readonly kind: 'cutRelay18'; readonly rope: number }
@@ -2916,13 +2915,8 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   },
   '1-13': {
     code: '1-13',
-    steps: [
-      { kind: 'cutCarrierRope', rope: 1 },
-      { kind: 'wait', sec: 0.9 },
-      { kind: 'cutCarrierRope', rope: 0 },
-      { kind: 'wait', sec: 4.5 },
-    ],
-    note: '先划断右侧圆盘绳，圆盘落在小飞侠手中，小飞侠沿直线圆点轨迹把圆盘带到左上角后空手返回；同时划断左侧糖果绳，糖果向左穿星沿叶片滚入右下碗叶团仔嘴里，3★ 500 过关。',
+    steps: [{ kind: 'dropRoto' }, { kind: 'wait', sec: 5 }],
+    note: '点按右下小飞侠 Roto，它沿弧形圆点轨迹飞到悬吊圆木处抓走圆木向左上飞离；同时糖果脱绳向左下甩出，掠过 (592,269) 与 (426,544) 两颗星落上左下小叶，沿底部小叶收 (617,694) 星滚入右下碗叶团仔嘴 (850,790) 吃糖，3★ 500 过关。',
   },
   '1-14': {
     code: '1-14',
