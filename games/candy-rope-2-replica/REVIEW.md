@@ -1039,3 +1039,10 @@
   - [x] 发布与线上复验：远端 `main` 提交 `6c86d3b93baafbd7182a653b44d01f26c5e75d00`（`CandyRope.ts`/`levels.ts`/`render.ts`，基于当前远端 main 351e13d 只应用第 49 轮增量，不包含工作区并发未提交的第二章主题改动），Pages `Deploy to GitHub Pages` run `53242142868` success；线上 `verify-1-12-r49.mjs` 三视口 54/54 PASS、problems 0，线上 `verify-levels` 1-12 DEMO/IDLE PASS、problems 0；本地提交 `1378711`。
 - **说明/已知偏差**：WorkBuddy `candy-rope-2-replica-r49`（`deepseek-v4.1-flash`）完成实现与验证脚本；本环境 WorkBuddy 非交互 Bash 被权限策略拒绝，typecheck/验证/构建/门禁/发布/线上复验由 ZCode 独立实跑；文档由 `hy4.1-flash` 追加。验证在本机 `SITE_REPO=GameSet` 构建产物经临时本地静态服务器执行（当时 Vite dev server 无响应，重启后仍挂起，与代码无关），未跑真机触控/真实音频；本轮仅回归 1-12/1-10 与第 43 轮多道具，未逐关重放其它关卡；提交到远端时仅包含本轮 3 文件增量（`render.ts` 本地另有并发会话第二章主题未提交改动，未带入本次发布）；1-12 未新增手势教程，提示按钮已更新为划断绳子的引导。
 
+
+## 第48轮复核（第二章主题与批次A 2-1..2-4）
+- `npm run typecheck`、`SITE_REPO=GameSet npm run build` 通过。
+- 静态构建（`dist` + 本地 4181 静态服务）跑 `verify-levels`：DEMO 2-1/2-2/2-3/2-4 均 PASS 3★500 winOverlay；IDLE 四关均 PASS 0★0 playing；动作为 2-1 cut0、2-2 cut0/cut1/popBalloon等、2-3 cut0/cut1/popBalloon0、2-4 cut0→wait1.5→cut1。
+- 第一章回归（抽查 DEMO/IDLE）通过（沿用上一轮结果）；沙漠主题在 headless 截图（1280×900）与三视口 smoke 见证据。
+- 未覆盖：真机触控；2-5..2-24 尚未按 382×854 指南重排（2-5/2-6 探索性修改已回退，保留现状待下轮）；同风格原创美术并排截图复核待下一轮补齐。
+

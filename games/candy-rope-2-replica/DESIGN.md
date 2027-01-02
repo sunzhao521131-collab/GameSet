@@ -769,3 +769,10 @@
 - 手机/桌面操作：三视口均支持真实滑动划断链绳（desktop 鼠标、mobile 390×844 / landscape 844×390 触摸）；未割绳时点 Roto/团仔会被完整圆木挡住失败；先划断两链后点 Roto 释放，团仔穿过三星落碗吃糖，3★500。
 - 验证/发布记录见 REVIEW.md 第 49 轮。
 
+
+## 第48轮：第二章沙漠主题与 2-1..2-4 1:1 重排
+- 原创程序化沙漠峡谷/岩台主题：`render.ts`（`DrawState.chapter`、`drawDesertBackdrop`、`drawRockLeaf`、`drawWater` 第二章色调）与 `CandyRope.ts` 同步 `view.chapter`（提交 24e2bcd）；纯程序绘制，不使用原版素材。
+- 关卡坐标改用指南 382×854 帧映射 `G(px,py)=(round(1.575*px+340), round(1.575*py-222))` 与 `gleaf`；垂直岩柱用 `kind:'wall', centerline:true`，避免超大 thickness 水平胶囊。
+- 2-1..2-4 重排要点：2-1 单绳摆落、双岩台；2-2 上/下红绳分时生效 + 左岩柱与右平台；2-3 气球升空 + 右侧岩壁/红绳（starRadius 195）；2-4 上/下红绳、团仔左下红绳起点（mouth G(70,562)）与切绳解法（切绳0→1.5s→切绳1）。
+- 2-5..2-24 仍待按指南继续重排（下一轮）。
+
