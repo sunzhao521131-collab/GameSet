@@ -1134,3 +1134,9 @@
 - 探针（`.zcode/tmp/r57-probe14.mjs` / `r57-probe14b.log`）：模拟点破左气球后划断两根圆木绳，按每 100ms 采样圆木位置并对照大叶上缘计算净空：两圆木最小净空均为 0.7px（无穿透，阈值 -14px 内 0 次违规）；log0 沿叶面滚动，t≈2.19s 在 (495,655) 停稳（settled=true）；log1 沿叶面向右滚到 x≈910 叶尖后离开叶片下落，至 y=1086 标记 gone。截图 `r57-14-4.png` 显示两圆木均在叶片上缘滚动、无穿模；`r57-14-16.png` 显示 log0 停在左侧大叶上、log1 已滚出画面。
 - 与远端最新 1364fcd（并行 1-19 返工）三方合并到 wt-r57m 无冲突；合并后 typecheck/build PASS，`verify-levels` 1-14/1-13/1-12/1-15/1-19 DEMO/IDLE 全 PASS，problems 0；smoke 三视口 1280×720/390×844/844×390 PASS；`check:game --gate G5 --local`、`check:docs`、`check:dist` PASS。
 - 未覆盖：真机触控/真实音频；WorkBuddy `r57-14`（deepseek-v4.1-flash 实现碰撞）、`r57-14-fix1`（hy4.1-flash 停稳调参）、`r57-14-docs`（hy4.1-flash 文档草稿）；非交互 Bash 被拒，typecheck/build/verify/探针/门禁/发布/线上复验由 ZCode 实跑。
+
+## 第58轮复核（1-14 圆木初始放在草块上、未断绳不穿叶）
+
+1. 初始日志圆木中心 (754,536)/(872,536)、r54，与叶面间隙 -0.35/-1.64px，贴合正确（截图 r58-14-init.png）。
+2. 点破气球后未断绳圆木沿叶面滑动并绕过右叶尖，无重叠穿模（截图 r58-14-uncut.png）。
+3. 断双绳后左圆木停稳 (499,688) settled、右圆木 y>1080 gone；DEMO 1-14 3★500、IDLE 0★，1-12/1-13/1-15 回归通过。未跑真机。

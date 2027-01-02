@@ -1816,10 +1816,13 @@ export const LEVELS: readonly LevelDef[] = [
       },
       {
         points: [
-          { x: 360, y: 740 },
-          { x: 500, y: 700 },
-          { x: 700, y: 620 },
-          { x: 910, y: 650 },
+          { x: 360, y: 750 },
+          { x: 485, y: 748 },
+          { x: 592, y: 704 },
+          { x: 710, y: 603 },
+          { x: 790, y: 580 },
+          { x: 852, y: 577 },
+          { x: 908, y: 618 },
         ],
         thickness: 32,
         kind: 'leaf',
@@ -1844,8 +1847,8 @@ export const LEVELS: readonly LevelDef[] = [
       balloonOffset: { x: -15, y: -170 },
       pathSec: 2.6,
       logs: [
-        { x: 755, y: 515, r: 42, rest: { x: 495, y: 655 } },
-        { x: 865, y: 515, r: 42, rest: { x: 1130, y: 900 } },
+        { x: 754, y: 536, r: 54, rest: { x: 499, y: 688 } },
+        { x: 872, y: 536, r: 54, rest: { x: 1130, y: 900 } },
       ],
     },
   },
