@@ -3852,20 +3852,65 @@ export class CandyRope implements GameModule {
         rt.y += rt.vy * h;
         rt.rot += rt.vx * h * 0.003;
         rt.vx *= 1 - 0.25 * h;
+        let touched = false;
+        for (const s of this.leafSegs) {
+          const dxs = s.bx - s.ax;
+          const dys = s.by - s.ay;
+          const len2 = dxs * dxs + dys * dys;
+          let tt = 0;
+          if (len2 > 1e-9) tt = clamp(((rt.x - s.ax) * dxs + (rt.y - s.ay) * dys) / len2, 0, 1);
+          const qx = s.ax + dxs * tt;
+          const qy = s.ay + dys * tt;
+          const ex = rt.x - qx;
+          const ey = rt.y - qy;
+          const minD = rt.r + s.r;
+          const d2 = ex * ex + ey * ey;
+          if (d2 < minD * minD) {
+            const d = Math.sqrt(d2);
+            let nx = 0;
+            let ny = -1;
+            if (d > 1e-6) {
+              nx = ex / d;
+              ny = ey / d;
+            }
+            rt.x = qx + nx * minD;
+            rt.y = qy + ny * minD;
+            const vn = rt.vx * nx + rt.vy * ny;
+            if (vn < 0) {
+              rt.vx -= nx * vn * 1.15;
+              rt.vy -= ny * vn * 1.15;
+            }
+            const tx = -ny;
+            const ty = nx;
+            const vt = rt.vx * tx + rt.vy * ty;
+            const k = 1 - Math.exp(-3.0 * h);
+            rt.vx -= tx * vt * k;
+            rt.vy -= ty * vt * k;
+            rt.rot += vt * h * 0.02;
+            touched = true;
+          }
+        }
         if (i === 0) {
-          if (rt.y >= 560) rt.vx += ((lg.rx - rt.x) * 4 - rt.vx * 1.5) * h;
-          if (rt.y >= lg.ry) {
-            rt.y = lg.ry;
-            rt.vy = 0;
-            if (Math.abs(rt.x - lg.rx) < 6) {
+          if (touched) {
+            rt.vx += ((lg.rx - rt.x) * 7.0 - rt.vx * 4.5) * h;
+            if (
+              Math.abs(rt.x - lg.rx) < 10 &&
+              Math.abs(rt.y - lg.ry) < 18 &&
+              Math.hypot(rt.vx, rt.vy) < 180
+            ) {
               rt.x = lg.rx;
-              lg.settled = true;
+              rt.y = lg.ry;
               rt.vx = 0;
+              rt.vy = 0;
+              lg.settled = true;
             }
           }
-        } else if (rt.y > 1080) {
-          lg.gone = true;
-          lg.settled = true;
+        } else {
+          if (touched) rt.vx += 55 * h;
+          if (rt.y > 1080) {
+            lg.gone = true;
+            lg.settled = true;
+          }
         }
       }
     }

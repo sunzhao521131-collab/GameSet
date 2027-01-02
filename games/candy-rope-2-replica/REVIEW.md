@@ -1128,3 +1128,9 @@
 - WorkBuddy：首派 `candy-rope-2-replica-r53-19`（deepseek-v4.1-flash）因账号频控 429 未改动失败；改派 `candy-rope-2-replica-r53-19b`（deepseek-v4.1-flash）完成实现；`r53-19-fix1`（hy4.1-flash）修 Carry19Def.mouth 类型错误；`r53-19-fix2`/`r53-19-fix3`（deepseek-v4.1-flash）修圆木撞屋后沿团仔右侧落碗静置及验证状态捕获。WorkBuddy 非交互 Bash 被拒，全部 typecheck/build/验证由 ZCode 实跑。
 - 未覆盖：真机触控 / 真实音频策略 / 性能；仅无头 Chrome 三视口与真实 pointer 事件模拟。
 - 结论：1-19 本地复核通过。
+
+## 第57轮复核（1-14 圆木下落穿过草块/叶片）
+- wt-r57（基于 8c8b593=远端 bf0ad65 树）typecheck/build 通过；`verify-levels` 1-14 DEMO 3★500 winOverlay PASS、IDLE 0★0 playing PASS；回归 1-13/1-12/1-15 全 PASS，problems 0。
+- 探针（`.zcode/tmp/r57-probe14.mjs` / `r57-probe14b.log`）：模拟点破左气球后划断两根圆木绳，按每 100ms 采样圆木位置并对照大叶上缘计算净空：两圆木最小净空均为 0.7px（无穿透，阈值 -14px 内 0 次违规）；log0 沿叶面滚动，t≈2.19s 在 (495,655) 停稳（settled=true）；log1 沿叶面向右滚到 x≈910 叶尖后离开叶片下落，至 y=1086 标记 gone。截图 `r57-14-4.png` 显示两圆木均在叶片上缘滚动、无穿模；`r57-14-16.png` 显示 log0 停在左侧大叶上、log1 已滚出画面。
+- 与远端最新 1364fcd（并行 1-19 返工）三方合并到 wt-r57m 无冲突；合并后 typecheck/build PASS，`verify-levels` 1-14/1-13/1-12/1-15/1-19 DEMO/IDLE 全 PASS，problems 0；smoke 三视口 1280×720/390×844/844×390 PASS；`check:game --gate G5 --local`、`check:docs`、`check:dist` PASS。
+- 未覆盖：真机触控/真实音频；WorkBuddy `r57-14`（deepseek-v4.1-flash 实现碰撞）、`r57-14-fix1`（hy4.1-flash 停稳调参）、`r57-14-docs`（hy4.1-flash 文档草稿）；非交互 Bash 被拒，typecheck/build/verify/探针/门禁/发布/线上复验由 ZCode 实跑。
