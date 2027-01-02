@@ -1188,3 +1188,8 @@
 1. 点气球后 0.4s 右木向右滚到 (980,613)，绳索仍相连（截图 r65-14-roll.png）。
 2. 糖果悬停后右木被绳吊着垂挂在大叶下方约 (581,800)，距离 332.8≈R、gone=false，不再消失（截图 r65-14-late.png）。
 3. DEMO 1-14 3★500、IDLE 0★，回归 1-12/1-13/1-15/1-20/1-21 全过；smoke 三视口与 G5/check:docs/check:dist 通过；未跑真机。
+## 第53轮复核：1-22 真实物理 1:1 返工（2027-01-02）
+- 验证：`npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`verify-1-22-r53.mjs` 三视口（desktop 1280×720 鼠标、mobile 390×844 触摸、landscape 844×390 触摸）57/57×3 PASS（真实 pointer 点绳不切、真实滑动切绳、完整点线巡逻、错误时机不自动过关、重开复位、控制台 0 错）；`verify-levels` 1-22 DEMO 3★500 / IDLE 0★0 PASS；回归 1-16..1-21 DEMO/IDLE 全 PASS。
+- smoke 三视口 1280×720/390×844/844×390 PASS；`check:game --gate G5 --local` 通过；`SITE_REPO=GameSet npm run check:dist` 通过；`check:docs` 0 失败 0 警告。
+- WorkBuddy：22a(deepseek 真实物理主实现)、22b..22e/22h(hy4.1 编译/冷却/送糖初速/捕获窗口小修)、22f(deepseek 三视口验证脚本)、22g/22i(hy4.1 验证采样阈值)。
+- 未覆盖：真机触控/真实音频/性能；仅无头 Chrome 三视口真实 pointer 模拟。结论：1-22 本地复核通过。

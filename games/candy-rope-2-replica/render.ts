@@ -779,9 +779,12 @@ interface Relay22Draw {
   candyX: number;
   candyY: number;
   candyRot: number;
+  candyCarrier: 'A' | 'B' | null;
   logX: number;
   logY: number;
   logRot: number;
+  logCarrier: 'B' | null;
+  logGone: boolean;
   omX: number;
   omY: number;
   omCelebrate: boolean;
@@ -4546,61 +4549,59 @@ export class CanvasRenderer {
     strokeChair('#1f5a2e', 42);
     ctx.restore();
 
-    if (st.stage === 'idle') {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#7a4a22';
+    ctx.lineWidth = 8;
+    if (!st.ropesCut[0] && !st.candyEaten) {
+      ctx.beginPath();
+      ctx.moveTo(def.ropeAnchors[0].x, def.ropeAnchors[0].y);
+      ctx.lineTo(st.candyX, st.candyY + 15);
+      ctx.stroke();
+    }
+    if (!st.ropesCut[1] && !st.logGone) {
+      ctx.beginPath();
+      ctx.moveTo(def.ropeAnchors[1].x, def.ropeAnchors[1].y);
+      ctx.lineTo(st.logX + 28, st.logY + 30);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    if (!st.logGone) {
       ctx.save();
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#7a4a22';
-      ctx.lineWidth = 8;
-      if (!st.ropesCut[0]) {
-        ctx.beginPath();
-        ctx.moveTo(def.ropeAnchors[0].x, def.ropeAnchors[0].y);
-        ctx.lineTo(st.candyX, st.candyY + 15);
-        ctx.stroke();
-      }
-      if (!st.ropesCut[1]) {
-        ctx.beginPath();
-        ctx.moveTo(def.ropeAnchors[1].x, def.ropeAnchors[1].y);
-        ctx.lineTo(st.logX + 28, st.logY + 30);
-        ctx.stroke();
-      }
+      ctx.translate(st.logX, st.logY);
+      ctx.rotate(st.logRot);
+      this.drawWoodSlice(ctx, def.logR, 22);
       ctx.restore();
     }
 
-    ctx.save();
-    ctx.translate(st.logX, st.logY);
-    ctx.rotate(st.logRot);
-    this.drawWoodSlice(ctx, def.logR, 22);
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(st.candyX, st.candyY);
-    ctx.rotate(st.candyRot + Math.sin(time * 2.2) * 0.06);
-    ctx.fillStyle = '#b3202c';
-    ctx.beginPath();
-    ctx.arc(0, 0, 20, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = '#7d1320';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.strokeStyle = '#fff4e6';
-    ctx.lineWidth = 5;
-    for (let i = 0; i < 2; i++) {
+    if (!st.candyEaten) {
+      ctx.save();
+      ctx.translate(st.candyX, st.candyY);
+      ctx.rotate(st.candyRot + Math.sin(time * 2.2) * 0.06);
+      ctx.fillStyle = '#b3202c';
       ctx.beginPath();
-      ctx.arc(0, 0, 11, i * Math.PI, i * Math.PI + Math.PI * 0.85);
+      ctx.arc(0, 0, 20, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = '#7d1320';
+      ctx.lineWidth = 3;
       ctx.stroke();
+      ctx.strokeStyle = '#fff4e6';
+      ctx.lineWidth = 5;
+      for (let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 11, i * Math.PI, i * Math.PI + Math.PI * 0.85);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, TAU);
+      ctx.fill();
+      ctx.restore();
     }
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(0, 0, 4, 0, TAU);
-    ctx.fill();
-    ctx.restore();
 
-    const dropT = def.candyDropSec;
-    const catchTime = dropT + def.candyLandSec + def.candyRollSec + def.candyFallSec;
-    const carryingA = st.stage === 'idle' || (st.stage === 'relay' && st.t < dropT);
-    const carryingB =
-      st.stage === 'idle' ||
-      (st.stage === 'relay' && st.t >= catchTime && st.t < catchTime + def.carrySec);
+    const carryingA = st.candyCarrier === 'A';
+    const carryingB = st.candyCarrier === 'B' || st.logCarrier === 'B';
     this.drawRelay18Roto(ctx, st.rotoAX, st.rotoAY, time, carryingA, st.rotoADir);
     this.drawRelay18Roto(ctx, st.rotoBX, st.rotoBY, time + 0.6, carryingB, st.rotoBDir);
   }

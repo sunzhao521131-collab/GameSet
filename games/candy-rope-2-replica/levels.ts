@@ -2320,7 +2320,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 22,
     name: '复刻 1-22',
-    hint: '划断两条棕色绳：小飞虫会把圆木放到左下木板、把糖果放到上层木板，糖果滚下时小飞虫会接住它绕过星星送进团仔嘴里。',
+    hint: '看准小飞虫带着糖果或圆木经过木板时划断棕色绳，让它们落到木板上；小飞虫会接住糖果绕一圈，再松爪送进团仔嘴里。',
     holdUntilFirstCut: true,
     staticCandy: true,
     candy: { x: 776, y: 190 },
@@ -2332,13 +2332,13 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     mouth: { x: 812, y: 780 },
     mouthRadius: 90,
-    starRadius: 115,
+    starRadius: 78,
     relay22: {
       candyStart: { x: 776, y: 190 },
       logStart: { x: 477, y: 562 },
       logR: 46,
       rotoAStart: { x: 785, y: 130 },
-      rotoAPatrol: { xMin: 580, xMax: 785, y: 130, speed: 62 },
+      rotoAPatrol: { xMin: 424, xMax: 785, y: 130, speed: 62 },
       rotoBStart: { x: 480, y: 492 },
       rotoBTrack: [
         { x: 480, y: 492 },
@@ -2348,8 +2348,8 @@ export const LEVELS: readonly LevelDef[] = [
         { x: 828, y: 560 },
         { x: 832, y: 600 },
       ],
-      rotoBPatrolMaxT: 0.85,
-      rotoBSpeed: 58,
+      rotoBPatrolMaxT: 1,
+      rotoBSpeed: 70,
       candyOffset: { x: -9, y: 60 },
       logOffset: { x: -3, y: 70 },
       ropeAnchors: [
@@ -2397,7 +2397,7 @@ export const LEVELS: readonly LevelDef[] = [
         { x: 832, y: 600 },
       ],
       topPlank: { x1: 680, y1: 258, x2: 886, y2: 282, thickness: 24 },
-      bottomPlank: { x1: 398, y1: 660, x2: 604, y2: 684, thickness: 24 },
+      bottomPlank: { x1: 398, y1: 660, x2: 604, y2: 664, thickness: 24 },
       leafBeds: [
         [{ x: 605, y: 306 }, { x: 818, y: 344 }],
         [{ x: 460, y: 704 }, { x: 708, y: 748 }],
@@ -3086,12 +3086,12 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-22': {
     code: '1-22',
     steps: [
-      { kind: 'cutRelay22', rope: 0 },
-      { kind: 'wait', sec: 0.25 },
       { kind: 'cutRelay22', rope: 1 },
-      { kind: 'wait', sec: 4 },
+      { kind: 'wait', sec: 0.15 },
+      { kind: 'cutRelay22', rope: 0 },
+      { kind: 'wait', sec: 21 },
     ],
-    note: '划断两条棕色绳（顺序任意）：Roto B 把圆木放到左下 (415,640) 收左星 (437,612)，Roto A 把糖果放上层木板滚落收右星 (848,439)，Roto B 在 (840,530) 接住糖果沿弧线收下星 (754,737) 送进团仔嘴 (812,780)，3★ 500 过关。',
+    note: '先划断圆木绳让圆木落到下方木板收左星；再划断糖果绳，糖果落到上层木板慢慢滚到右端落下，被绕回的小飞虫接住，绕到左侧（叠到圆木上）再回右下松爪，穿过右星落进团仔嘴 (812,780)，3★ 500 过关。',
   },
   '1-23': {
     code: '1-23',

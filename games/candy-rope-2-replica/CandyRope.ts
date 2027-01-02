@@ -16,6 +16,7 @@ import {
   levelIdOf,
   type DiscDef,
   type LevelDef,
+  type Relay22Def,
   type SolutionAction,
   type TutorialDef,
   type Vec2,
@@ -65,6 +66,15 @@ const AIR_DAMPING = 0.08;
 const MAX_SPEED = 1600;
 const STAR_PICK_RADIUS = 46;
 const MOUTH_RADIUS = 54;
+
+// 1-22 真实物理常量
+const RELAY22_G = 1900;
+const RELAY22_SUBSTEPS = 4;
+const RELAY22_RESTITUTION = 0.12;
+const RELAY22_CANDY_R = 26;
+const RELAY22_MU_CANDY_TOP = 0.112;
+const RELAY22_MU_CANDY_BOTTOM = 0.3;
+const RELAY22_MU_LOG_PLANK = 0.6;
 
 // 气球（净升力加速度作用在 0.3 质量的气球上；绳为不可伸长距离约束）
 const BALLOON_MASS = 0.3;
@@ -553,36 +563,40 @@ interface Claw24Runtime {
 }
 
 interface Relay22Runtime {
-  stage: 'idle' | 'relay' | 'won' | 'failed';
+  stage: 'idle' | 'active' | 'won' | 'failed';
   ropesCut: [boolean, boolean];
+  rotoAS: number;
+  rotoADir: number;
   rotoAX: number;
   rotoAY: number;
-  rotoADir: number;
-  rotoADist: number;
+  rotoBS: number;
+  rotoBDir: number;
   rotoBX: number;
   rotoBY: number;
-  rotoBDir: number;
-  rotoBDist: number;
   candyX: number;
   candyY: number;
+  candyVx: number;
+  candyVy: number;
   candyRot: number;
+  candyAngVel: number;
+  candyCarrier: 'A' | 'B' | null;
   logX: number;
   logY: number;
+  logVx: number;
+  logVy: number;
   logRot: number;
+  logAngVel: number;
+  logCarrier: 'B' | null;
+  logGone: boolean;
+  logResting: boolean;
+  carryVisitedLeft: boolean;
   omX: number;
   omY: number;
   t: number;
+  catchCooldown: number;
   candyEaten: boolean;
   leaving: boolean;
   omCelebrate: boolean;
-  startCandyX: number;
-  startCandyY: number;
-  startLogX: number;
-  startLogY: number;
-  startRotoAX: number;
-  startRotoAY: number;
-  startRotoBX: number;
-  startRotoBY: number;
 }
 
 type Carry19RotoPhase =
@@ -859,16 +873,44 @@ interface HintSnapshot {
       readonly x2: number;
       readonly y2: number;
     }[];
-    readonly rotoA: { readonly x: number; readonly y: number; readonly carrying: boolean };
-    readonly rotoB: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly rotoA: {
+      readonly x: number;
+      readonly y: number;
+      readonly carrying: boolean;
+      readonly trackS: number;
+      readonly dir: number;
+    };
+    readonly rotoB: {
+      readonly x: number;
+      readonly y: number;
+      readonly carrying: boolean;
+      readonly trackS: number;
+      readonly dir: number;
+    };
     readonly rotoAHome: { readonly x: number; readonly y: number };
     readonly rotoBHome: { readonly x: number; readonly y: number };
-    readonly candy: { readonly x: number; readonly y: number };
-    readonly log: { readonly x: number; readonly y: number; readonly resting: boolean };
+    readonly candy: {
+      readonly x: number;
+      readonly y: number;
+      readonly vx: number;
+      readonly vy: number;
+      readonly carrier: 'A' | 'B' | null;
+      readonly candyCarrier: 'A' | 'B' | null;
+    };
+    readonly log: {
+      readonly x: number;
+      readonly y: number;
+      readonly vx: number;
+      readonly vy: number;
+      readonly resting: boolean;
+      readonly gone: boolean;
+      readonly carrier: 'B' | null;
+    };
     readonly om: { readonly x: number; readonly y: number };
     readonly candyEaten: boolean;
     readonly stars: number;
     readonly starsCollected: readonly boolean[];
+    readonly t: number;
   } | null;
   readonly cradle23: {
     readonly stage: string;
@@ -2163,6 +2205,16 @@ export class CandyRope implements GameModule {
           steps += 1;
         }
       }
+      if (this.level.code === '1-22' && this.relay22) {
+        // 1-22：过关后双 Roto 继续沿轨道巡逻
+        this.accumulator = Math.min(this.accumulator + d, FIXED_STEP * MAX_SUBSTEPS);
+        let steps = 0;
+        while (this.accumulator >= FIXED_STEP && steps < MAX_SUBSTEPS) {
+          this.updateRelay22(FIXED_STEP);
+          this.accumulator -= FIXED_STEP;
+          steps += 1;
+        }
+      }
       this.winTimer -= d;
       if (this.winTimer <= 0) this.afterWin();
     } else if (this.phase === 'failOverlay') {
@@ -3124,9 +3176,6 @@ export class CandyRope implements GameModule {
     }
     if (this.level.code === '1-21' && this.net21) {
       if (this.tryTapNet21(x, y)) return true;
-    }
-    if (this.level.code === '1-22' && this.relay22) {
-      if (this.tryCutRelay22At(x, y)) return true;
     }
     if (this.level.code === '1-23' && this.cradle23) {
       if (this.tryCutCradle23At(x, y)) return true;
@@ -5556,43 +5605,24 @@ export class CandyRope implements GameModule {
     this.candy.rot = st.candyRot;
   }
 
-  /** 1-22：未断棕绳线段（0 = 糖底→上板左顶，1 = 圆木右下→下板右顶） */
+  /** 1-22：未断棕绳线段（0 = 糖底→上板左顶，1 = 圆木右下→下板右顶）；任意阶段都可切未断绳 */
   private relay22RopeSegment(index: number): { ax: number; ay: number; bx: number; by: number } | null {
     const st = this.relay22;
     const def = this.level.relay22;
-    if (!st || !def || st.stage !== 'idle') return null;
-    if (index < 0 || index > 1 || st.ropesCut[index]) return null;
+    if (!st || !def || index < 0 || index > 1 || st.ropesCut[index]) return null;
     const anchor = def.ropeAnchors[index];
-    if (index === 0) return { ax: anchor.x, ay: anchor.y, bx: st.candyX, by: st.candyY + 15 };
+    if (index === 0) {
+      if (st.candyEaten) return null;
+      return { ax: anchor.x, ay: anchor.y, bx: st.candyX, by: st.candyY + 15 };
+    }
+    if (st.logGone) return null;
     return { ax: anchor.x, ay: anchor.y, bx: st.logX + 28, by: st.logY + 30 };
   }
 
-  /** 1-22：点按绳段附近即切（≤26） */
-  private tryCutRelay22At(x: number, y: number): boolean {
-    const st = this.relay22;
-    if (!st || st.stage !== 'idle') return false;
-    for (let i = 0; i < 2; i++) {
-      if (st.ropesCut[i]) continue;
-      const seg = this.relay22RopeSegment(i);
-      if (!seg) continue;
-      const dx = seg.bx - seg.ax;
-      const dy = seg.by - seg.ay;
-      const len2 = dx * dx + dy * dy || 1;
-      const u = clamp(((x - seg.ax) * dx + (y - seg.ay) * dy) / len2, 0, 1);
-      const px = seg.ax + dx * u;
-      const py = seg.ay + dy * u;
-      if ((x - px) * (x - px) + (y - py) * (y - py) <= 26 * 26) {
-        this.cutRelay22(i);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** 1-22：划线与未断棕绳相交即切 */
+  /** 1-22：划线与未断棕绳相交即切（idle/active 都可切） */
   private relay22CutAlong(x0: number, y0: number, x1: number, y1: number): void {
     const st = this.relay22;
-    if (!st || st.stage !== 'idle') return;
+    if (!st || st.stage === 'won' || st.stage === 'failed') return;
     for (let i = 0; i < 2; i++) {
       if (st.ropesCut[i]) continue;
       const seg = this.relay22RopeSegment(i);
@@ -5602,30 +5632,27 @@ export class CandyRope implements GameModule {
     }
   }
 
-  /** 1-22：切绳（顺序任意）；两条都断后启动确定性接力 */
+  /** 1-22：切绳真实释放（顺序任意）：切 rope0 释放糖果、切 rope1 释放圆木，速度清零 */
   private cutRelay22(index: number): void {
     const st = this.relay22;
     const def = this.level.relay22;
-    if (!st || !def || index < 0 || index > 1 || st.ropesCut[index] || st.stage !== 'idle') return;
+    if (!st || !def || index < 0 || index > 1 || st.ropesCut[index]) return;
+    if (st.stage === 'won' || st.stage === 'failed') return;
     const seg = this.relay22RopeSegment(index);
     st.ropesCut[index] = true;
     this.awaitingFirstCut = false;
     this.endIntro();
     this.sfx.play('cut');
     if (seg) this.spawnFiberBurst((seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2);
-    if (st.ropesCut[0] && st.ropesCut[1]) {
-      st.stage = 'relay';
-      st.t = 0;
-      st.startCandyX = st.candyX;
-      st.startCandyY = st.candyY;
-      st.startLogX = st.logX;
-      st.startLogY = st.logY;
-      st.startRotoAX = st.rotoAX;
-      st.startRotoAY = st.rotoAY;
-      st.startRotoBX = st.rotoBX;
-      st.startRotoBY = st.rotoBY;
-      st.candyRot = 0;
-      st.logRot = 0;
+    if (st.stage === 'idle') st.stage = 'active';
+    if (index === 0) {
+      if (st.candyCarrier === 'A') st.candyCarrier = null;
+      st.candyVx = 0;
+      st.candyVy = 0;
+    } else {
+      if (st.logCarrier === 'B') st.logCarrier = null;
+      st.logVx = 0;
+      st.logVy = 0;
     }
     this.syncView();
   }
@@ -5999,158 +6026,387 @@ export class CandyRope implements GameModule {
     this.syncView();
   }
 
-  /** 1-22 专用轻量状态机：双 Roto 巡逻 → 两绳断后圆木落左下、糖果上板滚动坠落、Roto B 接糖收星进嘴 */
+  /** 1-22 真实物理：双 Roto 全轨道巡逻、双绳可切释放、自由体 PBD、B 接糖/送糖与真实吃星进嘴 */
   private updateRelay22(h: number): void {
     const st = this.relay22;
     const def = this.level.relay22;
     if (!st || !def) return;
-    const c = this.candy;
-    const a = def.rotoAPatrol;
-    const spanA = a.xMax - a.xMin;
+    const lenA = this.relay18PathLength(def.topTrack);
+    const lenB = this.relay18PathLength(def.midTrack);
     st.t += h;
-    if (st.stage === 'idle') {
-      st.rotoADist += st.rotoADir * a.speed * h;
-      if (st.rotoADist >= spanA) {
-        st.rotoADist = spanA;
-        st.rotoADir = -1;
-      }
-      if (st.rotoADist <= 0) {
-        st.rotoADist = 0;
-        st.rotoADir = 1;
-      }
-      st.rotoAX = a.xMin + st.rotoADist;
-      st.rotoAY = a.y;
+    if (st.catchCooldown > 0) st.catchCooldown = Math.max(0, st.catchCooldown - h);
+
+    // 1. Roto A/B 沿完整轨道乒乓巡逻（idle/active/won 持续运动）
+    st.rotoAS += st.rotoADir * def.rotoAPatrol.speed * h;
+    if (st.rotoAS >= lenA) {
+      st.rotoAS = lenA;
+      st.rotoADir = -1;
+    } else if (st.rotoAS <= 0) {
+      st.rotoAS = 0;
+      st.rotoADir = 1;
+    }
+    const pa = this.relay18PointAt(def.topTrack, st.rotoAS);
+    st.rotoAX = pa.x;
+    st.rotoAY = pa.y;
+
+    st.rotoBS += st.rotoBDir * def.rotoBSpeed * h;
+    if (st.rotoBS >= lenB) {
+      st.rotoBS = lenB;
+      st.rotoBDir = -1;
+    } else if (st.rotoBS <= 0) {
+      st.rotoBS = 0;
+      st.rotoBDir = 1;
+    }
+    const pb = this.relay18PointAt(def.midTrack, st.rotoBS);
+    st.rotoBX = pb.x;
+    st.rotoBY = pb.y;
+
+    // 2. 携带位置同步
+    if (st.candyCarrier === 'A') {
       st.candyX = st.rotoAX + def.candyOffset.x;
       st.candyY = st.rotoAY + def.candyOffset.y;
-      const maxB = this.relay18PathLength(def.rotoBTrack) * def.rotoBPatrolMaxT;
-      st.rotoBDist += st.rotoBDir * def.rotoBSpeed * h;
-      if (st.rotoBDist >= maxB) {
-        st.rotoBDist = maxB;
-        st.rotoBDir = -1;
+      st.candyVx = 0;
+      st.candyVy = 0;
+    } else if (st.candyCarrier === 'B') {
+      st.candyX = st.rotoBX + def.logOffset.x;
+      st.candyY = st.rotoBY + def.logOffset.y;
+      st.candyVx = 0;
+      st.candyVy = 0;
+    }
+    if (st.logCarrier === 'B') {
+      st.logX = st.rotoBX + def.logOffset.x;
+      st.logY = st.rotoBY + def.logOffset.y;
+      st.logVx = 0;
+      st.logVy = 0;
+    }
+    if (st.candyCarrier === 'B' && st.rotoBS <= 6) st.carryVisitedLeft = true;
+
+    // 3. B 绕过左端后回到右端 → 松爪释放糖果（保留槽位，给初速）
+    if (st.candyCarrier === 'B' && st.carryVisitedLeft && st.rotoBDir === 1 && st.rotoBS >= lenB - 14) {
+      st.candyCarrier = null;
+      st.catchCooldown = 1.0;
+      st.candyVx = -110;
+      st.candyVy = 30;
+    }
+
+    const dt = h / RELAY22_SUBSTEPS;
+    const candyR = RELAY22_CANDY_R;
+    const logR = def.logR;
+    const mouthR = this.level.mouthRadius ?? 90;
+    const slotBX = st.rotoBX + def.logOffset.x;
+    const slotBY = st.rotoBY + def.logOffset.y;
+    const minPair = candyR + logR;
+
+    for (let sub = 0; sub < RELAY22_SUBSTEPS; sub++) {
+      // 携带中每子步跟随 Roto
+      if (st.candyCarrier === 'A') {
+        st.candyX = st.rotoAX + def.candyOffset.x;
+        st.candyY = st.rotoAY + def.candyOffset.y;
+        st.candyVx = 0;
+        st.candyVy = 0;
+      } else if (st.candyCarrier === 'B') {
+        st.candyX = slotBX;
+        st.candyY = slotBY;
+        st.candyVx = 0;
+        st.candyVy = 0;
       }
-      if (st.rotoBDist <= 0) {
-        st.rotoBDist = 0;
-        st.rotoBDir = 1;
+      if (st.logCarrier === 'B') {
+        st.logX = slotBX;
+        st.logY = slotBY;
+        st.logVx = 0;
+        st.logVy = 0;
       }
-      const pb = this.relay18PointAt(def.rotoBTrack, st.rotoBDist);
-      st.rotoBX = pb.x;
-      st.rotoBY = pb.y;
-      st.logX = pb.x + def.logOffset.x;
-      st.logY = pb.y + def.logOffset.y;
-      st.logRot = 0;
-    } else if (st.stage === 'relay') {
-      // 1. 圆木落左下木板/左柱顶
-      const logT = Math.min(1, st.t / def.logFallSec);
-      if (logT < 1) {
-        const e = logT * logT;
-        st.logX = st.startLogX + (def.logRest.x - st.startLogX) * e;
-        st.logY = st.startLogY + (def.logRest.y - st.startLogY) * e;
-        st.logRot = e * 2.4;
-      } else {
-        st.logX = def.logRest.x;
-        const bt = (st.t - def.logFallSec) / 0.3;
-        st.logY = def.logRest.y - (bt < 1 ? Math.abs(Math.sin(bt * Math.PI)) * 8 : 0);
-        st.logRot = 0.55;
+      if (st.candyCarrier === 'B' && st.rotoBS <= 6) st.carryVisitedLeft = true;
+
+      const candyFree =
+        st.candyCarrier === null && !st.candyEaten && st.stage !== 'won' && st.stage !== 'failed';
+      const logFree = st.logCarrier === null && !st.logGone && st.stage !== 'failed';
+
+      if (candyFree) this.relay22StepBody(st, def, 'candy', candyR, dt);
+      if (logFree) this.relay22StepBody(st, def, 'log', logR, dt);
+
+      // 圆-圆碰撞：自由体互推；B 携带糖果时只把糖果沿法线推出圆木（堆叠在圆木上）
+      if (candyFree && logFree) {
+        const c = { x: st.candyX, y: st.candyY, vx: st.candyVx, vy: st.candyVy };
+        const l = { x: st.logX, y: st.logY, vx: st.logVx, vy: st.logVy };
+        this.relay22PushCircles(c, l, minPair, true, true);
+        st.candyX = c.x;
+        st.candyY = c.y;
+        st.candyVx = c.vx;
+        st.candyVy = c.vy;
+        st.logX = l.x;
+        st.logY = l.y;
+        st.logVx = l.vx;
+        st.logVy = l.vy;
+      } else if (st.candyCarrier === 'B' && !st.logGone) {
+        const c = { x: st.candyX, y: st.candyY, vx: 0, vy: 0 };
+        const l = { x: st.logX, y: st.logY, vx: st.logVx, vy: st.logVy };
+        this.relay22PushCircles(c, l, minPair, true, false);
+        st.candyX = c.x;
+        st.candyY = c.y;
+      } else if (candyFree && st.logCarrier === 'B') {
+        const c = { x: st.candyX, y: st.candyY, vx: st.candyVx, vy: st.candyVy };
+        const l = { x: st.logX, y: st.logY, vx: 0, vy: 0 };
+        this.relay22PushCircles(c, l, minPair, true, false);
+        st.candyX = c.x;
+        st.candyY = c.y;
+        st.candyVx = c.vx;
+        st.candyVy = c.vy;
       }
-      this.collectStars(st.logX, st.logY);
-      // 2. Roto A 放糖上板 → 滚到板端 → 坠落
-      const dropT = def.candyDropSec;
-      const landEnd = dropT + def.candyLandSec;
-      const rollEnd = landEnd + def.candyRollSec;
-      const catchTime = rollEnd + def.candyFallSec;
-      if (st.t < dropT) {
-        const k = st.t / dropT;
-        const e = k * k * (3 - 2 * k);
-        st.rotoAX = st.startRotoAX + (def.dropPoint.x - st.startRotoAX) * e;
-        st.rotoAY = st.startRotoAY + (def.dropPoint.y - st.startRotoAY) * e;
-        st.candyX = st.startCandyX + (def.candyDropCarry.x - st.startCandyX) * e;
-        st.candyY = st.startCandyY + (def.candyDropCarry.y - st.startCandyY) * e;
-      } else if (st.t < landEnd) {
-        const k = (st.t - dropT) / def.candyLandSec;
-        st.candyX = def.candyDropCarry.x + (def.candyLand.x - def.candyDropCarry.x) * k;
-        st.candyY = def.candyDropCarry.y + (def.candyLand.y - def.candyDropCarry.y) * k;
-      } else if (st.t < rollEnd) {
-        const k = (st.t - landEnd) / def.candyRollSec;
-        const e = k * k;
-        st.candyX = def.candyLand.x + (def.candyRollEnd.x - def.candyLand.x) * e;
-        st.candyY = def.candyLand.y + (def.candyRollEnd.y - def.candyLand.y) * e;
-        st.candyRot = k * 3.2;
-      } else if (st.t < catchTime) {
-        const k = (st.t - rollEnd) / def.candyFallSec;
-        const p = this.relay18PointAt(def.candyFallPath, this.relay18PathLength(def.candyFallPath) * k);
-        st.candyX = p.x;
-        st.candyY = p.y;
-      } else {
-        st.candyX = def.catchPoint.x;
-        st.candyY = def.catchPoint.y;
-      }
-      if (st.t >= landEnd) {
-        const backT = Math.min(1, (st.t - landEnd) / 0.5);
-        const e = backT * backT * (3 - 2 * backT);
-        st.rotoAX = def.dropPoint.x + (a.xMax - def.dropPoint.x) * e;
-        st.rotoAY = def.dropPoint.y + (a.y - def.dropPoint.y) * e;
-        st.rotoADir = -1;
-      }
-      // 3. Roto B 飞向接糖点 → 等待 → 沿弧线送糖进嘴
-      if (st.t < def.rotoBFlySec) {
-        const k = st.t / def.rotoBFlySec;
-        const e = k * k * (3 - 2 * k);
-        st.rotoBX = st.startRotoBX + (def.catchPoint.x - st.startRotoBX) * e;
-        st.rotoBY = st.startRotoBY + (def.catchPoint.y - st.startRotoBY) * e;
-      } else if (st.t < catchTime) {
-        st.rotoBX = def.catchPoint.x;
-        st.rotoBY = def.catchPoint.y;
-      } else {
-        const carryT = Math.min(1, (st.t - catchTime) / def.carrySec);
-        const p = this.relay18PointAt(def.carryPath, this.relay18PathLength(def.carryPath) * carryT);
-        st.candyX = p.x;
-        st.candyY = p.y;
-        st.rotoBX = p.x;
-        st.rotoBY = p.y;
-        st.rotoBDir = 1;
-      }
-      this.collectStars(st.candyX, st.candyY);
-      const carryEnd = catchTime + def.carrySec;
-      if (st.t >= carryEnd) {
-        st.candyX = st.omX;
-        st.candyY = st.omY;
-        for (const star of this.stars) {
-          if (!star.collected) this.collectStars(star.x, star.y);
+
+      if (candyFree && !st.candyEaten && st.stage !== 'won' && st.stage !== 'failed') {
+        this.collectStars(st.candyX, st.candyY);
+        if (Math.hypot(st.candyX - this.level.mouth.x, st.candyY - this.level.mouth.y) <= mouthR) {
+          st.candyEaten = true;
+          st.leaving = true;
+          st.omCelebrate = true;
+          st.stage = 'won';
+          st.candyVx = 0;
+          st.candyVy = 0;
+          st.candyX = st.omX;
+          st.candyY = st.omY;
+          this.candyEaten = true;
+          this.win();
+        } else if (st.candyY > 940 || st.candyX < -120 || st.candyX > 1400) {
+          st.stage = 'failed';
+          this.fail('ground');
+        } else if (st.rotoBS >= lenB * 0.66) {
+          const dSlot = Math.hypot(st.candyX - slotBX, st.candyY - slotBY);
+          if (st.catchCooldown <= 0 && dSlot <= 160) {
+            st.candyCarrier = 'B';
+            st.carryVisitedLeft = false;
+            st.candyVx = 0;
+            st.candyVy = 0;
+            st.candyX = slotBX;
+            st.candyY = slotBY;
+          }
         }
-        st.candyEaten = true;
-        st.leaving = true;
-        st.omCelebrate = true;
-        st.stage = 'won';
-        this.candyEaten = true;
-        this.win();
-      } else if (st.t > 12) {
-        st.stage = 'failed';
-        this.fail('ground');
       }
-    } else if (st.stage === 'won') {
-      st.rotoADist += st.rotoADir * a.speed * h;
-      if (st.rotoADist >= spanA) {
-        st.rotoADist = spanA;
-        st.rotoADir = -1;
+
+      if (logFree && !st.logGone && st.stage !== 'failed') {
+        this.collectStars(st.logX, st.logY);
+        if (st.logY > 940 || st.logX < -120 || st.logX > 1400) {
+          st.logGone = true;
+          st.logResting = false;
+        }
       }
-      if (st.rotoADist <= 0) {
-        st.rotoADist = 0;
-        st.rotoADir = 1;
-      }
-      st.rotoAX = a.xMin + st.rotoADist;
-      st.rotoAY = a.y;
+    }
+
+    if (st.candyEaten) {
       st.candyX = st.omX;
       st.candyY = st.omY;
-      const k = Math.min(1, h * 8);
-      st.rotoBX += (784 - st.rotoBX) * k;
-      st.rotoBY += (772 - st.rotoBY) * k;
     }
+    const c = this.candy;
     c.x = st.candyX;
     c.y = st.candyY;
-    c.vx = 0;
-    c.vy = 0;
+    c.vx = st.candyVx;
+    c.vy = st.candyVy;
+    c.rot = st.candyRot;
     this.mouth.x = st.omX;
     this.mouth.y = st.omY;
+  }
+
+  /** 1-22：单个自由体子步（重力 + 位移 + 板/叶/U椅胶囊碰撞 + 木板滚动摩阻 + 旋转） */
+  private relay22StepBody(
+    st: Relay22Runtime,
+    def: Relay22Def,
+    kind: 'candy' | 'log',
+    radius: number,
+    dt: number,
+  ): void {
+    const body =
+      kind === 'candy'
+        ? { x: st.candyX, y: st.candyY, vx: st.candyVx, vy: st.candyVy }
+        : { x: st.logX, y: st.logY, vx: st.logVx, vy: st.logVy };
+    body.vy += RELAY22_G * dt;
+    body.x += body.vx * dt;
+    body.y += body.vy * dt;
+    let topN: { nx: number; ny: number } | null = null;
+    let botN: { nx: number; ny: number } | null = null;
+    let anyHit = false;
+    for (let pass = 0; pass < 2; pass++) {
+      const tp = def.topPlank;
+      let hit = this.relay22Capsule(body, radius, tp.x1, tp.y1, tp.x2, tp.y2, tp.thickness / 2, false);
+      if (hit.hit) {
+        topN = hit;
+        anyHit = true;
+      }
+      const bp = def.bottomPlank;
+      hit = this.relay22Capsule(body, radius, bp.x1, bp.y1, bp.x2, bp.y2, bp.thickness / 2, false);
+      if (hit.hit) {
+        botN = hit;
+        anyHit = true;
+      }
+      for (const bed of def.leafBeds) {
+        hit = this.relay22Capsule(body, radius, bed[0].x, bed[0].y, bed[1].x, bed[1].y, 17, true);
+        if (hit.hit) anyHit = true;
+      }
+      const chair = def.uChair;
+      for (let i = 0; i + 1 < chair.length; i++) {
+        hit = this.relay22Capsule(
+          body,
+          radius,
+          chair[i].x,
+          chair[i].y,
+          chair[i + 1].x,
+          chair[i + 1].y,
+          21,
+          true,
+        );
+        if (hit.hit) anyHit = true;
+      }
+    }
+    if (topN) {
+      const mu = kind === 'candy' ? RELAY22_MU_CANDY_TOP : RELAY22_MU_LOG_PLANK;
+      this.relay22RollFriction(body, topN.nx, topN.ny, mu, dt);
+    } else if (botN) {
+      const mu = kind === 'candy' ? RELAY22_MU_CANDY_BOTTOM : RELAY22_MU_LOG_PLANK;
+      this.relay22RollFriction(body, botN.nx, botN.ny, mu, dt);
+    }
+    const rollAng = body.vx / Math.max(radius, 1);
+    if (kind === 'candy') {
+      st.candyX = body.x;
+      st.candyY = body.y;
+      st.candyVx = body.vx;
+      st.candyVy = body.vy;
+      st.candyAngVel = anyHit ? rollAng : st.candyAngVel * Math.max(0, 1 - dt * 1.5);
+      st.candyRot += st.candyAngVel * dt;
+    } else {
+      st.logX = body.x;
+      st.logY = body.y;
+      st.logVx = body.vx;
+      st.logVy = body.vy;
+      st.logAngVel = anyHit ? rollAng : st.logAngVel * Math.max(0, 1 - dt * 1.5);
+      st.logRot += st.logAngVel * dt;
+      st.logResting = anyHit && Math.hypot(body.vx, body.vy) < 8;
+    }
+  }
+
+  /** 1-22：圆 vs 粗线段碰撞（沿法线推出，法向恢复系数 0.12，切向保留）；capEnds=false 为平头木板端面 */
+  private relay22Capsule(
+    body: { x: number; y: number; vx: number; vy: number },
+    radius: number,
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    half: number,
+    capEnds: boolean,
+  ): { nx: number; ny: number; hit: boolean } {
+    const ex = bx - ax;
+    const ey = by - ay;
+    const el2 = ex * ex + ey * ey || 1;
+    const rawU = ((body.x - ax) * ex + (body.y - ay) * ey) / el2;
+    if (!capEnds && (rawU <= 0 || rawU >= 1)) return { nx: 0, ny: 0, hit: false };
+    const u = clamp(rawU, 0, 1);
+    const qx = ax + ex * u;
+    const qy = ay + ey * u;
+    let dx = body.x - qx;
+    let dy = body.y - qy;
+    let d = Math.hypot(dx, dy);
+    const minD = radius + half;
+    if (d >= minD) return { nx: 0, ny: 0, hit: false };
+    if (d < 1e-6) {
+      const len = Math.hypot(ex, ey) || 1;
+      dx = -ey / len;
+      dy = ex / len;
+      if (dy > 0) {
+        dx = -dx;
+        dy = -dy;
+      }
+      d = 1;
+    }
+    const nx = dx / d;
+    const ny = dy / d;
+    body.x = qx + nx * minD;
+    body.y = qy + ny * minD;
+    const vn = body.vx * nx + body.vy * ny;
+    if (vn < 0) {
+      const k = 1 + RELAY22_RESTITUTION;
+      body.vx -= nx * vn * k;
+      body.vy -= ny * vn * k;
+      if (!capEnds && vn < -30) {
+        // 粗糙木板落地冲击吸收切向速度，让糖果落板后从近静止开始慢滚
+        const tx = -ny;
+        const ty = nx;
+        const vt = body.vx * tx + body.vy * ty;
+        body.vx -= tx * vt;
+        body.vy -= ty * vt;
+      }
+    }
+    return { nx, ny, hit: true };
+  }
+
+  /** 1-22：接触木板时的切向滚动摩阻（方向与切向速度相反且不反向） */
+  private relay22RollFriction(
+    body: { x: number; y: number; vx: number; vy: number },
+    nx: number,
+    ny: number,
+    muRoll: number,
+    dt: number,
+  ): void {
+    const tx = -ny;
+    const ty = nx;
+    const vt = body.vx * tx + body.vy * ty;
+    if (Math.abs(vt) < 1e-6) return;
+    const dec = muRoll * RELAY22_G * Math.abs(ny) * dt;
+    const newVt = Math.abs(vt) <= dec ? 0 : vt - Math.sign(vt) * dec;
+    const dv = newVt - vt;
+    body.vx += dv * tx;
+    body.vy += dv * ty;
+  }
+
+  /** 1-22：两圆碰撞（按 pushA/pushB 决定谁被推动） */
+  private relay22PushCircles(
+    a: { x: number; y: number; vx: number; vy: number },
+    b: { x: number; y: number; vx: number; vy: number },
+    minDist: number,
+    pushA: boolean,
+    pushB: boolean,
+  ): void {
+    let dx = a.x - b.x;
+    let dy = a.y - b.y;
+    let d = Math.hypot(dx, dy);
+    if (d >= minDist) return;
+    if (d < 1e-6) {
+      dx = 0;
+      dy = -1;
+      d = 1;
+    }
+    const nx = dx / d;
+    const ny = dy / d;
+    const overlap = minDist - d;
+    const e = 1 + RELAY22_RESTITUTION;
+    if (pushA && pushB) {
+      a.x += nx * overlap * 0.5;
+      a.y += ny * overlap * 0.5;
+      b.x -= nx * overlap * 0.5;
+      b.y -= ny * overlap * 0.5;
+      const vrel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      if (vrel < 0) {
+        const j = -e * vrel * 0.5;
+        a.vx += nx * j;
+        a.vy += ny * j;
+        b.vx -= nx * j;
+        b.vy -= ny * j;
+      }
+    } else if (pushA) {
+      a.x += nx * overlap;
+      a.y += ny * overlap;
+      const vn = a.vx * nx + a.vy * ny;
+      if (vn < 0) {
+        a.vx -= nx * vn * e;
+        a.vy -= ny * vn * e;
+      }
+    } else if (pushB) {
+      b.x -= nx * overlap;
+      b.y -= ny * overlap;
+      const vn = b.vx * nx + b.vy * ny;
+      if (vn > 0) {
+        b.vx -= nx * vn * e;
+        b.vy -= ny * vn * e;
+      }
+    }
   }
 
   /** 1-20：点破气球 / 点蓝壶 */
@@ -8154,42 +8410,53 @@ export class CandyRope implements GameModule {
     }
     if (def.relay22) {
       const rd = def.relay22;
+      const lenA = this.relay18PathLength(rd.topTrack);
+      const pa = this.relay18PointAt(rd.topTrack, lenA);
+      const pb = this.relay18PointAt(rd.midTrack, 0);
+      const candyX = pa.x + rd.candyOffset.x;
+      const candyY = pa.y + rd.candyOffset.y;
+      const logX = pb.x + rd.logOffset.x;
+      const logY = pb.y + rd.logOffset.y;
       this.relay22 = {
         stage: 'idle',
         ropesCut: [false, false],
-        rotoAX: rd.rotoAStart.x,
-        rotoAY: rd.rotoAStart.y,
+        rotoAS: lenA,
         rotoADir: -1,
-        rotoADist: rd.rotoAPatrol.xMax - rd.rotoAPatrol.xMin,
-        rotoBX: rd.rotoBStart.x,
-        rotoBY: rd.rotoBStart.y,
+        rotoAX: pa.x,
+        rotoAY: pa.y,
+        rotoBS: 0,
         rotoBDir: 1,
-        rotoBDist: 0,
-        candyX: rd.candyStart.x,
-        candyY: rd.candyStart.y,
+        rotoBX: pb.x,
+        rotoBY: pb.y,
+        candyX,
+        candyY,
+        candyVx: 0,
+        candyVy: 0,
         candyRot: 0,
-        logX: rd.logStart.x,
-        logY: rd.logStart.y,
+        candyAngVel: 0,
+        candyCarrier: 'A',
+        logX,
+        logY,
+        logVx: 0,
+        logVy: 0,
         logRot: 0,
+        logAngVel: 0,
+        logCarrier: 'B',
+        logGone: false,
+        logResting: false,
+        carryVisitedLeft: false,
         omX: def.mouth.x,
         omY: def.mouth.y,
         t: 0,
+        catchCooldown: 0,
         candyEaten: false,
         leaving: false,
         omCelebrate: false,
-        startCandyX: rd.candyStart.x,
-        startCandyY: rd.candyStart.y,
-        startLogX: rd.logStart.x,
-        startLogY: rd.logStart.y,
-        startRotoAX: rd.rotoAStart.x,
-        startRotoAY: rd.rotoAStart.y,
-        startRotoBX: rd.rotoBStart.x,
-        startRotoBY: rd.rotoBStart.y,
       };
       this.mouth.x = def.mouth.x;
       this.mouth.y = def.mouth.y;
-      this.candy.x = rd.candyStart.x;
-      this.candy.y = rd.candyStart.y;
+      this.candy.x = candyX;
+      this.candy.y = candyY;
       this.candy.vx = 0;
       this.candy.vy = 0;
       this.candyEaten = false;
@@ -11985,16 +12252,44 @@ export class CandyRope implements GameModule {
       readonly x2: number;
       readonly y2: number;
     }[];
-    readonly rotoA: { readonly x: number; readonly y: number; readonly carrying: boolean };
-    readonly rotoB: { readonly x: number; readonly y: number; readonly carrying: boolean };
+    readonly rotoA: {
+      readonly x: number;
+      readonly y: number;
+      readonly carrying: boolean;
+      readonly trackS: number;
+      readonly dir: number;
+    };
+    readonly rotoB: {
+      readonly x: number;
+      readonly y: number;
+      readonly carrying: boolean;
+      readonly trackS: number;
+      readonly dir: number;
+    };
     readonly rotoAHome: { readonly x: number; readonly y: number };
     readonly rotoBHome: { readonly x: number; readonly y: number };
-    readonly candy: { readonly x: number; readonly y: number };
-    readonly log: { readonly x: number; readonly y: number; readonly resting: boolean };
+    readonly candy: {
+      readonly x: number;
+      readonly y: number;
+      readonly vx: number;
+      readonly vy: number;
+      readonly carrier: 'A' | 'B' | null;
+      readonly candyCarrier: 'A' | 'B' | null;
+    };
+    readonly log: {
+      readonly x: number;
+      readonly y: number;
+      readonly vx: number;
+      readonly vy: number;
+      readonly resting: boolean;
+      readonly gone: boolean;
+      readonly carrier: 'B' | null;
+    };
     readonly om: { readonly x: number; readonly y: number };
     readonly candyEaten: boolean;
     readonly stars: number;
     readonly starsCollected: readonly boolean[];
+    readonly t: number;
   } | null {
     const st = this.relay22;
     const def = this.level.relay22;
@@ -12004,27 +12299,48 @@ export class CandyRope implements GameModule {
       const seg = this.relay22RopeSegment(i);
       if (seg) ropeSegs.push({ rope: i, x1: seg.ax, y1: seg.ay, x2: seg.bx, y2: seg.by });
     }
-    const dropT = def.candyDropSec;
-    const catchTime = dropT + def.candyLandSec + def.candyRollSec + def.candyFallSec;
-    const carryingA = st.stage === 'idle' || (st.stage === 'relay' && st.t < dropT);
-    const carryingB =
-      st.stage === 'idle' ||
-      (st.stage === 'relay' && st.t >= catchTime && st.t < catchTime + def.carrySec);
-    const resting = st.stage === 'won' || (st.stage === 'relay' && st.t >= def.logFallSec);
     return {
       stage: st.stage,
       ropesCut: [st.ropesCut[0], st.ropesCut[1]],
       ropeSegs,
-      rotoA: { x: st.rotoAX, y: st.rotoAY, carrying: carryingA },
-      rotoB: { x: st.rotoBX, y: st.rotoBY, carrying: carryingB },
+      rotoA: {
+        x: st.rotoAX,
+        y: st.rotoAY,
+        carrying: st.candyCarrier === 'A',
+        trackS: st.rotoAS,
+        dir: st.rotoADir,
+      },
+      rotoB: {
+        x: st.rotoBX,
+        y: st.rotoBY,
+        carrying: st.candyCarrier === 'B' || st.logCarrier === 'B',
+        trackS: st.rotoBS,
+        dir: st.rotoBDir,
+      },
       rotoAHome: { x: def.rotoAStart.x, y: def.rotoAStart.y },
       rotoBHome: { x: def.rotoBStart.x, y: def.rotoBStart.y },
-      candy: { x: st.candyX, y: st.candyY },
-      log: { x: st.logX, y: st.logY, resting },
+      candy: {
+        x: st.candyX,
+        y: st.candyY,
+        vx: st.candyVx,
+        vy: st.candyVy,
+        carrier: st.candyCarrier,
+        candyCarrier: st.candyCarrier,
+      },
+      log: {
+        x: st.logX,
+        y: st.logY,
+        vx: st.logVx,
+        vy: st.logVy,
+        resting: st.logResting,
+        gone: st.logGone,
+        carrier: st.logCarrier,
+      },
       om: { x: st.omX, y: st.omY },
       candyEaten: st.candyEaten,
       stars: this.stars.filter((s) => s.collected).length,
       starsCollected: this.stars.map((s) => s.collected),
+      t: st.t,
     };
   }
 
