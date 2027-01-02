@@ -570,7 +570,9 @@ export interface LogChainRuntime {
   readonly logs: ChainLogRuntime[];
   /** 相邻节点链节长度（anchors[0]→logs[0]→…→logs[n-1]→anchors[1]） */
   readonly linkLen: readonly number[];
-  /** 释放后激活（携带期间冻结在初始 W 位） */
+  /** 每段链绳是否已被划断（长度 logs.length + 1，与 linkLen 同序） */
+  cutSegments: boolean[];
+  /** 已激活（有段被割断后开始垂落；未激活时冻结在初始 W 位） */
   active: boolean;
 }
 
@@ -6198,70 +6200,54 @@ export class CanvasRenderer {
   private drawLogChains(ctx: CanvasRenderingContext2D, state: DrawState): void {
     for (let ci = 0; ci < state.logChains.length; ci++) {
       const chain = state.logChains[ci];
-      // 1) 链节：未释放时锚点 0 → 圆木盘 0 → … → 锚点 1 完整 W 形；
-      //    释放后中间链节断开，分成左半链（锚点 0 挂前一半盘）与右半链（锚点 1 挂后一半盘）分别垂落
+      // 1) 链节：锚点 0 → 圆木盘 0 → … → 锚点 1 完整 W 形；被划断的段跳过不画，留出缺口
       const logs = chain.logs;
-      const split = Math.max(1, Math.ceil(logs.length / 2));
-      const nodeLists: { x: number; y: number }[][] = chain.active
-        ? [
-            [
-              { x: chain.ax, y: chain.ay },
-              ...logs.slice(0, split).map((l) => ({ x: l.x, y: l.y })),
-            ],
-            [
-              { x: chain.bx, y: chain.by },
-              ...logs.slice(split).map((l) => ({ x: l.x, y: l.y })),
-            ],
-          ]
-        : [
-            [
-              { x: chain.ax, y: chain.ay },
-              ...logs.map((l) => ({ x: l.x, y: l.y })),
-              { x: chain.bx, y: chain.by },
-            ],
-          ];
-      for (const nodes of nodeLists) {
-        for (let i = 0; i < nodes.length - 1; i++) {
-          const a = nodes[i];
-          const b = nodes[i + 1];
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const len = Math.hypot(dx, dy) || 1;
-          const ux = dx / len;
-          const uy = dy / len;
-          // 深棕外描边
-          ctx.save();
-          ctx.lineCap = 'round';
-          ctx.strokeStyle = '#4a2c14';
-          ctx.lineWidth = 9;
+      const nodes: { x: number; y: number }[] = [
+        { x: chain.ax, y: chain.ay },
+        ...logs.map((l) => ({ x: l.x, y: l.y })),
+        { x: chain.bx, y: chain.by },
+      ];
+      for (let s = 0; s < nodes.length - 1; s++) {
+        if (chain.cutSegments[s]) continue;
+        const a = nodes[s];
+        const b = nodes[s + 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+        // 深棕外描边
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#4a2c14';
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        // 棕橙链身
+        ctx.strokeStyle = '#b97a3e';
+        ctx.lineWidth = 5.6;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        // 链节短横档
+        const links = Math.max(2, Math.round(len / 26));
+        ctx.strokeStyle = 'rgba(74,44,20,0.72)';
+        ctx.lineWidth = 2.4;
+        for (let k = 1; k < links; k++) {
+          const t = k / links;
+          const px = a.x + dx * t;
+          const py = a.y + dy * t;
+          const nx = -uy;
+          const ny = ux;
           ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
+          ctx.moveTo(px + nx * 4.5, py + ny * 4.5);
+          ctx.lineTo(px - nx * 4.5, py - ny * 4.5);
           ctx.stroke();
-          // 棕橙链身
-          ctx.strokeStyle = '#b97a3e';
-          ctx.lineWidth = 5.6;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
-          // 链节短横档
-          const links = Math.max(2, Math.round(len / 26));
-          ctx.strokeStyle = 'rgba(74,44,20,0.72)';
-          ctx.lineWidth = 2.4;
-          for (let k = 1; k < links; k++) {
-            const t = k / links;
-            const px = a.x + dx * t;
-            const py = a.y + dy * t;
-            const nx = -uy;
-            const ny = ux;
-            ctx.beginPath();
-            ctx.moveTo(px + nx * 4.5, py + ny * 4.5);
-            ctx.lineTo(px - nx * 4.5, py - ny * 4.5);
-            ctx.stroke();
-          }
-          ctx.restore();
         }
+        ctx.restore();
       }
       // 2) 灌木/木桩锚点：绿叶丛 + 蓝心圆环（复用原创 rope anchor 绘制）
       for (const [ax, ay] of [

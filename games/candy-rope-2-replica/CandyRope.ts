@@ -733,6 +733,10 @@ interface HintSnapshot {
     readonly r: number;
     readonly active: boolean;
   }[];
+  readonly chainStates: readonly {
+    readonly active: boolean;
+    readonly cutSegments: readonly boolean[];
+  }[];
   readonly candyEaten: boolean;
   readonly phase: string;
   readonly extraCandies: readonly { readonly x: number; readonly y: number }[];
@@ -3133,6 +3137,79 @@ export class CandyRope implements GameModule {
         }
       }
     }
+    // 1-12 圆木链：每段链绳都可被真实划动割断（一条划动可同时割断多条链/多段）
+    for (const chain of this.logChains) {
+      const n = chain.logs.length;
+      const nodes: { x: number; y: number }[] = [
+        { x: chain.ax, y: chain.ay },
+        ...chain.logs.map((l) => ({ x: l.x, y: l.y })),
+        { x: chain.bx, y: chain.by },
+      ];
+      for (let s = 0; s <= n; s++) {
+        if (chain.cutSegments[s]) continue;
+        const a = nodes[s];
+        const b = nodes[s + 1];
+        if (!a || !b) continue;
+        closestSegSeg(a.x, a.y, b.x, b.y, x0, y0, x1, y1, this.closest);
+        if (this.closest.d2 <= tolSq) {
+          this.cutLogChainSegment(chain, s, this.closest.x, this.closest.y);
+        }
+      }
+    }
+  }
+
+  /** 1-12 圆木链默认断段：中间偏右段（n=3 → 2，即 logs[1]→logs[2]） */
+  private chainCutSegment(chain: LogChainRuntime): number {
+    const n = chain.logs.length;
+    return Math.min(n, Math.max(1, Math.ceil(n / 2)));
+  }
+
+  /** 1-12 圆木链某段当前端点（nodes[segment] → nodes[segment+1]） */
+  private logChainSegmentEndpoints(
+    chain: LogChainRuntime,
+    segment: number,
+  ): { ax: number; ay: number; bx: number; by: number } | null {
+    const n = chain.logs.length;
+    if (!Number.isInteger(segment) || segment < 0 || segment > n) return null;
+    const nodes: { x: number; y: number }[] = [
+      { x: chain.ax, y: chain.ay },
+      ...chain.logs.map((l) => ({ x: l.x, y: l.y })),
+      { x: chain.bx, y: chain.by },
+    ];
+    const a = nodes[segment];
+    const b = nodes[segment + 1];
+    if (!a || !b) return null;
+    return { ax: a.x, ay: a.y, bx: b.x, by: b.y };
+  }
+
+  /**
+   * 1-12 划断圆木链的一段绳：首次割断时激活该链，并按割点给左右两侧圆木盘初速（左向左、右向右），
+   * 让半链向两侧垂落；后续再割同链其它段只断绳不重置已有速度。
+   */
+  private cutLogChainSegment(
+    chain: LogChainRuntime,
+    segment: number,
+    cutX: number,
+    cutY: number,
+  ): void {
+    if (segment < 0 || segment > chain.logs.length) return;
+    if (chain.cutSegments[segment]) return;
+    chain.cutSegments[segment] = true;
+    if (!chain.active) {
+      chain.active = true;
+      this.chainsActive = true;
+      const n = chain.logs.length;
+      for (let i = 0; i < n; i++) {
+        const log = chain.logs[i];
+        log.vx = i < segment ? -CHAIN_RELEASE_PUSH : CHAIN_RELEASE_PUSH;
+        log.vy = 0;
+      }
+    }
+    this.awaitingFirstCut = false;
+    this.spawnFiberBurst(cutX, cutY);
+    this.sfx.play('cut');
+    this.endIntro();
+    this.syncView();
   }
 
   private cutRope(rope: RopeRuntime, cutX: number, cutY: number): void {
@@ -5415,7 +5492,7 @@ export class CandyRope implements GameModule {
     roto.omVy = 0;
     if (roto.carryFromStart) {
       roto.released = true;
-      this.activateLogChains();
+      // 圆木链不再随松开自动断链：需玩家先划断链绳让半链垂落让出通道
       this.omReleaseTime = this.physicsTime;
       this.omSettleTime = 0;
       this.omOnBowl = false;
@@ -5682,6 +5759,7 @@ export class CandyRope implements GameModule {
           y0: p.y,
         })),
         linkLen,
+        cutSegments: pts.slice(0, -1).map(() => false),
         active: false,
       };
     });
@@ -8225,25 +8303,6 @@ export class CandyRope implements GameModule {
 
   // ---------- 1-12 动态圆木链 + 团仔下落 ----------
 
-  /**
-   * 松开团仔时激活两条圆木链：中间链节断开，分成 4 个半链从初始 W 位向两侧垂落。
-   * 左半链（挂锚点 0）给向左初速、右半链（挂锚点 1）给向右初速，让出中间下落通道。
-   */
-  private activateLogChains(): void {
-    if (this.chainsActive) return;
-    this.chainsActive = true;
-    for (const chain of this.logChains) {
-      chain.active = true;
-      const n = chain.logs.length;
-      const split = Math.max(1, Math.ceil(n / 2));
-      for (let i = 0; i < n; i++) {
-        const log = chain.logs[i];
-        log.vx = i < split ? -CHAIN_RELEASE_PUSH : CHAIN_RELEASE_PUSH;
-        log.vy = 0;
-      }
-    }
-  }
-
   /** 1-12：圆木链重力/积分 + 链节约束 + 圆木盘碰撞 + 团仔下落/碰撞 */
   private updateLogChains(h: number): void {
     const roto = this.roto;
@@ -8253,9 +8312,11 @@ export class CandyRope implements GameModule {
       roto.omY = roto.y + roto.omNomDy;
       roto.omVx = 0;
       roto.omVy = 0;
+      // 携带期间若玩家已划断链绳，链仍要垂落；未激活则无需模拟
+      if (!this.chainsActive) return;
+    } else if (!this.chainsActive && !roto.omFalling) {
       return;
     }
-    if (!this.chainsActive) return;
 
     // 1. 圆木盘：重力 + 阻尼 + 积分
     const air = Math.exp(-CHAIN_LOG_AIR * h);
@@ -8320,10 +8381,9 @@ export class CandyRope implements GameModule {
       const logs = chain.logs;
       const n = logs.length;
       if (n === 0) continue;
-      // 释放后中间链节（logs[split-1] ↔ logs[split]）断开，左半链只挂锚点 0、右半链只挂锚点 1
-      const split = Math.max(1, Math.ceil(n / 2));
+      // 已割断的段不约束，未割断的段照常保持链节长度（支持任意段割断）
       for (let s = 0; s <= n; s++) {
-        if (chain.active && (s === split || (s === n && split >= n))) continue;
+        if (chain.cutSegments[s]) continue;
         const rest = chain.linkLen[s] ?? 0;
         if (rest <= 0) continue;
         let ax: number;
@@ -8503,11 +8563,11 @@ export class CandyRope implements GameModule {
   private collideOmNomChainLogs(h: number): void {
     const roto = this.roto;
     if (!roto || !roto.omFalling) return;
-    // 1-12（carryFromStart）：团仔从让开的中间通道直落，不与垂挂圆木盘碰撞（圆木盘之间/叶片/链节约束照常）
-    if (roto.carryFromStart) return;
     const invOm = 1;
     for (const chain of this.logChains) {
-      if (!chain.active) continue;
+      // 未激活链（完整 W）的圆木盘视为不可推动的静态圆：挡住团仔，必须先划断链绳
+      const invLog = chain.active ? CHAIN_OM_INV_LOG : 0;
+      const invSum = invOm + invLog;
       for (const log of chain.logs) {
         const dx = roto.omX - log.x;
         const dy = roto.omY - log.y;
@@ -8522,19 +8582,21 @@ export class CandyRope implements GameModule {
           ny = dy / d;
         }
         const pen = minD - d;
-        const invLog = CHAIN_OM_INV_LOG;
-        const invSum = invOm + invLog;
         roto.omX += nx * pen * (invOm / invSum);
         roto.omY += ny * pen * (invOm / invSum);
-        log.x -= nx * pen * (invLog / invSum);
-        log.y -= ny * pen * (invLog / invSum);
+        if (invLog > 0) {
+          log.x -= nx * pen * (invLog / invSum);
+          log.y -= ny * pen * (invLog / invSum);
+        }
         const vn = (roto.omVx - log.vx) * nx + (roto.omVy - log.vy) * ny;
         if (vn < 0) {
           const j = (-(1 + CHAIN_OM_REST) * vn) / invSum;
           roto.omVx += nx * j * invOm;
           roto.omVy += ny * j * invOm;
-          log.vx -= nx * j * invLog;
-          log.vy -= ny * j * invLog;
+          if (invLog > 0) {
+            log.vx -= nx * j * invLog;
+            log.vy -= ny * j * invLog;
+          }
         }
         const tx = -ny;
         const ty = nx;
@@ -8543,8 +8605,10 @@ export class CandyRope implements GameModule {
         const jt = (-rvt * k) / invSum;
         roto.omVx += tx * jt * invOm;
         roto.omVy += ty * jt * invOm;
-        log.vx -= tx * jt * invLog;
-        log.vy -= ty * jt * invLog;
+        if (invLog > 0) {
+          log.vx -= tx * jt * invLog;
+          log.vy -= ty * jt * invLog;
+        }
       }
     }
   }
@@ -9980,6 +10044,10 @@ export class CandyRope implements GameModule {
           active: ch.active,
         })),
       ),
+      chainStates: this.logChains.map((ch) => ({
+        active: ch.active,
+        cutSegments: [...ch.cutSegments],
+      })),
       candyEaten: this.candyEaten,
       phase: this.phase,
       extraCandies: this.extraCandies.map((e) => ({ x: e.x, y: e.y })),
@@ -10022,6 +10090,12 @@ export class CandyRope implements GameModule {
       case 'cutCradle': {
         const st = this.cradle15;
         return !st || st.ropesCut[action.rope] === true;
+      }
+      case 'cutChain': {
+        const ch = this.logChains[action.chain];
+        if (!ch) return true;
+        const seg = action.segment ?? this.chainCutSegment(ch);
+        return !!ch.cutSegments[seg];
       }
       case 'cutHang16': {
         const st = this.hang16;
@@ -10147,6 +10221,23 @@ export class CandyRope implements GameModule {
           ay: seg.ay,
           bx: seg.bx,
           by: seg.by,
+          l0: 0,
+        };
+      }
+      case 'cutChain': {
+        const ch = this.logChains[action.chain];
+        if (!ch) return null;
+        const seg = action.segment ?? this.chainCutSegment(ch);
+        if (ch.cutSegments[seg]) return null;
+        const ep = this.logChainSegmentEndpoints(ch, seg);
+        if (!ep) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: ep.ax,
+          ay: ep.ay,
+          bx: ep.bx,
+          by: ep.by,
           l0: 0,
         };
       }
@@ -10565,7 +10656,9 @@ export class CandyRope implements GameModule {
               ? `popCover:${step.cover}`
               : step.kind === 'cutRelay18'
                 ? `cutRelay18:${step.rope}`
-                : step.kind,
+                : step.kind === 'cutChain'
+                  ? `cutChain:${step.chain}.${step.segment ?? ''}`
+                  : step.kind,
     );
     this.demoWaitActive = false;
     this.demoWaitForStart = null;
@@ -10612,6 +10705,28 @@ export class CandyRope implements GameModule {
           const my = seg.ay + ty * frac;
           this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
           if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
+      case 'cutChain': {
+        const ch = this.logChains[action.chain];
+        if (!ch) return true;
+        const seg = action.segment ?? this.chainCutSegment(ch);
+        if (ch.cutSegments[seg]) return true;
+        const ep = this.logChainSegmentEndpoints(ch, seg);
+        if (!ep) return true;
+        const tx = ep.bx - ep.ax;
+        const ty = ep.by - ep.ay;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const half of [34, 44, 50]) {
+          for (const frac of [0.5, 0.42, 0.58]) {
+            const mx = ep.ax + tx * frac;
+            const my = ep.ay + ty * frac;
+            this.demoDispatchSwipe(mx + nx * half, my + ny * half, mx - nx * half, my - ny * half);
+            if (this.isHintActionDone(action)) return true;
+          }
         }
         return this.isHintActionDone(action);
       }

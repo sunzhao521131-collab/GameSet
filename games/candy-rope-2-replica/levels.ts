@@ -1572,7 +1572,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 12,
     name: '复刻 1-12',
-    hint: '小飞侠带着团仔沿顶部圆点轨道巡逻。点按它松开团仔，两条圆木链会断开向两侧垂落让出通道，团仔穿过三颗星落进碗里吃糖。',
+    hint: '先划断两条圆木链中间的绳子，让圆木盘向两侧垂落让出通道；再点按小飞侠松开团仔，团仔穿过三颗星落进碗里吃糖。',
     candy: { x: 693, y: 779 },
     ropes: [],
     stars: [
@@ -2680,6 +2680,7 @@ export type SolutionAction =
   | { readonly kind: 'dropCandy' }
   | { readonly kind: 'dropRoto'; readonly atX?: number }
   | { readonly kind: 'cutCradle'; readonly rope: number }
+  | { readonly kind: 'cutChain'; readonly chain: number; readonly segment?: number }
   | { readonly kind: 'cutHang16'; readonly rope: number }
   | { readonly kind: 'cutRelay18'; readonly rope: number }
   | { readonly kind: 'cutRelay22'; readonly rope: number }
@@ -2893,6 +2894,10 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-12': {
     code: '1-12',
     steps: [
+      { kind: 'cutChain', chain: 0 },
+      { kind: 'wait', sec: 0.35 },
+      { kind: 'cutChain', chain: 1 },
+      { kind: 'wait', sec: 0.35 },
       {
         kind: 'waitFor',
         cond: 's.roto && s.roto.carrying && !s.roto.omFalling && s.roto.dir === 1 && s.roto.x >= 700 && s.roto.x <= 740',
@@ -2906,7 +2911,7 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
       },
       { kind: 'wait', sec: 2 },
     ],
-    note: 'Roto 开局携带团仔在顶部圆点轨道从左端向右巡逻（往返）。飞到右侧（rotoX≈700、向右）时点按 Roto/团仔松开：团仔保留少量水平速度下落，两条圆木链中间链节断开、半链向两侧垂落让出中间通道，团仔依次穿过竖排三颗星 (645,334)/(649,518)/(650,608)，落入底部碗叶糖果 (693,779) 处吃掉，3★ 500 过关。',
+    note: '先划断两条圆木链的中间绳（各在链中右段），左右半链垂落让出通道；等 Roto 携带团仔飞到右侧（rotoX≈700、向右）点按 Roto/团仔松开：团仔保留少量水平速度下落，依次穿过竖排三颗星 (645,334)/(649,518)/(650,608)，落入底部碗叶糖果 (693,779) 处吃掉，3★ 500 过关。',
   },
   '1-13': {
     code: '1-13',
