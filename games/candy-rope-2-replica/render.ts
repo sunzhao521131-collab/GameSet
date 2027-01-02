@@ -666,25 +666,38 @@ export interface Cradle15Draw {
   debris: readonly Cradle15DebrisDraw[];
 }
 
+export interface Blow17BalloonDraw {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  popped: boolean;
+  lift: number;
+}
+
+export interface Blow17LogDraw {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  r: number;
+  attached: boolean;
+  gone: boolean;
+}
+
 export interface Blow17Draw {
-  stage: 'idle' | 'swing' | 'won';
-  popped: [boolean, boolean];
-  balloonX: number;
-  balloonY: number;
-  balloonRot: number;
-  upperX: number;
-  upperY: number;
-  upperVy: number;
-  upperRot: number;
-  upperGone: boolean;
-  lowerX: number;
-  lowerY: number;
-  lowerVy: number;
-  lowerRot: number;
-  lowerGone: boolean;
-  t: number;
+  stage: 'idle' | 'active' | 'won' | 'failed';
+  active: boolean;
+  balloons: [Blow17BalloonDraw, Blow17BalloonDraw];
+  candy: { x: number; y: number; vx: number; vy: number; rot: number };
+  upper: Blow17LogDraw;
+  lower: Blow17LogDraw;
+  ropeLen: { balloons: [number, number]; candyUpper: number; upperLower: number };
   omX: number;
   omY: number;
+  t: number;
   candyEaten: boolean;
 }
 
@@ -695,10 +708,14 @@ export interface Relay18Draw {
   logY: number;
   logRot: number;
   logGone: boolean;
+  logCarriedBy: 'rotoA' | 'rotoB' | null;
   candyX: number;
   candyY: number;
+  candyCarriedBy: 'rotoA' | 'rotoB' | null;
   omX: number;
   omY: number;
+  omState: 'leaf' | 'falling' | 'carried' | 'bowl' | 'failed';
+  omCarriedBy: 'rotoA' | 'rotoB' | null;
   rotoAX: number;
   rotoAY: number;
   rotoADir: number;
@@ -715,8 +732,7 @@ export interface Hang16Draw {
   cut: readonly [boolean, boolean, boolean];
   omX: number;
   omY: number;
-  blowT: number;
-  flyT: number;
+  omT: number;
 }
 
 export interface Net21Draw {
@@ -3820,13 +3836,15 @@ export class CanvasRenderer {
     const st = state.hang16;
     const def = state.level.hang16;
     if (!st || !def) return;
+    const candyX = state.candyX;
+    const candyY = state.candyY;
     ctx.save();
     ctx.lineCap = 'round';
     for (let i = 0; i < 3; i++) {
       const a = def.anchors[i];
-      const e = def.ropeEnds[i];
       this.drawAnchor(ctx, a.x, a.y, !st.cut[i]);
       if (st.cut[i]) {
+        // 断绳：锚点下方保留一小段断口
         ctx.strokeStyle = '#7a4b26';
         ctx.lineWidth = 6;
         ctx.beginPath();
@@ -3840,17 +3858,8 @@ export class CanvasRenderer {
         ctx.stroke();
         continue;
       }
-      if (i === 2) {
-        const c = def.bowControl;
-        ctx.strokeStyle = '#8a5a2e';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.quadraticCurveTo(c.x, c.y, e.x, e.y);
-        ctx.stroke();
-      } else {
-        this.drawSimpleRope(ctx, a.x, a.y + 10, e.x, e.y);
-      }
+      // 未断吊绳：锚点 → 糖果当前位置（随糖果摆动实时更新）
+      this.drawSimpleRope(ctx, a.x, a.y + 10, candyX, candyY);
     }
     ctx.restore();
   }
@@ -3860,7 +3869,7 @@ export class CanvasRenderer {
     const def = state.level.blow17;
     if (!st || !def) return;
     const time = state.time;
-    // 底部大圆深绿叶碗（原创厚叶圆丘，托住团仔）
+    // 底部大圆深绿叶碗（原创厚叶圆丘，圆心 (785,895) r≈105，托住团仔且不遮星）
     ctx.save();
     const bowl = def.bowl;
     const bg = ctx.createRadialGradient(
@@ -3900,44 +3909,37 @@ export class CanvasRenderer {
       ctx.stroke();
     }
     ctx.restore();
-    // 细棕绳
+    const idle = st.stage === 'idle' && !st.active;
+    const balloonPos = (i: number): { x: number; y: number } => {
+      const b = st.balloons[i];
+      if (idle) return { x: b.x, y: b.y + Math.sin(time * 1.8 + i * 1.3) * 3 };
+      return { x: b.x, y: b.y };
+    };
+    // 细棕绳：气球→糖果、糖果→上圆木、上圆木→下圆木（仅弱连接未脱开时），全部按实时位置绘制
     const candyX = state.candyX;
     const candyY = state.candyY;
     ctx.save();
     ctx.lineCap = 'round';
-    if (st.stage === 'idle') {
-      for (let i = 0; i < 2; i++) {
-        if (st.popped[i]) continue;
-        const bp = def.balloons[i];
-        this.drawSimpleRope(ctx, bp.x, bp.y + 34, candyX, candyY - 16);
-      }
-      this.drawSimpleRope(ctx, candyX, candyY + 20, def.upperLog.x, def.upperLog.y - def.upperLog.r + 6);
-      this.drawSimpleRope(
-        ctx,
-        def.upperLog.x,
-        def.upperLog.y + def.upperLog.r - 6,
-        def.lowerLog.x,
-        def.lowerLog.y - def.lowerLog.r + 6,
-      );
-    } else {
-      if (!st.popped[0] || !st.popped[1]) {
-        this.drawSimpleRope(ctx, st.balloonX, st.balloonY + 34, candyX, candyY - 16);
-      }
-      if (!st.upperGone) {
-        this.drawSimpleRope(ctx, candyX, candyY + 20, st.upperX, st.upperY - def.upperLog.r + 6);
-        if (!st.lowerGone) {
-          this.drawSimpleRope(
-            ctx,
-            st.upperX,
-            st.upperY + def.upperLog.r - 6,
-            st.lowerX,
-            st.lowerY - def.lowerLog.r + 6,
-          );
-        }
+    for (let i = 0; i < 2; i++) {
+      const b = st.balloons[i];
+      if (b.popped) continue;
+      const bp = balloonPos(i);
+      this.drawSimpleRope(ctx, bp.x, bp.y + b.r * 0.86, candyX, candyY - 16);
+    }
+    if (!st.upper.gone) {
+      this.drawSimpleRope(ctx, candyX, candyY + 20, st.upper.x, st.upper.y - st.upper.r + 6);
+      if (st.lower.attached && !st.lower.gone) {
+        this.drawSimpleRope(
+          ctx,
+          st.upper.x,
+          st.upper.y + st.upper.r - 6,
+          st.lower.x,
+          st.lower.y - st.lower.r + 6,
+        );
       }
     }
     ctx.restore();
-    // 圆木盘（年轮木切片）
+    // 圆木盘（年轮木切片，半径保持原版 45 / 57）
     const drawLog = (x: number, y: number, r: number, rot: number, seed: number): void => {
       ctx.save();
       ctx.translate(x, y);
@@ -3949,43 +3951,18 @@ export class CanvasRenderer {
       this.drawWoodSlice(ctx, r, seed);
       ctx.restore();
     };
-    if (st.stage === 'idle') {
-      drawLog(def.upperLog.x, def.upperLog.y, def.upperLog.r, 0, 17);
-      drawLog(def.lowerLog.x, def.lowerLog.y, def.lowerLog.r, 0, 18);
-    } else {
-      if (!st.upperGone) drawLog(st.upperX, st.upperY, def.upperLog.r, st.upperRot, 17);
-      if (!st.lowerGone) drawLog(st.lowerX, st.lowerY, def.lowerLog.r, st.lowerRot, 18);
-    }
-    // 红气球
-    if (st.stage === 'idle') {
-      for (let i = 0; i < 2; i++) {
-        if (st.popped[i]) continue;
-        const bp = def.balloons[i];
-        this.drawBalloonShape(ctx, bp.x, bp.y + Math.sin(time * 1.8 + i * 1.3) * 3, 40, time + i);
-      }
-    } else if (!st.popped[0] || !st.popped[1]) {
+    if (!st.upper.gone) drawLog(st.upper.x, st.upper.y, st.upper.r, st.upper.rot, 17);
+    if (!st.lower.gone) drawLog(st.lower.x, st.lower.y, st.lower.r, st.lower.rot, 18);
+    // 红气球：两只独立可点破，破后不再绘制（爆裂粒子由通用粒子系统表现）
+    for (let i = 0; i < 2; i++) {
+      const b = st.balloons[i];
+      if (b.popped) continue;
+      const bp = balloonPos(i);
+      const tilt = Math.atan2(b.vx, 1400) * 0.35;
       ctx.save();
-      ctx.translate(st.balloonX, st.balloonY + Math.sin(time * 2.2) * 2);
-      ctx.rotate(st.balloonRot);
-      this.drawBalloonShape(ctx, 0, 0, 40, time);
-      ctx.restore();
-    }
-    // 左吹风壶吹气风线
-    const bl = state.blowers[def.blowBlowerIndex];
-    if (bl && bl.blowing) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(180,225,255,0.72)';
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 3; i++) {
-        const y0 = bl.y - 16 + i * 16;
-        const phase = (time * 3 + i * 0.6) % 1;
-        const x0 = bl.x + 34 + phase * 24;
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.quadraticCurveTo(x0 + 26, y0 - 8, x0 + 54, y0);
-        ctx.stroke();
-      }
+      ctx.translate(bp.x, bp.y);
+      ctx.rotate(tilt);
+      this.drawBalloonShape(ctx, 0, 0, b.r, time + i);
       ctx.restore();
     }
   }
@@ -4627,19 +4604,20 @@ export class CanvasRenderer {
     this.drawRelay18Dots(ctx, def.upperTrack, 28, 4.2, 'rgba(255,248,224,0.92)');
     this.drawRelay18Dots(ctx, def.lowerTrack, 28, 4.2, 'rgba(255,248,224,0.92)');
 
-    // 中间圆形深绿叶台
+    // 中间椭圆叶台
     const pf = def.platform;
+    ctx.save();
     ctx.fillStyle = 'rgba(10,26,16,0.3)';
     ctx.beginPath();
-    ctx.ellipse(pf.x, pf.y + pf.r * 0.55, pf.r * 0.95, pf.r * 0.32, 0, 0, TAU);
+    ctx.ellipse(pf.x, pf.y + 12, pf.rx * 0.95, pf.ry * 0.5, 0, 0, TAU);
     ctx.fill();
-    const platGrad = ctx.createRadialGradient(pf.x - 14, pf.y - 24, 6, pf.x, pf.y, pf.r);
+    const platGrad = ctx.createRadialGradient(pf.x - 14, pf.y - 8, 6, pf.x, pf.y, pf.rx);
     platGrad.addColorStop(0, '#3f8448');
     platGrad.addColorStop(0.65, '#28613a');
     platGrad.addColorStop(1, '#173f27');
     ctx.fillStyle = platGrad;
     ctx.beginPath();
-    ctx.arc(pf.x, pf.y, pf.r, 0, TAU);
+    ctx.ellipse(pf.x, pf.y, pf.rx, pf.ry, 0, 0, TAU);
     ctx.fill();
     ctx.strokeStyle = '#122f1e';
     ctx.lineWidth = 5;
@@ -4647,35 +4625,41 @@ export class CanvasRenderer {
     ctx.strokeStyle = 'rgba(150,214,120,0.35)';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.arc(pf.x, pf.y - 2, pf.r - 10, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.ellipse(pf.x, pf.y - 2, pf.rx - 10, Math.max(4, pf.ry - 6), 0, Math.PI * 1.08, Math.PI * 1.92);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(20,54,32,0.55)';
     ctx.lineWidth = 3;
-    for (let i = 0; i < 5; i++) {
-      const ang = (i / 5) * TAU + 0.4;
+    for (let i = -2; i <= 2; i++) {
       ctx.beginPath();
-      ctx.moveTo(pf.x + Math.cos(ang) * 10, pf.y + Math.sin(ang) * 10);
-      ctx.lineTo(pf.x + Math.cos(ang) * (pf.r - 8), pf.y + Math.sin(ang) * (pf.r - 8));
+      ctx.moveTo(pf.x + i * 18, pf.y - pf.ry + 4);
+      ctx.lineTo(pf.x + i * 24, pf.y + pf.ry - 4);
       ctx.stroke();
     }
+    ctx.restore();
 
     // 底部左侧深绿碗叶
+    const bw = def.bowl;
     ctx.save();
     ctx.fillStyle = 'rgba(8,22,14,0.32)';
     ctx.beginPath();
-    ctx.ellipse(490, 814, 136, 24, 0, 0, TAU);
+    ctx.ellipse(bw.x, bw.y + 4, bw.rx * 1.05, bw.ry * 0.55, 0, 0, TAU);
     ctx.fill();
-    const bowlGrad = ctx.createLinearGradient(360, 766, 620, 824);
+    const bowlGrad = ctx.createLinearGradient(
+      bw.x - bw.rx,
+      bw.y - bw.ry,
+      bw.x + bw.rx,
+      bw.y + bw.ry,
+    );
     bowlGrad.addColorStop(0, '#3b7d43');
     bowlGrad.addColorStop(0.55, '#255a34');
     bowlGrad.addColorStop(1, '#163c25');
     ctx.fillStyle = bowlGrad;
     ctx.beginPath();
-    ctx.moveTo(356, 786);
-    ctx.quadraticCurveTo(400, 830, 490, 832);
-    ctx.quadraticCurveTo(580, 830, 624, 794);
-    ctx.quadraticCurveTo(560, 762, 490, 762);
-    ctx.quadraticCurveTo(420, 762, 356, 786);
+    ctx.moveTo(bw.x - bw.rx, bw.y - 26);
+    ctx.quadraticCurveTo(bw.x - bw.rx * 0.7, bw.y + bw.ry, bw.x, bw.y + bw.ry);
+    ctx.quadraticCurveTo(bw.x + bw.rx * 0.7, bw.y + bw.ry, bw.x + bw.rx, bw.y - 18);
+    ctx.quadraticCurveTo(bw.x + bw.rx * 0.55, bw.y - bw.ry, bw.x, bw.y - bw.ry);
+    ctx.quadraticCurveTo(bw.x - bw.rx * 0.55, bw.y - bw.ry, bw.x - bw.rx, bw.y - 26);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#102e1c';
@@ -4684,14 +4668,14 @@ export class CanvasRenderer {
     ctx.strokeStyle = 'rgba(160,222,128,0.4)';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(386, 778);
-    ctx.quadraticCurveTo(490, 756, 594, 784);
+    ctx.moveTo(bw.x - bw.rx * 0.8, bw.y - bw.ry * 0.35);
+    ctx.quadraticCurveTo(bw.x, bw.y - bw.ry - 2, bw.x + bw.rx * 0.8, bw.y - bw.ry * 0.25);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(16,44,28,0.5)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(490, 768);
-    ctx.lineTo(490, 826);
+    ctx.moveTo(bw.x, bw.y - bw.ry + 4);
+    ctx.lineTo(bw.x, bw.y + bw.ry - 6);
     ctx.stroke();
     ctx.restore();
 
@@ -4706,12 +4690,12 @@ export class CanvasRenderer {
       this.drawSimpleRope(ctx, def.anchors[0].x, def.anchors[0].y + 12, def.anchors[0].x + 3, def.anchors[0].y + 38);
     }
     if (!st.ropesCut[1]) {
-      this.drawSimpleRope(ctx, def.anchors[1].x, def.anchors[1].y + 12, st.candyX, st.candyY - 26);
+      this.drawSimpleRope(ctx, def.anchors[1].x, def.anchors[1].y + 12, st.candyX, st.candyY - def.candyR * 0.85);
     } else {
       this.drawSimpleRope(ctx, def.anchors[1].x, def.anchors[1].y + 12, def.anchors[1].x - 3, def.anchors[1].y + 38);
     }
 
-    // 圆木盘
+    // 圆木（年轮，r=44）
     if (!st.logGone) {
       ctx.save();
       ctx.translate(st.logX, st.logY);
@@ -4720,34 +4704,40 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
-    // 两只 Roto
-    this.drawRelay18Roto(ctx, st.rotoAX, st.rotoAY, time, st.rotoACarrying, st.rotoADir);
-    this.drawRelay18Roto(ctx, st.rotoBX, st.rotoBY, time + 0.6, st.rotoBCarrying, st.rotoBDir);
-
-    // 团仔被携带时的蓝色星形光环
-    if (st.rotoACarrying && !st.candyEaten) {
+    // 团仔被小飞侠携带时的蓝色光环
+    if (st.omState === 'carried') {
       const pulse = 1 + Math.sin(time * 8) * 0.08;
       ctx.save();
       ctx.translate(st.omX, st.omY);
       ctx.scale(pulse, pulse);
       ctx.globalAlpha = 0.85;
-      ctx.fillStyle = 'rgba(92,176,255,0.24)';
-      ctx.strokeStyle = 'rgba(120,206,255,0.9)';
+      ctx.fillStyle = 'rgba(92,176,255,0.2)';
+      ctx.strokeStyle = 'rgba(120,206,255,0.85)';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const ang = -Math.PI / 2 + (i * Math.PI) / 5;
-        const rr = i % 2 === 0 ? 44 : 20;
-        const px = Math.cos(ang) * rr;
-        const py = Math.sin(ang) * rr;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
+      ctx.arc(0, 0, 48, 0, TAU);
       ctx.stroke();
       ctx.restore();
     }
+
+    // 小飞侠携带时的抓拽连线
+    if (st.rotoACarrying) {
+      const tx = st.logCarriedBy === 'rotoA' ? st.logX : st.candyX;
+      const ty = st.logCarriedBy === 'rotoA' ? st.logY : st.candyY;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(st.rotoAX, st.rotoAY + 12);
+      ctx.lineTo(tx, ty - 12);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 两只小飞侠
+    this.drawRelay18Roto(ctx, st.rotoAX, st.rotoAY, time, st.rotoACarrying, st.rotoADir);
+    this.drawRelay18Roto(ctx, st.rotoBX, st.rotoBY, time + 0.6, st.rotoBCarrying, st.rotoBDir);
   }
 
   private drawRelay18Dots(

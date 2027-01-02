@@ -16,7 +16,6 @@ import {
   levelIdOf,
   type DiscDef,
   type LevelDef,
-  type Relay18Def,
   type SolutionAction,
   type TutorialDef,
   type Vec2,
@@ -140,6 +139,34 @@ const DECK_STICK_GAP = 6;
 // 叶片平台：胶囊碰撞
 const LEAF_REST = 0.05;
 const LEAF_FRICTION = 0.4;
+
+// 1-16 真实物理：吊绳为不可伸长的最大长度约束（不做向内弹簧加速，避免能量注入）；
+// 径向阻尼只在 dist >= l0 且径向速度向外时耗散；空气阻尼、左下吹风壶推动团仔沿叶速度
+const HANG16_ROPE_C = 45;
+const HANG16_AIR_DAMPING = 0.12;
+const HANG16_OM_SPEED = 210;
+
+// 1-17 真实物理：双气球独立浮力 + 最大长度绳约束（无向内弹簧）+ 蓝壶真实风场
+// 质量/升力：气球不单独施加自身重力，`lift` 是「浮力 - 自身重力」的净向上加速度（净升力 force = mass * lift）。
+// 每球净升力必须 = 全链重量的一半 = (糖果 1.0 + 上圆木 2.2 + 下圆木 3.2) * 1900 / 2 = 6080（力），
+// 加速度 = 6080 / 0.5 = 12160；双球时 2 * 6080 = 12160 恰好托住整链（含下圆木），
+// 破一颗后剩余链（糖果 1.0 + 上圆木 2.2 = 3.2，重 6080）也被剩余一球 6080 恰好中性，
+// 不再持续上飘/下坠，只受风场与阻尼/绳约束移动；下圆木首次破球冲击后弱连接脱开坠落
+const BLOW17_BALLOON_MASS = 0.5;
+const BLOW17_CANDY_MASS = 1.0;
+const BLOW17_UPPER_MASS = 2.2;
+const BLOW17_LOWER_MASS = 3.2;
+const BLOW17_BALLOON_LIFT =
+  ((BLOW17_CANDY_MASS + BLOW17_UPPER_MASS + BLOW17_LOWER_MASS) * GRAVITY) / 2;
+const BLOW17_BALLOON_NET_UP = BLOW17_BALLOON_LIFT / BLOW17_BALLOON_MASS;
+const BLOW17_DAMPING = 2.8;
+const BLOW17_WIND_SCALE = 0.25;
+const BLOW17_SOLVE_ITERS = 4;
+const BLOW17_CANDY_RADIUS = 27;
+const BLOW17_MAX_SPEED = 1600;
+const BLOW17_OM_BODY_CX = 770;
+const BLOW17_OM_BODY_CY = 730;
+const BLOW17_OM_BODY_R = 42;
 
 // 1-9 吊盖掉落动画
 const COVER_FALL_TIME = 1.15;
@@ -325,52 +352,83 @@ interface Cradle15Runtime {
 }
 
 interface Hang16Runtime {
-  stage: 'idle' | 'blow' | 'fly' | 'won';
+  stage: 'idle' | 'active' | 'won' | 'failed';
   cut: [boolean, boolean, boolean];
   omX: number;
   omY: number;
-  blowT: number;
-  flyT: number;
+  /** 团仔沿 omPath 的进度 0..1（仅左下吹风壶吹风时推进） */
+  omT: number;
+  /** 每根吊绳初始长度（锚点 → candyStart） */
+  ropeLen: [number, number, number];
+}
+
+interface Blow17BalloonRuntime {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  popped: boolean;
+  /** 自由状态净向上加速度（px/s²） */
+  lift: number;
+}
+
+interface Blow17LogRuntime {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  r: number;
+  attached: boolean;
+  gone: boolean;
 }
 
 interface Blow17Runtime {
-  stage: 'idle' | 'swing' | 'won';
-  popped: [boolean, boolean];
-  balloonX: number;
-  balloonY: number;
-  balloonRot: number;
-  upperX: number;
-  upperY: number;
-  upperVy: number;
-  upperRot: number;
-  upperGone: boolean;
-  lowerX: number;
-  lowerY: number;
-  lowerVy: number;
-  lowerRot: number;
-  lowerGone: boolean;
-  t: number;
+  stage: 'idle' | 'active' | 'won' | 'failed';
+  /** 首次真实动作（破球/吹风）前冻结物理，保持初始构图稳定 */
+  active: boolean;
+  balloons: [Blow17BalloonRuntime, Blow17BalloonRuntime];
+  candy: { x: number; y: number; vx: number; vy: number; rot: number };
+  upper: Blow17LogRuntime;
+  lower: Blow17LogRuntime;
+  /** 初始绳长（气球→糖果 ×2、糖果→上圆木、上圆木→下圆木） */
+  ropeLen: { balloons: [number, number]; candyUpper: number; upperLower: number };
   omX: number;
   omY: number;
+  t: number;
   candyEaten: boolean;
 }
+
+type Relay18Carrier = 'rotoA' | 'rotoB' | null;
+type Relay18OmState = 'leaf' | 'falling' | 'carried' | 'bowl' | 'failed';
 
 interface Relay18Runtime {
   stage: 'idle' | 'relay' | 'won' | 'failed';
   ropesCut: [boolean, boolean];
   logX: number;
   logY: number;
+  logVx: number;
   logVy: number;
   logRot: number;
   logGone: boolean;
+  logCarriedBy: Relay18Carrier;
   candyX: number;
   candyY: number;
-  candyDist: number;
-  candyCarried: boolean;
+  candyVx: number;
+  candyVy: number;
+  candyCarriedBy: Relay18Carrier;
+  candyRest: boolean;
+  /** 刚被 Roto A 在左端放下时的防重抓冷却（秒） */
+  candyCatchCooldown: number;
   omX: number;
   omY: number;
-  omDist: number;
-  omCarried: boolean;
+  omVx: number;
+  omVy: number;
+  omState: Relay18OmState;
+  omCarriedBy: Relay18Carrier;
+  /** 刚被 Roto B 放下时的短暂防重抓冷却 */
+  omCatchCooldown: number;
   rotoAX: number;
   rotoAY: number;
   rotoADist: number;
@@ -384,6 +442,8 @@ interface Relay18Runtime {
   t: number;
   candyEaten: boolean;
   leaving: boolean;
+  /** 糖果落进空碗而团仔仍在叶台的累计时间 */
+  emptyBowlT: number;
 }
 
 interface Lift20Runtime {
@@ -571,21 +631,67 @@ interface HintSnapshot {
   } | null;
   readonly blow17: {
     readonly stage: string;
+    readonly active: boolean;
     readonly popped: readonly boolean[];
-    readonly balloon: { readonly x: number; readonly y: number };
+    readonly balloons: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly vx: number;
+      readonly vy: number;
+      readonly r: number;
+      readonly popped: boolean;
+      readonly lift: number;
+    }[];
+    readonly candy: { readonly x: number; readonly y: number; readonly vx: number; readonly vy: number };
+    readonly logs: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly vx: number;
+      readonly vy: number;
+      readonly r: number;
+      readonly attached: boolean;
+      readonly gone: boolean;
+    }[];
     readonly upperLog: { readonly x: number; readonly y: number; readonly gone: boolean };
     readonly lowerLog: { readonly x: number; readonly y: number; readonly gone: boolean };
     readonly om: { readonly x: number; readonly y: number };
+    readonly blowers: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly dirX: number;
+      readonly dirY: number;
+      readonly radius: number;
+      readonly blowing: boolean;
+      readonly ready: boolean;
+    }[];
     readonly candyEaten: boolean;
+    readonly stars: number;
+    readonly starsCollected: readonly boolean[];
   } | null;
   readonly relay18: {
     readonly stage: string;
     readonly ropesCut: readonly boolean[];
-    readonly rotoA: { readonly x: number; readonly y: number; readonly carrying: boolean };
-    readonly rotoB: { readonly x: number; readonly y: number; readonly carrying: boolean };
-    readonly om: { readonly x: number; readonly y: number };
-    readonly candy: { readonly x: number; readonly y: number };
-    readonly log: { readonly x: number; readonly y: number; readonly gone: boolean };
+    readonly rotoA: { readonly x: number; readonly y: number; readonly dir: number; readonly carrying: boolean };
+    readonly rotoB: { readonly x: number; readonly y: number; readonly dir: number; readonly carrying: boolean };
+    readonly om: {
+      readonly x: number;
+      readonly y: number;
+      readonly state: string;
+      readonly carriedBy: string | null;
+    };
+    readonly candy: {
+      readonly x: number;
+      readonly y: number;
+      readonly vx: number;
+      readonly vy: number;
+      readonly carriedBy: string | null;
+    };
+    readonly log: {
+      readonly x: number;
+      readonly y: number;
+      readonly carriedBy: string | null;
+      readonly gone: boolean;
+    };
     readonly candyEaten: boolean;
     readonly stars: number;
   } | null;
@@ -1098,20 +1204,17 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
   if (def.hang16) {
     const h = def.hang16;
     for (const a of h.anchors) add(a.x, a.y, 30);
-    for (const e of h.ropeEnds) add(e.x, e.y, 30);
     add(h.candyStart.x, h.candyStart.y, 48);
     add(h.omStart.x, h.omStart.y, 48);
     add(h.omEnd.x, h.omEnd.y, 48);
     addPath(h.omPath, 44);
-    addPath(h.candyPath, 48);
-    add(h.bowControl.x, h.bowControl.y, 30);
   }
   if (def.blow17) {
     const b = def.blow17;
-    for (const p of b.balloons) add(p.x, p.y, 58);
+    for (const p of b.balloons) add(p.x, p.y, b.balloonRadius + 18);
+    add(b.candyStart.x, b.candyStart.y, 48);
     add(b.upperLog.x, b.upperLog.y, b.upperLog.r + 18);
     add(b.lowerLog.x, b.lowerLog.y, b.lowerLog.r + 18);
-    addPath(b.path, 48);
     add(b.bowl.x, b.bowl.y, b.bowl.r + 30);
     add(b.omStart.x, b.omStart.y, 48);
   }
@@ -1120,16 +1223,12 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
     for (const a of rl.anchors) add(a.x, a.y, 30);
     add(rl.log.x, rl.log.y, rl.log.r + 18);
     add(rl.omStart.x, rl.omStart.y, 48);
-    add(rl.platform.x, rl.platform.y, rl.platform.r + 24);
-    add(rl.bowl.x, rl.bowl.y, rl.bowl.r + 30);
+    add(rl.platform.x, rl.platform.y, Math.max(rl.platform.rx, rl.platform.ry) + 24);
+    add(rl.bowl.x, rl.bowl.y, Math.max(rl.bowl.rx, rl.bowl.ry) + 30);
     addPath(rl.upperTrack, 34);
     addPath(rl.lowerTrack, 34);
     add(rl.rotoA.start.x, rl.rotoA.start.y, 44);
-    addPath(rl.rotoA.patrol, 44);
     add(rl.rotoB.start.x, rl.rotoB.start.y, 44);
-    addPath(rl.rotoB.patrol, 44);
-    addPath(rl.candyPath, 48);
-    addPath(rl.omPath, 48);
   }
   if (def.carry19) {
     const c = def.carry19;
@@ -1935,6 +2034,16 @@ export class CandyRope implements GameModule {
       }
     } else if (this.phase === 'winOverlay') {
       this.advanceDeckPlanks(d);
+      if (this.level.code === '1-17' && this.blow17) {
+        // 1-17：过关后上圆木/链继续按物理落定到叶碗边，不冻结在半空
+        this.accumulator = Math.min(this.accumulator + d, FIXED_STEP * MAX_SUBSTEPS);
+        let steps = 0;
+        while (this.accumulator >= FIXED_STEP && steps < MAX_SUBSTEPS) {
+          this.updateBlow17(FIXED_STEP);
+          this.accumulator -= FIXED_STEP;
+          steps += 1;
+        }
+      }
       this.winTimer -= d;
       if (this.winTimer <= 0) this.afterWin();
     } else if (this.phase === 'failOverlay') {
@@ -2885,14 +2994,8 @@ export class CandyRope implements GameModule {
     if (this.level.code === '1-15' && this.cradle15) {
       if (this.tryCutCradle15At(x, y)) return true;
     }
-    if (this.level.code === '1-16' && this.hang16) {
-      if (this.tryCutHang16At(x, y)) return true;
-    }
     if (this.level.code === '1-17' && this.blow17) {
       if (this.tryTapBlow17(x, y)) return true;
-    }
-    if (this.level.code === '1-18' && this.relay18) {
-      if (this.tryCutRelay18At(x, y)) return true;
     }
     if (this.level.code === '1-19' && this.carry19) {
       if (this.tryTapCarry19(x, y)) return true;
@@ -3045,6 +3148,11 @@ export class CandyRope implements GameModule {
     bl.blowUntil = this.physicsTime + dur;
     bl.cooldownUntil = bl.blowUntil + 0.25;
     bl.tapped = true;
+    if (this.level.code === '1-17' && this.blow17) {
+      if (this.phase === 'intro') this.endIntro();
+      if (this.blow17.stage === 'idle') this.blow17.stage = 'active';
+      this.blow17.active = true;
+    }
     if (this.level.code === '1-15' && this.cradle15 && this.cradle15.stage === 'idle') {
       // 1-15：点按喷壶给秋千角速度冲量（左壶向右推、右壶向左推）
       const sign = bl.dirX >= 0 ? 1 : -1;
@@ -3855,7 +3963,7 @@ export class CandyRope implements GameModule {
     }
   }
 
-  /** 1-16：未断吊绳线段（右绳按 bowControl 二次曲线拆成 6 段） */
+  /** 1-16：未断吊绳线段（锚点 → 糖果当前位置，随糖果摆动动态更新） */
   private hang16RopeSegments(
     index: number,
   ): { ax: number; ay: number; bx: number; by: number }[] {
@@ -3863,51 +3971,14 @@ export class CandyRope implements GameModule {
     const def = this.level.hang16;
     if (!st || !def || st.cut[index]) return [];
     const a = def.anchors[index];
-    const e = def.ropeEnds[index];
-    if (index !== 2) return [{ ax: a.x, ay: a.y, bx: e.x, by: e.y }];
-    const c = def.bowControl;
-    const pts: { x: number; y: number }[] = [];
-    for (let i = 0; i <= 6; i++) {
-      const t = i / 6;
-      const u = 1 - t;
-      pts.push({
-        x: u * u * a.x + 2 * u * t * c.x + t * t * e.x,
-        y: u * u * a.y + 2 * u * t * c.y + t * t * e.y,
-      });
-    }
-    const segs: { ax: number; ay: number; bx: number; by: number }[] = [];
-    for (let i = 0; i < 6; i++) {
-      segs.push({ ax: pts[i].x, ay: pts[i].y, bx: pts[i + 1].x, by: pts[i + 1].y });
-    }
-    return segs;
+    return [{ ax: a.x, ay: a.y, bx: this.candy.x, by: this.candy.y }];
   }
 
-  private tryCutHang16At(x: number, y: number): boolean {
-    const st = this.hang16;
-    if (!st || st.stage === 'won') return false;
-    for (let i = 0; i < 3; i++) {
-      for (const seg of this.hang16RopeSegments(i)) {
-        const dx = seg.bx - seg.ax;
-        const dy = seg.by - seg.ay;
-        const len2 = dx * dx + dy * dy || 1;
-        const t = clamp(((x - seg.ax) * dx + (y - seg.ay) * dy) / len2, 0, 1);
-        const px = seg.ax + dx * t;
-        const py = seg.ay + dy * t;
-        const ex = x - px;
-        const ey = y - py;
-        if (ex * ex + ey * ey <= 26 * 26) {
-          this.cutHang16(i);
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
+  /** 1-16：仅真实滑动可切绳（点按不再切绳）；按线段命中当前动态绳段 */
   private hang16CutAlong(x0: number, y0: number, x1: number, y1: number): void {
     const st = this.hang16;
-    if (!st || st.stage === 'won') return;
-    const tol = 30;
+    if (!st || st.stage === 'won' || st.stage === 'failed') return;
+    const tol = 32;
     for (let i = 0; i < 3; i++) {
       if (st.cut[i]) continue;
       for (const seg of this.hang16RopeSegments(i)) {
@@ -3920,104 +3991,176 @@ export class CandyRope implements GameModule {
     }
   }
 
-  /** 1-16：划断一根吊绳；三根全断后进入吹风/飞行阶段 */
+  /** 1-16：划断一根吊绳；首刀后糖果进入真实物理（重力 + 剩余吊绳约束） */
   private cutHang16(index: number): void {
     const st = this.hang16;
     const def = this.level.hang16;
     if (!st || !def) return;
-    if (index < 0 || index > 2 || st.cut[index] || st.stage === 'won') return;
+    if (index < 0 || index > 2 || st.cut[index] || st.stage === 'won' || st.stage === 'failed') return;
     this.awaitingFirstCut = false;
     st.cut[index] = true;
     this.endIntro();
     this.sfx.play('cut');
     const a = def.anchors[index];
-    const e = def.ropeEnds[index];
-    this.spawnPegBurst((a.x + e.x) / 2, (a.y + e.y) / 2);
-    if (st.stage === 'idle' && st.cut[0] && st.cut[1] && st.cut[2]) {
-      st.stage = 'blow';
-      st.blowT = 0;
-      st.flyT = 0;
-    }
+    const cx = this.candy.x;
+    const cy = this.candy.y;
+    this.spawnPegBurst((a.x + cx) / 2, (a.y + cy) / 2);
+    if (st.stage === 'idle') st.stage = 'active';
     this.syncView();
   }
 
-  /** 1-16 专用轻量状态机：三绳全断后左下吹风壶送团仔、糖果沿确定性弧线飞过三星进嘴 */
+  /**
+   * 1-16 真实物理：
+   * - 糖果：重力 + 未断吊绳最大长度约束（不可伸长，可自由摆动）+ 蓝壶风道加速度 + 长叶碰撞/滚动
+   *   能量守恒：约束只移除外向径向速度（径向阻尼仅在拉紧且向外运动时耗散），不做向内弹簧加速
+   * - 团仔：仅左下吹风壶（索引 2）吹风时沿 omPath 以 HANG16_OM_SPEED 向叶右端移动，停风即停
+   * - 收星按糖果真实位置；糖果中心进入移动后的嘴半径即吃糖过关
+   */
   private updateHang16(h: number): void {
     const st = this.hang16;
     const def = this.level.hang16;
     if (!st || !def) return;
     const c = this.candy;
+
+    // 团仔：左下吹风壶吹风期间沿叶顶路径推进，未吹风停在当前进度
+    const omBlower = this.blowers[2];
+    if (omBlower && this.physicsTime < omBlower.blowUntil && st.omT < 1) {
+      let total = 0;
+      for (let i = 0; i < def.omPath.length - 1; i++) {
+        total += Math.hypot(
+          def.omPath[i + 1].x - def.omPath[i].x,
+          def.omPath[i + 1].y - def.omPath[i].y,
+        );
+      }
+      if (total > 1e-6) st.omT = clamp(st.omT + (HANG16_OM_SPEED * h) / total, 0, 1);
+    }
+    const omP = this.sampleSwing14Path(def.omPath, st.omT);
+    st.omX = omP.x;
+    st.omY = omP.y;
+    this.mouth.x = st.omX;
+    this.mouth.y = st.omY;
+
+    if (st.stage === 'won' || st.stage === 'failed') return;
+
     if (st.stage === 'idle') {
-      if (!this.candyEaten) {
-        c.x = def.candyStart.x;
-        c.y = def.candyStart.y;
-        c.vx = 0;
-        c.vy = 0;
-      }
-      st.omX = def.omStart.x;
-      st.omY = def.omStart.y;
-      this.mouth.x = st.omX;
-      this.mouth.y = st.omY;
+      // 三根吊绳未断前糖果静止悬挂在初始位
+      c.x = def.candyStart.x;
+      c.y = def.candyStart.y;
+      c.vx = 0;
+      c.vy = 0;
       return;
     }
-    if (st.stage === 'blow' || st.stage === 'fly') {
-      st.blowT = Math.min(def.blowSec, st.blowT + h);
-      st.flyT = Math.min(def.flySec, st.flyT + h);
-      const omF = clamp(st.blowT / def.blowSec, 0, 1);
-      const omE = omF * omF * (3 - 2 * omF);
-      const omP = this.sampleSwing14Path(def.omPath, omE);
-      st.omX = omP.x;
-      st.omY = omP.y;
-      this.mouth.x = st.omX;
-      this.mouth.y = st.omY;
-      const flyF = clamp(st.flyT / def.flySec, 0, 1);
-      const flyE = flyF * flyF * (3 - 2 * flyF);
-      const cP = this.sampleSwing14Path(def.candyPath, flyE);
-      if (!this.candyEaten) {
-        c.x = cP.x;
-        c.y = cP.y;
-        c.vx = 0;
-        c.vy = 0;
+
+    // 1. 受力：重力 + 吊绳径向阻尼（仅 dist >= l0 且径向速度向外时耗散，绝不产生向内速度）+ 蓝壶风
+    //    吊绳约束由第 2 步最大长度投影完成，不做向内弹簧加速，摆锤能量不增加
+    let ax = 0;
+    let ay = GRAVITY;
+    for (let i = 0; i < 3; i++) {
+      if (st.cut[i]) continue;
+      const a = def.anchors[i];
+      const l0 = st.ropeLen[i];
+      const dx = c.x - a.x;
+      const dy = c.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist >= l0 && dist > 1e-6) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const radial = c.vx * nx + c.vy * ny;
+        if (radial > 0) {
+          const k = 1 - Math.exp(-HANG16_ROPE_C * h);
+          c.vx -= nx * radial * k;
+          c.vy -= ny * radial * k;
+        }
       }
-      this.collectStars(cP.x, cP.y);
-      const bl = this.blowers[def.blowerIndex];
-      if (bl) bl.blowUntil = Math.max(bl.blowUntil, this.physicsTime + 0.25);
-      if (st.stage === 'blow' && st.blowT >= def.blowSec) st.stage = 'fly';
-      if (st.stage === 'fly') {
-        const aux = this.blowers[1];
-        if (aux) aux.blowUntil = Math.max(aux.blowUntil, this.physicsTime + 0.25);
+    }
+    // 左下壶（索引 2）在底绳未断前只负责吹团仔沿叶右移，不吹悬挂中的糖果（避免风场给吊绳系统注入能量）
+    for (let bi = 0; bi < this.blowers.length; bi++) {
+      if (bi === 2 && !st.cut[2]) continue;
+      const blower = this.blowers[bi];
+      if (this.physicsTime >= blower.blowUntil) continue;
+      const ox = c.x - (blower.x + blower.dirX * (blower.radius + 6));
+      const oy = c.y - (blower.y + blower.dirY * (blower.radius + 6));
+      const along = ox * blower.dirX + oy * blower.dirY;
+      if (along < 0 || along > blower.reach) continue;
+      const perp = Math.abs(ox * -blower.dirY + oy * blower.dirX);
+      if (perp > blower.halfWidth) continue;
+      ax += blower.dirX * blower.force;
+      ay += blower.dirY * blower.force;
+    }
+    c.vx += ax * h;
+    c.vy += ay * h;
+    const air = Math.exp(-HANG16_AIR_DAMPING * h);
+    c.vx *= air;
+    c.vy *= air;
+    this.clampCandySpeed();
+    c.x += c.vx * h;
+    c.y += c.vy * h;
+
+    // 2. 吊绳最大长度约束投影（允许自由摆动，多轮迭代处理双绳夹角）
+    //    最大长度约束只移除外向径向速度，不做向内弹簧加速，确保摆锤能量不增加
+    for (let iter = 0; iter < 3; iter++) {
+      for (let i = 0; i < 3; i++) {
+        if (st.cut[i]) continue;
+        const a = def.anchors[i];
+        const l0 = st.ropeLen[i];
+        const dx = c.x - a.x;
+        const dy = c.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= l0 || dist < 1e-6) continue;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        c.x = a.x + nx * l0;
+        c.y = a.y + ny * l0;
+        const radial = c.vx * nx + c.vy * ny;
+        if (radial > 0) {
+          c.vx -= nx * radial;
+          c.vy -= ny * radial;
+        }
       }
-      const mouthR = this.level.mouthRadius ?? 90;
-      const dist = Math.hypot(cP.x - st.omX, cP.y - st.omY);
-      if (!this.candyEaten && omF >= 1 && flyF >= 1 && dist <= mouthR) {
-        c.x = st.omX;
-        c.y = st.omY;
-        c.vx = 0;
-        c.vy = 0;
-        this.candyEaten = true;
-        st.stage = 'won';
-        this.win();
-      }
+    }
+
+    // 3. 底部深绿长叶顶面碰撞 + 摩擦滚动
+    this.collideLeaves(h);
+    this.clampCandySpeed();
+
+    // 4. 按糖果真实位置收星
+    if (!this.candyEaten) this.collectStars(c.x, c.y);
+
+    // 5. 糖果中心进入移动后的团仔嘴半径 → 吃糖过关；掉出舞台 → 失败
+    const mouthR = this.level.mouthRadius ?? 90;
+    if (!this.candyEaten && Math.hypot(c.x - st.omX, c.y - st.omY) <= mouthR) {
+      c.x = st.omX;
+      c.y = st.omY;
+      c.vx = 0;
+      c.vy = 0;
+      this.candyEaten = true;
+      st.stage = 'won';
+      this.win();
       return;
     }
-    if (st.stage === 'won') {
-      this.mouth.x = st.omX;
-      this.mouth.y = st.omY;
+    if (c.y + CANDY_RADIUS >= GROUND_Y) {
+      st.stage = 'failed';
+      this.fail('ground');
+      return;
+    }
+    if (c.x < OUT_LEFT || c.x > OUT_RIGHT || c.y < OUT_TOP) {
+      st.stage = 'failed';
+      this.fail('out');
     }
   }
 
-  /** 1-17 专用：点按红气球命中检测（仅 idle 阶段有效） */
+  /** 1-17 专用：点按红气球命中检测（按运行时气球位置；点空返回 false，让蓝壶等继续判定） */
   private tryTapBlow17(x: number, y: number): boolean {
     const st = this.blow17;
-    const def = this.level.blow17;
-    if (!st || !def) return false;
-    if (st.stage !== 'idle') return true;
+    if (!st) return false;
+    if (st.stage === 'won' || st.stage === 'failed') return false;
     for (let i = 0; i < 2; i++) {
-      if (st.popped[i]) continue;
-      const bp = def.balloons[i];
-      const dx = x - bp.x;
-      const dy = y - bp.y;
-      if (dx * dx + dy * dy <= 58 * 58) {
+      const b = st.balloons[i];
+      if (b.popped) continue;
+      const dx = x - b.x;
+      const dy = y - b.y;
+      const hitR = b.r + 6;
+      if (dx * dx + dy * dy <= hitR * hitR) {
         this.popBalloon17(i);
         return true;
       }
@@ -4025,163 +4168,352 @@ export class CandyRope implements GameModule {
     return false;
   }
 
-  /** 1-17：点破一只红气球后启动确定性摆动序列（任意一只先爆均走同一路径） */
+  /** 1-17：点破指定红气球（两球独立可点；破一侧的张力释放给剩余链冲量，下圆木弱连接脱开） */
   private popBalloon17(index: number): void {
     const st = this.blow17;
-    const def = this.level.blow17;
-    if (!st || !def || st.stage !== 'idle') return;
-    if (index < 0 || index > 1 || st.popped[index]) return;
-    st.popped[index] = true;
-    const bp = def.balloons[index];
-    this.spawnBalloonBurst(bp.x, bp.y);
+    if (!st) return;
+    if (st.stage === 'won' || st.stage === 'failed') return;
+    if (index < 0 || index > 1) return;
+    const b = st.balloons[index];
+    if (b.popped) return;
+    const wasIdle = st.stage === 'idle';
+    b.popped = true;
+    b.vx = 0;
+    b.vy = 0;
+    this.spawnBalloonBurst(b.x, b.y);
     this.sfx.play('pop');
-    this.endIntro();
-    st.stage = 'swing';
-    st.t = 0;
-    const remain = index === 0 ? 1 : 0;
-    const rp = def.balloons[remain];
-    st.balloonX = rp.x;
-    st.balloonY = rp.y;
-    st.balloonRot = 0;
-    st.upperX = def.upperLog.x;
-    st.upperY = def.upperLog.y;
-    st.upperVy = 0;
-    st.upperRot = 0;
-    st.upperGone = false;
-    st.lowerX = def.lowerLog.x;
-    st.lowerY = def.lowerLog.y;
-    st.lowerVy = 0;
-    st.lowerRot = 0;
-    st.lowerGone = false;
+    if (wasIdle) {
+      st.stage = 'active';
+      if (this.phase === 'intro') this.endIntro();
+    }
+    st.active = true;
+    // 破球冲击：只在另一只气球仍在时产生，链被推向剩余气球一侧
+    const other = index === 0 ? 1 : 0;
+    const remain = st.balloons[other];
+    if (!remain.popped) {
+      const dx = remain.x - b.x;
+      const dy = remain.y - b.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const kick = 110;
+      const kx = (dx / d) * kick;
+      const ky = (dy / d) * kick * 0.35;
+      remain.vx += kx;
+      remain.vy += ky;
+      st.candy.vx += kx;
+      st.candy.vy += ky;
+      if (st.upper.attached && !st.upper.gone) {
+        st.upper.vx += kx * 0.85;
+        st.upper.vy += ky * 0.85;
+      }
+    }
+    // 弱连接：首次破球冲击使下圆木脱开坠落
+    if (st.lower.attached && !st.lower.gone) {
+      st.lower.attached = false;
+      st.lower.vx += index === 0 ? 55 : -55;
+      st.lower.vy += 70;
+    }
+    this.syncBlow17View();
     this.syncView();
   }
 
-  /** 1-17 专用轻量状态机：点破气球后糖果沿弧线过三星，下圆木坠落，进嘴过关 */
+  /** 1-17：把物理状态同步到外壳/渲染使用的 candy 与 mouth */
+  private syncBlow17View(): void {
+    const st = this.blow17;
+    if (!st) return;
+    const c = st.candy;
+    this.candy.x = c.x;
+    this.candy.y = c.y;
+    this.candy.vx = c.vx;
+    this.candy.vy = c.vy;
+    this.candy.rot = c.rot;
+    this.candyEaten = st.candyEaten;
+    this.mouth.x = st.omX;
+    this.mouth.y = st.omY;
+  }
+
+  /** 1-17：蓝壶真实风场（未乘风压系数；与通用风场同一判定几何） */
+  private blow17WindAt(x: number, y: number): { ax: number; ay: number } {
+    let ax = 0;
+    let ay = 0;
+    for (const blower of this.blowers) {
+      if (this.physicsTime >= blower.blowUntil) continue;
+      const ox = x - (blower.x + blower.dirX * (blower.radius + 6));
+      const oy = y - (blower.y + blower.dirY * (blower.radius + 6));
+      const along = ox * blower.dirX + oy * blower.dirY;
+      if (along < 0 || along > blower.reach) continue;
+      const perp = Math.abs(ox * -blower.dirY + oy * blower.dirX);
+      if (perp > blower.halfWidth) continue;
+      ax += blower.dirX * blower.force;
+      ay += blower.dirY * blower.force;
+    }
+    return { ax, ay };
+  }
+
+  /** 1-17：最大长度绳约束（只拉直、不注入能量；仅消除分离方向径向速度） */
+  private solveBlow17Rope(
+    a: { x: number; y: number; vx: number; vy: number },
+    ma: number,
+    b: { x: number; y: number; vx: number; vy: number },
+    mb: number,
+    l0: number,
+  ): void {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1e-6 || dist <= l0) return;
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const invA = 1 / ma;
+    const invB = 1 / mb;
+    const invSum = invA + invB;
+    const corr = dist - l0;
+    a.x += nx * corr * (invA / invSum);
+    a.y += ny * corr * (invA / invSum);
+    b.x -= nx * corr * (invB / invSum);
+    b.y -= ny * corr * (invB / invSum);
+    const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (rel > 0) {
+      const j = rel / invSum;
+      a.vx += nx * j * invA;
+      a.vy += ny * j * invA;
+      b.vx -= nx * j * invB;
+      b.vy -= ny * j * invB;
+    }
+  }
+
+  /** 1-17：圆形碰撞体推出 + 法向/切向速度响应（叶碗、团仔身体） */
+  private collideBlow17Circle(
+    body: { x: number; y: number; vx: number; vy: number },
+    radius: number,
+    cx: number,
+    cy: number,
+    cr: number,
+    restitution: number,
+    friction: number,
+  ): boolean {
+    const dx = body.x - cx;
+    const dy = body.y - cy;
+    const dist = Math.hypot(dx, dy);
+    const minDist = radius + cr;
+    if (dist >= minDist || dist < 1e-6) return false;
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const push = minDist - dist;
+    body.x += nx * push;
+    body.y += ny * push;
+    const vn = body.vx * nx + body.vy * ny;
+    if (vn < 0) {
+      const tx = -ny;
+      const ty = nx;
+      const vt = body.vx * tx + body.vy * ty;
+      const newVn = -vn * restitution;
+      const newVt = vt * (1 - friction);
+      body.vx = nx * newVn + tx * newVt;
+      body.vy = ny * newVn + ty * newVt;
+    }
+    return true;
+  }
+
+  /** 1-17 真实物理：双气球独立浮力 + 绳约束链 + 蓝壶风场 + 叶碗/团仔碰撞 + 接触收星/入嘴 */
   private updateBlow17(h: number): void {
     const st = this.blow17;
     const def = this.level.blow17;
     if (!st || !def) return;
-    const c = this.candy;
-    if (st.stage === 'idle') {
-      if (!this.candyEaten) {
-        c.x = def.path[0].x;
-        c.y = def.path[0].y;
+    st.omX = def.omStart.x;
+    st.omY = def.omStart.y;
+    this.mouth.x = st.omX;
+    this.mouth.y = st.omY;
+    if (st.stage === 'idle' || !st.active) {
+      // 首次真实动作前冻结初始构图
+      const c0 = st.candy;
+      for (let i = 0; i < 2; i++) {
+        const b = st.balloons[i];
+        if (!b.popped) {
+          b.x = def.balloons[i].x;
+          b.y = def.balloons[i].y;
+          b.vx = 0;
+          b.vy = 0;
+        }
+      }
+      c0.x = def.candyStart.x;
+      c0.y = def.candyStart.y;
+      c0.vx = 0;
+      c0.vy = 0;
+      c0.rot = 0;
+      st.upper.x = def.upperLog.x;
+      st.upper.y = def.upperLog.y;
+      st.upper.vx = 0;
+      st.upper.vy = 0;
+      st.upper.rot = 0;
+      st.lower.x = def.lowerLog.x;
+      st.lower.y = def.lowerLog.y;
+      st.lower.vx = 0;
+      st.lower.vy = 0;
+      st.lower.rot = 0;
+      this.syncBlow17View();
+      return;
+    }
+    if (st.stage === 'failed') {
+      this.syncBlow17View();
+      return;
+    }
+    st.t += h;
+    const c = st.candy;
+    const up = st.upper;
+    const lo = st.lower;
+    const air = Math.exp(-BLOW17_DAMPING * h);
+    const ws = BLOW17_WIND_SCALE;
+    const maxSq = BLOW17_MAX_SPEED * BLOW17_MAX_SPEED;
+    // 1) 气球：净升力 + 风场
+    for (const b of st.balloons) {
+      if (b.popped) continue;
+      const w = this.blow17WindAt(b.x, b.y);
+      b.vx = (b.vx + w.ax * ws * h) * air;
+      b.vy = (b.vy + (-b.lift + w.ay * ws) * h) * air;
+      const sp2 = b.vx * b.vx + b.vy * b.vy;
+      if (sp2 > maxSq) {
+        const inv = BLOW17_MAX_SPEED / Math.sqrt(sp2);
+        b.vx *= inv;
+        b.vy *= inv;
+      }
+      b.x += b.vx * h;
+      b.y += b.vy * h;
+    }
+    // 2) 糖果：重力 + 风场
+    {
+      const w = this.blow17WindAt(c.x, c.y);
+      c.vx = (c.vx + w.ax * ws * h) * air;
+      c.vy = (c.vy + (GRAVITY + w.ay * ws) * h) * air;
+      const sp2 = c.vx * c.vx + c.vy * c.vy;
+      if (sp2 > maxSq) {
+        const inv = BLOW17_MAX_SPEED / Math.sqrt(sp2);
+        c.vx *= inv;
+        c.vy *= inv;
+      }
+      c.x += c.vx * h;
+      c.y += c.vy * h;
+      c.rot += c.vx * h * 0.004;
+    }
+    // 3) 上圆木
+    if (!up.gone) {
+      const w = this.blow17WindAt(up.x, up.y);
+      up.vx = (up.vx + w.ax * ws * h) * air;
+      up.vy = (up.vy + (GRAVITY + w.ay * ws) * h) * air;
+      const sp2 = up.vx * up.vx + up.vy * up.vy;
+      if (sp2 > maxSq) {
+        const inv = BLOW17_MAX_SPEED / Math.sqrt(sp2);
+        up.vx *= inv;
+        up.vy *= inv;
+      }
+      up.x += up.vx * h;
+      up.y += up.vy * h;
+      up.rot += up.vx * h * 0.002;
+    }
+    // 4) 下圆木
+    if (!lo.gone) {
+      const w = this.blow17WindAt(lo.x, lo.y);
+      lo.vx = (lo.vx + w.ax * ws * h) * air;
+      lo.vy = (lo.vy + (GRAVITY + w.ay * ws) * h) * air;
+      const sp2 = lo.vx * lo.vx + lo.vy * lo.vy;
+      if (sp2 > maxSq) {
+        const inv = BLOW17_MAX_SPEED / Math.sqrt(sp2);
+        lo.vx *= inv;
+        lo.vy *= inv;
+      }
+      lo.x += lo.vx * h;
+      lo.y += lo.vy * h;
+      lo.rot += lo.vx * h * 0.003;
+    }
+    // 5) 绳约束（最大长度投影 + 分离速度消除），多迭代稳定链
+    for (let iter = 0; iter < BLOW17_SOLVE_ITERS; iter++) {
+      for (let i = 0; i < 2; i++) {
+        const b = st.balloons[i];
+        if (b.popped) continue;
+        this.solveBlow17Rope(b, BLOW17_BALLOON_MASS, c, BLOW17_CANDY_MASS, st.ropeLen.balloons[i]);
+      }
+      if (!up.gone) {
+        this.solveBlow17Rope(c, BLOW17_CANDY_MASS, up, BLOW17_UPPER_MASS, st.ropeLen.candyUpper);
+        if (lo.attached && !lo.gone) {
+          this.solveBlow17Rope(up, BLOW17_UPPER_MASS, lo, BLOW17_LOWER_MASS, st.ropeLen.upperLower);
+        }
+      }
+    }
+    // 6) 碰撞：叶碗 + 团仔身体（圆木）；糖果与叶碗
+    const bowl = def.bowl;
+    if (!up.gone) {
+      this.collideBlow17Circle(up, up.r, bowl.x, bowl.y, bowl.r, 0.18, 0.28);
+      if (this.collideBlow17Circle(up, up.r, BLOW17_OM_BODY_CX, BLOW17_OM_BODY_CY, BLOW17_OM_BODY_R, 0.2, 0.2)) {
+        const dx = up.x - BLOW17_OM_BODY_CX;
+        if (Math.abs(dx) < 14) {
+          const s = dx >= 0 ? 1 : -1;
+          up.x += s * 22 * h;
+          up.vx += s * 180 * h;
+        }
+      }
+      if (up.y > 1100 || up.x < OUT_LEFT - 80 || up.x > OUT_RIGHT + 80 || up.y < OUT_TOP) up.gone = true;
+    }
+    if (!lo.gone) {
+      this.collideBlow17Circle(lo, lo.r, bowl.x, bowl.y, bowl.r, 0.18, 0.28);
+      if (this.collideBlow17Circle(lo, lo.r, BLOW17_OM_BODY_CX, BLOW17_OM_BODY_CY, BLOW17_OM_BODY_R, 0.2, 0.2)) {
+        const dx = lo.x - BLOW17_OM_BODY_CX;
+        if (Math.abs(dx) < 14) {
+          const s = dx >= 0 ? 1 : -1;
+          lo.x += s * 22 * h;
+          lo.vx += s * 180 * h;
+        }
+      }
+      if (lo.y > 1100 || lo.x < OUT_LEFT - 80 || lo.x > OUT_RIGHT + 80 || lo.y < OUT_TOP) lo.gone = true;
+    }
+    if (!st.candyEaten) {
+      this.collideBlow17Circle(c, BLOW17_CANDY_RADIUS, bowl.x, bowl.y, bowl.r, 0.16, 0.32);
+    }
+    // 7) 接触收星（仅按糖果真实位置）+ 入嘴胜利 / 掉出失败
+    if (!st.candyEaten) {
+      this.collectStars(c.x, c.y);
+      const mouthR = this.level.mouthRadius ?? 72;
+      if (Math.hypot(c.x - st.omX, c.y - st.omY) <= mouthR) {
+        c.x = st.omX;
+        c.y = st.omY;
         c.vx = 0;
         c.vy = 0;
+        st.candyEaten = true;
+        st.stage = 'won';
+        this.syncBlow17View();
+        this.win();
+        return;
       }
-      st.omX = def.omStart.x;
-      st.omY = def.omStart.y;
-      st.balloonX = def.balloons[0].x;
-      st.balloonY = def.balloons[0].y;
-      st.upperX = def.upperLog.x;
-      st.upperY = def.upperLog.y;
-      st.lowerX = def.lowerLog.x;
-      st.lowerY = def.lowerLog.y;
-      this.mouth.x = st.omX;
-      this.mouth.y = st.omY;
-      return;
-    }
-    // 下圆木脱绳坠落
-    if (!st.lowerGone) {
-      st.lowerVy += 2200 * h;
-      st.lowerY += st.lowerVy * h;
-      st.lowerRot += 3.4 * h;
-      if (st.lowerY > 1080) st.lowerGone = true;
-    }
-    if (st.stage === 'won') {
-      if (!st.upperGone) {
-        st.upperVy += 2200 * h;
-        st.upperY += st.upperVy * h;
-        st.upperRot += 2.6 * h;
-        if (st.upperY > 1080) st.upperGone = true;
+      if (c.y - BLOW17_CANDY_RADIUS > GROUND_Y + 60) {
+        st.stage = 'failed';
+        this.syncBlow17View();
+        this.fail('ground');
+        return;
       }
-      st.omX = def.omStart.x;
-      st.omY = def.omStart.y;
-      this.mouth.x = st.omX;
-      this.mouth.y = st.omY;
-      return;
+      if (c.x < OUT_LEFT || c.x > OUT_RIGHT || c.y < OUT_TOP) {
+        st.stage = 'failed';
+        this.syncBlow17View();
+        this.fail('out');
+        return;
+      }
     }
-    st.t = Math.min(def.swingSec, st.t + h);
-    const f = clamp(st.t / def.swingSec, 0, 1);
-    const e = f * f * (3 - 2 * f);
-    const p = this.sampleSwing14Path(def.path, e);
-    if (!st.candyEaten) {
-      c.x = p.x;
-      c.y = p.y;
-      c.vx = 0;
-      c.vy = 0;
-    }
-    const remain = st.popped[0] ? 1 : 0;
-    st.balloonX = p.x - 25 + Math.sin(e * Math.PI) * 12;
-    st.balloonY = p.y - 165 - Math.sin(e * Math.PI) * 8;
-    st.balloonRot = Math.sin(e * Math.PI) * 0.18;
-    const blend = e < 0.25 ? e / 0.25 : 1;
-    const bk = blend * blend * (3 - 2 * blend);
-    st.upperX = p.x + 90 * bk;
-    st.upperY = p.y + 132 + (85 - 132) * bk;
-    st.upperRot = Math.sin(e * Math.PI) * 0.12;
-    this.collectStars(p.x, p.y);
-    if (e > 0.3) {
-      const bl = this.blowers[def.blowBlowerIndex];
-      if (bl) bl.blowUntil = Math.max(bl.blowUntil, this.physicsTime + 0.25);
-    }
-    const mouthR = this.level.mouthRadius ?? 85;
-    const dist = Math.hypot(p.x - st.omX, p.y - st.omY);
-    if (!st.candyEaten && f >= 1 && dist <= mouthR) {
-      c.x = st.omX;
-      c.y = st.omY;
-      c.vx = 0;
-      c.vy = 0;
-      st.candyEaten = true;
-      this.candyEaten = true;
-      st.stage = 'won';
-      st.popped[remain] = true;
-      st.upperVy = 80;
-      st.upperRot = 0;
-      st.balloonX = p.x - 25;
-      st.balloonY = p.y - 165;
-      this.win();
-    }
+    this.syncBlow17View();
   }
 
-  /** 1-18：两条悬吊绳的线段（左=圆木，右=糖果） */
+  /** 1-18：两条悬吊绳的线段（左=圆木，右=糖果）；点按不切绳，只能真实滑动划断 */
   private relay18RopeSegment(index: number): { ax: number; ay: number; bx: number; by: number } | null {
     const st = this.relay18;
     const def = this.level.relay18;
     if (!st || !def) return null;
+    if (st.stage === 'won' || st.stage === 'failed') return null;
     if (index < 0 || index > 1 || st.ropesCut[index]) return null;
     const anchor = def.anchors[index];
-    if (index === 0) return { ax: anchor.x, ay: anchor.y, bx: st.logX, by: st.logY };
-    return { ax: anchor.x, ay: anchor.y, bx: st.candyX, by: st.candyY };
+    if (index === 0) return { ax: anchor.x, ay: anchor.y, bx: st.logX, by: st.logY - def.log.r * 0.5 };
+    return { ax: anchor.x, ay: anchor.y, bx: st.candyX, by: st.candyY - def.candyR * 0.85 };
   }
 
-  /** 1-18：点按绳段附近即切（≤26） */
-  private tryCutRelay18At(x: number, y: number): boolean {
-    const st = this.relay18;
-    const def = this.level.relay18;
-    if (!st || !def) return false;
-    for (let i = 0; i < 2; i++) {
-      if (st.ropesCut[i]) continue;
-      const seg = this.relay18RopeSegment(i);
-      if (!seg) continue;
-      const dx = seg.bx - seg.ax;
-      const dy = seg.by - seg.ay;
-      const len2 = dx * dx + dy * dy || 1;
-      const u = clamp(((x - seg.ax) * dx + (y - seg.ay) * dy) / len2, 0, 1);
-      const px = seg.ax + dx * u;
-      const py = seg.ay + dy * u;
-      if ((x - px) * (x - px) + (y - py) * (y - py) <= 26 * 26) {
-        this.cutRelay18(i);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** 1-18：划线与未断绳段相交即切 */
+  /** 1-18：划线与未断绳段相交即切（容差 30） */
   private relay18CutAlong(x0: number, y0: number, x1: number, y1: number): void {
     const st = this.relay18;
-    if (!st) return;
+    if (!st || (st.stage !== 'idle' && st.stage !== 'relay')) return;
     for (let i = 0; i < 2; i++) {
       if (st.ropesCut[i]) continue;
       const seg = this.relay18RopeSegment(i);
@@ -4191,25 +4523,19 @@ export class CandyRope implements GameModule {
     }
   }
 
-  /** 1-18：切绳；右绳断后启动确定性双 Roto 接力 */
+  /** 1-18：真实切绳（左/右独立，不启动任何脚本时间轴，仅让对应物体进入自由物理） */
   private cutRelay18(index: number): void {
     const st = this.relay18;
-    const def = this.level.relay18;
-    if (!st || !def || index < 0 || index > 1 || st.ropesCut[index]) return;
+    if (!st || index < 0 || index > 1 || st.ropesCut[index]) return;
+    if (st.stage === 'won' || st.stage === 'failed') return;
+    const seg = this.relay18RopeSegment(index);
     st.ropesCut[index] = true;
     this.endIntro();
     this.sfx.play('cut');
-    if (index === 1 && st.stage === 'idle') {
+    if (seg) this.spawnFiberBurst((seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2);
+    if (st.stage === 'idle') {
       st.stage = 'relay';
       st.t = 0;
-      st.candyDist = 0;
-      st.omDist = 0;
-      st.candyCarried = false;
-      st.omCarried = false;
-      st.rotoACarrying = false;
-      st.rotoBCarrying = false;
-      st.candyEaten = false;
-      st.leaving = false;
     }
     this.syncView();
   }
@@ -5297,76 +5623,48 @@ export class CandyRope implements GameModule {
     return { x: last.x, y: last.y };
   }
 
-  private relay18DistToPoint(
+  /** 1-18：轨迹上离某点最近的投影点及其沿轨迹弧长 */
+  private relay18TrackNearest(
     points: readonly { readonly x: number; readonly y: number }[],
-    target: { readonly x: number; readonly y: number },
-  ): number {
-    let dist = 0;
-    for (let i = 0; i < points.length; i++) {
-      if (i > 0) dist += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-      if (points[i].x === target.x && points[i].y === target.y) return dist;
+    x: number,
+    y: number,
+  ): { x: number; y: number; dist: number } {
+    if (points.length === 0) return { x: 0, y: 0, dist: 0 };
+    let bestX = points[0].x;
+    let bestY = points[0].y;
+    let bestD2 = Infinity;
+    let bestDist = 0;
+    let acc = 0;
+    for (let i = 1; i < points.length; i++) {
+      const ax = points[i - 1].x;
+      const ay = points[i - 1].y;
+      const bx = points[i].x;
+      const by = points[i].y;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len2 = dx * dx + dy * dy || 1;
+      const len = Math.sqrt(len2);
+      const u = clamp(((x - ax) * dx + (y - ay) * dy) / len2, 0, 1);
+      const px = ax + dx * u;
+      const py = ay + dy * u;
+      const d2 = (x - px) * (x - px) + (y - py) * (y - py);
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestX = px;
+        bestY = py;
+        bestDist = acc + len * u;
+      }
+      acc += len;
     }
-    return dist;
+    return { x: bestX, y: bestY, dist: bestDist };
   }
 
-  private relay18PatrolRotos(st: Relay18Runtime, def: Relay18Def, h: number): void {
-    const pa = def.rotoA.patrol;
-    const lenA = this.relay18PathLength(pa);
-    st.rotoADist += st.rotoADir * def.rotoA.speed * h;
-    if (st.rotoADist >= lenA) {
-      st.rotoADist = lenA;
-      st.rotoADir = -1;
-    }
-    if (st.rotoADist <= 0) {
-      st.rotoADist = 0;
-      st.rotoADir = 1;
-    }
-    const a = this.relay18PointAt(pa, st.rotoADist);
-    st.rotoAX = a.x;
-    st.rotoAY = a.y;
-    const pb = def.rotoB.patrol;
-    const lenB = this.relay18PathLength(pb);
-    st.rotoBDist += st.rotoBDir * def.rotoB.speed * h;
-    if (st.rotoBDist >= lenB) {
-      st.rotoBDist = lenB;
-      st.rotoBDir = -1;
-    }
-    if (st.rotoBDist <= 0) {
-      st.rotoBDist = 0;
-      st.rotoBDir = 1;
-    }
-    const b = this.relay18PointAt(pb, st.rotoBDist);
-    st.rotoBX = b.x;
-    st.rotoBY = b.y;
-  }
-
-  /** 1-18 专用轻量状态机：巡逻 → 右绳断后双 Roto 接力 → 左下碗叶汇合吃糖 */
+  /** 1-18 真实物理：双绳独立可切、重力/阻尼、双 Roto 沿点线抓取携带、团仔碰撞与碗/嘴判定 */
   private updateRelay18(h: number): void {
     const st = this.relay18;
     const def = this.level.relay18;
     if (!st || !def) return;
     const c = this.candy;
-    // 左绳断后圆木独立竖直坠落出画面
-    if (st.ropesCut[0] && !st.logGone) {
-      st.logVy += 2200 * h;
-      st.logY += st.logVy * h;
-      st.logRot += 3.2 * h;
-      if (st.logY > 1040) st.logGone = true;
-    }
-    if (st.stage === 'idle') {
-      st.candyX = def.candyPath[0].x;
-      st.candyY = def.candyPath[0].y;
-      st.omX = def.omStart.x;
-      st.omY = def.omStart.y;
-      this.relay18PatrolRotos(st, def, h);
-      this.mouth.x = st.omX;
-      this.mouth.y = st.omY;
-      c.x = st.candyX;
-      c.y = st.candyY;
-      c.vx = 0;
-      c.vy = 0;
-      return;
-    }
     if (st.stage === 'won' || st.stage === 'failed') {
       this.mouth.x = st.omX;
       this.mouth.y = st.omY;
@@ -5378,99 +5676,294 @@ export class CandyRope implements GameModule {
       c.vy = 0;
       return;
     }
-    // relay：糖果沿 candyPath、团仔沿 omPath 确定性推进
-    st.t += h;
-    const candyLen = this.relay18PathLength(def.candyPath);
-    const omLen = this.relay18PathLength(def.omPath);
-    st.candyDist = Math.min(candyLen, st.candyDist + def.candySpeed * h);
-    st.omDist = Math.min(omLen, st.omDist + def.omSpeed * h);
-    const cp = this.relay18PointAt(def.candyPath, st.candyDist);
-    const op = this.relay18PointAt(def.omPath, st.omDist);
-    st.candyX = cp.x;
-    st.candyY = cp.y;
-    st.omX = op.x;
-    st.omY = op.y;
-    // Roto B：先飞向接糖点，接住后沿下轨跟随糖果，到左端放下
-    const catchPt = def.candyPath[2];
-    const dropPt = def.candyPath[5];
-    const catchDist = this.relay18DistToPoint(def.candyPath, catchPt);
-    const dropDist = this.relay18DistToPoint(def.candyPath, dropPt);
-    if (st.candyDist < catchDist) {
-      const stepB = 700 * h;
-      const dB = Math.hypot(catchPt.x - st.rotoBX, catchPt.y - st.rotoBY);
-      if (dB <= stepB) {
-        st.rotoBX = catchPt.x;
-        st.rotoBY = catchPt.y;
+    if (st.stage === 'relay') st.t += h;
+    if (st.candyCatchCooldown > 0) st.candyCatchCooldown = Math.max(0, st.candyCatchCooldown - h);
+    const drag = Math.exp(-1.8 * h);
+    const g = GRAVITY;
+
+    // ---- Roto A：沿上点线往返巡逻 ----
+    const trackA = def.upperTrack;
+    const lenA = this.relay18PathLength(trackA);
+    st.rotoADist += st.rotoADir * def.rotoA.speed * h;
+    if (st.rotoADist >= lenA) {
+      st.rotoADist = lenA;
+      st.rotoADir = -1;
+    } else if (st.rotoADist <= 0) {
+      st.rotoADist = 0;
+      st.rotoADir = 1;
+    }
+    const pa = this.relay18PointAt(trackA, st.rotoADist);
+    const aVx = h > 0 ? (pa.x - st.rotoAX) / h : 0;
+    const aVy = h > 0 ? (pa.y - st.rotoAY) / h : 0;
+    st.rotoAX = pa.x;
+    st.rotoAY = pa.y;
+
+    if (st.logCarriedBy === 'rotoA') {
+      st.logX = pa.x;
+      st.logY = pa.y + def.rotoA.carryOffsetY;
+      st.logVx = aVx;
+      st.logVy = aVy;
+      st.logRot += h * 1.6;
+    }
+    if (st.candyCarriedBy === 'rotoA') {
+      st.candyX = pa.x;
+      st.candyY = pa.y + def.rotoA.carryOffsetY;
+      st.candyVx = aVx;
+      st.candyVy = aVy;
+    }
+    // 圆木被带到右端前（已掠过右星）松手掉落
+    if (st.logCarriedBy === 'rotoA' && st.rotoADir > 0 && st.rotoADist >= lenA - def.logDropBackA) {
+      st.logCarriedBy = null;
+      st.logVx = 0;
+      st.logVy = 0;
+    }
+    // 糖果被 Roto A 带回左端释放区松手，竖直下落
+    if (st.candyCarriedBy === 'rotoA' && st.rotoADir < 0 && st.rotoADist <= def.releaseDistA) {
+      st.candyCarriedBy = null;
+      st.candyVx = 0;
+      st.candyVy = 0;
+      st.candyCatchCooldown = 1.0;
+    }
+    st.rotoACarrying = st.logCarriedBy === 'rotoA' || st.candyCarriedBy === 'rotoA';
+
+    // ---- Roto B：沿下点线巡逻；团仔坠落时沿点线追近；携带团仔时送到左端 ----
+    const trackB = def.lowerTrack;
+    const lenB = this.relay18PathLength(trackB);
+    let bSpeed = def.rotoB.speed;
+    let bTarget: number | null = null;
+    if (st.omCarriedBy === 'rotoB') {
+      bSpeed = def.deliverSpeed;
+      bTarget = lenB;
+    } else if (st.omState === 'falling') {
+      bSpeed = def.chaseSpeed;
+      bTarget = this.relay18TrackNearest(trackB, st.omX, st.omY).dist;
+    }
+    if (bTarget !== null) {
+      const delta = bTarget - st.rotoBDist;
+      const step = bSpeed * h;
+      if (Math.abs(delta) <= step) {
+        st.rotoBDist = bTarget;
       } else {
-        st.rotoBX += ((catchPt.x - st.rotoBX) / dB) * stepB;
-        st.rotoBY += ((catchPt.y - st.rotoBY) / dB) * stepB;
+        st.rotoBDist += Math.sign(delta) * step;
+        st.rotoBDir = delta >= 0 ? 1 : -1;
       }
-      st.rotoBCarrying = false;
-      st.candyCarried = false;
-    } else if (st.candyDist < dropDist) {
-      st.rotoBX = st.candyX;
-      st.rotoBY = st.candyY + 24;
-      st.rotoBCarrying = true;
-      st.candyCarried = true;
+      if (st.rotoBDist < 0) st.rotoBDist = 0;
+      if (st.rotoBDist > lenB) st.rotoBDist = lenB;
     } else {
-      st.rotoBX = dropPt.x;
-      st.rotoBY = dropPt.y;
-      st.rotoBCarrying = false;
-      st.candyCarried = false;
-    }
-    // Roto A：飞到团仔处接起，随后跟随团仔沿上弧左飞
-    if (!st.rotoACarrying) {
-      const dA = Math.hypot(st.omX - st.rotoAX, st.omY - st.rotoAY);
-      const stepA = 700 * h;
-      if (dA <= stepA + 24) {
-        st.rotoACarrying = true;
-      } else {
-        st.rotoAX += ((st.omX - st.rotoAX) / dA) * stepA;
-        st.rotoAY += ((st.omY - st.rotoAY) / dA) * stepA;
+      st.rotoBDist += st.rotoBDir * bSpeed * h;
+      if (st.rotoBDist >= lenB) {
+        st.rotoBDist = lenB;
+        st.rotoBDir = -1;
+      } else if (st.rotoBDist <= 0) {
+        st.rotoBDist = 0;
+        st.rotoBDir = 1;
       }
     }
-    if (st.rotoACarrying) {
-      st.rotoAX = st.omX;
-      st.rotoAY = st.omY - 24;
+    const pb = this.relay18PointAt(trackB, st.rotoBDist);
+    const bVx = h > 0 ? (pb.x - st.rotoBX) / h : 0;
+    const bVy = h > 0 ? (pb.y - st.rotoBY) / h : 0;
+    st.rotoBX = pb.x;
+    st.rotoBY = pb.y;
+
+    if (st.omCarriedBy === 'rotoB') {
+      st.omX = pb.x;
+      st.omY = pb.y + def.rotoB.carryOffsetY;
+      st.omVx = bVx;
+      st.omVy = bVy;
+      if (st.rotoBDist >= lenB - 0.5) {
+        // 到左端释放团仔，自由落进碗叶
+        st.omCarriedBy = null;
+        st.omState = 'falling';
+        st.omVx = 0;
+        st.omVy = 0;
+        st.omCatchCooldown = 0.45;
+        st.rotoBDir = -1;
+      }
     }
-    st.omCarried = st.rotoACarrying;
-    // 收星（糖果/团仔当前位置）与嘴位置同步
-    this.collectStars(st.candyX, st.candyY);
-    this.collectStars(st.omX, st.omY);
+    st.rotoBCarrying = st.omCarriedBy === 'rotoB';
+
+    // ---- 圆木自由物理 ----
+    if (st.ropesCut[0] && st.logCarriedBy === null && !st.logGone) {
+      st.logVy = (st.logVy + g * h) * drag;
+      st.logVx *= drag;
+      st.logX += st.logVx * h;
+      st.logY += st.logVy * h;
+      st.logRot += h * 2.2;
+      if (st.logY > 1060 || st.logX < OUT_LEFT || st.logX > OUT_RIGHT) st.logGone = true;
+    }
+    // 圆木被 Roto A 接住（靠近且 Roto A 空载；松手区（右端前 logDropBackA 内）不可再接，避免落下后立刻被重新抓住并一路带回左端）
+    if (
+      !st.logGone &&
+      st.ropesCut[0] &&
+      st.logCarriedBy === null &&
+      !st.rotoACarrying &&
+      st.rotoADist < lenA - def.logDropBackA
+    ) {
+      const dx = st.logX - st.rotoAX;
+      const dy = st.logY - st.rotoAY;
+      const rr = def.log.r + def.grabReach;
+      if (dx * dx + dy * dy <= rr * rr) {
+        st.logCarriedBy = 'rotoA';
+        st.logX = st.rotoAX;
+        st.logY = st.rotoAY + def.rotoA.carryOffsetY;
+        st.logVx = 0;
+        st.logVy = 0;
+        st.rotoACarrying = true;
+      }
+    }
+
+    // ---- 糖果自由物理 ----
+    if (st.ropesCut[1] && st.candyCarriedBy === null && !st.candyRest && !st.candyEaten) {
+      st.candyVy = (st.candyVy + g * h) * drag;
+      st.candyVx *= drag;
+      st.candyX += st.candyVx * h;
+      st.candyY += st.candyVy * h;
+      if (st.candyX < OUT_LEFT || st.candyX > OUT_RIGHT || st.candyY > 1060) {
+        st.stage = 'failed';
+        this.fail('out');
+        return;
+      }
+    }
+    // 糖果被 Roto A 接住（Roto A 空载；左端释放后冷却中/仍在左端释放区时不可再接，避免放下后立刻重抓并循环）
+    if (
+      !st.candyEaten &&
+      st.ropesCut[1] &&
+      st.candyCarriedBy === null &&
+      !st.candyRest &&
+      !st.rotoACarrying &&
+      st.candyCatchCooldown <= 0 &&
+      st.rotoADist > def.releaseDistA + 30
+    ) {
+      const dx = st.candyX - st.rotoAX;
+      const dy = st.candyY - st.rotoAY;
+      const rr = def.candyR + def.grabReach;
+      if (dx * dx + dy * dy <= rr * rr) {
+        st.candyCarriedBy = 'rotoA';
+        st.candyX = st.rotoAX;
+        st.candyY = st.rotoAY + def.rotoA.carryOffsetY;
+        st.candyVx = 0;
+        st.candyVy = 0;
+        st.rotoACarrying = true;
+      }
+    }
+
+    // ---- 团仔：叶台被圆木撞落 → 自由下落 → Roto B 接住 → 落进碗叶 ----
+    if (st.omCatchCooldown > 0) st.omCatchCooldown = Math.max(0, st.omCatchCooldown - h);
+    if (st.omState === 'leaf') {
+      if (!st.logGone) {
+        const dx = st.logX - st.omX;
+        const dy = st.logY - st.omY;
+        const rr = def.log.r + def.omR;
+        if (dx * dx + dy * dy <= rr * rr) {
+          st.omState = 'falling';
+          st.omVx = (st.logVx >= 0 ? 1 : -1) * 130;
+          st.omVy = 55;
+        }
+      }
+    } else if (st.omState === 'falling') {
+      st.omVy = (st.omVy + g * h) * drag;
+      st.omVx *= drag;
+      st.omX += st.omVx * h;
+      st.omY += st.omVy * h;
+      if (st.omCarriedBy === null && st.omCatchCooldown <= 0) {
+        const dx = st.omX - st.rotoBX;
+        const dy = st.omY - st.rotoBY;
+        const rr = def.omR + def.grabReach;
+        if (dx * dx + dy * dy <= rr * rr) {
+          st.omCarriedBy = 'rotoB';
+          st.omState = 'carried';
+          st.omX = st.rotoBX;
+          st.omY = st.rotoBY + def.rotoB.carryOffsetY;
+          st.omVx = 0;
+          st.omVy = 0;
+          st.rotoBCarrying = true;
+        }
+      }
+      if (st.omState === 'falling') {
+        if (st.omY >= def.bowl.mouthY - 5 && Math.abs(st.omX - def.bowl.mouthX) <= def.bowl.rx - 10) {
+          st.omState = 'bowl';
+          st.omX = def.bowl.mouthX;
+          st.omY = def.bowl.mouthY;
+          st.omVx = 0;
+          st.omVy = 0;
+        } else if (st.omY > 1060 || st.omX < OUT_LEFT || st.omX > OUT_RIGHT) {
+          st.omState = 'failed';
+          st.stage = 'failed';
+          this.fail('out');
+          return;
+        }
+      }
+    }
+
+    // ---- 接触收星（圆木/糖果按真实位置，不强制补星） ----
+    if (!st.logGone) this.collectStars(st.logX, st.logY);
+    if (!st.candyEaten) this.collectStars(st.candyX, st.candyY);
+
+    // ---- 糖果进碗 / 进嘴 ----
+    if (!st.candyEaten && st.candyCarriedBy === null && !st.candyRest && st.ropesCut[1]) {
+      if (
+        st.candyY >= def.bowl.mouthY - 5 &&
+        Math.abs(st.candyX - def.bowl.mouthX) <= def.bowl.rx - 10
+      ) {
+        st.candyY = def.bowl.mouthY;
+        st.candyVx = 0;
+        st.candyVy = 0;
+        if (st.omState === 'bowl') {
+          const dx = st.omX - st.candyX;
+          const step = Math.min(Math.abs(dx), 180 * h);
+          st.candyX += Math.sign(dx) * step;
+        } else {
+          st.candyRest = true;
+        }
+      }
+    }
+    const mouthR = this.level.mouthRadius ?? 62;
+    if (
+      !st.candyEaten &&
+      st.omState === 'bowl' &&
+      st.candyCarriedBy === null &&
+      Math.hypot(st.candyX - st.omX, st.candyY - st.omY) <= mouthR
+    ) {
+      st.candyX = st.omX;
+      st.candyY = st.omY;
+      st.candyVx = 0;
+      st.candyVy = 0;
+      st.candyRest = true;
+      st.candyEaten = true;
+      this.candyEaten = true;
+      st.leaving = true;
+      st.stage = 'won';
+      this.win();
+    }
+
+    // ---- 失败判定：糖落空碗而团仔仍在叶台 / 超时 ----
+    if (st.stage === 'relay') {
+      if (st.candyRest && st.omState === 'leaf') {
+        st.emptyBowlT += h;
+        if (st.emptyBowlT > 0.8) {
+          st.stage = 'failed';
+          this.fail('ground');
+          return;
+        }
+      } else {
+        st.emptyBowlT = 0;
+      }
+      if (st.stage === 'relay' && st.t > def.relayTimeoutSec) {
+        st.stage = 'failed';
+        this.fail('ground');
+        return;
+      }
+    }
+
+    // ---- 同步嘴/糖果 ----
     this.mouth.x = st.omX;
     this.mouth.y = st.omY;
     if (!st.candyEaten) {
       c.x = st.candyX;
       c.y = st.candyY;
-      c.vx = 0;
-      c.vy = 0;
-    }
-    // 二者都到左下碗叶（距离 ≤ mouthRadius）→ 吃糖过关
-    const mouthR = this.level.mouthRadius ?? 90;
-    const dc = Math.hypot(st.candyX - this.level.mouth.x, st.candyY - this.level.mouth.y);
-    const dOm = Math.hypot(st.omX - this.level.mouth.x, st.omY - this.level.mouth.y);
-    if (!st.candyEaten && st.candyDist >= candyLen && st.omDist >= omLen && dc <= mouthR && dOm <= mouthR) {
-      st.candyX = this.level.mouth.x;
-      st.candyY = this.level.mouth.y;
-      st.omX = this.level.mouth.x;
-      st.omY = this.level.mouth.y;
-      this.mouth.x = st.omX;
-      this.mouth.y = st.omY;
-      c.x = st.omX;
-      c.y = st.omY;
-      c.vx = 0;
-      c.vy = 0;
-      st.candyEaten = true;
-      this.candyEaten = true;
-      st.leaving = true;
-      st.stage = 'won';
-      st.rotoBCarrying = false;
-      this.win();
-      return;
-    }
-    if (st.t > def.relayTimeoutSec) {
-      st.stage = 'failed';
-      this.fail('ground');
+      c.vx = st.candyVx;
+      c.vy = st.candyVy;
+      if (st.candyCarriedBy !== null || st.candyVy > 40) c.rot += h * 2.4;
     }
   }
 
@@ -6085,13 +6578,15 @@ export class CandyRope implements GameModule {
     }
     if (def.hang16) {
       const hd = def.hang16;
+      const c0 = hd.candyStart;
+      const ropeLenOf = (p: { x: number; y: number }): number => Math.hypot(c0.x - p.x, c0.y - p.y);
       this.hang16 = {
         stage: 'idle',
         cut: [false, false, false],
         omX: hd.omStart.x,
         omY: hd.omStart.y,
-        blowT: 0,
-        flyT: 0,
+        omT: 0,
+        ropeLen: [ropeLenOf(hd.anchors[0]), ropeLenOf(hd.anchors[1]), ropeLenOf(hd.anchors[2])],
       };
       this.mouth.x = hd.omStart.x;
       this.mouth.y = hd.omStart.y;
@@ -6104,33 +6599,63 @@ export class CandyRope implements GameModule {
     }
     if (def.blow17) {
       const bd = def.blow17;
+      const startCandy = bd.candyStart;
+      const mkBalloon = (p: Vec2): Blow17BalloonRuntime => ({
+        x: p.x,
+        y: p.y,
+        vx: 0,
+        vy: 0,
+        r: bd.balloonRadius,
+        popped: false,
+        lift: BLOW17_BALLOON_NET_UP,
+      });
+      const mkLog = (l: {
+        readonly x: number;
+        readonly y: number;
+        readonly r: number;
+      }): Blow17LogRuntime => ({
+        x: l.x,
+        y: l.y,
+        vx: 0,
+        vy: 0,
+        rot: 0,
+        r: l.r,
+        attached: true,
+        gone: false,
+      });
       this.blow17 = {
         stage: 'idle',
-        popped: [false, false],
-        balloonX: bd.balloons[0].x,
-        balloonY: bd.balloons[0].y,
-        balloonRot: 0,
-        upperX: bd.upperLog.x,
-        upperY: bd.upperLog.y,
-        upperVy: 0,
-        upperRot: 0,
-        upperGone: false,
-        lowerX: bd.lowerLog.x,
-        lowerY: bd.lowerLog.y,
-        lowerVy: 0,
-        lowerRot: 0,
-        lowerGone: false,
-        t: 0,
+        active: false,
+        balloons: [mkBalloon(bd.balloons[0]), mkBalloon(bd.balloons[1])],
+        candy: {
+          x: startCandy.x,
+          y: startCandy.y,
+          vx: 0,
+          vy: 0,
+          rot: 0,
+        },
+        upper: mkLog(bd.upperLog),
+        lower: mkLog(bd.lowerLog),
+        ropeLen: {
+          balloons: [
+            Math.hypot(startCandy.x - bd.balloons[0].x, startCandy.y - bd.balloons[0].y),
+            Math.hypot(startCandy.x - bd.balloons[1].x, startCandy.y - bd.balloons[1].y),
+          ],
+          candyUpper: Math.hypot(startCandy.x - bd.upperLog.x, startCandy.y - bd.upperLog.y),
+          upperLower: Math.hypot(bd.upperLog.x - bd.lowerLog.x, bd.upperLog.y - bd.lowerLog.y),
+        },
         omX: bd.omStart.x,
         omY: bd.omStart.y,
+        t: 0,
         candyEaten: false,
       };
       this.mouth.x = bd.omStart.x;
       this.mouth.y = bd.omStart.y;
-      this.candy.x = bd.path[0].x;
-      this.candy.y = bd.path[0].y;
+      this.candy.x = startCandy.x;
+      this.candy.y = startCandy.y;
       this.candy.vx = 0;
       this.candy.vy = 0;
+      this.candy.rot = 0;
     } else {
       this.blow17 = null;
     }
@@ -6141,30 +6666,39 @@ export class CandyRope implements GameModule {
         ropesCut: [false, false],
         logX: rd.log.x,
         logY: rd.log.y,
+        logVx: 0,
         logVy: 0,
         logRot: 0,
         logGone: false,
+        logCarriedBy: null,
         candyX: def.candy.x,
         candyY: def.candy.y,
-        candyDist: 0,
-        candyCarried: false,
+        candyVx: 0,
+        candyVy: 0,
+        candyCarriedBy: null,
+        candyRest: false,
+        candyCatchCooldown: 0,
         omX: rd.omStart.x,
         omY: rd.omStart.y,
-        omDist: 0,
-        omCarried: false,
+        omVx: 0,
+        omVy: 0,
+        omState: 'leaf',
+        omCarriedBy: null,
+        omCatchCooldown: 0,
         rotoAX: rd.rotoA.start.x,
         rotoAY: rd.rotoA.start.y,
-        rotoADist: 0,
-        rotoADir: 1,
+        rotoADist: rd.rotoA.startDist,
+        rotoADir: rd.rotoA.startDir,
         rotoBX: rd.rotoB.start.x,
         rotoBY: rd.rotoB.start.y,
-        rotoBDist: 0,
-        rotoBDir: 1,
+        rotoBDist: rd.rotoB.startDist,
+        rotoBDir: rd.rotoB.startDir,
         rotoACarrying: false,
         rotoBCarrying: false,
         t: 0,
         candyEaten: false,
         leaving: false,
+        emptyBowlT: 0,
       };
       this.mouth.x = rd.omStart.x;
       this.mouth.y = rd.omStart.y;
@@ -6172,6 +6706,7 @@ export class CandyRope implements GameModule {
       this.candy.y = def.candy.y;
       this.candy.vx = 0;
       this.candy.vy = 0;
+      this.candy.rot = 0;
     } else {
       this.relay18 = null;
     }
@@ -9873,26 +10408,77 @@ export class CandyRope implements GameModule {
   get relay18State(): {
     stage: string;
     ropesCut: readonly boolean[];
-    rotoA: { x: number; y: number; carrying: boolean };
-    rotoB: { x: number; y: number; carrying: boolean };
-    om: { x: number; y: number };
-    candy: { x: number; y: number };
-    log: { x: number; y: number; gone: boolean };
+    log: {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      r: number;
+      carriedBy: Relay18Carrier;
+      gone: boolean;
+    };
+    candy: {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      r: number;
+      carriedBy: Relay18Carrier;
+      resting: boolean;
+    };
+    om: {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      state: Relay18OmState;
+      carriedBy: Relay18Carrier;
+    };
+    rotoA: { x: number; y: number; dir: number; carrying: boolean };
+    rotoB: { x: number; y: number; dir: number; carrying: boolean };
+    mouth: { x: number; y: number };
     candyEaten: boolean;
     stars: number;
+    starsCollected: readonly boolean[];
   } | null {
     const st = this.relay18;
-    if (!st) return null;
+    const def = this.level.relay18;
+    if (!st || !def) return null;
     return {
       stage: st.stage,
       ropesCut: [st.ropesCut[0], st.ropesCut[1]],
-      rotoA: { x: st.rotoAX, y: st.rotoAY, carrying: st.rotoACarrying },
-      rotoB: { x: st.rotoBX, y: st.rotoBY, carrying: st.rotoBCarrying },
-      om: { x: st.omX, y: st.omY },
-      candy: { x: st.candyX, y: st.candyY },
-      log: { x: st.logX, y: st.logY, gone: st.logGone },
+      log: {
+        x: st.logX,
+        y: st.logY,
+        vx: st.logVx,
+        vy: st.logVy,
+        r: def.log.r,
+        carriedBy: st.logCarriedBy,
+        gone: st.logGone,
+      },
+      candy: {
+        x: st.candyX,
+        y: st.candyY,
+        vx: st.candyVx,
+        vy: st.candyVy,
+        r: def.candyR,
+        carriedBy: st.candyCarriedBy,
+        resting: st.candyRest,
+      },
+      om: {
+        x: st.omX,
+        y: st.omY,
+        vx: st.omVx,
+        vy: st.omVy,
+        state: st.omState,
+        carriedBy: st.omCarriedBy,
+      },
+      rotoA: { x: st.rotoAX, y: st.rotoAY, dir: st.rotoADir, carrying: st.rotoACarrying },
+      rotoB: { x: st.rotoBX, y: st.rotoBY, dir: st.rotoBDir, carrying: st.rotoBCarrying },
+      mouth: { x: this.mouth.x, y: this.mouth.y },
       candyEaten: st.candyEaten,
       stars: this.stars.filter((s) => s.collected).length,
+      starsCollected: this.stars.map((s) => s.collected),
     };
   }
 
@@ -10211,6 +10797,111 @@ export class CandyRope implements GameModule {
     };
   }
 
+  /** 1-16 验证/调试快照（只读） */
+  get hang16State(): {
+    stage: string;
+    cut: readonly boolean[];
+    candy: { x: number; y: number; vx: number; vy: number };
+    omX: number;
+    omY: number;
+    omT: number;
+    ropeSegs: readonly { rope: number; ax: number; ay: number; bx: number; by: number }[];
+    blowers: readonly {
+      x: number;
+      y: number;
+      dirX: number;
+      dirY: number;
+      radius: number;
+      blowing: boolean;
+      tapped: boolean;
+      ready: boolean;
+    }[];
+    candyEaten: boolean;
+    stars: number;
+    starsCollected: readonly boolean[];
+  } | null {
+    const st = this.hang16;
+    if (!st) return null;
+    const ropeSegs: { rope: number; ax: number; ay: number; bx: number; by: number }[] = [];
+    for (let i = 0; i < 3; i++) {
+      for (const seg of this.hang16RopeSegments(i)) {
+        ropeSegs.push({ rope: i, ax: seg.ax, ay: seg.ay, bx: seg.bx, by: seg.by });
+      }
+    }
+    return {
+      stage: st.stage,
+      cut: [st.cut[0], st.cut[1], st.cut[2]],
+      candy: { x: this.candy.x, y: this.candy.y, vx: this.candy.vx, vy: this.candy.vy },
+      omX: st.omX,
+      omY: st.omY,
+      omT: st.omT,
+      ropeSegs,
+      blowers: this.blowers.map((b) => ({
+        x: b.x,
+        y: b.y,
+        dirX: b.dirX,
+        dirY: b.dirY,
+        radius: b.radius,
+        blowing: this.physicsTime < b.blowUntil,
+        tapped: b.tapped,
+        ready: this.physicsTime >= b.cooldownUntil,
+      })),
+      candyEaten: this.candyEaten,
+      stars: this.stars.filter((s) => s.collected).length,
+      starsCollected: this.stars.map((s) => s.collected),
+    };
+  }
+
+  /** 1-17 只读状态快照（hint 条件与 window.__candyReplica.blow17State 共用） */
+  private blow17Snapshot(): HintSnapshot['blow17'] {
+    const st = this.blow17;
+    if (!st) return null;
+    return {
+      stage: st.stage,
+      active: st.active,
+      popped: [st.balloons[0].popped, st.balloons[1].popped],
+      balloons: st.balloons.map((b) => ({
+        x: b.x,
+        y: b.y,
+        vx: b.vx,
+        vy: b.vy,
+        r: b.r,
+        popped: b.popped,
+        lift: b.lift,
+      })),
+      candy: { x: st.candy.x, y: st.candy.y, vx: st.candy.vx, vy: st.candy.vy },
+      logs: [st.upper, st.lower].map((l) => ({
+        x: l.x,
+        y: l.y,
+        vx: l.vx,
+        vy: l.vy,
+        r: l.r,
+        attached: l.attached,
+        gone: l.gone,
+      })),
+      upperLog: { x: st.upper.x, y: st.upper.y, gone: st.upper.gone },
+      lowerLog: { x: st.lower.x, y: st.lower.y, gone: st.lower.gone },
+      om: { x: st.omX, y: st.omY },
+      blowers: this.blowers.map((b) => ({
+        x: b.x,
+        y: b.y,
+        dirX: b.dirX,
+        dirY: b.dirY,
+        radius: b.radius,
+        blowing: this.physicsTime < b.blowUntil,
+        ready: this.physicsTime >= b.cooldownUntil,
+      })),
+      candyEaten: st.candyEaten,
+      stars: this.stars.filter((s) => s.collected).length,
+      starsCollected: this.stars.map((s) => s.collected),
+    };
+  }
+
+  /** 1-17 验证/调试快照（只读） */
+  get blow17State(): HintSnapshot['blow17'] {
+    return this.blow17Snapshot();
+  }
+
   private hintSnapshot(): HintSnapshot {
     return {
       candy: { x: this.candy.x, y: this.candy.y, vx: this.candy.vx, vy: this.candy.vy },
@@ -10246,26 +10937,42 @@ export class CandyRope implements GameModule {
             candyEaten: this.candyEaten,
           }
         : null,
-      blow17: this.blow17
-        ? {
-            stage: this.blow17.stage,
-            popped: [this.blow17.popped[0], this.blow17.popped[1]],
-            balloon: { x: this.blow17.balloonX, y: this.blow17.balloonY },
-            upperLog: { x: this.blow17.upperX, y: this.blow17.upperY, gone: this.blow17.upperGone },
-            lowerLog: { x: this.blow17.lowerX, y: this.blow17.lowerY, gone: this.blow17.lowerGone },
-            om: { x: this.blow17.omX, y: this.blow17.omY },
-            candyEaten: this.blow17.candyEaten,
-          }
-        : null,
+      blow17: this.blow17Snapshot(),
       relay18: this.relay18
         ? {
             stage: this.relay18.stage,
             ropesCut: [this.relay18.ropesCut[0], this.relay18.ropesCut[1]],
-            rotoA: { x: this.relay18.rotoAX, y: this.relay18.rotoAY, carrying: this.relay18.rotoACarrying },
-            rotoB: { x: this.relay18.rotoBX, y: this.relay18.rotoBY, carrying: this.relay18.rotoBCarrying },
-            om: { x: this.relay18.omX, y: this.relay18.omY },
-            candy: { x: this.relay18.candyX, y: this.relay18.candyY },
-            log: { x: this.relay18.logX, y: this.relay18.logY, gone: this.relay18.logGone },
+            rotoA: {
+              x: this.relay18.rotoAX,
+              y: this.relay18.rotoAY,
+              dir: this.relay18.rotoADir,
+              carrying: this.relay18.rotoACarrying,
+            },
+            rotoB: {
+              x: this.relay18.rotoBX,
+              y: this.relay18.rotoBY,
+              dir: this.relay18.rotoBDir,
+              carrying: this.relay18.rotoBCarrying,
+            },
+            om: {
+              x: this.relay18.omX,
+              y: this.relay18.omY,
+              state: this.relay18.omState,
+              carriedBy: this.relay18.omCarriedBy,
+            },
+            candy: {
+              x: this.relay18.candyX,
+              y: this.relay18.candyY,
+              vx: this.relay18.candyVx,
+              vy: this.relay18.candyVy,
+              carriedBy: this.relay18.candyCarriedBy,
+            },
+            log: {
+              x: this.relay18.logX,
+              y: this.relay18.logY,
+              carriedBy: this.relay18.logCarriedBy,
+              gone: this.relay18.logGone,
+            },
             candyEaten: this.relay18.candyEaten,
             stars: this.stars.filter((s) => s.collected).length,
           }
@@ -10515,7 +11222,7 @@ export class CandyRope implements GameModule {
       }
       case 'popBalloon': {
         if (this.level.code === '1-17' && this.blow17) {
-          return this.blow17.popped[action.balloon] === true;
+          return this.blow17.balloons[action.balloon]?.popped === true;
         }
         if (this.level.code === '1-21' && this.net21) {
           return this.net21.balloonsAlive[action.balloon] !== true;
@@ -10785,10 +11492,9 @@ export class CandyRope implements GameModule {
       }
       case 'popBalloon': {
         if (this.level.code === '1-17' && this.blow17) {
-          const bd = this.level.blow17;
-          const bp = bd?.balloons[action.balloon];
-          if (!bp || this.blow17.popped[action.balloon]) return null;
-          return { kind: 'tap', ready, x: bp.x, y: bp.y, radius: 40 };
+          const rb = this.blow17.balloons[action.balloon];
+          if (!rb || rb.popped) return null;
+          return { kind: 'tap', ready, x: rb.x, y: rb.y, radius: rb.r + 6 };
         }
         if (this.level.code === '1-21' && this.net21) {
           const nd = this.level.net21;
@@ -11327,7 +12033,10 @@ export class CandyRope implements GameModule {
       }
       case 'popBalloon': {
         if (this.level.code === '1-17' && this.blow17) {
-          this.popBalloon17(action.balloon);
+          const rb = this.blow17.balloons[action.balloon];
+          if (!rb || rb.popped) return true;
+          const p = this.demoTapPoint(rb.x, rb.y, rb.r + 6, `balloon17:${action.balloon}`);
+          this.demoDispatchTap(p.x, p.y);
           return this.isHintActionDone(action);
         }
         if (this.level.code === '1-21' && this.net21) {
@@ -11543,6 +12252,11 @@ export class CandyRope implements GameModule {
 
   /** 划绳起止点不得落在可点对象上（pointerdown 会先走 handleTap 命中判定） */
   private demoTapHit(x: number, y: number): boolean {
+    if (this.blow17) {
+      for (const b of this.blow17.balloons) {
+        if (!b.popped && Math.hypot(x - b.x, y - b.y) <= b.r + 6) return true;
+      }
+    }
     for (const bl of this.blowers) {
       if (Math.hypot(x - bl.x, y - bl.y) <= bl.radius) return true;
     }
@@ -11571,6 +12285,14 @@ export class CandyRope implements GameModule {
 
   /** 与 handleTap 完全一致的命中优先级预判，确保演示点按命中预期目标 */
   private demoTapWouldHit(x: number, y: number, target: string): boolean {
+    if (this.blow17) {
+      for (let i = 0; i < 2; i++) {
+        const b = this.blow17.balloons[i];
+        if (!b.popped && Math.hypot(x - b.x, y - b.y) <= b.r + 6) {
+          return target === `balloon17:${i}`;
+        }
+      }
+    }
     const roto = this.roto;
     if (roto && roto.carrying && !roto.omFalling) {
       const ox = roto.x + roto.omNomDx;
@@ -11608,6 +12330,11 @@ export class CandyRope implements GameModule {
   /** 在目标命中圆内找能按 handleTap 优先级命中目标的落点 */
   private demoTapPoint(tx: number, ty: number, hitR: number, target: string): { x: number; y: number } {
     const rivals: { x: number; y: number; r: number }[] = [];
+    if (this.blow17) {
+      for (const b of this.blow17.balloons) {
+        if (!b.popped) rivals.push({ x: b.x, y: b.y, r: b.r + 6 });
+      }
+    }
     for (const bl of this.blowers) rivals.push({ x: bl.x, y: bl.y, r: bl.radius });
     for (const b of this.balloons) {
       if (b.alive) rivals.push({ x: b.x, y: b.y, r: b.radius + 18 });

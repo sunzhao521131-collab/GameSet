@@ -373,71 +373,85 @@ export interface Cradle15Def {
   readonly debrisRest: readonly { readonly x: number; readonly y: number; readonly rot: number }[];
 }
 
-/** 1-16 专用：顶部三锚点三根可切吊绳 + 长叶平台 + 左下吹风送团仔 */
+/** 1-16 专用：顶部三锚点三根可切吊绳（顶/右/下）+ 长叶平台 + 左下吹风送团仔 */
 export interface Hang16Def {
+  /** 锚点顺序：0=顶 (560,80)、1=右 (735,248)、2=下 (563,390) */
   readonly anchors: readonly [Vec2, Vec2, Vec2];
-  readonly ropeEnds: readonly [Vec2, Vec2, Vec2];
   readonly candyStart: Vec2;
   readonly omStart: Vec2;
   readonly omEnd: Vec2;
   /** 团仔被左下吹风壶沿叶滚到右端的路径（含起点与终点） */
   readonly omPath: readonly Vec2[];
-  /** 三绳全断后糖果飞向团仔嘴的确定性路径（含起点与终点） */
-  readonly candyPath: readonly Vec2[];
-  /** 右绳（index 2）下凹弧线的二次曲线控制点 */
-  readonly bowControl: Vec2;
-  readonly blowSec: number;
-  readonly flySec: number;
-  /** 负责吹团仔的吹风壶索引（左下） */
-  readonly blowerIndex: number;
+  /** 底部深绿长叶顶缘折线（与 leaves[0].points 一致，供参考/调试） */
+  readonly leafPath?: readonly Vec2[];
 }
 
-/** 1-17 专用：双红气球 + 糖果 + 双圆木盘竖直链，点破气球后沿弧线荡过三星落进叶碗团仔 */
+/** 1-17 专用：双红气球 + 糖果 + 上下圆木竖直链；真实物理（独立浮力气球、绳约束、蓝壶真实风场） */
 export interface Blow17Def {
+  /** 两颗红气球初始位置 [左, 右] */
   readonly balloons: readonly [Vec2, Vec2];
+  /** 气球半径 */
+  readonly balloonRadius: number;
+  /** 糖果初始位置 */
+  readonly candyStart: Vec2;
+  /** 上圆木（绳连糖果下方，全程随链运动） */
   readonly upperLog: { readonly x: number; readonly y: number; readonly r: number };
+  /** 下圆木（弱连接于上圆木下方，首次破球冲击后脱开坠落） */
   readonly lowerLog: { readonly x: number; readonly y: number; readonly r: number };
-  /** 糖果确定性运动路径（含起点与终点） */
-  readonly path: readonly Vec2[];
-  readonly swingSec: number;
-  /** 吹气显示用的吹风壶索引（左中） */
-  readonly blowBlowerIndex: number;
-  /** 底部大圆深绿叶碗几何 */
+  /** 底部深绿叶碗（真实碰撞与视觉） */
   readonly bowl: { readonly x: number; readonly y: number; readonly r: number };
-  /** 团仔初始位置（碗顶） */
+  /** 团仔（嘴）位置 */
   readonly omStart: Vec2;
 }
 
-/** 1-18 专用：双 Roto 接力 —— 切两条悬吊绳，糖果由下轨 Roto B 接走、团仔由上轨 Roto A 接走，同送左下碗叶 */
+/** 1-18 专用：Roto 沿点线轨迹往返巡逻/搬运（轨迹使用关卡 upperTrack / lowerTrack） */
 export interface Relay18RotoDef {
   readonly start: Vec2;
-  /** 巡逻路径（往返） */
-  readonly patrol: readonly Vec2[];
   readonly speed: number;
+  /** 初始沿点线的弧长位置（0 = 轨迹起点） */
+  readonly startDist: number;
+  /** 初始行进方向（+1 沿点线向后，-1 沿点线向前） */
+  readonly startDir: number;
+  /** 携带物体相对 Roto 中心的竖直偏移（向下为正） */
+  readonly carryOffsetY: number;
 }
 
+/** 1-18 专用：真实物理 —— 双悬吊绳可分别划断，圆木/糖果/团仔自由下落，双 Roto 沿点线抓取搬运 */
 export interface Relay18Def {
-  /** [左锚点, 右锚点]（顶部弯枝上，左挂圆木盘，右挂糖果） */
+  /** [左锚点, 右锚点]（顶部弯枝上，左挂圆木，右挂糖果） */
   readonly anchors: readonly [Vec2, Vec2];
   readonly log: { readonly x: number; readonly y: number; readonly r: number };
+  readonly candyR: number;
   readonly omStart: Vec2;
-  /** 中间圆形小叶台（团仔所坐） */
-  readonly platform: { readonly x: number; readonly y: number; readonly r: number };
-  /** 底部左侧深绿碗叶 */
-  readonly bowl: { readonly x: number; readonly y: number; readonly r: number };
-  /** 上方圆点弧线轨道（含起点/拱顶/右侧下行） */
+  readonly omR: number;
+  /** 中间椭圆叶台（团仔初始所坐） */
+  readonly platform: { readonly x: number; readonly y: number; readonly rx: number; readonly ry: number };
+  /** 底部左侧深绿碗叶与嘴位置 */
+  readonly bowl: {
+    readonly x: number;
+    readonly y: number;
+    readonly rx: number;
+    readonly ry: number;
+    readonly mouthX: number;
+    readonly mouthY: number;
+  };
+  /** 上方圆点弧线轨道（Roto A 往返） */
   readonly upperTrack: readonly Vec2[];
-  /** 下方圆点轨道（右→左） */
+  /** 下方圆点轨道（Roto B 往返） */
   readonly lowerTrack: readonly Vec2[];
   readonly rotoA: Relay18RotoDef;
   readonly rotoB: Relay18RotoDef;
-  /** 糖果接力路径：下落 → 下轨左飞 → 落到左下碗叶 */
-  readonly candyPath: readonly Vec2[];
-  readonly candySpeed: number;
-  /** 团仔接力路径：叶台 → 上弧左飞 → 左下碗叶 */
-  readonly omPath: readonly Vec2[];
-  readonly omSpeed: number;
-  /** 接力超时兜底（秒） */
+  /** Roto A 沿上轨返回左端时的放糖弧长位置 */
+  readonly releaseDistA: number;
+  /** Roto A 带圆木到右端前多少像素处松手 */
+  readonly logDropBackA: number;
+  /** 抓取额外半径（中心距 = 物体半径 + grabReach） */
+  readonly grabReach: number;
+  /** Roto B 追逐坠落团仔的沿轨速度 */
+  readonly chaseSpeed: number;
+  /** Roto B 携带团仔送往左端的速度 */
+  readonly deliverSpeed: number;
+  /** 接力超时（秒） */
   readonly relayTimeoutSec: number;
 }
 
@@ -1919,9 +1933,8 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 16,
     name: '复刻 1-16',
-    hint: '依次划断三根吊绳，左下吹风壶会把团仔送到右边；糖果沿着弧线飞过三颗星落进团仔嘴里。',
+    hint: '依次划断吊绳让糖果逐级摆落，点按左上/右中吹风壶推动糖果穿过三颗星；点左下吹风壶把团仔沿叶吹到右端，糖果滚进嘴里。',
     candy: { x: 562, y: 258 },
-    staticCandy: true,
     ropes: [],
     stars: [
       { x: 728, y: 386 },
@@ -1947,20 +1960,15 @@ export const LEVELS: readonly LevelDef[] = [
       },
     ],
     blowers: [
-      { x: 420, y: 240, dirX: 1, dirY: 0 },
-      { x: 855, y: 445, dirX: -1, dirY: 0 },
-      { x: 405, y: 650, dirX: 1, dirY: 0 },
+      { x: 420, y: 240, dirX: 1, dirY: 0, force: 6200, duration: 1.2, halfWidth: 230, reach: 760, radius: 56 },
+      { x: 855, y: 445, dirX: -1, dirY: 0, force: 6200, duration: 1.2, halfWidth: 230, reach: 760, radius: 56 },
+      { x: 405, y: 650, dirX: 1, dirY: 0, force: 5200, duration: 1.6, halfWidth: 220, reach: 720, radius: 56 },
     ],
     hang16: {
       anchors: [
         { x: 560, y: 80 },
-        { x: 563, y: 390 },
         { x: 735, y: 248 },
-      ],
-      ropeEnds: [
-        { x: 562, y: 258 },
-        { x: 562, y: 258 },
-        { x: 562, y: 258 },
+        { x: 563, y: 390 },
       ],
       candyStart: { x: 562, y: 258 },
       omStart: { x: 545, y: 690 },
@@ -1971,21 +1979,14 @@ export const LEVELS: readonly LevelDef[] = [
         { x: 690, y: 770 },
         { x: 790, y: 735 },
       ],
-      candyPath: [
-        { x: 562, y: 258 },
-        { x: 650, y: 330 },
-        { x: 728, y: 386 },
-        { x: 650, y: 470 },
-        { x: 538, y: 513 },
-        { x: 680, y: 590 },
-        { x: 810, y: 627 },
-        { x: 830, y: 690 },
-        { x: 790, y: 735 },
+      leafPath: [
+        { x: 355, y: 585 },
+        { x: 430, y: 655 },
+        { x: 540, y: 735 },
+        { x: 700, y: 780 },
+        { x: 840, y: 755 },
+        { x: 930, y: 730 },
       ],
-      bowControl: { x: 648, y: 298 },
-      blowSec: 1.6,
-      flySec: 2.4,
-      blowerIndex: 2,
     },
   },
 
@@ -1996,43 +1997,32 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 17,
     name: '复刻 1-17',
-    hint: '点破一只红气球，让糖果带着圆木向左摆过第一颗星，再借吹风壶向右荡过另外两颗星，落进团仔嘴里。',
-    candy: { x: 708, y: 231 },
-    staticCandy: true,
+    hint: '两颗红气球可以分别点破：先破一颗，剩下的气球会吊着糖果和上圆木摆动，下圆木随即坠落。点按左右吹风壶（蓝壶）吹风，把摆链吹过三颗星；看准时机点破最后一颗气球，让糖果落进团仔嘴里。',
+    candy: { x: 710, y: 242 },
     ropes: [],
     stars: [
       { x: 569, y: 332 },
-      { x: 783, y: 476 },
+      { x: 783, y: 477 },
       { x: 772, y: 649 },
     ],
-    mouth: { x: 760, y: 700 },
-    mouthRadius: 85,
-    starRadius: 115,
+    mouth: { x: 770, y: 725 },
+    mouthRadius: 72,
+    starRadius: 80,
     blowers: [
-      { x: 445, y: 462, dirX: 1, dirY: 0 },
-      { x: 850, y: 231, dirX: -1, dirY: 0 },
+      { x: 450, y: 470, dirX: 1, dirY: -0.25, force: 4600, duration: 0.6, halfWidth: 360, reach: 900, radius: 60 },
+      { x: 845, y: 235, dirX: -1, dirY: 0.45, force: 3800, duration: 0.4, halfWidth: 220, reach: 700, radius: 60 },
     ],
     blow17: {
       balloons: [
-        { x: 669, y: 147 },
-        { x: 746, y: 147 },
+        { x: 668, y: 143 },
+        { x: 744, y: 143 },
       ],
-      upperLog: { x: 708, y: 363, r: 46 },
-      lowerLog: { x: 705, y: 515, r: 54 },
-      path: [
-        { x: 708, y: 231 },
-        { x: 600, y: 300 },
-        { x: 585, y: 352 },
-        { x: 640, y: 415 },
-        { x: 760, y: 455 },
-        { x: 795, y: 560 },
-        { x: 775, y: 655 },
-        { x: 760, y: 700 },
-      ],
-      swingSec: 2.6,
-      blowBlowerIndex: 0,
-      bowl: { x: 760, y: 800, r: 140 },
-      omStart: { x: 760, y: 700 },
+      balloonRadius: 40,
+      candyStart: { x: 710, y: 242 },
+      upperLog: { x: 705, y: 357, r: 45 },
+      lowerLog: { x: 700, y: 513, r: 57 },
+      bowl: { x: 785, y: 895, r: 105 },
+      omStart: { x: 770, y: 725 },
     },
   },
 
@@ -2043,7 +2033,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 18,
     name: '复刻 1-18',
-    hint: '划断两条悬吊绳，两只小飞侠会接力把糖果和团仔送到左下碗叶汇合。',
+    hint: '先划断左绳，让圆木落下被小飞侠接住，沿点线飞向右侧收星并撞落中叶台上的团仔，另一只小飞侠会把他接进左下碗里；再等小飞侠飞回右侧时划断右绳，糖果会被带回左端落下，穿过两颗星掉进团仔嘴里。',
     holdUntilFirstCut: false,
     staticCandy: true,
     candy: { x: 843, y: 259 },
@@ -2053,9 +2043,9 @@ export const LEVELS: readonly LevelDef[] = [
       { x: 836, y: 509 },
       { x: 482, y: 771 },
     ],
-    mouth: { x: 490, y: 770 },
-    mouthRadius: 90,
-    starRadius: 115,
+    mouth: { x: 490, y: 825 },
+    mouthRadius: 62,
+    starRadius: 40,
     airDamping: 0.08,
     leafFriction: 0.35,
     relay18: {
@@ -2064,64 +2054,46 @@ export const LEVELS: readonly LevelDef[] = [
         { x: 841, y: 103 },
       ],
       log: { x: 470, y: 256, r: 44 },
-      omStart: { x: 670, y: 455 },
-      platform: { x: 670, y: 480, r: 55 },
-      bowl: { x: 490, y: 790, r: 130 },
+      candyR: 31,
+      omStart: { x: 650, y: 412 },
+      omR: 42,
+      platform: { x: 650, y: 490, rx: 68, ry: 22 },
+      bowl: { x: 490, y: 815, rx: 130, ry: 45, mouthX: 490, mouthY: 825 },
       upperTrack: [
-        { x: 430, y: 400 },
+        { x: 430, y: 385 },
+        { x: 465, y: 400 },
         { x: 540, y: 345 },
-        { x: 650, y: 330 },
+        { x: 650, y: 325 },
         { x: 780, y: 410 },
         { x: 845, y: 520 },
-        { x: 825, y: 595 },
       ],
       lowerTrack: [
-        { x: 825, y: 600 },
-        { x: 700, y: 605 },
-        { x: 560, y: 610 },
-        { x: 480, y: 610 },
+        { x: 835, y: 595 },
+        { x: 770, y: 630 },
+        { x: 680, y: 641 },
+        { x: 580, y: 636 },
+        { x: 495, y: 605 },
       ],
       rotoA: {
         start: { x: 465, y: 400 },
-        patrol: [
-          { x: 465, y: 400 },
-          { x: 540, y: 345 },
-          { x: 650, y: 330 },
-          { x: 780, y: 410 },
-          { x: 830, y: 520 },
-        ],
-        speed: 150,
+        speed: 110,
+        startDist: 38.08,
+        startDir: -1,
+        carryOffsetY: 20,
       },
       rotoB: {
-        start: { x: 825, y: 590 },
-        patrol: [
-          { x: 825, y: 590 },
-          { x: 700, y: 605 },
-          { x: 560, y: 610 },
-          { x: 495, y: 610 },
-        ],
-        speed: 140,
+        start: { x: 835, y: 595 },
+        speed: 120,
+        startDist: 0,
+        startDir: 1,
+        carryOffsetY: 30,
       },
-      candyPath: [
-        { x: 843, y: 259 },
-        { x: 830, y: 420 },
-        { x: 825, y: 590 },
-        { x: 700, y: 605 },
-        { x: 560, y: 610 },
-        { x: 480, y: 610 },
-        { x: 490, y: 770 },
-      ],
-      candySpeed: 300,
-      omPath: [
-        { x: 670, y: 455 },
-        { x: 560, y: 360 },
-        { x: 450, y: 390 },
-        { x: 430, y: 520 },
-        { x: 455, y: 680 },
-        { x: 490, y: 770 },
-      ],
-      omSpeed: 260,
-      relayTimeoutSec: 5,
+      releaseDistA: 46,
+      logDropBackA: 60,
+      grabReach: 46,
+      chaseSpeed: 320,
+      deliverSpeed: 140,
+      relayTimeoutSec: 30,
     },
   },
 
@@ -2978,32 +2950,93 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-16': {
     code: '1-16',
     steps: [
+      { kind: 'tapBlower', blower: 2 },
+      { kind: 'wait', sec: 1.7 },
       { kind: 'cutHang16', rope: 0 },
-      { kind: 'wait', sec: 0.25 },
+      {
+        kind: 'waitFor',
+        cond: 's.stars[0].collected && s.candy.x > 650 && s.candy.y > 390 && Math.hypot(s.candy.vx, s.candy.vy) < 170',
+        maxMs: 4000,
+      },
+      { kind: 'wait', sec: 0.15 },
       { kind: 'cutHang16', rope: 1 },
-      { kind: 'wait', sec: 0.25 },
+      { kind: 'waitFor', cond: 's.stars[1].collected', maxMs: 4000 },
+      {
+        kind: 'waitFor',
+        cond: 's.candy.x > 565 && s.candy.y > 505 && s.candy.vx > 100',
+        maxMs: 5000,
+      },
       { kind: 'cutHang16', rope: 2 },
-      { kind: 'wait', sec: 4 },
+      { kind: 'waitFor', cond: 's.stars.every((x) => x.collected) && s.hang.candyEaten', maxMs: 5000 },
+      { kind: 'wait', sec: 0.5 },
     ],
-    note: '依次划断顶、下、右三根吊绳（任意顺序均可），左下吹风壶把团仔沿长叶吹到右端 (790,735)；糖果从 (562,258) 沿弧线飞过三颗星落进团仔嘴里，3★ 500 过关。',
+    note: '先点左下吹风壶 (405,650) 把团仔沿长叶吹到右端 (790,735)；划断顶绳让糖果被右/下绳拉住摆落到 (692,416) 收右上星 (728,386)；划断右绳后糖果绕下钉 (563,390) 向左摆过 (538,513) 收左星；等糖果回摆到下方朝右时划断下绳，糖果向右下飞过右下星 (810,627) 落进团仔嘴里，3★ 500 过关。',
   },
   '1-17': {
     code: '1-17',
     steps: [
       { kind: 'popBalloon', balloon: 1 },
-      { kind: 'wait', sec: 4 },
+      { kind: 'tapBlower', blower: 1 },
+      {
+        kind: 'waitFor',
+        cond:
+          's.blow17 && s.stars[0].collected && !s.blow17.blowers.some((b) => b.blowing) && Math.hypot(s.candy.vx, s.candy.vy) < 140',
+        maxMs: 4000,
+      },
+      { kind: 'tapBlower', blower: 0 },
+      {
+        kind: 'waitFor',
+        cond:
+          's.blow17 && !s.blow17.blowers.some((b) => b.blowing) && s.candy.x >= 740 && s.candy.x <= 820 && Math.abs(s.candy.vx) < 70 && Math.abs(s.candy.vy) < 90',
+        maxMs: 4500,
+      },
+      { kind: 'popBalloon', balloon: 0 },
+      {
+        kind: 'waitFor',
+        cond: "s.phase === 'winOverlay' && s.blow17 && s.blow17.candyEaten",
+        maxMs: 6000,
+      },
+      { kind: 'wait', sec: 0.5 },
     ],
-    note: '点破右侧红气球（746,147），下圆木脱绳坠落；剩余气球带糖果沿弧线先向左下摆收 (569,332) 星，再借左吹风壶向右摆依次收 (783,476)/(772,649) 两星，落进叶碗团仔嘴 (760,700)，3★ 500 过关。',
+    note: '真实动作：点破右气球（744,143）→ 下圆木脱开坠落；点按右吹风壶（845,235）向左下吹风，剩余左气球吊着糖果与上圆木摆向左下收星 (569,332)；等风停链稳后点按左吹风壶（450,470）向右上吹风把摆链送到嘴上方 (≈765,≈242)；点破最后一只气球，糖果竖直下落依次收 (783,477)/(772,649) 两星落入团仔嘴 (770,725)，3★ 500 过关。',
   },
   '1-18': {
     code: '1-18',
     steps: [
+      {
+        kind: 'waitFor',
+        cond:
+          's.relay18 && s.relay18.rotoA.dir > 0 && Math.hypot(s.relay18.rotoA.x - 465, s.relay18.rotoA.y - 400) < 32',
+        maxMs: 12000,
+      },
       { kind: 'cutRelay18', rope: 0 },
-      { kind: 'wait', sec: 0.2 },
+      {
+        kind: 'waitFor',
+        cond: 's.relay18 && s.relay18.log.carriedBy === "rotoA"',
+        maxMs: 5000,
+      },
+      {
+        kind: 'waitFor',
+        cond:
+          's.relay18 && s.relay18.om.state === "bowl" && Math.abs(s.relay18.om.x - 490) < 30 && Math.abs(s.relay18.om.y - 825) < 30',
+        maxMs: 12000,
+      },
+      {
+        kind: 'waitFor',
+        cond:
+          's.relay18 && s.relay18.ropesCut[1] === false && s.relay18.rotoA.dir > 0 && s.relay18.rotoA.carrying === false && Math.hypot(845 - s.relay18.rotoA.x, 520 - s.relay18.rotoA.y) < 95 && Math.hypot(845 - s.relay18.rotoA.x, 520 - s.relay18.rotoA.y) > 30',
+        maxMs: 12000,
+      },
       { kind: 'cutRelay18', rope: 1 },
-      { kind: 'wait', sec: 4 },
+      {
+        kind: 'waitFor',
+        cond:
+          's.phase === "winOverlay" && s.relay18 && s.relay18.candyEaten && s.stars.every((x) => x.collected)',
+        maxMs: 15000,
+      },
+      { kind: 'wait', sec: 0.5 },
     ],
-    note: '划断左、右两条悬吊绳（顺序任意）：下轨 Roto B 接住坠落的糖果沿下轨左飞，上轨 Roto A 接起团仔沿上弧左飞，二者在左下碗叶 (490,770) 汇合吃糖，3★ 500 过关。',
+    note: '真实动作：等 Roto A 回到左端朝右飞时划断左绳 → 圆木落下被 Roto A 接住，沿上点线向右飞（经过右星 836,509 收星，并在中叶台处撞落团仔）→ Roto B 沿下点线接住团仔送到左端释放，团仔落入左下碗叶 (490,825)；等 Roto A 再次飞近右端时划断右绳 → 糖果落到 Roto A 上被带回左端放下，竖直下落穿过左星 (472,529) 与下星 (482,771) 落进团仔嘴里，3★ 500 过关。',
   },
   '1-19': {
     code: '1-19',
