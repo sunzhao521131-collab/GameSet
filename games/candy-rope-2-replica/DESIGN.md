@@ -781,3 +781,13 @@
 - 问题：`render.ts` 的 `drawSwing14Ropes` 在 `alive < 2` 时直接 return，点破一只气球后糖果与双圆木盘之间的吊绳立即消失，与指南 02-action 不符。
 - 修复：`alive === 2` 保持 X 菱形双圆木绳；`alive === 1` 按 `attachedIdx = 1 - remIdx` 只画剩余气球经糖果对应圆木盘的绳，并在该圆木盘未到 `rest`（距离 > 6）时保留，落定后收起；被释放圆木无绳。DEMO 改为先点破左侧气球（`popBalloon` 0）再点破右侧（1），与原版 01-start→02-action→03-mid 流程一致。
 
+## 第 51 轮 1-13 小飞侠直线轨迹与圆盘绳割断修复（2027-01-02）
+- 依据：用户反馈「1-13关卡复刻也有问题，小飞侠的轨迹不对，另外绑着圆盘的绳子割不断」；对照原版 `analysis/reference/guide/by-level/1-13/{01-start..05-late}.jpg`、`final/L13.png`：圆点轨迹为 (833,568)→(553,221) 的直线（拟合 x=0.826y+371，穿过顶星 (592,269)）；玩家划断右侧圆盘绳后圆盘竖直落到下方等待的 Roto 手中，Roto 沿直线点线携带圆盘飞到左上端放下（圆盘消失）后空手返回起点；划断左侧糖果绳后糖果向左穿三星滚入右下碗叶 3★500。
+- 改动（`levels.ts`/`CandyRope.ts`/`render.ts`）：
+  - `levels.ts`：1-13 `roto.carrierPath` 改为 `[ (833,568), (693,394.5), (553,221) ]`（控制点取中点=直线），`carrierEnd` `(553,221)`、`carrierEndCtrl (693,394.5)`、`carrierFlySec: 1.8`、`carrierReturnSec: 0.8`，`carrierGrab (842,256)`/锚点/`carrierReleaseVx -450` 保持；`hint` 改为自写中文「先划断右边绑着圆木盘的绳子，让小飞侠接住圆木盘带走；再划断糖果绳，糖果会穿过三颗星滚进团仔嘴里。」；`SolutionAction` 新增 `cutCarrierRope`（0=糖果绳，1=圆盘绳）；`LEVEL_SOLUTIONS['1-13']` 改为 `cutCarrierRope 1 → wait 0.9 → cutCarrierRope 0 → wait 4.5` 并更新 note。
+  - `render.ts`：`RotoRuntime` 新增 `carrierCandyRopeCut/carrierLogCut/carrierLogFalling/carrierLogVy/carrierLogGone`，carrier 状态改为 `wait/carry/return/done`；`drawCarrierRig()` 圆点仍按 `carrierPath` 三点采样（现为原版直线点线），糖果绳仅 `!carrierCandyRopeCut` 绘制、圆盘绳仅 `!carrierLogCut && !logHeld` 绘制、圆盘在 `carrierLogGone` 后不绘制；锚点/圆木盘/碗叶团仔原创绘制不变。
+  - `CandyRope.ts`：`cutAlongSegment()` 新增 1-13 绳索检测（同普通绳容差），`cutCarrierRope()` 处理两条绳：糖果绳（锚 (697,98)+14 → 糖果 (699,254)-24）命中置 `carrierCandyRopeCut/released` 并给糖果 `vx=carrierReleaseVx -450, vy=0`（之后走正常重力/叶片/收星/进碗）；圆盘绳（锚 (841,94)+14 → 圆盘顶）命中置 `carrierLogCut/carrierLogFalling/logVy=0`；均粒子/音效/endIntro。`updateRoto()` carrier：`wait` 停在起点，圆盘受重力下落并 x 对齐 Roto，到 `y>=roto.y+50` 接住进入 `carry`；`carry` 1.8s 沿 `carrierPath` 直线携带圆盘（`logY=roto.y+50`）飞行，到终点置 `carrierLogGone=true` 进入 `return`；`return` 0.8s 空手沿直线返回起点进入 `done`。`update()` 1-13 钉住糖果条件改为 `!carrierCandyRopeCut`；`handleTap()`/`dropRoto()` 禁用旧点按 Roto 飞向顶部圆盘；提示/演示 `isHintActionDone`/`guideForHintAction`/`performDemoAction`/`demoActionLog` 接入 `cutCarrierRope`（真实 swipe 划绳）；`HintSnapshot.roto` 暴露 carrier 新字段。
+- 手机/桌面操作：三视口均支持真实滑动划断圆盘绳/糖果绳（desktop 鼠标、mobile 390×844 触摸、landscape 844×390 触摸）；点按 Roto 不再触发旧飞行；先划圆盘绳→落手→沿直线携带→返回，再划糖果绳→3★500；未割圆盘绳只划糖果绳时糖果仍可通关但不演示完整机制；重开复位。
+- 验证/发布记录见 REVIEW.md 第 51 轮。
+
+

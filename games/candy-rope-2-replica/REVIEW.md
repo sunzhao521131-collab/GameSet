@@ -1053,3 +1053,17 @@
 - 截图抽验 `.zcode/tmp/r50-14-afterpop-350ms.png`：点破左气球后剩余右气球—糖果—左圆木盘吊绳保留、右圆木脱绳下落；`r50-14-afterpop-1300ms.png` 左圆木盘落定后绳收起、气球糖果悬停，符合指南 02/03 帧。
 - 未覆盖：真机触控；其余第二章关卡仍待重排。
 
+## 第 51 轮 1-13 小飞侠直线轨迹与圆盘绳割断复核（2027-01-02）
+- **用户反馈**：「1-13关卡复刻也有问题，小飞侠的轨迹不对，另外绑着圆盘的绳子割不断」。
+- **根因**：第 47 轮 carrier 轨迹为窄弧 (833,568)→(690,380)→(842,206) 并点按 Roto 飞向顶部抓盘再飞 (420,120)；`ropes: []`，糖果绳/圆盘绳只是 `drawCarrierRig` 装饰线，`cutAlongSegment()` 不检测，划圆盘绳无效；糖果被钉到位直到旧抓取完成才自动 vx=-450。原版圆点轨迹是 (833,568)→(553,221) 直线，圆盘绳可划断、圆盘落到下方 Roto 手中后沿直线带走并返回。
+- **改动**：见 DESIGN.md 第 51 轮（levels 直线轨迹/hint/cutCarrierRope 解法；render 绳索条件与新状态绘制；CandyRope 划绳检测、落盘/接住/携带/返回状态机、提示演示接入）。
+- **验证**（已实跑）：
+  - [x] `npm run typecheck` 0 错（`.zcode/tmp/r50-typecheck.log`；初次 TS2322 缺 `hintSnapshot` 字段由 WorkBuddy fix1 补齐后通过）。
+  - [x] `verify-1-13-r50.mjs` 三视口真实鼠标/触摸：本地构建产物与线上均 `PASS=54 FAIL=0 problems=[]`（`.zcode/tmp/r50-verify.log`、`.zcode/tmp/r50-online-verify.log`；截图 `analysis/verify/r50-1-13/{desktop,mobile,landscape}-*.png` 与线上 `r50-1-13-online/`，本地不提交）。覆盖：初始 Roto 起点 (833,568) wait、糖果 (699,254)、圆盘 (842,256,r44)；`carrierPath` 三点直线、过顶星 (592,269) 距离 ≤3；点按 Roto 0.8s 不触发飞行；真实横划圆盘绳 → `carrierLogCut`、圆盘下落被接住 `logHeld` 且 `log=roto+(0,50)`、飞行采样 ≥3 点均在直线上（距离 ≤6、x 递减）、终点后 `carrierLogGone` 且空手回起点 state done；糖果绳未割时糖果不动 0★0 未过关；重来复位；再划圆盘绳后划糖果绳 → 糖果释放、winOverlay 3★500、candyEaten/won/圆盘已处理；重开复位与库存 1/1/3/1；全程 console/runtime/404 为 0。
+  - [x] `verify-levels`：本地与线上 1-13 `DEMO 3★500 winOverlay`、`IDLE 0★0 playing`、problems 0（`.zcode/tmp/r50-vl.log`、`.zcode/tmp/r50-online-vl.log`）；1-12 本地 DEMO/IDLE PASS。
+  - [x] 回归：`verify-1-12-r49.mjs` 54/54 PASS、`verify-1-10-r42.mjs` 91/91 PASS、`verify-props-r43.mjs` 309/309 PASS（`.zcode/tmp/r50-reg-*.log`）。
+  - [x] `SITE_REPO=GameSet npm run build`、`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口、`check:game --gate G1/G2/G4/G5 --local`、`check:docs`、`SITE_REPO=GameSet npm run check:dist` 全通过（`.zcode/tmp/r50-*.log`）。
+  - [x] 发布与线上复验：远端 `main` 提交 `0f331ba2d944cf1a7d79671ed7d42e98c77907e9`（`CandyRope.ts`/`levels.ts`/`render.ts`），Pages `Deploy to GitHub Pages` run `53256266241` success；线上 `verify-1-13-r50.mjs` 三视口 54/54 PASS、problems 0，线上 `verify-levels` 1-13 DEMO/IDLE PASS、problems 0；本地提交 `c195fcd`。
+- **说明/已知偏差**：WorkBuddy `candy-rope-2-replica-r50`（`deepseek-v4.1-flash`）实现与验证脚本、`...-r50-fix1`（`hy4.1-flash`）补 `hintSnapshot` 字段；非交互 Bash 被拒，typecheck/验证/构建/门禁/发布/线上复验由 ZCode 实跑；文档由 `hy4.1-flash` 追加。并发会话曾误提交 1-13 中途改动后回退（commit `1fe24c2`/远端 `99955e3`），本次发布基于该回退后的远端 main 仅包含第 51 轮三文件增量。本地验证使用 `SITE_REPO=GameSet` 构建产物+临时静态服务器（Vite dev server 仍挂起）。未验证真机触控/真实音频；本轮回归 1-13/1-12/1-10/道具，未逐关重放其它关卡；糖果绳割断沿用原 `vx=-450` 释放轨迹（未模拟原版圆盘与糖果碰撞细节），圆盘绳与糖果绳均需真实滑动，点按 Roto 不再触发飞行；1-13 未新增手势教程，提示按钮已更新。
+
+
