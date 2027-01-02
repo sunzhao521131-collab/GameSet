@@ -1067,3 +1067,18 @@
 - **说明/已知偏差**：WorkBuddy `candy-rope-2-replica-r50`（`deepseek-v4.1-flash`）实现与验证脚本、`...-r50-fix1`（`hy4.1-flash`）补 `hintSnapshot` 字段；非交互 Bash 被拒，typecheck/验证/构建/门禁/发布/线上复验由 ZCode 实跑；文档由 `hy4.1-flash` 追加。并发会话曾误提交 1-13 中途改动后回退（commit `1fe24c2`/远端 `99955e3`），本次发布基于该回退后的远端 main 仅包含第 51 轮三文件增量。本地验证使用 `SITE_REPO=GameSet` 构建产物+临时静态服务器（Vite dev server 仍挂起）。未验证真机触控/真实音频；本轮回归 1-13/1-12/1-10/道具，未逐关重放其它关卡；糖果绳割断沿用原 `vx=-450` 释放轨迹（未模拟原版圆盘与糖果碰撞细节），圆盘绳与糖果绳均需真实滑动，点按 Roto 不再触发飞行；1-13 未新增手势教程，提示按钮已更新。
 
 
+## 第 52 轮 1-15 喷壶秋千与美术复核（2027-01-02）
+- **用户反馈**：「1-15关卡也有问题，按喷壶没吹动秋千左右晃动，糖果也没放到正确位置。另外秋千有点小，重新做下美术素材」。
+- **根因**：旧 `updateCradle15()` 在 `stage==='idle'` 直接返回把 Om Nom 钉在 `omStart (635,395)`，`tapBlower()` 只设 `blowUntil` 吹糖果/播视觉不作用于秋千，秋千仅在切绳后脚本旋转；秋千原座板 185×24/立柱 20 宽偏小、`drawCradleWood` 较简单；`candy/mouth (825,765)` 偏低偏外、U 叶 thickness 36 偏薄。原版参考帧显示点按喷壶推动秋千左右摆动收两侧上星，糖果在右内弯约 (819,754)。
+- **改动**：见 DESIGN.md 第 52 轮（levels 秋千/糖果/厚叶/喷壶/提示/解法；CandyRope 摆动力学、喷壶冲量与吹风、切绳连续衔接、摆动中绳段划断检测、调试快照；render 摆动旋转、木吊椅/金属把手重绘、团仔缩放 0.8）。
+- **验证**（已实跑）：
+  - [x] `npm run typecheck` 0 错（`.zcode/tmp/r52-typecheck.log`）。
+  - [x] `verify-1-15-r52.mjs` 三视口（desktop 1280×720 鼠标、mobile 390×844 触摸、landscape 844×390 触摸）真实点按/滑动：本地构建产物 `PASS=45 FAIL=0 problems=[]`（`.zcode/tmp/r52-verify.log`；截图 `analysis/verify/r52-1-15/{desktop,mobile,landscape}-{start,swing-right,swing-left,win,restart}.png`，本地不提交）。覆盖：初始 `stage==='idle'`/两绳未割/Om Nom (650,405)/`swayAngle≈0`/糖果 (819,754)/0 星 0 分/hint；真实点按左喷壶 → 摆角正向增大、Om Nom 右移 ≥25、收右上星 (848,267) 记 +100、两绳未割仍 idle；真实点按右喷壶 → 摆角负向、Om Nom 左移、收左上星 (424,290) 记 +100、两绳未割仍 idle；真实滑动划断绳 0 → `ropesCut[0]=true` 绳 1 完整；再划断绳 1 → 进入 release/ride → `winOverlay` 3★ 500 `candyEaten` won；重开复位（idle/绳未割/摆角 0/Om Nom (650,405)/糖果 (819,754)/score 0/库存 1/1/3/1）；全程 console error/runtime/404 为 0。
+  - [x] 视觉调参：首版验证 45/45 但截图显示单次点按摆到 ±1.25 rad 冲出画框，WorkBuddy fix1（`hy4.1-flash`）将冲量 2.8→1.1、吹风角加速度 6→1.85、maxSway 1.25→0.65 后重跑 45/45，三视口摆动峰值约 ±0.6 rad 均在画框内，木吊椅 250×32 座板/30×120 立柱/蓝色金属弯把手/木纹钉帽、Om Nom 缩放 0.8 坐于两柱间、糖果稳坐 64 厚 U 叶右内弯，构图与机制接近原版且为原创程序化绘制。
+  - [x] `verify-levels`：1-15/1-14/1-13 `DEMO 3★500 winOverlay`、`IDLE 0★0 playing`，problems 0（`.zcode/tmp/r52-vl.log`）。
+  - [x] 回归：`verify-1-13-r50.mjs` 54/54 PASS（`.zcode/tmp/r52-reg-1-13.log`）、`verify-1-12-r49.mjs` 54/54 PASS（`.zcode/tmp/r52-reg-1-12.log`）、`verify-1-10-r42.mjs` 91/91 PASS（`.zcode/tmp/r52-reg-1-10.log`）、`verify-props-r43.mjs` 309/309 PASS（`.zcode/tmp/r52-reg-props.log`）。
+  - [x] `SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 三视口通过（`.zcode/tmp/r52-smoke.log`）；`check:game --gate G1 --local / G2 / G4 / G5 --local` 全部通过（`.zcode/tmp/r52-g1..g5.log`）；`check:docs` 0 失败 0 警告（`.zcode/tmp/r52-docs.log`）；`SITE_REPO=GameSet npm run check:dist` 通过（`.zcode/tmp/r52-dist.log`）。
+  - [x] 发布与线上复验：远端 `main` 提交 `a89c4380b715b09e66eaa80b2add0e21f509fe4b`（仅 `CandyRope.ts`/`levels.ts`/`render.ts`），Pages `Deploy to GitHub Pages` run `53259540497` success；线上 `verify-1-15-r52.mjs` 首次冷缓存加载 desktop 未取得状态超时（13 FAIL），复跑 `PASS=45 FAIL=0 problems=[]`（`.zcode/tmp/r52-online-verify.log`，线上截图 `analysis/verify/r52-1-15-online/` 本地不提交）；线上 `verify-levels` 1-15 DEMO/IDLE PASS、problems 0（`.zcode/tmp/r52-online-vl.log`）。
+- **说明/已知偏差**：WorkBuddy `candy-rope-2-replica-r52`（`deepseek-v4.1-flash`）实现与验证脚本，`candy-rope-2-replica-r52-fix1`（`hy4.1-flash`）收敛摆幅；非交互 Bash 被拒，typecheck/构建/验证/门禁/发布/线上复验由 ZCode 实跑；文档由 `hy4.1-flash` 追加。本地验证使用 `SITE_REPO=GameSet` 构建产物经临时静态服务器（Vite dev server 仍挂起）。未验证真机触控/真实音频；本轮回归 1-15/1-14/1-13/1-12/1-10 与道具，未逐关重放其它关卡；秋千摆动为单摆近似（非逐绳物理），第一刀后吊椅几何从绕中点旋转切到绕剩余锚点旋转并做 Om Nom 位置连续处理；1-15 未新增手势教程，提示按钮已更新为喷壶/划断流程。
+
+

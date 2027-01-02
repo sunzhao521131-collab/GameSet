@@ -791,3 +791,13 @@
 - 验证/发布记录见 REVIEW.md 第 51 轮。
 
 
+## 第 52 轮 1-15 喷壶吹动秋千、糖果位置与秋千美术重做（2027-01-02）
+- 依据：用户反馈「1-15关卡也有问题，按喷壶没吹动秋千左右晃动，糖果也没放到正确位置。另外秋千有点小，重新做下美术素材」；对照原版 `analysis/reference/final/L15.png` 与 `analysis/reference/guide/by-level/1-15/{01-start..05-late}.jpg`：双锚点 (537,136)/(740,136) 悬吊木吊椅，点按左右蓝色喷壶吹风推动秋千左右摆动（左壶向右、右壶向左）经过左右上星收星；划断吊绳后团仔落 U 形厚叶，由喷壶沿叶送到右内弯糖果（中心约 819,754）；原版吊椅座板宽厚、两侧高立柱带蓝色金属弯把手、团仔视觉明显小于座板。
+- 改动（`levels.ts` / `CandyRope.ts` / `render.ts`）：
+  - `levels.ts`：1-15 秋千放大居中——`board {x1:525,y1:468,x2:775,y2:468,thickness:32}`（宽 250）、`columns [{x:545,y1:348,y2:468,width:30},{x:755,y1:348,y2:468,width:30}]`、`ropeEnds (545,350)/(755,350)`、`omStart (650,405)`；`candy/mouth (819,754)`；`leaves[0].thickness` 36→64 并微调右内弯点 `(815,760)/(842,690)/(860,560)` 托住糖果；`blowers (420,530)/(855,530)` 方向 `(1,-0.28)/(-1,-0.28)`；`hint` 改为自写中文「点按左右蓝色喷壶把木秋千吹得左右摆动，收两侧星星；再划断吊绳让团仔落到大叶上，喷壶会把它送到右端吃糖。」；`LEVEL_SOLUTIONS['1-15']` 改为 `tapBlower 0 → waitFor stars[1].collected → tapBlower 1 → waitFor stars[0].collected → cutCradle 0 → wait 0.45 → cutCradle 1 → wait 4.5` 并更新 note（3★500）。
+  - `CandyRope.ts`：`Cradle15Runtime` 新增 `swayAngle/swayVel/swingBaseX/swingBaseY`；`tapBlower()` 对 1-15 吹风时长下限 0.75s，`stage==='idle'` 时按 `dirX` 给 `swayVel += sign * 1.1` 冲量；`updateCradle15()` idle 改为阻尼摆 `swayVel += (-(GRAVITY/R) sin(swayAngle) - 0.85 swayVel + windAcc) * h`（R≈269.3、g/R≈7.06、吹风 `windAcc = sign * 1.85`、`maxSway=0.65`），同步 `mouth`、`delta=-swayAngle`、`collectStars(omX,omY)`（1-15 `starRadius:115`，左右上星在摆过约 ±0.52~0.58 rad 时收集），未断绳时 `ropesCut` 保持 false、`stage` 仍 idle；第一刀 `cutCradle15` 从当前摆动位置相对剩余锚点计算 `swingFrom` 并用 `swingBase` 连续过渡不瞬移（目标星已收时不强行甩动），第二刀沿用 release→ride→win；`cradle15RopeSegment()` idle 按 `-swayAngle` 旋转绳端点，真实滑动可切摆动中的绳；新增只读调试 `cradle15State`（`stage/ropesCut/omX/omY/swayAngle/swayVel/ropeSegs/blowers/stars` 等）与 `hintSnapshot.cradle` 暴露摆角。
+  - `render.ts`：`Cradle15Draw` 增加 `swayAngle/swayVel`；`drawCradle15` 未 broken/idle 时整体绕双锚点中点 `(638.5,136)` 按 `rot=-swayAngle` 旋转绳、立柱、座板、把手与团仔；重写 `drawCradleWood`（圆角暖橙木料渐变、多层木纹曲线、木节、钉帽、双线描边、底影、浅色中央板面，250×32）与 `drawCradleHinge`（浅蓝金属渐变弯曲把手+高光+描边+铆钉），补绳结/缠绕细节；1-15 团仔视觉缩放 0.8；`drawBlowers` 沿用 def 方向；其它关卡绘制不变。
+- 手机/桌面操作：桌面鼠标与手机竖屏 390×844 / 横屏 844×390 触摸均可真实点按左右喷壶使秋千左右摆动收两侧星、真实滑动划断两根吊绳落到厚叶并通关 3★500；重开复位。
+- 验证/发布记录见 REVIEW.md 第 52 轮。
+
+
