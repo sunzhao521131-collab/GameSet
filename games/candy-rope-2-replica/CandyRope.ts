@@ -3840,59 +3840,45 @@ export class CandyRope implements GameModule {
             rt.vy = 0;
           } else {
             const L = Math.hypot(lg.x0 - def.candyStart.x, lg.y0 - def.candyStart.y);
-            const px = rt.x;
+            const bigLeaf = this.level.leaves?.find((lf) => lf.points.length >= 6);
+            const bigPts = bigLeaf ? bigLeaf.points : null;
+            const surfaceY = (x: number): number | null => {
+              if (!bigPts) return null;
+              let topY: number | null = null;
+              for (let pi = 0; pi < bigPts.length - 1; pi++) {
+                const pa = bigPts[pi];
+                const pb = bigPts[pi + 1];
+                if (
+                  x >= Math.min(pa.x, pb.x) &&
+                  x <= Math.max(pa.x, pb.x) &&
+                  Math.abs(pb.x - pa.x) > 1e-6
+                ) {
+                  const f = (x - pa.x) / (pb.x - pa.x);
+                  const y = pa.y + (pb.y - pa.y) * f;
+                  topY = topY === null ? y : Math.min(topY, y);
+                }
+              }
+              return topY === null ? null : topY - rt.r;
+            };
+            rt.vy = 0;
             const rdx = rt.x - c.x;
             const rdy = rt.y - c.y;
             const rd = Math.hypot(rdx, rdy) || 1;
-            if (rd > L + 0.5) {
+            if (rd > L + 0.8) {
               const rnx = rdx / rd;
               const rny = rdy / rd;
               const tx = c.x + rnx * L;
               const ty = c.y + rny * L;
-              const steps = Math.max(
-                1,
-                Math.min(48, Math.ceil(Math.hypot(tx - rt.x, ty - rt.y) / 8)),
-              );
-              const stepX = (tx - rt.x) / steps;
-              const stepY = (ty - rt.y) / steps;
-              let mx = rt.x;
-              let my = rt.y;
-              for (let si = 0; si < steps; si++) {
-                mx += stepX;
-                my += stepY;
-                for (const s of this.leafSegs) {
-                  const dxs = s.bx - s.ax;
-                  const dys = s.by - s.ay;
-                  const len2 = dxs * dxs + dys * dys;
-                  let tt = 0;
-                  if (len2 > 1e-9) tt = clamp(((mx - s.ax) * dxs + (my - s.ay) * dys) / len2, 0, 1);
-                  const qx = s.ax + dxs * tt;
-                  const qy = s.ay + dys * tt;
-                  const ex = mx - qx;
-                  const ey = my - qy;
-                  const minD = rt.r + s.r;
-                  const d2 = ex * ex + ey * ey;
-                  if (d2 < minD * minD) {
-                    const d = Math.sqrt(d2);
-                    let nx = 0;
-                    let ny = -1;
-                    if (d > 1e-6) {
-                      nx = ex / d;
-                      ny = ey / d;
-                    }
-                    mx = qx + nx * minD;
-                    my = qy + ny * minD;
-                  }
-                }
-              }
-              rt.x = mx;
-              rt.y = my;
-              rt.rot += (rt.x - px) * 0.01;
-              rt.vx = 0;
-              rt.vy = 0;
+              rt.vx += ((tx - rt.x) * 20 - rt.vx * 6) * h;
+              if (Math.abs(rt.vx) > 500) rt.vx = Math.sign(rt.vx) * 500;
+              rt.x += rt.vx * h;
+              const restY = surfaceY(rt.x);
+              rt.y = restY !== null ? restY : ty;
+              rt.rot += rt.vx * h * 0.006;
             } else {
               rt.vx = 0;
-              rt.vy = 0;
+              const restY = surfaceY(rt.x);
+              if (restY !== null) rt.y = restY;
             }
           }
           continue;
@@ -3961,6 +3947,49 @@ export class CandyRope implements GameModule {
           if (rt.y > 1080) {
             lg.gone = true;
             lg.settled = true;
+          }
+        }
+      }
+      if (st.logs.length >= 2) {
+        const la = st.logs[0];
+        const lb = st.logs[1];
+        const a = this.logs[0];
+        const b = this.logs[1];
+        if (la && lb && a && b && !la.gone && !lb.gone) {
+          const ddx = b.x - a.x;
+          const ddy = b.y - a.y;
+          const d = Math.hypot(ddx, ddy);
+          const minD = a.r + b.r;
+          if (d > 1e-4 && d < minD) {
+            const nx = ddx / d;
+            const ny = ddy / d;
+            const pen = minD - d;
+            if (la.settled && !lb.settled) {
+              b.x += nx * pen;
+              b.y += ny * pen;
+            } else if (lb.settled && !la.settled) {
+              a.x -= nx * pen;
+              a.y -= ny * pen;
+            } else if (!la.settled && !lb.settled) {
+              a.x -= nx * pen * 0.5;
+              a.y -= ny * pen * 0.5;
+              b.x += nx * pen * 0.5;
+              b.y += ny * pen * 0.5;
+            }
+            const rvx = b.vx - a.vx;
+            const rvy = b.vy - a.vy;
+            const vn = rvx * nx + rvy * ny;
+            if (vn < 0) {
+              const j = -vn * 0.5;
+              if (!la.settled) {
+                a.vx -= nx * j;
+                a.vy -= ny * j;
+              }
+              if (!lb.settled) {
+                b.vx += nx * j;
+                b.vy += ny * j;
+              }
+            }
           }
         }
       }
