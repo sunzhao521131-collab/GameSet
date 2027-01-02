@@ -3907,25 +3907,53 @@ export class CandyRope implements GameModule {
             rt.vx = 0;
             rt.vy = 0;
           } else {
-            const L1 = Math.hypot(lg.x0 - def.candyStart.x, lg.y0 - def.candyStart.y);
-            const rdx = rt.x - c.x;
-            const rdy = rt.y - c.y;
-            const rd = Math.hypot(rdx, rdy) || 1;
-            if (rd > L1 + 0.8) {
-              const rnx = rdx / rd;
-              const rny = rdy / rd;
-              const tx = c.x + rnx * L1;
-              const ty = c.y + rny * L1;
-              rt.vx += ((tx - rt.x) * 20 - rt.vx * 6) * h;
-              if (Math.abs(rt.vx) > 500) rt.vx = Math.sign(rt.vx) * 500;
-              rt.x += rt.vx * h;
-              const restY = leafRestY(rt.x);
-              rt.y = restY !== null ? restY : ty;
-              rt.rot += rt.vx * h * 0.006;
-            } else {
-              rt.vx = 0;
-              const restY = leafRestY(rt.x);
-              if (restY !== null) rt.y = restY;
+            rt.vy += GRAVITY * 0.9 * h;
+            rt.x += rt.vx * h;
+            rt.y += rt.vy * h;
+            rt.rot += rt.vx * h * 0.003;
+            rt.vx *= 1 - 0.25 * h;
+            let touched = false;
+            for (const s of this.leafSegs) {
+              const dxs = s.bx - s.ax;
+              const dys = s.by - s.ay;
+              const len2 = dxs * dxs + dys * dys;
+              let tt = 0;
+              if (len2 > 1e-9) tt = clamp(((rt.x - s.ax) * dxs + (rt.y - s.ay) * dys) / len2, 0, 1);
+              const qx = s.ax + dxs * tt;
+              const qy = s.ay + dys * tt;
+              const ex = rt.x - qx;
+              const ey = rt.y - qy;
+              const minD = rt.r + s.r;
+              const d2 = ex * ex + ey * ey;
+              if (d2 < minD * minD) {
+                const d = Math.sqrt(d2);
+                let nx = 0;
+                let ny = -1;
+                if (d > 1e-6) {
+                  nx = ex / d;
+                  ny = ey / d;
+                }
+                rt.x = qx + nx * minD;
+                rt.y = qy + ny * minD;
+                const vn = rt.vx * nx + rt.vy * ny;
+                if (vn < 0) {
+                  rt.vx -= nx * vn * 1.15;
+                  rt.vy -= ny * vn * 1.15;
+                }
+                const txv = -ny;
+                const tyv = nx;
+                const vt = rt.vx * txv + rt.vy * tyv;
+                const kk = 1 - Math.exp(-3.0 * h);
+                rt.vx -= txv * vt * kk;
+                rt.vy -= tyv * vt * kk;
+                rt.rot += vt * h * 0.02;
+                touched = true;
+              }
+            }
+            if (touched) rt.vx += 140 * h;
+            if (rt.y > 1320) {
+              lg.gone = true;
+              lg.settled = true;
             }
           }
           continue;
