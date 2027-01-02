@@ -807,3 +807,9 @@
 - 实现：`CandyRope.ts` Swing14Runtime 增加 cut/vx/vy/gone 与吊摆角；未割断圆木用固定绳长随糖果摆动，划断后自由落体/落下；`cutAlongSegment` 对 1-14 检测 candy→log 绳段（一次滑动可断两根）；新增 `cutSwingLog` SolutionAction（isHintActionDone/guideForHintAction/performDemoAction 全分支）；`render.ts` `drawSwing14Ropes` 按每个 log 的 cut 状态画绳、不再看气球存活数；`levels.ts` 1-14 hint/solution 改为 popBalloon0→wait0.9→cutSwingLog0/1→waitFor三星+悬停→popBalloon1。
 
 
+
+## 第54轮：1-13 糖果割绳竖直下落并落到圆木盘随行
+- 根因：cutCarrierRope(0) 把糖果 vx 强制设为 carrierReleaseVx=-450，导致割绳后向左飞；原版 313.0s 割绳后糖果竖直下落，314.0-315.0s 落到 Roto 举起并沿直线轨迹上移的圆木盘顶上，随后从盘左滚落。
+- 实现：cutCarrierRope(0) 改为 candy.vx=0, candy.vy=0；RotoRuntime 增加 carrierCandyOnLog/carrierCandyDropped；carrier 携带圆木盘时检测竖直下落的糖果落到盘顶并吸附随行（stepPhysics 跳过重力/碰撞并同步位置收星）；carrierT>=carrierDropT 或路径终点前释放（carrierDropVx/Vy）；RotoDef 新增可选 carrierDropT/carrierDropVx/carrierDropVy/carrierCatchTol，1-13 取 0.8/-230/-20/0；solution 改为 cutCarrierRope1 → wait1.15 → cutCarrierRope0 → waitFor 三星+candyEaten → wait2.5，hint/note 更新。
+
+

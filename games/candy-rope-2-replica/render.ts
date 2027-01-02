@@ -554,6 +554,10 @@ export interface RotoRuntime {
   carrierLogVy: number;
   /** 1-13 carrier：圆盘被带到左上端点后放下/消失 */
   carrierLogGone: boolean;
+  /** 1-13 carrier：糖果已落到圆木盘顶并随盘移动（运动学同步） */
+  carrierCandyOnLog: boolean;
+  /** 1-13 carrier：糖果已从圆木盘左侧滚落（继续受重力/碰撞/星星/叶片） */
+  carrierCandyDropped: boolean;
 }
 
 /** 1-12 动态圆木链上的单个圆木盘运行时 */

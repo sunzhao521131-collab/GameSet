@@ -746,6 +746,8 @@ interface HintSnapshot {
     readonly carrierLogCut: boolean;
     readonly carrierLogFalling: boolean;
     readonly carrierLogGone: boolean;
+    readonly carrierCandyOnLog: boolean;
+    readonly carrierCandyDropped: boolean;
   } | null;
   readonly ropes: readonly { readonly cut: boolean }[];
   readonly redRopes: readonly { readonly active: boolean }[];
@@ -3281,7 +3283,7 @@ export class CandyRope implements GameModule {
   }
 
   /**
-   * 1-13 划断 carrier 悬吊绳：rope=0 左侧糖果绳（释放糖果，给初速度），
+   * 1-13 划断 carrier 悬吊绳：rope=0 左侧糖果绳（释放糖果，从静止开始仅受重力竖直下落），
    * rope=1 右侧圆盘绳（圆盘开始下落，由下方等待的 Roto 接住）。
    */
   private cutCarrierRope(rope: number, cutX: number, cutY: number): void {
@@ -3291,8 +3293,9 @@ export class CandyRope implements GameModule {
       if (roto.carrierCandyRopeCut) return;
       roto.carrierCandyRopeCut = true;
       roto.released = true;
-      this.candy.vx = this.level.roto?.carrierReleaseVx ?? -450;
-      this.candy.vy = this.level.roto?.carrierReleaseVy ?? 0;
+      // 原版：割断糖果绳后糖果无水平初速度，先竖直下落落到小飞侠举着的圆木盘顶
+      this.candy.vx = 0;
+      this.candy.vy = 0;
     } else if (rope === 1) {
       if (roto.carrierLogCut) return;
       roto.carrierLogCut = true;
@@ -6533,6 +6536,8 @@ export class CandyRope implements GameModule {
         carrierLogFalling: false,
         carrierLogVy: 0,
         carrierLogGone: false,
+        carrierCandyOnLog: false,
+        carrierCandyDropped: false,
       };
       if (candyMode) {
         // 1-11：开局糖果即被 Roto 抓在正下方，随 Roto 沿轨道移动
@@ -7043,13 +7048,25 @@ export class CandyRope implements GameModule {
     this.updateCovers(h);
     if (this.roto) this.updateRoto(h);
 
-    // 1-13 carrier：糖果绳未划断前糖果静止悬吊在初始位（不参与重力/碰撞）
-    if (this.roto && this.roto.mode === 'carrier' && !this.roto.carrierCandyRopeCut) {
-      c.x = this.roto.candyX;
-      c.y = this.roto.candyY;
-      c.vx = 0;
-      c.vy = 0;
-      return;
+    // 1-13 carrier：糖果绳未划断前糖果静止悬吊在初始位（不参与重力/碰撞）；
+    // 骑在圆木盘顶时随盘运动（运动学同步、顺路收星，不参与重力/碰撞/嘴判定）
+    if (this.roto && this.roto.mode === 'carrier') {
+      const roto = this.roto;
+      if (!roto.carrierCandyRopeCut) {
+        c.x = roto.candyX;
+        c.y = roto.candyY;
+        c.vx = 0;
+        c.vy = 0;
+        return;
+      }
+      if (roto.carrierCandyOnLog) {
+        c.x = roto.logX;
+        c.y = roto.logY - roto.logR - CANDY_RADIUS + 4;
+        c.vx = 0;
+        c.vy = 0;
+        this.collectStars(c.x, c.y);
+        return;
+      }
     }
 
     // 1-12：Roto 携带团仔巡逻 + 动态圆木链 + 团仔下落/吃糖/失败（独立分支，不影响 1-10/1-11）
@@ -8383,6 +8400,20 @@ export class CandyRope implements GameModule {
     }
   }
 
+  /** 1-13 carrier：糖果从圆木盘左侧滚落（解除吸附并赋予向左下的初速度） */
+  private releaseCarrierCandy(roto: RotoRuntime): void {
+    const def = this.level.roto;
+    const c = this.candy;
+    if (roto.logHeld) {
+      c.x = roto.logX;
+      c.y = roto.logY - roto.logR - CANDY_RADIUS + 4;
+    }
+    roto.carrierCandyOnLog = false;
+    roto.carrierCandyDropped = true;
+    c.vx = def?.carrierDropVx ?? -230;
+    c.vy = def?.carrierDropVy ?? -20;
+  }
+
   private updateRoto(h: number): void {
     const roto = this.roto;
     if (!roto) return;
@@ -8421,6 +8452,10 @@ export class CandyRope implements GameModule {
         if (roto.carrierT >= 1) {
           roto.x = roto.carrierEndX;
           roto.y = roto.carrierEndY;
+          roto.logX = roto.x;
+          roto.logY = roto.y + roto.logCarryDy;
+          // 到达终点时若糖果仍骑在盘上，先释放再让圆盘消失，避免糖果悬空
+          if (roto.carrierCandyOnLog) this.releaseCarrierCandy(roto);
           roto.carrierLogGone = true;
           roto.logHeld = false;
           roto.carrying = false;
@@ -8446,6 +8481,38 @@ export class CandyRope implements GameModule {
         roto.logX = roto.x;
         roto.logY = roto.y + roto.logCarryDy;
         roto.logRot += h * 2.4;
+      }
+      // 1-13 carrier：割断糖果绳后糖果竖直下落，落到圆木盘顶即吸附随行
+      const rdef = this.level.roto;
+      const candy = this.candy;
+      if (
+        roto.carrierCandyRopeCut &&
+        !roto.carrierCandyOnLog &&
+        !roto.carrierCandyDropped &&
+        roto.state === 'carry' &&
+        roto.logHeld
+      ) {
+        const topX = roto.logX;
+        const topY = roto.logY - roto.logR - CANDY_RADIUS;
+        const tol = rdef?.carrierCatchTol ?? 0;
+        if (
+          candy.vy >= 0 &&
+          Math.abs(candy.x - topX) <= roto.logR * 0.75 + 10 + tol &&
+          candy.y >= topY - 40 - tol &&
+          candy.y <= topY + 26 + tol
+        ) {
+          roto.carrierCandyOnLog = true;
+          candy.vx = 0;
+          candy.vy = 0;
+          this.sfx.play('bounce');
+        }
+      }
+      // 骑盘糖果到达滚落进度（或圆盘已不在手中）时从盘左侧滚落
+      if (roto.carrierCandyOnLog) {
+        const dropT = rdef?.carrierDropT ?? 0.8;
+        if (roto.carrierT >= dropT || !roto.logHeld) {
+          this.releaseCarrierCandy(roto);
+        }
       }
       roto.omX = this.mouth.x;
       roto.omY = this.mouth.y;
@@ -10328,6 +10395,8 @@ export class CandyRope implements GameModule {
             carrierLogCut: this.roto.carrierLogCut,
             carrierLogFalling: this.roto.carrierLogFalling,
             carrierLogGone: this.roto.carrierLogGone,
+            carrierCandyOnLog: this.roto.carrierCandyOnLog,
+            carrierCandyDropped: this.roto.carrierCandyDropped,
           }
         : null,
       ropes: this.ropes.map((r) => ({ cut: r.cut })),

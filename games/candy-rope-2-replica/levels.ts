@@ -289,9 +289,17 @@ export interface RotoDef {
   /** 顶部两个悬吊锚点（仅渲染） */
   readonly carrierCandyAnchor?: Vec2;
   readonly carrierLogAnchor?: Vec2;
-  /** 糖果脱绳瞬间初速度（1-13 向左甩出） */
+  /** 旧糖果脱绳初速度（兼容保留；1-13 已改为无水平初速度竖直下落，引擎不再使用） */
   readonly carrierReleaseVx?: number;
   readonly carrierReleaseVy?: number;
+  /** 1-13 carrier：糖果随圆木盘移动到该进度（carrierT）时从盘左侧滚落（默认 0.8） */
+  readonly carrierDropT?: number;
+  /** 1-13 carrier：糖果从盘左侧滚落瞬间水平初速度（默认 -230，向左） */
+  readonly carrierDropVx?: number;
+  /** 1-13 carrier：糖果从盘左侧滚落瞬间竖直初速度（默认 -20，略向上） */
+  readonly carrierDropVy?: number;
+  /** 1-13 carrier：糖果落到圆木盘顶的额外判定容差像素（默认 0） */
+  readonly carrierCatchTol?: number;
   /** 弧形轨迹奶白圆点间距（默认 26） */
   readonly carrierDotGap?: number;
 }
@@ -1652,7 +1660,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 13,
     name: '复刻 1-13',
-    hint: '先划断右边绑着圆木盘的绳子，让小飞侠接住圆木盘带走；再划断糖果绳，糖果会穿过三颗星滚进团仔嘴里。',
+    hint: '先划断右边绑着圆木盘的绳子，让小飞侠接住圆木盘；再划断糖果绳，糖果会竖直落到圆木盘上随小飞侠上移，从盘左侧滚落穿过三颗星滚进团仔嘴里。',
     candy: { x: 699, y: 254 },
     ropes: [],
     stars: [
@@ -1736,8 +1744,12 @@ export const LEVELS: readonly LevelDef[] = [
       carrierLogCarryDy: 50,
       carrierCandyAnchor: { x: 697, y: 98 },
       carrierLogAnchor: { x: 841, y: 94 },
-      carrierReleaseVx: -450,
+      carrierReleaseVx: 0,
       carrierReleaseVy: 0,
+      carrierDropT: 0.8,
+      carrierDropVx: -230,
+      carrierDropVy: -20,
+      carrierCatchTol: 0,
       carrierDotGap: 26,
     },
   },
@@ -2920,11 +2932,16 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     code: '1-13',
     steps: [
       { kind: 'cutCarrierRope', rope: 1 },
-      { kind: 'wait', sec: 0.9 },
+      { kind: 'wait', sec: 1.15 },
       { kind: 'cutCarrierRope', rope: 0 },
-      { kind: 'wait', sec: 4.5 },
+      {
+        kind: 'waitFor',
+        cond: 's.stars.every((x) => x.collected) && s.candyEaten',
+        maxMs: 9000,
+      },
+      { kind: 'wait', sec: 2.5 },
     ],
-    note: '先划断右侧圆盘绳，圆盘落在小飞侠手中，小飞侠沿直线圆点轨迹把圆盘带到左上角后空手返回；同时划断左侧糖果绳，糖果向左穿星沿叶片滚入右下碗叶团仔嘴里，3★ 500 过关。',
+    note: '先划断右侧圆盘绳，让小飞侠接住圆盘；再划断左侧糖果绳，糖果无水平初速度竖直落到圆木盘上，随小飞侠向左上移动，到 carrierT≥carrierDropT 时从盘左侧滚落，依次穿过三星（顶星 592,269 骑盘时已收，左星 426,544、底星 617,694）沿叶片滚入右下碗叶团仔嘴里 (850,790)，3★ 500 过关。',
   },
   '1-14': {
     code: '1-14',

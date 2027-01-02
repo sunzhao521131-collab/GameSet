@@ -1090,3 +1090,10 @@
 - 未覆盖：真机触控。
 
 
+
+## 第54轮复核（1-13 竖直下落与落盘随行）
+- wt-r54 typecheck/build 通过；verify-levels 1-13 DEMO PASS 3★500 winOverlay、IDLE PASS 0★0 playing，1-12/1-14/1-15 回归 DEMO/IDLE PASS，problems 0。
+- 手动探针 r54-probe13：割糖果绳后糖果 x 恒为 699 竖直下落（y 255→346, v=(0,330)→(0,578)），随后 onLog=true 随圆木盘从 (705,459) 移到 (584,310) 并收星，carrierT=0.8 释放 vx≈-228 落入叶片收第 2/3 星并 500 分进团仔嘴。
+- 未覆盖：真机触控。
+
+
