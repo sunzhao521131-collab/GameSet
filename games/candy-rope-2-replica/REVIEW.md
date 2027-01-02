@@ -1097,3 +1097,11 @@
 - 未覆盖：真机触控。
 
 
+## 第53轮复核（B1 后续关卡 1-16..1-18 真实物理返工，2027-01-02）
+- 合并 origin/main 后 `npm run typecheck`、`SITE_REPO=GameSet npm run build`、`verify-levels`（1-13/1-14/1-15/1-16/1-17/1-18 DEMO 3★500 + IDLE 0★0）全 PASS，problems 0。
+- 三视口真实输入验证（desktop 1280×720 鼠标、mobile 390×844 触摸、landscape 844×390 触摸）：`verify-1-16-r53.mjs` 45 PASS / 0 FAIL；`verify-1-17-r53.mjs` 66 PASS / 0 FAIL；`verify-1-18-r53.mjs` 57 PASS / 0 FAIL（含负向 / 复位 / 无 console error / 404）。
+- `npm run smoke -- candy-rope-2-replica --build` 三视口通过；`check:game --gate G5 --local`、`check:docs`、`SITE_REPO=GameSet check:dist` 均通过。
+- 未覆盖：真机触控 / 音频策略 / 性能；仅无头 Chrome 视口与真实 pointer 事件模拟。
+- 结论：B1 通过本地复核。
+
+
