@@ -3755,6 +3755,26 @@ export class CandyRope implements GameModule {
     const st = this.swing14;
     const def = this.level.swing14;
     if (!st || !def) return;
+    const bigLeaf = this.level.leaves?.find((lf) => lf.points.length >= 6);
+    const bigPts = bigLeaf ? bigLeaf.points : null;
+    const leafRestY = (x: number): number | null => {
+      if (!bigPts) return null;
+      let topY: number | null = null;
+      for (let pi = 0; pi < bigPts.length - 1; pi++) {
+        const pa = bigPts[pi];
+        const pb = bigPts[pi + 1];
+        if (
+          x >= Math.min(pa.x, pb.x) &&
+          x <= Math.max(pa.x, pb.x) &&
+          Math.abs(pb.x - pa.x) > 1e-6
+        ) {
+          const f = (x - pa.x) / (pb.x - pa.x);
+          const y = pa.y + (pb.y - pa.y) * f;
+          topY = topY === null ? y : Math.min(topY, y);
+        }
+      }
+      return topY === null ? null : topY - (this.logs[0]?.r ?? 54);
+    };
     const c = this.candy;
     const rem = this.balloons[st.remain];
     const off = def.balloonOffset;
@@ -3765,15 +3785,37 @@ export class CandyRope implements GameModule {
       c.vy = 0;
     } else if (st.phase === 'drift') {
       st.t += h;
-      const f = clamp(st.t / def.pathSec, 0, 1);
-      const e = f * f * (3 - 2 * f);
-      const p = this.sampleSwing14Path(def.path, e);
-      const px = c.x;
-      const py = c.y;
-      c.x = p.x;
-      c.y = p.y;
-      c.vx = (c.x - px) / h;
-      c.vy = (c.y - py) / h;
+      const anchorLg = st.logs[0];
+      const anchorRt = this.logs[0];
+      if (anchorLg && anchorRt && !anchorLg.cut && !anchorLg.gone) {
+        const L = Math.hypot(anchorLg.x0 - def.candyStart.x, anchorLg.y0 - def.candyStart.y);
+        const sub = 4;
+        const hh = h / sub;
+        for (let k = 0; k < sub; k++) {
+          c.vy -= 200 * hh;
+          c.vx *= 1 - 1.0 * hh;
+          c.vy *= 1 - 1.0 * hh;
+          c.x += c.vx * hh;
+          c.y += c.vy * hh;
+          const dx = c.x - anchorRt.x;
+          const dy = c.y - anchorRt.y;
+          const d = Math.hypot(dx, dy) || 1;
+          if (d > L) {
+            const nx = dx / d;
+            const ny = dy / d;
+            c.x = anchorRt.x + nx * L;
+            c.y = anchorRt.y + ny * L;
+            const vn = c.vx * nx + c.vy * ny;
+            if (vn > 0) {
+              c.vx -= nx * vn;
+              c.vy -= ny * vn;
+            }
+          }
+        }
+      } else {
+        c.vx = 0;
+        c.vy = 0;
+      }
       c.rot += c.vx * h * 0.004;
       if (rem && rem.alive) {
         const k = clamp(st.t / 0.3, 0, 1);
@@ -3786,7 +3828,7 @@ export class CandyRope implements GameModule {
         rem.vy = 0;
       }
       this.collectStars(c.x, c.y);
-      if (f >= 1) st.phase = 'hover';
+      if (st.t >= def.pathSec) st.phase = 'hover';
     } else if (st.phase === 'hover') {
       c.x = def.hover.x;
       c.y = def.hover.y;
@@ -3838,47 +3880,65 @@ export class CandyRope implements GameModule {
             rt.rot = 0;
             rt.vx = 0;
             rt.vy = 0;
-          } else {
-            const L = Math.hypot(lg.x0 - def.candyStart.x, lg.y0 - def.candyStart.y);
-            const bigLeaf = this.level.leaves?.find((lf) => lf.points.length >= 6);
-            const bigPts = bigLeaf ? bigLeaf.points : null;
-            const surfaceY = (x: number): number | null => {
-              if (!bigPts) return null;
-              let topY: number | null = null;
-              for (let pi = 0; pi < bigPts.length - 1; pi++) {
-                const pa = bigPts[pi];
-                const pb = bigPts[pi + 1];
-                if (
-                  x >= Math.min(pa.x, pb.x) &&
-                  x <= Math.max(pa.x, pb.x) &&
-                  Math.abs(pb.x - pa.x) > 1e-6
-                ) {
-                  const f = (x - pa.x) / (pb.x - pa.x);
-                  const y = pa.y + (pb.y - pa.y) * f;
-                  topY = topY === null ? y : Math.min(topY, y);
-                }
-              }
-              return topY === null ? null : topY - rt.r;
-            };
+          } else if (i === 0) {
+            const slideSec = 1.8;
+            const f = clamp(st.t / slideSec, 0, 1);
+            const e = f * f * (3 - 2 * f);
+            const nx = lg.x0 + (lg.rx - lg.x0) * e;
+            const ny = leafRestY(nx) ?? lg.ry;
+            rt.rot += (nx - rt.x) * 0.01;
+            rt.x = nx;
+            rt.y = ny;
+            rt.vx = 0;
             rt.vy = 0;
-            const rdx = rt.x - c.x;
-            const rdy = rt.y - c.y;
-            const rd = Math.hypot(rdx, rdy) || 1;
-            if (rd > L + 0.8) {
-              const rnx = rdx / rd;
-              const rny = rdy / rd;
-              const tx = c.x + rnx * L;
-              const ty = c.y + rny * L;
-              rt.vx += ((tx - rt.x) * 20 - rt.vx * 6) * h;
-              if (Math.abs(rt.vx) > 500) rt.vx = Math.sign(rt.vx) * 500;
-              rt.x += rt.vx * h;
-              const restY = surfaceY(rt.x);
-              rt.y = restY !== null ? restY : ty;
-              rt.rot += rt.vx * h * 0.006;
-            } else {
-              rt.vx = 0;
-              const restY = surfaceY(rt.x);
-              if (restY !== null) rt.y = restY;
+          } else {
+            rt.vy += GRAVITY * 0.9 * h;
+            rt.x += rt.vx * h;
+            rt.y += rt.vy * h;
+            rt.rot += rt.vx * h * 0.003;
+            rt.vx *= 1 - 0.25 * h;
+            let touched = false;
+            for (const s of this.leafSegs) {
+              const dxs = s.bx - s.ax;
+              const dys = s.by - s.ay;
+              const len2 = dxs * dxs + dys * dys;
+              let tt = 0;
+              if (len2 > 1e-9) tt = clamp(((rt.x - s.ax) * dxs + (rt.y - s.ay) * dys) / len2, 0, 1);
+              const qx = s.ax + dxs * tt;
+              const qy = s.ay + dys * tt;
+              const ex = rt.x - qx;
+              const ey = rt.y - qy;
+              const minD = rt.r + s.r;
+              const d2 = ex * ex + ey * ey;
+              if (d2 < minD * minD) {
+                const d = Math.sqrt(d2);
+                let nx = 0;
+                let ny = -1;
+                if (d > 1e-6) {
+                  nx = ex / d;
+                  ny = ey / d;
+                }
+                rt.x = qx + nx * minD;
+                rt.y = qy + ny * minD;
+                const vn = rt.vx * nx + rt.vy * ny;
+                if (vn < 0) {
+                  rt.vx -= nx * vn * 1.15;
+                  rt.vy -= ny * vn * 1.15;
+                }
+                const txv = -ny;
+                const tyv = nx;
+                const vt = rt.vx * txv + rt.vy * tyv;
+                const kk = 1 - Math.exp(-3.0 * h);
+                rt.vx -= txv * vt * kk;
+                rt.vy -= tyv * vt * kk;
+                rt.rot += vt * h * 0.02;
+                touched = true;
+              }
+            }
+            if (touched) rt.vx += 140 * h;
+            if (rt.y > 1080) {
+              lg.gone = true;
+              lg.settled = true;
             }
           }
           continue;
@@ -13676,6 +13736,7 @@ export class CandyRope implements GameModule {
     v.redRopeActive = this.activeRedRopes;
     v.logs = this.logs;
     v.swingLogCut = this.swing14 ? this.swing14.logs.map((l) => l.cut) : [];
+    v.swingLogGone = this.swing14 ? this.swing14.logs.map((l) => l.gone) : [];
     v.logChains = this.logChains;
     v.extraCandyList = this.extraCandies;
     v.patrols = this.patrols;

@@ -907,6 +907,7 @@ export interface DrawState {
   redRopeActive: readonly boolean[];
   logs: readonly LogRuntime[];
   swingLogCut?: readonly boolean[];
+  swingLogGone?: readonly boolean[];
   logChains: readonly LogChainRuntime[];
   extraCandyList: readonly ExtraCandyRuntime[];
   patrols: readonly PatrolRuntime[];
@@ -3484,6 +3485,7 @@ export class CanvasRenderer {
     ctx.lineCap = 'round';
     for (let i = 0; i < state.logs.length; i++) {
       if (state.swingLogCut?.[i]) continue;
+      if (state.swingLogGone?.[i]) continue;
       const log = state.logs[i];
       if (!log) continue;
       const dx = log.x - state.candyX;

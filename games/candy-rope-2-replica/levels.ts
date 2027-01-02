@@ -1781,7 +1781,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 14,
     name: '复刻 1-14',
-    hint: '先点破一只红气球；再划断吊着两根圆木盘的绳子，让圆木盘落开；等糖果荡过三颗星悬停后，点破剩下的红气球，糖果落进团仔嘴里。',
+    hint: '先点破一只红气球；圆木盘会沿大叶滑动带动糖果荡过三颗星；等糖果悬停后，点破剩下的红气球，糖果落进团仔嘴里。',
     candy: { x: 810, y: 315 },
     ropes: [],
     stars: [
@@ -1835,7 +1835,7 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     swing14: {
       candyStart: { x: 810, y: 315 },
-      hover: { x: 470, y: 455 },
+      hover: { x: 558, y: 468 },
       path: [
         { x: 810, y: 315 },
         { x: 760, y: 500 },
@@ -2920,19 +2920,16 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     code: '1-14',
     steps: [
       { kind: 'popBalloon', balloon: 0 },
-      { kind: 'wait', sec: 0.9 },
-      { kind: 'cutSwingLog', log: 0 },
-      { kind: 'cutSwingLog', log: 1 },
       {
         kind: 'waitFor',
         cond: 's.stars.every((x) => x.collected) && s.swingPhase >= 1',
-        maxMs: 6000,
+        maxMs: 7000,
       },
       { kind: 'wait', sec: 0.3 },
       { kind: 'popBalloon', balloon: 1 },
       { kind: 'wait', sec: 2.5 },
     ],
-    note: '点破左气球后圆木绳仍在，划断双圆木绳后左圆木盘落大叶、右落出屏，糖荡过三星再点破右气球，糖果落进团仔嘴里，3★ 500 过关。',
+    note: '点破左气球后左圆木沿大叶左滑拉糖果荡过三星、右圆木滚落出屏，糖果悬停后点破右气球落入团仔嘴里，3★500 过关。',
   },
   '1-15': {
     code: '1-15',
