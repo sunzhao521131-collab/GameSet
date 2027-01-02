@@ -890,14 +890,23 @@ export interface DrawState {
     blowT: number;
     candyX: number;
     candyY: number;
+    candyVx: number;
+    candyVy: number;
     candyRot: number;
+    carried: boolean;
     logX: number;
     logY: number;
+    logVx: number;
+    logVy: number;
     logRot: number;
+    logUnlocked: boolean;
     rotoX: number;
     rotoY: number;
     rotoDir: number;
+    rotoTargetX: number;
+    rotoMoving: boolean;
     rotoCarrying: boolean;
+    rotoAutoReturn: boolean;
     omX: number;
     omY: number;
     t: number;
@@ -1489,7 +1498,6 @@ export class CanvasRenderer {
     this.drawLogs(ctx, state);
     this.drawLogChains(ctx, state);
     this.drawMovers(ctx, state);
-    this.drawBlowers(ctx, state);
     if (state.level.code === '1-15' && state.cradle15) this.drawCradle15(ctx, state);
     if (state.level.code === '1-16' && state.hang16) this.drawHang16(ctx, state);
     if (state.level.code === '1-17' && state.blow17) this.drawBlow17(ctx, state);
@@ -1500,6 +1508,7 @@ export class CanvasRenderer {
     if (state.level.code === '1-22' && state.relay22) this.drawRelay22(ctx, state);
     if (state.level.code === '1-23' && state.cradle23) this.drawCradle23(ctx, state);
     if (state.level.code === '1-24' && state.claw24) this.drawClaw24(ctx, state);
+    this.drawBlowers(ctx, state);
     this.drawCovers(ctx, state);
     this.drawRemnants(ctx, state);
     this.drawRopes(ctx, state);
@@ -4175,7 +4184,7 @@ export class CanvasRenderer {
     ctx.restore();
 
     // 吹气高亮环（壶身与风线由 drawBlowers 绘制）
-    if (st.blown && st.blowT > 0 && state.blowers[0] && state.blowers[0].blowing) {
+    if (st.blowT > 0 && state.blowers[0] && state.blowers[0].blowing) {
       ctx.save();
       ctx.strokeStyle = 'rgba(160,225,255,0.75)';
       ctx.lineWidth = 6;
@@ -4185,20 +4194,19 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
-    // 棕色可切绳 rope0（断后消失）
-    if (!st.ropeCut) {
+    // 持久棕色绳：糖果 ↔ 圆木盘永不断开（随真实位置每帧更新）
+    if (!st.candyEaten) {
+      const ax = st.candyX + 15;
+      const ay = st.candyY + 23;
+      const bx = st.logX - 18;
+      const by = st.logY - 18;
       ctx.save();
       ctx.strokeStyle = '#7a4a24';
       ctx.lineWidth = 7;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(def.rope0.ax, def.rope0.ay);
-      ctx.quadraticCurveTo(
-        (def.rope0.ax + def.rope0.bx) / 2 + 10,
-        (def.rope0.ay + def.rope0.by) / 2 - 14,
-        def.rope0.bx,
-        def.rope0.by,
-      );
+      ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo((ax + bx) / 2 + 10, (ay + by) / 2 - 14, bx, by);
       ctx.stroke();
       ctx.strokeStyle = '#b07a44';
       ctx.lineWidth = 3;

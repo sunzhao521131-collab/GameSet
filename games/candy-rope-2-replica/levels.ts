@@ -651,22 +651,13 @@ export interface Claw24Def {
   readonly track: { readonly x1: number; readonly x2: number; readonly y: number; readonly gap: number };
   readonly rotoStart: Vec2;
   readonly rotoEnd: Vec2;
-  readonly rotoSec: number;
   readonly candyStart: Vec2;
   readonly omStart: Vec2;
-  readonly rope0: { readonly ax: number; readonly ay: number; readonly bx: number; readonly by: number };
   readonly claw: readonly Vec2[];
   readonly blower: { readonly x: number; readonly y: number; readonly r: number; readonly dirX: number; readonly dirY: number };
   readonly logStart: Vec2;
   readonly logEnd: Vec2;
   readonly logR: number;
-  readonly logPath: readonly Vec2[];
-  readonly logSec: number;
-  readonly candyDelaySec: number;
-  readonly candyPath: readonly Vec2[];
-  readonly candySec: number;
-  readonly candyToMouthPath: readonly Vec2[];
-  readonly candyToMouthSec: number;
   readonly bowl: readonly Vec2[];
   readonly bowlThickness: number;
 }
@@ -2532,7 +2523,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 24,
     name: '复刻 1-24',
-    hint: '划断糖果和圆木之间的绳，再点按叶杯里的蓝色吹风壶：圆木会被吹到右槽，糖果会被吹过星星落进团仔嘴里。',
+    hint: '点按小飞虫沿点线左右搬运糖果，绳子会拖着圆木盘在叶杯里换槽；把小飞虫移到右端时点按下方蓝色吹风壶，把圆木吹进右槽并放开糖果，让它穿过星星落进团仔嘴里。',
     candy: { x: 465, y: 222 },
     ropes: [],
     staticCandy: true,
@@ -2543,69 +2534,60 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     mouth: { x: 648, y: 655 },
     mouthRadius: 90,
-    starRadius: 115,
+    starRadius: 78,
     blowers: [
-      { x: 655, y: 445, radius: 62, dirX: -0.55, dirY: -0.85, reach: 260, halfWidth: 120, force: 0, duration: 1.2 },
+      { x: 655, y: 445, radius: 50, dirX: 0.55, dirY: -0.85, reach: 260, halfWidth: 120, force: 0, duration: 0.75 },
     ],
     claw24: {
       track: { x1: 440, x2: 835, y: 180, gap: 26 },
       rotoStart: { x: 447, y: 168 },
-      rotoEnd: { x: 700, y: 168 },
-      rotoSec: 0.6,
+      rotoEnd: { x: 825, y: 168 },
       candyStart: { x: 465, y: 222 },
       omStart: { x: 648, y: 655 },
-      rope0: { ax: 480, ay: 245, bx: 550, by: 320 },
       claw: [
-        { x: 520, y: 300 },
-        { x: 560, y: 340 },
-        { x: 590, y: 410 },
-        { x: 655, y: 460 },
-        { x: 720, y: 410 },
-        { x: 760, y: 330 },
-        { x: 790, y: 285 },
-        { x: 750, y: 320 },
-        { x: 700, y: 350 },
-        { x: 645, y: 300 },
-        { x: 600, y: 350 },
-        { x: 560, y: 315 },
+        { x: 520, y: 288 },
+        { x: 500, y: 320 },
+        { x: 494, y: 355 },
+        { x: 505, y: 400 },
+        { x: 530, y: 440 },
+        { x: 575, y: 475 },
+        { x: 615, y: 500 },
+        { x: 650, y: 516 },
+        { x: 690, y: 500 },
+        { x: 725, y: 475 },
+        { x: 760, y: 445 },
+        { x: 785, y: 415 },
+        { x: 798, y: 385 },
+        { x: 805, y: 350 },
+        { x: 798, y: 315 },
+        { x: 784, y: 285 },
+        { x: 766, y: 330 },
+        { x: 754, y: 360 },
+        { x: 742, y: 386 },
+        { x: 716, y: 392 },
+        { x: 685, y: 380 },
+        { x: 678, y: 355 },
+        { x: 670, y: 320 },
+        { x: 650, y: 278 },
+        { x: 628, y: 320 },
+        { x: 612, y: 360 },
+        { x: 594, y: 388 },
+        { x: 570, y: 389 },
+        { x: 552, y: 370 },
+        { x: 534, y: 330 },
       ],
-      blower: { x: 655, y: 445, r: 62, dirX: -0.55, dirY: -0.85 },
+      blower: { x: 655, y: 445, r: 50, dirX: 0.55, dirY: -0.85 },
       logStart: { x: 568, y: 338 },
-      logEnd: { x: 725, y: 345 },
-      logR: 42,
-      logPath: [
-        { x: 568, y: 338 },
-        { x: 590, y: 300 },
-        { x: 640, y: 285 },
-        { x: 690, y: 305 },
-        { x: 725, y: 345 },
-      ],
-      logSec: 1.0,
-      candyDelaySec: 0.5,
-      candyPath: [
-        { x: 465, y: 222 },
-        { x: 540, y: 235 },
-        { x: 640, y: 250 },
-        { x: 740, y: 300 },
-        { x: 800, y: 380 },
-        { x: 808, y: 481 },
-      ],
-      candySec: 1.2,
-      candyToMouthPath: [
-        { x: 808, y: 481 },
-        { x: 760, y: 560 },
-        { x: 700, y: 620 },
-        { x: 648, y: 655 },
-      ],
-      candyToMouthSec: 0.7,
+      logEnd: { x: 718, y: 345 },
+      logR: 38,
       bowl: [
-        { x: 400, y: 690 },
-        { x: 470, y: 755 },
-        { x: 650, y: 795 },
-        { x: 820, y: 750 },
-        { x: 900, y: 675 },
+        { x: 400, y: 700 },
+        { x: 480, y: 730 },
+        { x: 650, y: 742 },
+        { x: 820, y: 728 },
+        { x: 900, y: 698 },
       ],
-      bowlThickness: 30,
+      bowlThickness: 60,
     },
   },
   ...CHAPTER2_LEVELS,
@@ -2676,6 +2658,7 @@ export type SolutionAction =
   | { readonly kind: 'tapCradle23Blower'; readonly blower: number }
   | { readonly kind: 'cutClaw24'; readonly rope: number }
   | { readonly kind: 'tapClaw24'; readonly blower: number }
+  | { readonly kind: 'tapClaw24Roto'; readonly dir: 1 | -1 }
   | { readonly kind: 'cutCarry19'; readonly rope: number }
   | { readonly kind: 'tapRoto19' }
   | { readonly kind: 'cutLift20'; readonly rope: number }
@@ -3113,12 +3096,16 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
   '1-24': {
     code: '1-24',
     steps: [
-      { kind: 'cutClaw24', rope: 0 },
-      { kind: 'wait', sec: 0.25 },
+      { kind: 'tapClaw24Roto', dir: 1 },
+      { kind: 'wait', sec: 1.4 },
+      { kind: 'tapClaw24Roto', dir: -1 },
+      { kind: 'wait', sec: 1.4 },
+      { kind: 'tapClaw24Roto', dir: 1 },
+      { kind: 'wait', sec: 1.2 },
       { kind: 'tapClaw24', blower: 0 },
-      { kind: 'wait', sec: 4 },
+      { kind: 'wait', sec: 3.5 },
     ],
-    note: '划断糖果与圆木之间的绳 (480,245)-(550,320)，再点按叶杯底部蓝壶 (655,445)（顺序任意）：圆木从左槽 (568,338) 被吹到右槽 (725,345) 带走左星 (573,342) 与右上星 (718,344)，糖果沿弧线收右下星 (808,481) 落进团仔嘴 (648,655)，3★ 500 过关。',
+    note: '原版机制：点按小飞虫沿点线移动拖动圆木；先到右端再回左端收集星1、星2，再移到右端点蓝壶，真实风吹稳圆木并把糖果松开，糖果穿过右下星落进团仔嘴，3★500 过关。',
   },
   ...CHAPTER2_SOLUTIONS,
 };

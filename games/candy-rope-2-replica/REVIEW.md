@@ -1198,3 +1198,10 @@
 - smoke 三视口 1280×720/390×844/844×390 PASS；`check:game --gate G5 --local` 通过；`SITE_REPO=GameSet npm run check:dist` 通过；`check:docs` 0 失败 0 警告。
 - WorkBuddy：23a(deepseek 真实物理主实现)、23b(hy4.1 风模型调参)、23c(deepseek 三视口验证脚本)。
 - 未覆盖：真机触控/真实音频/性能；仅无头 Chrome 三视口真实 pointer 模拟。结论：1-23 本地复核通过。
+
+## 第53轮复核：1-24 真实物理 1:1 返工（2027-01-02）
+- 验证：`npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`verify-1-24-r53.mjs` 三视口（desktop 1280×720 鼠标、mobile 390×844 触摸、landscape 844×390 触摸）102/102 PASS（Roto 点按往返、绳索永不断、滑绳无效、圆木槽位与翻爪、真实风场、糖果下落穿星入碗进嘴、空载回左、重开重置、0 console error）。
+- `verify-levels` 1-24 DEMO 3★500 winOverlay、IDLE 0★0 playing；回归 1-14、1-16..1-23 DEMO/IDLE 全过。
+- smoke 三视口 1280×720/390×844/844×390 PASS；`check:game --gate G5 --local` 通过；`SITE_REPO=GameSet npm run check:dist` 通过；`check:docs` 0 失败 0 警告。
+- WorkBuddy：24a（deepseek 真实物理主实现）、24b/24c/24d/24f（hy4.1 叶杯轮廓/风与绳阻尼/槽位微调）、24e（deepseek 三视口验证脚本）、24g/24h（hy4.1 阈值与绘制层级小修）。
+- 未覆盖：真机触控/真实音频/性能；仅无头 Chrome 三视口真实 pointer 模拟。结论：1-24 本地复核通过。
