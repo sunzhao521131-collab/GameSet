@@ -3833,49 +3833,60 @@ export class CandyRope implements GameModule {
             rt.vy = 0;
           } else {
             const L = Math.hypot(lg.x0 - def.candyStart.x, lg.y0 - def.candyStart.y);
-            const target = lg.ang0 - clamp(c.vx / 780, -0.85, 0.85);
-            lg.angVel += ((target - lg.ang) * 16 - lg.angVel * 4.5) * h;
-            lg.ang += lg.angVel * h;
             const px = rt.x;
-            const py = rt.y;
-            const tx = c.x + Math.sin(lg.ang) * L;
-            const ty = c.y + Math.cos(lg.ang) * L;
-            rt.rot = lg.ang * 0.55;
-            const dist = Math.hypot(tx - px, ty - py);
-            const steps = Math.max(1, Math.min(80, Math.ceil(dist / 8)));
-            const stepX = (tx - px) / steps;
-            const stepY = (ty - py) / steps;
-            let mx = px;
-            let my = py;
-            for (let si = 0; si < steps; si++) {
-              mx += stepX;
-              my += stepY;
-              for (const s of this.leafSegs) {
-                const dxs = s.bx - s.ax;
-                const dys = s.by - s.ay;
-                const len2 = dxs * dxs + dys * dys;
-                let tt = 0;
-                if (len2 > 1e-9) tt = clamp(((mx - s.ax) * dxs + (my - s.ay) * dys) / len2, 0, 1);
-                const qx = s.ax + dxs * tt;
-                const qy = s.ay + dys * tt;
-                const ex = mx - qx;
-                const ey = my - qy;
-                const minD = rt.r + s.r;
-                const d2 = ex * ex + ey * ey;
-                if (d2 < minD * minD) {
-                  const d = Math.sqrt(d2);
-                  let nx = 0;
-                  let ny = -1;
-                  if (d > 1e-6) { nx = ex / d; ny = ey / d; }
-                  mx = qx + nx * minD;
-                  my = qy + ny * minD;
+            const rdx = rt.x - c.x;
+            const rdy = rt.y - c.y;
+            const rd = Math.hypot(rdx, rdy) || 1;
+            if (rd > L + 0.5) {
+              const rnx = rdx / rd;
+              const rny = rdy / rd;
+              const tx = c.x + rnx * L;
+              const ty = c.y + rny * L;
+              const steps = Math.max(
+                1,
+                Math.min(48, Math.ceil(Math.hypot(tx - rt.x, ty - rt.y) / 8)),
+              );
+              const stepX = (tx - rt.x) / steps;
+              const stepY = (ty - rt.y) / steps;
+              let mx = rt.x;
+              let my = rt.y;
+              for (let si = 0; si < steps; si++) {
+                mx += stepX;
+                my += stepY;
+                for (const s of this.leafSegs) {
+                  const dxs = s.bx - s.ax;
+                  const dys = s.by - s.ay;
+                  const len2 = dxs * dxs + dys * dys;
+                  let tt = 0;
+                  if (len2 > 1e-9) tt = clamp(((mx - s.ax) * dxs + (my - s.ay) * dys) / len2, 0, 1);
+                  const qx = s.ax + dxs * tt;
+                  const qy = s.ay + dys * tt;
+                  const ex = mx - qx;
+                  const ey = my - qy;
+                  const minD = rt.r + s.r;
+                  const d2 = ex * ex + ey * ey;
+                  if (d2 < minD * minD) {
+                    const d = Math.sqrt(d2);
+                    let nx = 0;
+                    let ny = -1;
+                    if (d > 1e-6) {
+                      nx = ex / d;
+                      ny = ey / d;
+                    }
+                    mx = qx + nx * minD;
+                    my = qy + ny * minD;
+                  }
                 }
               }
+              rt.x = mx;
+              rt.y = my;
+              rt.rot += (rt.x - px) * 0.01;
+              rt.vx = 0;
+              rt.vy = 0;
+            } else {
+              rt.vx = 0;
+              rt.vy = 0;
             }
-            rt.x = mx;
-            rt.y = my;
-            rt.vx = (rt.x - px) / Math.max(h, 1e-4);
-            rt.vy = (rt.y - py) / Math.max(h, 1e-4);
           }
           continue;
         }
