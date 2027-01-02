@@ -654,6 +654,8 @@ export interface Cradle15Draw {
   pivotX: number;
   pivotY: number;
   delta: number;
+  swayAngle: number;
+  swayVel: number;
   broken: boolean;
   omX: number;
   omY: number;
@@ -3502,36 +3504,161 @@ export class CanvasRenderer {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(rot);
+    const horizontal = w >= h;
     const x = -w / 2;
     const y = -h / 2;
-    ctx.fillStyle = 'rgba(30,48,18,0.25)';
-    roundRectPath(ctx, x + 2, y + 5, w, h, 6);
+    const r = Math.max(4, Math.min(horizontal ? h * 0.34 : w * 0.34, 14));
+    // 底部投影
+    ctx.fillStyle = 'rgba(30,48,18,0.28)';
+    roundRectPath(ctx, x + 3, y + 6, w, h, r);
     ctx.fill();
-    const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, '#c98f52');
-    g.addColorStop(0.5, '#a86f3b');
-    g.addColorStop(1, '#8a582c');
-    ctx.fillStyle = g;
-    roundRectPath(ctx, x, y, w, h, 6);
+    // 暖橙木料主渐变
+    const base = horizontal
+      ? ctx.createLinearGradient(0, y, 0, y + h)
+      : ctx.createLinearGradient(x, 0, x + w, 0);
+    base.addColorStop(0, '#efb46c');
+    base.addColorStop(0.26, '#d9964f');
+    base.addColorStop(0.6, '#b9773d');
+    base.addColorStop(0.86, '#985a2b');
+    base.addColorStop(1, '#7a451f');
+    ctx.fillStyle = base;
+    roundRectPath(ctx, x, y, w, h, r);
     ctx.fill();
-    ctx.strokeStyle = '#5d3a1c';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(93,58,28,0.4)';
-    ctx.lineWidth = 1.6;
+
+    // 座板中央浅色木纹面
+    if (horizontal && w >= 120) {
+      const inset = Math.max(3, Math.min(h * 0.2, 7));
+      const face = ctx.createLinearGradient(0, y + inset, 0, y + h - inset);
+      face.addColorStop(0, 'rgba(255,228,178,0.58)');
+      face.addColorStop(0.5, 'rgba(236,186,120,0.36)');
+      face.addColorStop(1, 'rgba(150,90,42,0.12)');
+      ctx.fillStyle = face;
+      roundRectPath(ctx, x + 12, y + inset, w - 24, h - inset * 2, Math.max(2, r * 0.5));
+      ctx.fill();
+    }
+
+    // 多层木纹曲线（裁剪在木料内）
+    ctx.save();
+    roundRectPath(ctx, x + 2, y + 2, w - 4, h - 4, Math.max(2, r - 2));
+    ctx.clip();
+    ctx.lineCap = 'round';
+    const grainCount = horizontal
+      ? Math.max(3, Math.round(h / 7))
+      : Math.max(4, Math.round(w / 7));
+    for (let i = 0; i < grainCount; i++) {
+      const t = (i + 0.5) / grainCount;
+      const dark = i % 2 === 0;
+      ctx.strokeStyle = dark ? 'rgba(118,66,28,0.42)' : 'rgba(255,224,170,0.3)';
+      ctx.lineWidth = dark ? 1.7 : 1.2;
+      ctx.beginPath();
+      if (horizontal) {
+        const gy = y + h * (0.14 + 0.72 * t);
+        const amp = 2.2 + (i % 3) * 0.8;
+        ctx.moveTo(x + 6, gy);
+        for (let k = 1; k <= 6; k++) {
+          const px = x + 6 + ((w - 12) * k) / 6;
+          const py = gy + Math.sin((k / 6) * Math.PI * 2 + i * 1.7) * amp;
+          ctx.quadraticCurveTo(
+            px - (w - 12) / 12,
+            gy + Math.sin((k / 6) * Math.PI * 2 + i * 1.7 + 1) * amp,
+            px,
+            py,
+          );
+        }
+        ctx.stroke();
+      } else {
+        const gx = x + w * (0.18 + 0.64 * t);
+        const amp = 1.6 + (i % 3) * 0.6;
+        ctx.moveTo(gx, y + 6);
+        for (let k = 1; k <= 5; k++) {
+          const py = y + 6 + ((h - 12) * k) / 5;
+          const px = gx + Math.sin((k / 5) * Math.PI * 2 + i * 1.4) * amp;
+          ctx.quadraticCurveTo(
+            gx + Math.sin((k / 5) * Math.PI * 2 + i * 1.4 + 1) * amp,
+            py - (h - 12) / 10,
+            px,
+            py,
+          );
+        }
+        ctx.stroke();
+      }
+    }
+    // 木节
+    if (horizontal && w >= 100) {
+      const knots: readonly [number, number, number][] = [
+        [-w * 0.27, h * 0.05, 4.6],
+        [w * 0.2, -h * 0.09, 3.8],
+      ];
+      for (const [kx, ky, kr] of knots) {
+        ctx.fillStyle = 'rgba(104,58,24,0.55)';
+        ctx.beginPath();
+        ctx.ellipse(kx, ky, kr, kr * 0.62, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,214,158,0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(kx, ky, kr * 1.7, kr * 1.1, 0.3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // 受光高光 + 底部暗边
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,238,196,0.55)';
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    if (w >= h) {
-      ctx.moveTo(x + 8, -h * 0.12);
-      ctx.lineTo(x + w - 8, -h * 0.12);
-      ctx.moveTo(x + 12, h * 0.16);
-      ctx.lineTo(x + w - 12, h * 0.16);
+    if (horizontal) {
+      ctx.moveTo(x + r + 2, y + 5);
+      ctx.lineTo(x + w - r - 2, y + 5);
     } else {
-      ctx.moveTo(-w * 0.12, y + 8);
-      ctx.lineTo(-w * 0.12, y + h - 8);
-      ctx.moveTo(w * 0.16, y + 12);
-      ctx.lineTo(w * 0.16, y + h - 12);
+      ctx.moveTo(x + 5, y + r + 2);
+      ctx.lineTo(x + 5, y + h - r - 2);
     }
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(92,50,22,0.42)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    if (horizontal) {
+      ctx.moveTo(x + r + 2, y + h - 4.5);
+      ctx.lineTo(x + w - r - 2, y + h - 4.5);
+    } else {
+      ctx.moveTo(x + w - 4.5, y + r + 2);
+      ctx.lineTo(x + w - 4.5, y + h - r - 2);
+    }
+    ctx.stroke();
+
+    // 双线描边
+    ctx.strokeStyle = '#5a3416';
+    ctx.lineWidth = 3;
+    roundRectPath(ctx, x, y, w, h, r);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,226,180,0.38)';
+    ctx.lineWidth = 1.3;
+    roundRectPath(ctx, x + 3.2, y + 3.2, w - 6.4, h - 6.4, Math.max(2, r - 2.6));
+    ctx.stroke();
+
+    // 钉帽
+    const nail = (nx: number, ny: number): void => {
+      ctx.fillStyle = '#f4d9a0';
+      ctx.beginPath();
+      ctx.arc(nx, ny, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(84,46,20,0.8)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    };
+    if (horizontal && w >= 100) {
+      nail(x + 12, y + h * 0.3);
+      nail(x + 12, y + h * 0.7);
+      nail(x + w - 12, y + h * 0.3);
+      nail(x + w - 12, y + h * 0.7);
+    } else {
+      nail(x + w * 0.3, y + 10);
+      nail(x + w * 0.7, y + 10);
+      nail(x + w * 0.3, y + h - 10);
+      nail(x + w * 0.7, y + h - 10);
+    }
     ctx.restore();
   }
 
@@ -3546,17 +3673,54 @@ export class CanvasRenderer {
     ctx.translate(x, y);
     ctx.rotate(rot);
     ctx.scale(side >= 0 ? 1 : -1, 1);
-    ctx.strokeStyle = '#2f86c9';
-    ctx.lineWidth = 6;
+    // 固定底座角铁
+    ctx.fillStyle = '#2b6fa8';
+    ctx.strokeStyle = '#163f6b';
+    ctx.lineWidth = 2.4;
+    roundRectPath(ctx, -13, -8, 15, 22, 4);
+    ctx.fill();
+    ctx.stroke();
+    // 蓝色弯曲金属把手（外伸弧管）
+    const handlePath = (): void => {
+      ctx.beginPath();
+      ctx.moveTo(-4, -9);
+      ctx.quadraticCurveTo(22, -10, 24, 1);
+      ctx.quadraticCurveTo(24, 12, 2, 13);
+    };
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(0, 0, 14, -0.95, 0.95);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#12395f';
+    ctx.lineWidth = 10.5;
+    handlePath();
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 10, -0.75, 0.75);
+    const metal = ctx.createLinearGradient(0, -12, 0, 16);
+    metal.addColorStop(0, '#c9efff');
+    metal.addColorStop(0.32, '#6fc0f2');
+    metal.addColorStop(0.72, '#3189cf');
+    metal.addColorStop(1, '#1c5c96');
+    ctx.strokeStyle = metal;
+    ctx.lineWidth = 6.6;
+    handlePath();
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(1, -7);
+    ctx.quadraticCurveTo(19, -7.5, 21.5, 0.5);
+    ctx.stroke();
+    // 铆钉
+    ctx.fillStyle = '#d8f1ff';
+    ctx.strokeStyle = '#12395f';
+    ctx.lineWidth = 1.4;
+    for (const [rx, ry] of [
+      [-8.5, -3],
+      [-8.5, 7],
+    ] as readonly (readonly [number, number])[]) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -3564,13 +3728,49 @@ export class CanvasRenderer {
     const st = state.cradle15;
     const def = state.level.cradle15;
     if (!st || !def) return;
+    const idlePivotX = (def.anchors[0].x + def.anchors[1].x) / 2;
+    const idlePivotY = (def.anchors[0].y + def.anchors[1].y) / 2;
     const rot = (x: number, y: number): { x: number; y: number } => {
-      if (st.broken || st.delta === 0) return { x, y };
-      const dx = x - st.pivotX;
-      const dy = y - st.pivotY;
-      const c = Math.cos(st.delta);
-      const s = Math.sin(st.delta);
-      return { x: st.pivotX + dx * c - dy * s, y: st.pivotY + dx * s + dy * c };
+      if (st.broken) return { x, y };
+      let ang = 0;
+      let px = st.pivotX;
+      let py = st.pivotY;
+      if (st.stage === 'idle') {
+        ang = -st.swayAngle;
+        px = idlePivotX;
+        py = idlePivotY;
+      } else {
+        ang = st.delta;
+      }
+      if (ang === 0) return { x, y };
+      const dx = x - px;
+      const dy = y - py;
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      return { x: px + dx * c - dy * s, y: py + dx * s + dy * c };
+    };
+    const drawRopeKnot = (x: number, y: number, ang: number): void => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(ang);
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#5d3a1c';
+      ctx.lineWidth = 3;
+      for (const off of [-6, -1]) {
+        ctx.beginPath();
+        ctx.moveTo(off, -6);
+        ctx.lineTo(off + 4, 6);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255,220,170,0.55)';
+      ctx.lineWidth = 1.2;
+      for (const off of [-6, -1]) {
+        ctx.beginPath();
+        ctx.moveTo(off - 1, -5);
+        ctx.lineTo(off + 3, 5);
+        ctx.stroke();
+      }
+      ctx.restore();
     };
     ctx.save();
     ctx.lineCap = 'round';
@@ -3593,9 +3793,11 @@ export class CanvasRenderer {
       } else {
         const e = rot(def.ropeEnds[i].x, def.ropeEnds[i].y);
         this.drawSimpleRope(ctx, a.x, a.y + 10, e.x, e.y);
+        drawRopeKnot(e.x, e.y, Math.atan2(e.y - (a.y + 10), e.x - a.x));
       }
     }
     if (!st.broken) {
+      const handleRot = st.stage === 'idle' ? -st.swayAngle : st.delta;
       for (const col of def.columns) {
         const top = rot(col.x, col.y1);
         const bot = rot(col.x, col.y2);
@@ -3604,8 +3806,8 @@ export class CanvasRenderer {
         const len = Math.hypot(bot.x - top.x, bot.y - top.y) || 1;
         const ang = Math.atan2(bot.y - top.y, bot.x - top.x);
         this.drawCradleWood(ctx, midx, midy, col.width, len, ang - Math.PI / 2);
-        const hinge = rot(col.x, col.y2 - 4);
-        this.drawCradleHinge(ctx, hinge.x, hinge.y, col.x < 650 ? 1 : -1, st.delta);
+        const handle = rot(col.x, col.y2 - 28);
+        this.drawCradleHinge(ctx, handle.x, handle.y, col.x < 650 ? -1 : 1, handleRot);
       }
       const b1 = rot(def.board.x1, def.board.y1);
       const b2 = rot(def.board.x2, def.board.y2);
@@ -6047,7 +6249,24 @@ export class CanvasRenderer {
     const excited = !happy && !sad && state.candyVisible && dist < 420 && (dist < 220 || fallingToward);
     // 张望：糖果在 520px 内且明显偏左/右
     const look = !happy && !sad && !excited && state.candyVisible && dist < 520 && Math.abs(dx) > 24;
-    this.drawCreature(ctx, mx, my, state.time, happy, sad, near, dx, dy, state.mouthEat, excited, look, 0);
+    // 1-15 吊椅：团仔略缩小，坐在两立柱之间、不遮挡蓝色把手
+    const buddyScale = state.level.code === '1-15' ? 0.8 : 1;
+    this.drawCreature(
+      ctx,
+      mx,
+      my,
+      state.time,
+      happy,
+      sad,
+      near,
+      dx,
+      dy,
+      state.mouthEat,
+      excited,
+      look,
+      0,
+      buddyScale,
+    );
   }
 
   private drawCreature(

@@ -298,9 +298,15 @@ interface Cradle15Runtime {
   pivotX: number;
   pivotY: number;
   delta: number;
+  /** 空载（idle）摆角/角速度：正=秋千向右倾，单位 rad / rad/s */
+  swayAngle: number;
+  swayVel: number;
   swingFrom: number;
   swingTo: number;
   swingT: number;
+  /** 第一刀瞬间团仔位置，摆动阶段以此点为基准旋转，避免切绳时瞬移 */
+  swingBaseX: number;
+  swingBaseY: number;
   broken: boolean;
   omX: number;
   omY: number;
@@ -547,6 +553,8 @@ interface HintSnapshot {
     readonly omX: number;
     readonly omY: number;
     readonly broken: boolean;
+    readonly swayAngle: number;
+    readonly swayVel: number;
   } | null;
   readonly hang: {
     readonly cut: readonly boolean[];
@@ -3023,9 +3031,15 @@ export class CandyRope implements GameModule {
       return;
     }
     if (this.physicsTime < bl.cooldownUntil) return;
-    bl.blowUntil = this.physicsTime + bl.duration;
+    const dur = this.level.code === '1-15' ? Math.max(bl.duration, 0.75) : bl.duration;
+    bl.blowUntil = this.physicsTime + dur;
     bl.cooldownUntil = bl.blowUntil + 0.25;
     bl.tapped = true;
+    if (this.level.code === '1-15' && this.cradle15 && this.cradle15.stage === 'idle') {
+      // 1-15：点按喷壶给秋千角速度冲量（左壶向右推、右壶向左推）
+      const sign = bl.dirX >= 0 ? 1 : -1;
+      this.cradle15.swayVel += sign * 1.1;
+    }
   }
 
   private processPointerSample(
@@ -3607,8 +3621,18 @@ export class CandyRope implements GameModule {
     if (!st || !def || st.broken || st.ropesCut[index]) return null;
     const a = def.anchors[index];
     const e = def.ropeEnds[index];
-    const p =
-      st.delta === 0 ? e : this.rotateAbout(e.x, e.y, st.pivotX, st.pivotY, st.delta);
+    let p = { x: e.x, y: e.y };
+    if (st.stage === 'idle') {
+      // 空载：整把吊椅绕双锚点中点按 -swayAngle 旋转（正摆角底部向右）
+      const ang = -st.swayAngle;
+      if (ang !== 0) {
+        const mx = (def.anchors[0].x + def.anchors[1].x) / 2;
+        const my = (def.anchors[0].y + def.anchors[1].y) / 2;
+        p = this.rotateAbout(e.x, e.y, mx, my, ang);
+      }
+    } else if (st.delta !== 0) {
+      p = this.rotateAbout(e.x, e.y, st.pivotX, st.pivotY, st.delta);
+    }
     return { ax: a.x, ay: a.y, bx: p.x, by: p.y };
   }
 
@@ -3663,25 +3687,35 @@ export class CandyRope implements GameModule {
     if (st.stage === 'idle') {
       const pivotIdx = index === 0 ? 1 : 0;
       const piv = def.anchors[pivotIdx];
+      const curX = st.omX;
+      const curY = st.omY;
+      const aCur = Math.atan2(curY - piv.y, curX - piv.x);
+      const a0 = Math.atan2(def.omStart.y - piv.y, def.omStart.x - piv.x);
+      const swingFrom = aCur - a0;
       st.pivotX = piv.x;
       st.pivotY = piv.y;
-      st.delta = 0;
-      st.swingFrom = 0;
+      st.delta = swingFrom;
+      st.swingFrom = swingFrom;
+      st.swingBaseX = curX;
+      st.swingBaseY = curY;
       const star = this.stars[def.starsForCut[index]];
-      if (star) {
-        const a0 = Math.atan2(def.omStart.y - piv.y, def.omStart.x - piv.x);
+      const bothSideStars = !!(
+        this.stars[def.starsForCut[0]]?.collected && this.stars[def.starsForCut[1]]?.collected
+      );
+      if (star && !star.collected && !bothSideStars) {
         const a1 = Math.atan2(star.y - piv.y, star.x - piv.x);
-        let d = a1 - a0;
+        let d = a1 - aCur;
         while (d > Math.PI) d -= Math.PI * 2;
         while (d < -Math.PI) d += Math.PI * 2;
-        st.swingTo = d;
+        st.swingTo = swingFrom + d;
       } else {
-        st.swingTo = 0;
+        // 目标星已收或两侧星都已被喷壶收齐：不再强行甩向已收星
+        st.swingTo = swingFrom;
       }
       st.swingT = 0;
       st.cutRope = index;
-      st.omX = def.omStart.x;
-      st.omY = def.omStart.y;
+      st.omX = curX;
+      st.omY = curY;
       st.stage = 'swing';
     } else if (st.stage === 'swing') {
       st.stage = 'release';
@@ -5389,11 +5423,36 @@ export class CandyRope implements GameModule {
       c.vy = 0;
     }
     if (st.stage === 'idle') {
-      st.omX = def.omStart.x;
-      st.omY = def.omStart.y;
-      st.delta = 0;
+      // 空载阻尼摆：喷壶吹风给角加速度，松开后自然回摆衰减
+      const mx = (def.anchors[0].x + def.anchors[1].x) / 2;
+      const my = (def.anchors[0].y + def.anchors[1].y) / 2;
+      const radius = Math.hypot(def.omStart.x - mx, def.omStart.y - my) || 1;
+      let windAcc = 0;
+      for (let i = 0; i < this.blowers.length; i++) {
+        const bl = this.blowers[i];
+        if (this.physicsTime < bl.blowUntil) {
+          const sign = bl.dirX >= 0 ? 1 : -1;
+          windAcc += sign * 1.85;
+        }
+      }
+      st.swayVel +=
+        (-(GRAVITY / radius) * Math.sin(st.swayAngle) - 0.85 * st.swayVel + windAcc) * h;
+      st.swayAngle += st.swayVel * h;
+      const maxSway = 0.65;
+      if (st.swayAngle > maxSway) {
+        st.swayAngle = maxSway;
+        if (st.swayVel > 0) st.swayVel = 0;
+      } else if (st.swayAngle < -maxSway) {
+        st.swayAngle = -maxSway;
+        if (st.swayVel < 0) st.swayVel = 0;
+      }
+      const p = this.rotateAbout(def.omStart.x, def.omStart.y, mx, my, -st.swayAngle);
+      st.omX = p.x;
+      st.omY = p.y;
+      st.delta = -st.swayAngle;
       this.mouth.x = st.omX;
       this.mouth.y = st.omY;
+      this.collectStars(st.omX, st.omY);
       return;
     }
     if (st.stage === 'swing') {
@@ -5401,7 +5460,14 @@ export class CandyRope implements GameModule {
       const f = clamp(st.swingT / def.swingSec, 0, 1);
       const e = 1 - Math.pow(1 - f, 3);
       st.delta = st.swingFrom + (st.swingTo - st.swingFrom) * e;
-      const p = this.rotateAbout(def.omStart.x, def.omStart.y, st.pivotX, st.pivotY, st.delta);
+      // 从第一刀瞬间的团仔位置绕剩余锚点旋转，切绳不瞬移
+      const p = this.rotateAbout(
+        st.swingBaseX,
+        st.swingBaseY,
+        st.pivotX,
+        st.pivotY,
+        st.delta - st.swingFrom,
+      );
       st.omX = p.x;
       st.omY = p.y;
       this.mouth.x = st.omX;
@@ -5916,12 +5982,16 @@ export class CandyRope implements GameModule {
       this.cradle15 = {
         stage: 'idle',
         ropesCut: [false, false],
-        pivotX: 0,
-        pivotY: 0,
+        pivotX: (cd.anchors[0].x + cd.anchors[1].x) / 2,
+        pivotY: (cd.anchors[0].y + cd.anchors[1].y) / 2,
         delta: 0,
+        swayAngle: 0,
+        swayVel: 0,
         swingFrom: 0,
         swingTo: 0,
         swingT: 0,
+        swingBaseX: cd.omStart.x,
+        swingBaseY: cd.omStart.y,
         broken: false,
         omX: cd.omStart.x,
         omY: cd.omStart.y,
@@ -9934,6 +10004,74 @@ export class CandyRope implements GameModule {
     };
   }
 
+  /** 1-15 验证/调试快照（只读） */
+  get cradle15State(): {
+    stage: string;
+    ropesCut: readonly boolean[];
+    omX: number;
+    omY: number;
+    swayAngle: number;
+    swayVel: number;
+    delta: number;
+    broken: boolean;
+    pivotX: number;
+    pivotY: number;
+    ropeSegs: readonly {
+      rope: number;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+    }[];
+    candy: { x: number; y: number };
+    blowers: readonly {
+      x: number;
+      y: number;
+      dirX: number;
+      dirY: number;
+      radius: number;
+      blowing: boolean;
+      tapped: boolean;
+    }[];
+    candyEaten: boolean;
+    stars: number;
+    starsCollected: readonly boolean[];
+  } | null {
+    const st = this.cradle15;
+    if (!st) return null;
+    const ropeSegs: { rope: number; x1: number; y1: number; x2: number; y2: number }[] = [];
+    for (let i = 0; i < 2; i++) {
+      const seg = this.cradle15RopeSegment(i);
+      if (seg) ropeSegs.push({ rope: i, x1: seg.ax, y1: seg.ay, x2: seg.bx, y2: seg.by });
+    }
+    return {
+      stage: st.stage,
+      ropesCut: [st.ropesCut[0], st.ropesCut[1]],
+      omX: st.omX,
+      omY: st.omY,
+      swayAngle: st.swayAngle,
+      swayVel: st.swayVel,
+      delta: st.delta,
+      broken: st.broken,
+      pivotX: st.pivotX,
+      pivotY: st.pivotY,
+      ropeSegs,
+      candy: { x: this.candy.x, y: this.candy.y },
+      blowers: this.blowers.map((b) => ({
+        x: b.x,
+        y: b.y,
+        dirX: b.dirX,
+        dirY: b.dirY,
+        radius: b.radius,
+        blowing: this.physicsTime < b.blowUntil,
+        tapped: b.tapped,
+      })),
+      candyEaten: this.candyEaten,
+      stars: this.stars.filter((s) => s.collected).length,
+      starsCollected: this.stars.map((s) => s.collected),
+    };
+  }
+
   private hintSnapshot(): HintSnapshot {
     return {
       candy: { x: this.candy.x, y: this.candy.y, vx: this.candy.vx, vy: this.candy.vy },
@@ -9957,6 +10095,8 @@ export class CandyRope implements GameModule {
             omX: this.cradle15.omX,
             omY: this.cradle15.omY,
             broken: this.cradle15.broken,
+            swayAngle: this.cradle15.swayAngle,
+            swayVel: this.cradle15.swayVel,
           }
         : null,
       hang: this.hang16
