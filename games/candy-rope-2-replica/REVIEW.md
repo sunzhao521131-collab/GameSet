@@ -1146,3 +1146,9 @@
 - 初始与点气球后 0.97s 圆木位置保持 (754,536)/(872,536) 且在叶面上（截图 r59-14-init.png / r59-14-beforecut.png），不再被拖离草块或垂到叶下。
 - 按 DEMO 时机 0.9s 割双绳后 log0 滚落到 (499,688) settled、log1 向右滚出叶尖并落出屏幕（gone）。
 - DEMO 1-14 3★500、IDLE 0★、1-12/1-13/1-15 回归全过；未跑真机。
+
+## 第53轮复核（1-20 真实物理 1:1 返工，2027-01-02）
+- 验证：`npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`verify-1-20-r53.mjs` 三视口（desktop 1280×720 鼠标、mobile 390×844 触摸、landscape 844×390 触摸）51 PASS / 0 FAIL，problems 0；`verify-levels` 1-20 DEMO 3★500 + IDLE 0★0 PASS；`npm run smoke -- candy-rope-2-replica --build` 三视口通过；`check:game --gate G5 --local`、`SITE_REPO=GameSet check:dist` 通过。
+- WorkBuddy：`r53-20/20b/20c`（deepseek-v4.1-flash）因长上下文/大 prompt 零编辑超时终止；拆小任务成功：`r53-20d`（deepseek）数据/解法、`r53-20e`（deepseek）真实物理、`r53-20-fix1/2/4/5/6/7`（hy4.1-flash）小参数修复、`r53-20-fix3`（deepseek）单球升力/Roto 接糖、`r53-20f`（deepseek）写验证脚本（超时前已写完整脚本）；Bash 均被拒由 ZCode 实跑。
+- 未覆盖：真机触控/真实音频/性能；仅无头 Chrome 三视口真实 pointer。已知偏差：starRadius 由 60 调为 115（原版旧值），左星随左气球点破收集（原版星位与左气球重叠）。
+- 结论：1-20 本地复核通过。
