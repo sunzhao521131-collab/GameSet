@@ -480,17 +480,28 @@ interface Lift20Runtime {
 }
 
 interface Net21Runtime {
-  stage: 'idle' | 'carry' | 'won';
+  stage: 'idle' | 'active' | 'won' | 'failed';
   balloonsAlive: boolean[];
+  balloonX: number[];
+  balloonY: number[];
+  balloonVx: number[];
+  balloonVy: number[];
   logsX: number[];
   logsY: number[];
+  logsVx: number[];
+  logsVy: number[];
   logsRot: number[];
+  logsRotV: number[];
+  logsR: number[];
   logsGone: boolean[];
+  ropesCut: boolean[];
   logsFalling: boolean[];
   logsT: number[];
   candyDetached: boolean;
   candyX: number;
   candyY: number;
+  candyVx: number;
+  candyVy: number;
   carryT: number;
   omX: number;
   omY: number;
@@ -831,6 +842,7 @@ interface HintSnapshot {
   readonly net21: {
     readonly stage: string;
     readonly balloonsAlive: readonly boolean[];
+    readonly ropesCut: readonly boolean[];
     readonly candy: { readonly x: number; readonly y: number };
     readonly logs: readonly { readonly x: number; readonly y: number; readonly gone: boolean }[];
     readonly om: { readonly x: number; readonly y: number };
@@ -3307,6 +3319,9 @@ export class CandyRope implements GameModule {
     }
     if (this.level.code === '1-20' && this.lift20) {
       this.lift20CutAlong(x0, y0, x1, y1);
+    }
+    if (this.level.code === '1-21' && this.net21) {
+      this.net21CutAlong(x0, y0, x1, y1);
     }
     if (this.level.code === '1-22' && this.relay22) {
       this.relay22CutAlong(x0, y0, x1, y1);
@@ -6405,19 +6420,15 @@ export class CandyRope implements GameModule {
     this.candy.vy = st.candyVy;
   }
 
-  /** 1-21 专用：点按红气球命中检测（命中半径 = 气球半径 + 16） */
+  /** 1-21 专用：点按红气球命中检测（动态坐标，命中半径 46） */
   private tryTapNet21(x: number, y: number): boolean {
     const st = this.net21;
-    const def = this.level.net21;
-    if (!st || !def) return false;
+    if (!st) return false;
     if (st.stage === 'won') return true;
+    if (st.stage === 'failed') return false;
     for (let i = 0; i < 4; i++) {
       if (!st.balloonsAlive[i]) continue;
-      const bp = def.balloons[i];
-      const dx = x - bp.x;
-      const dy = y - bp.y;
-      const r = bp.r + 16;
-      if (dx * dx + dy * dy <= r * r) {
+      if (Math.hypot(x - st.balloonX[i], y - st.balloonY[i]) <= 46) {
         this.popBalloon21(i);
         return true;
       }
@@ -6425,87 +6436,387 @@ export class CandyRope implements GameModule {
     return false;
   }
 
-  /** 1-21：点破红气球 → 对应圆木坠落 / 糖果待命；四只全破后糖果沿路径收星进团仔嘴 */
+  /** 1-21：点破红气球（只移除该气球的浮力，位置保留；物理在 updateNet21 中真实演算） */
   private popBalloon21(index: number): void {
     const st = this.net21;
-    const def = this.level.net21;
-    if (!st || !def || st.stage === 'won') return;
+    if (!st) return;
+    if (st.stage === 'won' || st.stage === 'failed') return;
     if (index < 0 || index > 3 || !st.balloonsAlive[index]) return;
-    const bp = def.balloons[index];
+    const bx = st.balloonX[index];
+    const by = st.balloonY[index];
     st.balloonsAlive[index] = false;
-    this.spawnBalloonBurst(bp.x, bp.y);
+    st.balloonVx[index] = 0;
+    st.balloonVy[index] = 0;
+    this.spawnBalloonBurst(bx, by);
     this.sfx.play('pop');
     this.endIntro();
-    if (index === 1) st.candyDetached = true;
-    for (let i = 0; i < 3; i++) {
-      if (def.logs[i].balloon === index) {
-        st.logsFalling[i] = true;
-        st.logsT[i] = 0;
-      }
-    }
-    if (st.stage === 'idle' && st.balloonsAlive.every((a) => !a)) {
-      st.stage = 'carry';
-      st.carryT = 0;
-      st.candyDetached = true;
-    }
+    if (st.stage === 'idle') st.stage = 'active';
     this.syncView();
   }
 
-  /** 1-21 专用轻量状态机：圆木确定性坠落收星 → 四只全破后糖果沿路径收星进嘴过关 */
+  /** 1-21：第 i 条棕色绳（def.sticks[i]）的当前端点；绳已断或端点圆木已离场返回 null */
+  private net21RopeSegment(index: number): { ax: number; ay: number; bx: number; by: number } | null {
+    const st = this.net21;
+    const def = this.level.net21;
+    if (!st || !def || index < 0 || index > 2 || st.ropesCut[index]) return null;
+    const pair = def.sticks[index];
+    if (!pair) return null;
+    const pos = (name: string): { x: number; y: number } | null => {
+      if (name === 'candy') return { x: st.candyX, y: st.candyY };
+      const n = name === 'log0' ? 0 : name === 'log1' ? 1 : name === 'log2' ? 2 : -1;
+      if (n < 0 || st.logsGone[n]) return null;
+      return { x: st.logsX[n], y: st.logsY[n] };
+    };
+    const a = pos(pair[0]);
+    const b = pos(pair[1]);
+    if (!a || !b) return null;
+    return { ax: a.x, ay: a.y, bx: b.x, by: b.y };
+  }
+
+  /** 1-21：划线与未断棕色绳相交即切 */
+  private net21CutAlong(x0: number, y0: number, x1: number, y1: number): void {
+    const st = this.net21;
+    if (!st || st.stage === 'won' || st.stage === 'failed') return;
+    for (let i = 0; i < 3; i++) {
+      if (st.ropesCut[i]) continue;
+      const seg = this.net21RopeSegment(i);
+      if (!seg) continue;
+      closestSegSeg(seg.ax, seg.ay, seg.bx, seg.by, x0, y0, x1, y1, this.closest);
+      if (this.closest.d2 <= 30 * 30) this.cutNet21(i);
+    }
+  }
+
+  /** 1-21：切绳（只可划断，不可点断） */
+  private cutNet21(index: number): void {
+    const st = this.net21;
+    if (!st || index < 0 || index > 2 || st.ropesCut[index]) return;
+    if (st.stage === 'won' || st.stage === 'failed') return;
+    const seg = this.net21RopeSegment(index);
+    st.ropesCut[index] = true;
+    this.awaitingFirstCut = false;
+    this.endIntro();
+    this.sfx.play('cut');
+    if (seg) this.spawnFiberBurst((seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2);
+    this.syncView();
+  }
+
+  /** 1-21 专用：真实 PBD/子步物理（气球净浮力 + 硬杆链 + 气球绳 + 叶片/船/碗/地面碰撞 + 真实吃星/进嘴） */
   private updateNet21(h: number): void {
     const st = this.net21;
     const def = this.level.net21;
     if (!st || !def) return;
     const c = this.candy;
     st.t += h;
-    for (let i = 0; i < 3; i++) {
-      const ld = def.logs[i];
-      if (st.logsGone[i] || !st.logsFalling[i]) continue;
-      st.logsT[i] = Math.min(1, st.logsT[i] + h / ld.fallSec);
-      const k = st.logsT[i];
-      st.logsY[i] = ld.y + (ld.endY - ld.y) * k * k;
-      st.logsRot[i] = k * 2.6 * (i === 1 ? -1 : 1);
-      this.collectStars(st.logsX[i], st.logsY[i]);
-      if (k >= 1) {
-        st.logsY[i] = ld.endY;
-        st.logsGone[i] = true;
-      }
+    if (st.stage === 'won' || st.stage === 'failed') {
+      c.x = st.candyX;
+      c.y = st.candyY;
+      c.vx = st.candyVx;
+      c.vy = st.candyVy;
+      this.mouth.x = st.omX;
+      this.mouth.y = st.omY;
+      return;
     }
-    if (st.stage === 'idle') {
-      if (st.candyDetached) {
-        st.candyX = def.candyStart.x + Math.sin(st.t * 3.2) * 4;
-        st.candyY = def.candyStart.y + Math.cos(st.t * 2.4) * 2;
-      } else {
-        st.candyX = def.candyStart.x;
-        st.candyY = def.candyStart.y;
+    if (st.stage === 'idle') st.stage = 'active';
+    // 节点索引：0=log0, 1=log1, 2=log2, 3=candy
+    const initX = [def.logs[0].x, def.logs[1].x, def.logs[2].x, def.candyStart.x];
+    const initY = [def.logs[0].y, def.logs[1].y, def.logs[2].y, def.candyStart.y];
+    const nx = [st.logsX[0], st.logsX[1], st.logsX[2], st.candyX];
+    const ny = [st.logsY[0], st.logsY[1], st.logsY[2], st.candyY];
+    const nvx = [st.logsVx[0], st.logsVx[1], st.logsVx[2], st.candyVx];
+    const nvy = [st.logsVy[0], st.logsVy[1], st.logsVy[2], st.candyVy];
+    const nrot = [st.logsRot[0], st.logsRot[1], st.logsRot[2]];
+    const nr = [st.logsR[0], st.logsR[1], st.logsR[2], 26];
+    const ninv = [1 / 1.3, 1 / 1.3, 1 / 1.3, 1];
+    const bx = [st.balloonX[0], st.balloonX[1], st.balloonX[2], st.balloonX[3]];
+    const by = [st.balloonY[0], st.balloonY[1], st.balloonY[2], st.balloonY[3]];
+    const bvx = [st.balloonVx[0], st.balloonVx[1], st.balloonVx[2], st.balloonVx[3]];
+    const bvy = [st.balloonVy[0], st.balloonVy[1], st.balloonVy[2], st.balloonVy[3]];
+    const nodeIdx = (name: string): number =>
+      name === 'log0' ? 0 : name === 'log1' ? 1 : name === 'log2' ? 2 : 3;
+    const stickA: number[] = [];
+    const stickB: number[] = [];
+    const stickL: number[] = [];
+    for (const pair of def.sticks) {
+      const a = nodeIdx(pair[0]);
+      const b = nodeIdx(pair[1]);
+      stickA.push(a);
+      stickB.push(b);
+      stickL.push(Math.hypot(initX[b] - initX[a], initY[b] - initY[a]));
+    }
+    const ropeN: number[] = [];
+    const ropeL: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const t = nodeIdx(def.ropeTargets[i]);
+      ropeN.push(t);
+      ropeL.push(Math.hypot(def.balloons[i].x - initX[t], def.balloons[i].y - initY[t]));
+    }
+    const G = 1100;
+    const FL = 1400;
+    const BAL_MASS = 0.25;
+    const BAL_INV = 4;
+    const DRAG = 0.04;
+    const LIN_DAMP = 0.15;
+    const STEPS = 4;
+    const dt = h / STEPS;
+    const mouthR = this.level.mouthRadius ?? 82;
+    const topLeaf = def.leaves.top;
+    const midLeaf = def.leaves.mid;
+    const boat = def.leaves.boat;
+    const bowl = def.leaves.bowl;
+    const bowlCx = (bowl.x1 + bowl.x2) / 2;
+    const bowlHalf = (bowl.x2 - bowl.x1) / 2;
+
+    for (let s = 0; s < STEPS; s++) {
+      // 积分：节点（重力 + 二次空气阻力 + 线性阻尼）
+      for (let i = 0; i < 4; i++) {
+        if (i < 3 && st.logsGone[i]) continue;
+        const sp = Math.hypot(nvx[i], nvy[i]);
+        const damp = DRAG * sp + LIN_DAMP;
+        nvx[i] += -damp * nvx[i] * dt;
+        nvy[i] += (G - damp * nvy[i]) * dt;
+        nx[i] += nvx[i] * dt;
+        ny[i] += nvy[i] * dt;
       }
-    } else if (st.stage === 'carry') {
-      st.carryT = Math.min(st.carryT + h, def.carrySec);
-      const total = this.relay18PathLength(def.carryPath);
-      const k = def.carrySec > 0 ? st.carryT / def.carrySec : 1;
-      const p = this.relay18PointAt(def.carryPath, total * k);
-      st.candyX = p.x;
-      st.candyY = p.y;
-      this.collectStars(p.x, p.y);
-      const mouthR = this.level.mouthRadius ?? 90;
-      if (k >= 1 || Math.hypot(p.x - st.omX, p.y - st.omY) <= mouthR) {
-        st.candyX = st.omX;
-        st.candyY = st.omY;
-        for (const star of this.stars) {
-          if (!star.collected) this.collectStars(star.x, star.y);
+      // 积分：存活气球（净向上力 FL 已扣自身重量，不再叠加额外重力）
+      for (let i = 0; i < 4; i++) {
+        if (!st.balloonsAlive[i]) continue;
+        const sp = Math.hypot(bvx[i], bvy[i]);
+        const damp = DRAG * sp + LIN_DAMP;
+        bvx[i] += -damp * bvx[i] * dt;
+        bvy[i] += (-FL / BAL_MASS - damp * bvy[i]) * dt;
+        bx[i] += bvx[i] * dt;
+        by[i] += bvy[i] * dt;
+      }
+      // 约束迭代 6 次
+      for (let it = 0; it < 6; it++) {
+        // 木棍硬杆（可划断；绳断或端点圆木离场后不再约束）
+        for (let k = 0; k < stickA.length; k++) {
+          if (st.ropesCut[k]) continue;
+          const a = stickA[k];
+          const b = stickB[k];
+          if ((a < 3 && st.logsGone[a]) || (b < 3 && st.logsGone[b])) continue;
+          const dx = nx[b] - nx[a];
+          const dy = ny[b] - ny[a];
+          const d = Math.hypot(dx, dy);
+          if (d < 1e-6) continue;
+          const ux = dx / d;
+          const uy = dy / d;
+          const wsum = ninv[a] + ninv[b];
+          const corr = (d - stickL[k]) / d;
+          nx[a] += dx * corr * (ninv[a] / wsum);
+          ny[a] += dy * corr * (ninv[a] / wsum);
+          nx[b] -= dx * corr * (ninv[b] / wsum);
+          ny[b] -= dy * corr * (ninv[b] / wsum);
+          const vrel = (nvx[b] - nvx[a]) * ux + (nvy[b] - nvy[a]) * uy;
+          nvx[a] += ux * vrel * (ninv[a] / wsum);
+          nvy[a] += uy * vrel * (ninv[a] / wsum);
+          nvx[b] -= ux * vrel * (ninv[b] / wsum);
+          nvy[b] -= uy * vrel * (ninv[b] / wsum);
         }
+        // 气球绳（最大长度约束，保持真实摆动）
+        for (let i = 0; i < 4; i++) {
+          if (!st.balloonsAlive[i]) continue;
+          const t = ropeN[i];
+          if (t < 3 && st.logsGone[t]) continue;
+          const dx = bx[i] - nx[t];
+          const dy = by[i] - ny[t];
+          const d = Math.hypot(dx, dy);
+          if (d <= ropeL[i] || d < 1e-6) continue;
+          const ux = dx / d;
+          const uy = dy / d;
+          const wsum = BAL_INV + ninv[t];
+          const corr = (d - ropeL[i]) / d;
+          bx[i] -= dx * corr * (BAL_INV / wsum);
+          by[i] -= dy * corr * (BAL_INV / wsum);
+          nx[t] += dx * corr * (ninv[t] / wsum);
+          ny[t] += dy * corr * (ninv[t] / wsum);
+          const vrel = (bvx[i] - nvx[t]) * ux + (bvy[i] - nvy[t]) * uy;
+          if (vrel > 0) {
+            bvx[i] -= ux * vrel * (BAL_INV / wsum);
+            bvy[i] -= uy * vrel * (BAL_INV / wsum);
+            nvx[t] += ux * vrel * (ninv[t] / wsum);
+            nvy[t] += uy * vrel * (ninv[t] / wsum);
+          }
+        }
+        // 节点碰撞：顶叶 / 中叶 / 船形叶 / 底碗
+        for (let i = 0; i < 4; i++) {
+          if (i < 3 && st.logsGone[i]) continue;
+          for (let ci = 0; ci < 2; ci++) {
+            const leaf = ci === 0 ? topLeaf : midLeaf;
+            const dx = nx[i] - leaf.x;
+            const dy = ny[i] - leaf.y;
+            const d = Math.hypot(dx, dy);
+            const minD = leaf.r + nr[i];
+            if (d >= minD || d < 1e-6) continue;
+            const ux = dx / d;
+            const uy = dy / d;
+            nx[i] = leaf.x + ux * minD;
+            ny[i] = leaf.y + uy * minD;
+            const vn = nvx[i] * ux + nvy[i] * uy;
+            if (vn < 0) {
+              const tx = -uy;
+              const ty = ux;
+              const vt = (nvx[i] * tx + nvy[i] * ty) * 0.995;
+              const vnNew = -vn * 0.55;
+              nvx[i] = ux * vnNew + tx * vt;
+              nvy[i] = uy * vnNew + ty * vt;
+            }
+          }
+          // 船形叶（椭圆近似）
+          {
+            const erx = boat.rx + nr[i];
+            const ery = boat.ry + nr[i];
+            const lx = (nx[i] - boat.x) / erx;
+            const ly = (ny[i] - boat.y) / ery;
+            const q2 = lx * lx + ly * ly;
+            if (q2 < 1) {
+              const q = Math.sqrt(q2);
+              if (q < 1e-6) {
+                ny[i] = boat.y - ery;
+                if (nvy[i] > 0) nvy[i] *= -0.2;
+              } else {
+                nx[i] = boat.x + (lx / q) * erx;
+                ny[i] = boat.y + (ly / q) * ery;
+                let gx = lx / erx;
+                let gy = ly / ery;
+                const gl = Math.hypot(gx, gy);
+                if (gl > 1e-6) {
+                  gx /= gl;
+                  gy /= gl;
+                  const vn = nvx[i] * gx + nvy[i] * gy;
+                  if (vn < 0) {
+                    const tx = -gy;
+                    const ty = gx;
+                    const vt = (nvx[i] * tx + nvy[i] * ty) * 0.995;
+                    const vnNew = -vn * 0.3;
+                    nvx[i] = gx * vnNew + tx * vt;
+                    nvy[i] = gy * vnNew + ty * vt;
+                  }
+                }
+              }
+            }
+          }
+          // 底碗：浅凹弧面（中心略低），边缘可托住圆心略外的落物；法向反弹 + 切向滚动
+          const bowlEdge = nr[i] * 0.5;
+          if (nx[i] >= bowl.x1 - bowlEdge && nx[i] <= bowl.x2 + bowlEdge) {
+            const u = clamp((nx[i] - bowlCx) / bowlHalf, -1, 1);
+            const floorY = bowl.topY + 12 * (1 - u * u);
+            if (ny[i] + nr[i] > floorY) {
+              ny[i] = floorY - nr[i];
+              const fPrime = (-24 * u) / bowlHalf;
+              const nLen = Math.hypot(fPrime, 1);
+              const nxN = fPrime / nLen;
+              const nyN = -1 / nLen;
+              const tx = 1 / nLen;
+              const ty = fPrime / nLen;
+              const vn = nvx[i] * nxN + nvy[i] * nyN;
+              if (vn < 0) {
+                const vt = (nvx[i] * tx + nvy[i] * ty) * 0.995;
+                const vnNew = -vn * 0.12;
+                nvx[i] = nxN * vnNew + tx * vt;
+                nvy[i] = nyN * vnNew + ty * vt;
+              }
+            }
+          }
+        }
+        // 节点间防穿透：糖果与圆木（离场圆木跳过）
+        for (let j = 0; j < 3; j++) {
+          if (st.logsGone[j]) continue;
+          const dx = nx[3] - nx[j];
+          const dy = ny[3] - ny[j];
+          const d = Math.hypot(dx, dy);
+          const minD = nr[3] + nr[j];
+          if (d >= minD || d < 1e-6) continue;
+          const ux = dx / d;
+          const uy = dy / d;
+          const wsum = ninv[3] + ninv[j];
+          const pen = minD - d;
+          nx[3] += ux * pen * (ninv[3] / wsum);
+          ny[3] += uy * pen * (ninv[3] / wsum);
+          nx[j] -= ux * pen * (ninv[j] / wsum);
+          ny[j] -= uy * pen * (ninv[j] / wsum);
+          const vrel = (nvx[3] - nvx[j]) * ux + (nvy[3] - nvy[j]) * uy;
+          if (vrel < 0) {
+            nvx[3] -= ux * vrel * (ninv[3] / wsum);
+            nvy[3] -= uy * vrel * (ninv[3] / wsum);
+            nvx[j] += ux * vrel * (ninv[j] / wsum);
+            nvy[j] += uy * vrel * (ninv[j] / wsum);
+          }
+        }
+      }
+      // 圆木掉出屏幕后消失并解除约束
+      for (let i = 0; i < 3; i++) {
+        if (st.logsGone[i]) continue;
+        if (ny[i] > 1020 || nx[i] < -100 || nx[i] > 1380) {
+          st.logsGone[i] = true;
+          nvx[i] = 0;
+          nvy[i] = 0;
+        }
+      }
+      // 圆木滚动角度（装饰性）
+      for (let i = 0; i < 3; i++) {
+        if (st.logsGone[i]) continue;
+        nrot[i] += (nvx[i] / nr[i]) * dt;
+      }
+      // 地面 / 出界（糖果掉出屏幕即失败）
+      if (ny[3] > 980 || nx[3] < 60 || nx[3] > 1220) {
+        st.stage = 'failed';
+        break;
+      }
+      // 吃星与进嘴
+      this.collectStars(nx[3], ny[3]);
+      for (let i = 0; i < 3; i++) {
+        if (!st.logsGone[i]) this.collectStars(nx[i], ny[i]);
+      }
+      if (
+        !st.candyEaten &&
+        Math.hypot(nx[3] - st.omX, ny[3] - st.omY) <= mouthR
+      ) {
+        nx[3] = st.omX;
+        ny[3] = st.omY;
+        nvx[3] = 0;
+        nvy[3] = 0;
         st.candyEaten = true;
-        st.leaving = true;
-        st.omCelebrate = true;
         st.stage = 'won';
         this.candyEaten = true;
         this.win();
+        break;
       }
+    }
+
+    // 回写状态
+    st.logsX[0] = nx[0];
+    st.logsX[1] = nx[1];
+    st.logsX[2] = nx[2];
+    st.logsY[0] = ny[0];
+    st.logsY[1] = ny[1];
+    st.logsY[2] = ny[2];
+    st.logsVx[0] = nvx[0];
+    st.logsVx[1] = nvx[1];
+    st.logsVx[2] = nvx[2];
+    st.logsVy[0] = nvy[0];
+    st.logsVy[1] = nvy[1];
+    st.logsVy[2] = nvy[2];
+    st.logsRot[0] = nrot[0];
+    st.logsRot[1] = nrot[1];
+    st.logsRot[2] = nrot[2];
+    st.logsRotV[0] = nvx[0] / nr[0];
+    st.logsRotV[1] = nvx[1] / nr[1];
+    st.logsRotV[2] = nvx[2] / nr[2];
+    st.candyX = nx[3];
+    st.candyY = ny[3];
+    st.candyVx = nvx[3];
+    st.candyVy = nvy[3];
+    for (let i = 0; i < 4; i++) {
+      st.balloonX[i] = bx[i];
+      st.balloonY[i] = by[i];
+      st.balloonVx[i] = bvx[i];
+      st.balloonVy[i] = bvy[i];
     }
     c.x = st.candyX;
     c.y = st.candyY;
-    c.vx = 0;
-    c.vy = 0;
+    c.vx = st.candyVx;
+    c.vy = st.candyVy;
     this.mouth.x = st.omX;
     this.mouth.y = st.omY;
   }
@@ -7791,15 +8102,26 @@ export class CandyRope implements GameModule {
       this.net21 = {
         stage: 'idle',
         balloonsAlive: [true, true, true, true],
+        balloonX: [nd.balloons[0].x, nd.balloons[1].x, nd.balloons[2].x, nd.balloons[3].x],
+        balloonY: [nd.balloons[0].y, nd.balloons[1].y, nd.balloons[2].y, nd.balloons[3].y],
+        balloonVx: [0, 0, 0, 0],
+        balloonVy: [0, 0, 0, 0],
         logsX: [nd.logs[0].x, nd.logs[1].x, nd.logs[2].x],
         logsY: [nd.logs[0].y, nd.logs[1].y, nd.logs[2].y],
+        logsVx: [0, 0, 0],
+        logsVy: [0, 0, 0],
         logsRot: [0, 0, 0],
+        logsRotV: [0, 0, 0],
+        logsR: [nd.logs[0].r, nd.logs[1].r, nd.logs[2].r],
         logsGone: [false, false, false],
+        ropesCut: [false, false, false],
         logsFalling: [false, false, false],
         logsT: [0, 0, 0],
         candyDetached: false,
         candyX: nd.candyStart.x,
         candyY: nd.candyStart.y,
+        candyVx: 0,
+        candyVy: 0,
         carryT: 0,
         omX: nd.omStart.x,
         omY: nd.omStart.y,
@@ -11575,14 +11897,18 @@ export class CandyRope implements GameModule {
   get net21State(): {
     stage: string;
     balloonsAlive: boolean[];
-    balloons: { x: number; y: number; alive: boolean }[];
+    balloons: { x: number; y: number; r: number; popped: boolean; alive: boolean }[];
     popped: boolean[];
-    logs: { x: number; y: number; gone: boolean }[];
-    candy: { x: number; y: number };
+    ropesCut: boolean[];
+    logs: { x: number; y: number; vx: number; vy: number; r: number; gone: boolean }[];
+    candy: { x: number; y: number; vx: number; vy: number };
     om: { x: number; y: number };
+    mouth: { x: number; y: number };
+    starsCollected: boolean[];
+    stars: number;
+    score: number;
     candyEaten: boolean;
     candyDetached: boolean;
-    stars: number;
   } | null {
     const st = this.net21;
     const def = this.level.net21;
@@ -11591,18 +11917,49 @@ export class CandyRope implements GameModule {
     return {
       stage: st.stage,
       balloonsAlive: alive,
-      balloons: def.balloons.map((bp, i) => ({ x: bp.x, y: bp.y, alive: st.balloonsAlive[i] })),
+      balloons: def.balloons.map((bp, i) => ({
+        x: st.balloonX[i],
+        y: st.balloonY[i],
+        r: bp.r,
+        popped: !st.balloonsAlive[i],
+        alive: st.balloonsAlive[i],
+      })),
       popped: alive.map((a) => !a),
+      ropesCut: st.ropesCut,
       logs: [
-        { x: st.logsX[0], y: st.logsY[0], gone: st.logsGone[0] },
-        { x: st.logsX[1], y: st.logsY[1], gone: st.logsGone[1] },
-        { x: st.logsX[2], y: st.logsY[2], gone: st.logsGone[2] },
+        {
+          x: st.logsX[0],
+          y: st.logsY[0],
+          vx: st.logsVx[0],
+          vy: st.logsVy[0],
+          r: st.logsR[0],
+          gone: st.logsGone[0],
+        },
+        {
+          x: st.logsX[1],
+          y: st.logsY[1],
+          vx: st.logsVx[1],
+          vy: st.logsVy[1],
+          r: st.logsR[1],
+          gone: st.logsGone[1],
+        },
+        {
+          x: st.logsX[2],
+          y: st.logsY[2],
+          vx: st.logsVx[2],
+          vy: st.logsVy[2],
+          r: st.logsR[2],
+          gone: st.logsGone[2],
+        },
       ],
-      candy: { x: st.candyX, y: st.candyY },
+      candy: { x: st.candyX, y: st.candyY, vx: st.candyVx, vy: st.candyVy },
       om: { x: st.omX, y: st.omY },
+      mouth: { x: st.omX, y: st.omY },
+      starsCollected: this.stars.map((s) => s.collected),
+      stars: this.stars.filter((s) => s.collected).length,
+      score: this.score,
       candyEaten: st.candyEaten,
       candyDetached: st.candyDetached,
-      stars: this.stars.filter((s) => s.collected).length,
     };
   }
 
@@ -12027,6 +12384,7 @@ export class CandyRope implements GameModule {
               this.net21.balloonsAlive[2],
               this.net21.balloonsAlive[3],
             ],
+            ropesCut: this.net21.ropesCut,
             candy: { x: this.net21.candyX, y: this.net21.candyY },
             logs: [
               { x: this.net21.logsX[0], y: this.net21.logsY[0], gone: this.net21.logsGone[0] },
@@ -12235,6 +12593,8 @@ export class CandyRope implements GameModule {
         const st = this.lift20;
         return !st || st.ropeCut === true;
       }
+      case 'cutNet21':
+        return !this.net21 || this.net21.ropesCut[action.rope] === true;
       case 'popBalloon': {
         if (this.level.code === '1-17' && this.blow17) {
           return this.blow17.balloons[action.balloon]?.popped === true;
@@ -12507,6 +12867,21 @@ export class CandyRope implements GameModule {
           l0: 0,
         };
       }
+      case 'cutNet21': {
+        const st = this.net21;
+        if (!st || st.ropesCut[action.rope]) return null;
+        const seg = this.net21RopeSegment(action.rope);
+        if (!seg) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: seg.ax,
+          ay: seg.ay,
+          bx: seg.bx,
+          by: seg.by,
+          l0: 0,
+        };
+      }
       case 'popBalloon': {
         if (this.level.code === '1-17' && this.blow17) {
           const rb = this.blow17.balloons[action.balloon];
@@ -12519,10 +12894,15 @@ export class CandyRope implements GameModule {
           return { kind: 'tap', ready, x: st.balloonX[action.balloon], y: st.balloonY[action.balloon], radius: 42 };
         }
         if (this.level.code === '1-21' && this.net21) {
-          const nd = this.level.net21;
-          const bp = nd?.balloons[action.balloon];
-          if (!bp || !this.net21.balloonsAlive[action.balloon]) return null;
-          return { kind: 'tap', ready, x: bp.x, y: bp.y, radius: bp.r + 16 };
+          const st = this.net21;
+          if (!st.balloonsAlive[action.balloon]) return null;
+          return {
+            kind: 'tap',
+            ready,
+            x: st.balloonX[action.balloon],
+            y: st.balloonY[action.balloon],
+            radius: 46,
+          };
         }
         const b = this.balloons[action.balloon];
         if (!b || !b.alive) return null;
@@ -13051,6 +13431,24 @@ export class CandyRope implements GameModule {
         }
         return this.isHintActionDone(action);
       }
+      case 'cutNet21': {
+        const st = this.net21;
+        if (!st || st.ropesCut[action.rope]) return true;
+        const seg = this.net21RopeSegment(action.rope);
+        if (!seg) return true;
+        const tx = seg.bx - seg.ax;
+        const ty = seg.by - seg.ay;
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+        for (const frac of [0.5, 0.42, 0.58]) {
+          const mx = seg.ax + tx * frac;
+          const my = seg.ay + ty * frac;
+          this.demoDispatchSwipe(mx + nx * 34, my + ny * 34, mx - nx * 34, my - ny * 34);
+          if (this.isHintActionDone(action)) return true;
+        }
+        return this.isHintActionDone(action);
+      }
       case 'popBalloon': {
         if (this.level.code === '1-17' && this.blow17) {
           const rb = this.blow17.balloons[action.balloon];
@@ -13072,7 +13470,15 @@ export class CandyRope implements GameModule {
           return this.isHintActionDone(action);
         }
         if (this.level.code === '1-21' && this.net21) {
-          this.popBalloon21(action.balloon);
+          const st = this.net21;
+          if (!st.balloonsAlive[action.balloon]) return true;
+          const p = this.demoTapPoint(
+            st.balloonX[action.balloon],
+            st.balloonY[action.balloon],
+            46,
+            `balloon21:${action.balloon}`,
+          );
+          this.demoDispatchTap(p.x, p.y);
           return this.isHintActionDone(action);
         }
         const b = this.balloons[action.balloon];

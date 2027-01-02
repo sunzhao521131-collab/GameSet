@@ -2260,33 +2260,33 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 21,
     name: '复刻 1-21',
-    hint: '依次点破四只红气球：三只圆木落下带走星星，最后糖果会荡进团仔嘴里。',
-    candy: { x: 565, y: 425 },
+    hint: '逐个点破红气球并划断棕色绳，让圆木与糖果真实摆动坠落；先收右上与左侧星星，再让糖果落到碗里团仔的嘴中。',
+    candy: { x: 572, y: 431 },
     ropes: [],
     staticCandy: true,
     balloons: [],
     stars: [
-      { x: 735, y: 335 },
-      { x: 420, y: 675 },
+      { x: 728, y: 333 },
+      { x: 420, y: 679 },
       { x: 708, y: 691 },
     ],
-    mouth: { x: 600, y: 730 },
-    mouthRadius: 90,
-    starRadius: 115,
+    mouth: { x: 592, y: 750 },
+    mouthRadius: 82,
+    starRadius: 80,
     net21: {
       balloons: [
-        { x: 424, y: 301, r: 40 },
-        { x: 566, y: 240, r: 40 },
-        { x: 708, y: 254, r: 40 },
-        { x: 866, y: 309, r: 40 },
+        { x: 436, y: 318, r: 40 },
+        { x: 569, y: 248, r: 40 },
+        { x: 718, y: 269, r: 40 },
+        { x: 875, y: 322, r: 40 },
       ],
       logs: [
-        { x: 448, y: 506, r: 55, balloon: 0, fallSec: 1.2, endY: 1040, star: 1 },
-        { x: 697, y: 427, r: 55, balloon: 2, fallSec: 1.3, endY: 1040, star: 2 },
-        { x: 866, y: 506, r: 55, balloon: 3, fallSec: 1.1, endY: 1040, star: -1 },
+        { x: 455, y: 516, r: 44, balloon: 0, fallSec: 1.2, endY: 1040, star: -1 },
+        { x: 707, y: 449, r: 41, balloon: 2, fallSec: 1.3, endY: 1040, star: -1 },
+        { x: 869, y: 520, r: 41, balloon: 3, fallSec: 1.1, endY: 1040, star: -1 },
       ],
-      candyStart: { x: 565, y: 425 },
-      omStart: { x: 600, y: 730 },
+      candyStart: { x: 572, y: 431 },
+      omStart: { x: 592, y: 750 },
       ropeTargets: ['log0', 'candy', 'log1', 'log2'],
       sticks: [
         ['log0', 'candy'],
@@ -2305,10 +2305,10 @@ export const LEVELS: readonly LevelDef[] = [
       ],
       carrySec: 2.4,
       leaves: {
-        top: { x: 575, y: 135, r: 100 },
-        mid: { x: 600, y: 570, r: 78 },
-        boat: { x: 850, y: 660, rx: 72, ry: 34 },
-        bowl: { x1: 515, x2: 725, topY: 795, bottomY: 880 },
+        top: { x: 585, y: 135, r: 108 },
+        mid: { x: 590, y: 575, r: 78 },
+        boat: { x: 855, y: 655, rx: 85, ry: 38 },
+        bowl: { x1: 515, x2: 735, topY: 790, bottomY: 880 },
       },
     },
   },
@@ -2678,6 +2678,7 @@ export type SolutionAction =
   | { readonly kind: 'cutCarry19'; readonly rope: number }
   | { readonly kind: 'tapRoto19' }
   | { readonly kind: 'cutLift20'; readonly rope: number }
+  | { readonly kind: 'cutNet21'; readonly rope: number }
   | { readonly kind: 'wait'; readonly sec: number }
   | { readonly kind: 'waitFor'; readonly cond: string; readonly maxMs?: number };
 
@@ -3068,15 +3069,19 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     code: '1-21',
     steps: [
       { kind: 'popBalloon', balloon: 0 },
-      { kind: 'wait', sec: 0.3 },
+      { kind: 'wait', sec: 5.0 },
+      { kind: 'cutNet21', rope: 0 },
+      { kind: 'wait', sec: 1.5 },
       { kind: 'popBalloon', balloon: 3 },
-      { kind: 'wait', sec: 0.3 },
-      { kind: 'popBalloon', balloon: 2 },
-      { kind: 'wait', sec: 0.3 },
+      { kind: 'wait', sec: 4.0 },
+      { kind: 'cutNet21', rope: 2 },
+      { kind: 'wait', sec: 2.0 },
       { kind: 'popBalloon', balloon: 1 },
-      { kind: 'wait', sec: 4 },
+      { kind: 'wait', sec: 3.5 },
+      { kind: 'cutNet21', rope: 1 },
+      { kind: 'wait', sec: 4.0 },
     ],
-    note: '依次点破左(0)、右(3)、上右(2)、上左(1)四只红气球：左/上右圆木坠落带走左下星 (420,675) 与右下星 (708,691)，四只全破后糖果沿路径收右上星 (735,335) 并荡进团仔嘴 (600,730)，3★ 500 过关。',
+    note: '真实操作：点破左气球让左圆木下垂并接触收左星；划断左圆木-糖果棕绳；点破右气球让右圆木落向中间星；等糖链上摆时划断中圆木-右圆木棕绳，糖果上摆接触收右上星；点破糖气球让糖果落到碗叶右侧，最后划断糖果-中圆木棕绳，糖果沿凹面滚进团仔嘴 (592,750)，3★ 500 过关。',
   },
   '1-22': {
     code: '1-22',

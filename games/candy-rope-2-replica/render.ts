@@ -744,8 +744,11 @@ export interface Hang16Draw {
 }
 
 export interface Net21Draw {
-  stage: 'idle' | 'carry' | 'won';
+  stage: string;
   balloonsAlive: readonly boolean[];
+  ropesCut?: readonly boolean[];
+  balloonX: readonly number[];
+  balloonY: readonly number[];
   logsX: readonly number[];
   logsY: readonly number[];
   logsRot: readonly number[];
@@ -5277,7 +5280,7 @@ export class CanvasRenderer {
     ctx.fillStyle = bowlG;
     ctx.beginPath();
     ctx.moveTo(bw.x1, bw.topY);
-    ctx.quadraticCurveTo((bw.x1 + bw.x2) / 2, bw.topY - 14, bw.x2, bw.topY);
+    ctx.quadraticCurveTo((bw.x1 + bw.x2) / 2, bw.topY + 20, bw.x2, bw.topY);
     ctx.quadraticCurveTo(bw.x2 - 6, bw.bottomY, (bw.x1 + bw.x2) / 2, bw.bottomY);
     ctx.quadraticCurveTo(bw.x1 + 6, bw.bottomY, bw.x1, bw.topY);
     ctx.closePath();
@@ -5308,7 +5311,9 @@ export class CanvasRenderer {
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#8a5a2c';
     ctx.lineWidth = 7;
-    for (const [a, b] of def.sticks) {
+    for (let si = 0; si < def.sticks.length; si++) {
+      if (st.ropesCut?.[si]) continue;
+      const [a, b] = def.sticks[si];
       const pa = nodePos(a);
       const pb = nodePos(b);
       if (!pa || !pb) continue;
@@ -5323,19 +5328,21 @@ export class CanvasRenderer {
     for (let i = 0; i < 4; i++) {
       const bp = def.balloons[i];
       if (!st.balloonsAlive[i]) continue;
+      const bx = st.balloonX?.[i] ?? def.balloons[i].x;
+      const by = st.balloonY?.[i] ?? def.balloons[i].y;
       const target = nodePos(def.ropeTargets[i]);
       if (target) {
         ctx.save();
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(bp.x, bp.y + bp.r * 0.9);
-        ctx.quadraticCurveTo((bp.x + target.x) / 2, (bp.y + target.y) / 2, target.x, target.y);
+        ctx.moveTo(bx, by + bp.r * 0.9);
+        ctx.quadraticCurveTo((bx + target.x) / 2, (by + target.y) / 2, target.x, target.y);
         ctx.lineWidth = 3.5;
         ctx.strokeStyle = '#8a6438';
         ctx.stroke();
         ctx.restore();
       }
-      this.drawBalloonShape(ctx, bp.x, bp.y + Math.sin(time * 2.2 + i) * 2.2, bp.r, time * 2 + i);
+      this.drawBalloonShape(ctx, bx, by + Math.sin(time * 2.2 + i) * 2.2, bp.r, time * 2 + i);
     }
 
     // 三只大年轮圆木盘（坠落旋转）

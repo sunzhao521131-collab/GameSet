@@ -1164,3 +1164,9 @@
 - 对照原版 guide frames-p01 f336-f343，点气球后左圆木立即沿叶面左滑、右圆木右滚出尖，糖果滞后被绳拉走（截图 r61-14-middrift.png，t≈0.77s 左木 (642,607)、右木 (997,662) 滚动中、糖果 (752,405)）。
 - 悬停时糖果 (558,468)、左圆木停在 (499,688) 绳拉直、右圆木 gone 且绳索已隐藏（截图 r61-14-hover.png）。
 - DEMO 1-14 3★500、IDLE 0★，回归 1-12/1-13/1-15/1-20 全过；smoke 三视口与 G5/check:docs/check:dist 通过；未跑真机。
+
+## 第53轮复核：1-21 真实物理 1:1 返工（2027-01-02）
+- 验证：`npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`verify-1-21-r53.mjs` 三视口（desktop 1280×720 鼠标、mobile 390×844 触摸、landscape 844×390 触摸）48 项全 PASS（点按不切绳、逐只点破气球、真实划断三条棕绳、圆木/糖果接触收三星、winOverlay 3★500 candyEaten、快速点破四球不划不自动通关、重开复位、无 console error）；`verify-levels` 1-21 DEMO 3★500 winOverlay / IDLE 0★ playing；回归 1-16..1-20 DEMO/IDLE 全 PASS。
+- smoke 三视口 1280×720/390×844/844×390 PASS；`check:game --gate G5 --local` 通过；`SITE_REPO=GameSet npm run check:dist` 通过；`check:docs` 0 失败 0 警告。
+- WorkBuddy：21d(数据)、21e(deepseek 真实物理)、21f(渲染动态气球)、21g/21h(可切绳/碰撞)、21i/21k(收星与真实动作解法)、21j(凹面底碗)、21l/21m(三视口验证脚本与时序)，中段多次遇切换器瞬时不可用重试；ZCode 负责实跑验证、合并与发布。
+- 未覆盖：真机触控/真实音频/性能；仅无头 Chrome 三视口真实 pointer 模拟。结论：1-21 本地复核通过。
