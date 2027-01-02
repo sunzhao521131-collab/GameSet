@@ -1025,3 +1025,17 @@
   - [x] 发布与线上复验：远端 `main` 提交 `7c98fa99e2c3aa872d7677b09edf2b8fa80e02f5`（仅 `levels.ts`），Pages `Deploy to GitHub Pages` run `53238449215` success；线上 `verify-1-12-r46.mjs` 162/162 PASS、problems 0，线上 `verify-levels` 1-12 DEMO/IDLE PASS、problems 0。
 - **说明/已知偏差**：WorkBuddy `candy-rope-2-replica-roto-grip-r45`/`r45b`（`hy4.1-flash`）更新 1-12 参数与验证断言；期间并发会话重置过工作区导致一次误推送空提交 `cb9c3ef`（无内容变化），重新应用后实际代码提交为 `7c98fa9`；非交互 Bash 被权限策略拒绝，所有检查/构建/发布/线上复验由 ZCode 执行。未做真机触控/真实音频测试；本轮只重跑 1-12、1-10 与 R43 多道具回归，未重放其它关卡（`render.ts`/`CandyRope.ts` 未改，仅 1-12 数值调整）；1-12 未新增手势教程（原需求手势已加在 1-10；若后续需要可在 1-12 复用同一交互）。
 
+## 第 49 轮 1-12 圆木链手动割绳机制复核（2027-01-02）
+- **用户反馈**：「1-12的机制有点问题，原版游戏需要自己先割断绳子，但现在项目里绳子我割不断」。
+- **根因**：第 46 轮把 1-12 做成点按 Roto 时 `dropRoto()` 调 `activateLogChains()` 自动断链，`cutAlongSegment()` 只检测 `ropes`/木板/专用机关、不检测 `logChains`；`drawLogChains()` 只按 `active` 画断/整链，没有链段割断状态。原版 292s→296s 参考帧显示链绳需玩家划断。
+- **改动**：见 DESIGN.md 第 49 轮（`render.ts` `LogChainRuntime.cutSegments` + `drawLogChains` 逐段跳过断段；`CandyRope.ts` `cutAlongSegment` 圆木链段检测、`cutLogChainSegment`、`dropRoto` 去除自动断链、`updateLogChains`/`solveLogChains` 按 `cutSegments` 模拟、`collideOmNomChainLogs` 未割完整链阻挡团仔；`levels.ts` hint/`cutChain` 解法；演示/提示接入 `cutChain`）。
+- **验证**（已实跑）：
+  - [x] `npm run typecheck` 0 错（`.zcode/tmp/r49-typecheck.log`）。
+  - [x] `verify-1-12-r49.mjs` 三视口真实鼠标/触摸（desktop 1280×720 鼠标、mobile 390×844 触摸、landscape 844×390 触摸）：本地构建产物与线上均 `PASS=54 FAIL=0 problems=[]`（`.zcode/tmp/r49-verify.log`、`.zcode/tmp/r49-online-verify.log`；截图 `analysis/verify/r49-1-12/{desktop,mobile,landscape}-{start,blocked,one-cut,both-cut,win,restart}.png` 与线上 `analysis/verify/r49-1-12-online/`，本地不提交）。覆盖：初始 6 盘 W 静止/两链 inactive/`cutSegments` 全 false/`omNomDy=54`；未割绳真实点按 Roto/团仔 → 链不动、2.1s 内未过关、最终 fail 而非 win；重来复位；真实滑动链 0 默认段 → 仅链 0 active 且 `cutSegments[2]=true`、链 1 未动，0.8s 后仅链 0 盘离开 W；真实滑动链 1 → 两链 active 且各 `cutSegments[2]=true`，1.0s 后两链均离开 W；等 Roto 携带右侧 x∈[700,740] 真实点按 → 团仔下落、winOverlay、3 星、500 分、糖果吃掉；重开复位（链/割段/盘位置/星/分/库存 1/1/3/1）；全程 console/runtime/404 为 0。
+  - [x] `verify-levels`：本地与线上 1-12 `DEMO 3★500 winOverlay`、`IDLE 0★0 playing`、problems 0（`.zcode/tmp/r49-vl-1-12.log`、`.zcode/tmp/r49-online-vl.log`）；1-10 本地 `DEMO 3★500`、`IDLE 2★200`、problems 0（`.zcode/tmp/r49-vl-1-10.log`）。
+  - [x] 回归：`verify-1-10-r42.mjs` 91/91 PASS（`.zcode/tmp/r49-reg-1-10.log`）；`verify-props-r43.mjs` 309/309 PASS（`.zcode/tmp/r49-reg-props.log`）。
+  - [x] 视觉复核：三视口 `start` 为完整 W 两条链与 Roto/团仔紧抓（`omNomDy=54`）；`one-cut` 仅链 0 中右段断口、左 2 盘+右 1 盘垂落，链 1 仍完整；`both-cut` 两链均断、中间通道打开；`win` 3★500 团仔碗内吃糖；原版链绳划断机制已还原，美术仍为原创程序化风格。
+  - [x] `SITE_REPO=GameSet npm run build` 通过；`SITE_REPO=GameSet npm run smoke -- candy-rope-2-replica --build` 桌面/手机竖屏/横屏三视口通过；`check:game --gate G1 --local / G2 / G4 / G5 --local` 全通过；`npm run check:docs` 0 失败 0 警告；`SITE_REPO=GameSet npm run check:dist` 通过（`.zcode/tmp/r49-*.log`）。
+  - [x] 发布与线上复验：远端 `main` 提交 `6c86d3b93baafbd7182a653b44d01f26c5e75d00`（`CandyRope.ts`/`levels.ts`/`render.ts`，基于当前远端 main 351e13d 只应用第 49 轮增量，不包含工作区并发未提交的第二章主题改动），Pages `Deploy to GitHub Pages` run `53242142868` success；线上 `verify-1-12-r49.mjs` 三视口 54/54 PASS、problems 0，线上 `verify-levels` 1-12 DEMO/IDLE PASS、problems 0；本地提交 `1378711`。
+- **说明/已知偏差**：WorkBuddy `candy-rope-2-replica-r49`（`deepseek-v4.1-flash`）完成实现与验证脚本；本环境 WorkBuddy 非交互 Bash 被权限策略拒绝，typecheck/验证/构建/门禁/发布/线上复验由 ZCode 独立实跑；文档由 `hy4.1-flash` 追加。验证在本机 `SITE_REPO=GameSet` 构建产物经临时本地静态服务器执行（当时 Vite dev server 无响应，重启后仍挂起，与代码无关），未跑真机触控/真实音频；本轮仅回归 1-12/1-10 与第 43 轮多道具，未逐关重放其它关卡；提交到远端时仅包含本轮 3 文件增量（`render.ts` 本地另有并发会话第二章主题未提交改动，未带入本次发布）；1-12 未新增手势教程，提示按钮已更新为划断绳子的引导。
+

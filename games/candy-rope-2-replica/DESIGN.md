@@ -758,3 +758,14 @@
 - 手机/桌面操作：未改操作与教程；Roto 携带团仔时点按 Roto/团仔释放，鼠标/触摸三视口一致。
 - 验证/发布记录见 REVIEW.md 第 45 轮。
 
+## 第 49 轮 1-12 圆木链手动割绳机制修复（2027-01-02）
+- 依据：用户反馈「1-12的机制有点问题，原版游戏需要自己先割断绳子，但现在项目里绳子我割不断」；对照原版逐帧 `analysis/reference/guide/by-level/1-12/{01-start,02-action}.jpg`、`sheet.jpg`（292s 完整 W 两条圆木链 → 296s 链已断成左 2 盘 + 右 1 盘并向两侧垂落），确认原版需玩家先划过链绳割断（随后/同时点按 Roto 放开团仔），而第 46 轮实现为 `dropRoto()` 自动断链、`cutAlongSegment()` 不检测圆木链，导致玩家划绳无效。
+- 改动（`levels.ts` / `CandyRope.ts` / `render.ts`；第 45 轮 `omNomDy: 54` 紧抓贴合与 1-10 行为不变）：
+  - `render.ts`：`LogChainRuntime` 新增 `cutSegments: boolean[]`（长度 = 圆木盘数 + 1，对应 `anchor0→logs[0]→…→logs[n-1]→anchor1` 各段，与 `linkLen` 同序）；`drawLogChains()` 不再按 `active` 固定左/右切片，而是统一遍历全部节点逐段绘制，`cutSegments[s]===true` 的段跳过留出断口；全部未割时与旧画面一致。
+  - `CandyRope.ts`：`loadLevel()` 初始化 `cutSegments` 全 false；`cutAlongSegment()` 新增圆木链各段线段检测（与普通绳相同 `cutTolerance`，用当前节点坐标，命中可同时割断多条链/多段，不提前 return）；新增 `chainCutSegment()`（默认断段 = `min(n, max(1, ceil(n/2)))`，1-12 两条 3 盘链均为段 2，即中盘→右盘）、`logChainSegmentEndpoints()`、`cutLogChainSegment()`：标记该段 `cutSegments[s]=true`，首次割断时激活该链（`active=true`、`chainsActive=true`）并按断段给左侧圆木盘 `vx=-CHAIN_RELEASE_PUSH`、右侧 `vx=+CHAIN_RELEASE_PUSH`（vy=0，沿用 260 初速）；播放纤维粒子与 `cut` 音效、`endIntro()`。
+  - `dropRoto()` 移除自动调用 `activateLogChains()`（旧方法删除）；点按 Roto/团仔只松开团仔并记录释放时间/落碗标志，不再改变链或 `cutSegments`。玩家可在 Roto 携带期间先割绳，链会开始垂落。
+  - 物理：`solveLogChains()` 去掉固定 `split` 跳过，改为仅跳过 `cutSegments[s]` 为 true 的段，其余段保持原 PBD 链节约束；`updateLogChains()` 携带时仍同步团仔位置，但只有「未激活任何链且仍携带」才提前 return，所以携带期间割绳会模拟链垂落，未割绳直接放团仔时也继续积分下落；`collideOmNomChainLogs()` 移除 1-12 直落豁免，未激活完整 W 的圆木盘按 `invLog=0` 不可推动静态圆阻挡团仔（推出并反射团仔速度），已激活链保留原双体碰撞。未割绳直接点 Roto 放团仔会被完整圆木链挡住并按 6s 超时/落地规则失败，无法跳过割绳过关。
+  - `levels.ts`：1-12 `hint` 改为原创中文「先划断两条圆木链中间的绳子，让圆木盘向两侧垂落让出通道；再点按小飞侠松开团仔，团仔穿过三颗星落进碗里吃糖。」；`SolutionAction` 新增 `{ kind:'cutChain'; chain:number; segment?:number }`；`LEVEL_SOLUTIONS['1-12']` 改为先 `cutChain` 两条链（间隔 0.35s）→ 等 Roto 携带且 `dir===1`、`x∈[700,740]` → `dropRoto` → 等三星收齐且团仔停落 → wait 2s；`CandyRope.ts` 的 `isHintActionDone`/`guideForHintAction`/`performDemoAction`/`demoActionLog` 接入 `cutChain`（提示显示沿目标链段划动引导；演示用真实 `demoDispatchSwipe` 划断）；`HintSnapshot`/`hintSnapshot()` 新增 `chainStates: [{ active, cutSegments }]` 保留原 `chains` 字段。
+- 手机/桌面操作：三视口均支持真实滑动划断链绳（desktop 鼠标、mobile 390×844 / landscape 844×390 触摸）；未割绳时点 Roto/团仔会被完整圆木挡住失败；先划断两链后点 Roto 释放，团仔穿过三星落碗吃糖，3★500。
+- 验证/发布记录见 REVIEW.md 第 49 轮。
+
