@@ -649,6 +649,7 @@ interface Cradle23Draw {
   candyX: number;
   candyY: number;
   candyRot: number;
+  plankAngle: number;
   plankTilt: number;
   omX: number;
   omY: number;
@@ -4317,8 +4318,8 @@ export class CanvasRenderer {
     drawRope(def.ropeFixedTop.x, def.ropeFixedTop.y, def.ropeFixedBottom.x, def.ropeFixedBottom.y);
     if (!st.ropesCut[1]) drawRope(def.rope1Top.x, def.rope1Top.y, def.rope1Bottom.x, def.rope1Bottom.y);
     if (!st.ropesCut[0]) drawRope(def.rope0Top.x, def.rope0Top.y, def.rope0Bottom.x, def.rope0Bottom.y);
-    // 悬吊木板（绕右端固定点倾斜）
-    const tilt = st.plankTilt * def.plank.tiltAngle;
+    // 悬吊木板（绕右端固定点真实倾斜）
+    const tilt = st.plankAngle;
     ctx.save();
     ctx.translate(def.plank.pivotX, def.plank.pivotY);
     ctx.rotate(tilt);
@@ -4352,7 +4353,7 @@ export class CanvasRenderer {
     }
     ctx.restore();
     // 顶部两圆木 + 短连接杆
-    const wob = st.stage === 'relay' ? Math.sin(time * 9) * 0.08 * (st.blowLT > 0 || st.blowRT > 0 ? 1 : 0) : 0;
+    const wob = st.blowLT > 0 || st.blowRT > 0 ? Math.sin(time * 9) * 0.08 : 0;
     ctx.save();
     ctx.strokeStyle = '#8a5a2b';
     ctx.lineWidth = 7;

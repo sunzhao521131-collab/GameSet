@@ -2423,7 +2423,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 23,
     name: '复刻 1-23',
-    hint: '划断糖果下面和木板左边的两条绳：蓝色吹风壶会把糖果送上吊板，木板倾斜后会像滑梯一样把糖果送过星星滑进团仔嘴里。',
+    hint: '先划断糖果下方的绳，再点左侧蓝色吹风壶把糖果吹到吊板上；划断吊板左绳让木板绕右绳倾斜，点右壶把糖果吹过左下两颗星，再点左壶把它吹进团仔嘴里。',
     holdUntilFirstCut: true,
     staticCandy: true,
     candy: { x: 446, y: 403 },
@@ -2435,7 +2435,7 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     mouth: { x: 798, y: 672 },
     mouthRadius: 90,
-    starRadius: 115,
+    starRadius: 78,
     cradle23: {
       candyStart: { x: 446, y: 403 },
       omStart: { x: 798, y: 672 },
@@ -2452,8 +2452,8 @@ export const LEVELS: readonly LevelDef[] = [
         { x: 352, y: 228 },
       ],
       blowers: [
-        { x: 400, y: 195, r: 60, dirX: 1, dirY: 0.15 },
-        { x: 870, y: 200, r: 60, dirX: -1, dirY: 0.15 },
+        { x: 400, y: 195, r: 48, dirX: 1, dirY: 0.15 },
+        { x: 870, y: 200, r: 48, dirX: -1, dirY: 0.15 },
       ],
       logs: [
         { x: 653, y: 203, r: 39 },
@@ -2474,7 +2474,7 @@ export const LEVELS: readonly LevelDef[] = [
         thickness: 26,
         pivotX: 790,
         pivotY: 452,
-        tiltAngle: -0.88,
+        tiltAngle: -1.45,
         tiltSec: 0.5,
       },
       smallLeaf: [
@@ -2673,6 +2673,7 @@ export type SolutionAction =
   | { readonly kind: 'cutRelay18'; readonly rope: number }
   | { readonly kind: 'cutRelay22'; readonly rope: number }
   | { readonly kind: 'cutCradle23'; readonly rope: number }
+  | { readonly kind: 'tapCradle23Blower'; readonly blower: number }
   | { readonly kind: 'cutClaw24'; readonly rope: number }
   | { readonly kind: 'tapClaw24'; readonly blower: number }
   | { readonly kind: 'cutCarry19'; readonly rope: number }
@@ -3097,11 +3098,17 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     code: '1-23',
     steps: [
       { kind: 'cutCradle23', rope: 0 },
-      { kind: 'wait', sec: 0.25 },
+      { kind: 'wait', sec: 0.35 },
+      { kind: 'tapCradle23Blower', blower: 0 },
+      { kind: 'wait', sec: 1.5 },
       { kind: 'cutCradle23', rope: 1 },
-      { kind: 'wait', sec: 4 },
+      { kind: 'wait', sec: 0.55 },
+      { kind: 'tapCradle23Blower', blower: 1 },
+      { kind: 'wait', sec: 1.2 },
+      { kind: 'tapCradle23Blower', blower: 0 },
+      { kind: 'wait', sec: 2.5 },
     ],
-    note: '划断糖果下的绳 (446,435)-(404,690) 和木板左绳 (654,246)-(646,452)（顺序任意）：左蓝壶把糖果沿弧线送上悬吊木板收右上星 (780,385)，木板绕右端摆下成滑道，糖果滑落后绕弧线收左下星 (534,635) 与左中星 (465,612)，最后滑进团仔嘴 (798,672)，3★ 500 过关。',
+    note: '先划断糖果下方的绳 (446,435)-(404,690)，点左侧蓝壶 (400,195) 把糖果吹到水平吊板上（收右上星 780,385）；再划断吊板左绳 (654,246)-(646,452)，吊板绕右端 pivot 重力倾斜近垂直；点右壶 (870,200) 把糖果向左吹过左下两星 (534,635)/(465,612) 落到大叶左侧，再点左壶 (400,195) 把糖果向右吹进团仔嘴 (798,672)，3★ 500 过关。',
   },
   '1-24': {
     code: '1-24',
