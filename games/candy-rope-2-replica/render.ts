@@ -512,8 +512,8 @@ export interface RotoRuntime {
   candyDy: number;
   /** 轨道圆点间距 */
   trackDotGap: number;
-  /** wait = 上叶待机，leap = 自动跳扑到 Roto 下方，fly = 携带/巡逻飞行；carrier：toLog/toEnd/hold */
-  state: 'wait' | 'leap' | 'fly' | 'toLog' | 'toEnd' | 'hold';
+  /** wait = 上叶待机，leap = 自动跳扑到 Roto 下方，fly = 携带/巡逻飞行；carrier：wait/carry/return/done */
+  state: 'wait' | 'leap' | 'fly' | 'carry' | 'return' | 'done';
   waitT: number;
   waitSec: number;
   leapT: number;
@@ -546,6 +546,14 @@ export interface RotoRuntime {
   logRot: number;
   logHeld: boolean;
   logCarryDy: number;
+  /** 1-13 carrier：左侧糖果绳已划断（糖果释放） */
+  carrierCandyRopeCut: boolean;
+  /** 1-13 carrier：右侧圆盘绳已划断（圆盘开始下落） */
+  carrierLogCut: boolean;
+  carrierLogFalling: boolean;
+  carrierLogVy: number;
+  /** 1-13 carrier：圆盘被带到左上端点后放下/消失 */
+  carrierLogGone: boolean;
 }
 
 /** 1-12 动态圆木链上的单个圆木盘运行时 */
@@ -3415,9 +3423,27 @@ export class CanvasRenderer {
   private drawSwing14Ropes(ctx: CanvasRenderingContext2D, state: DrawState): void {
     if (!state.level.swing14) return;
     const alive = state.balloons.filter((b) => b.alive).length;
-    if (alive < 2) return;
+    if (alive === 0) return;
     ctx.save();
     ctx.lineCap = 'round';
+    if (alive === 1) {
+      const remIdx = state.balloons.findIndex((b) => b.alive);
+      const attachedIdx = 1 - remIdx;
+      const lgDef = state.level.swing14.logs[attachedIdx];
+      const log = state.logs[attachedIdx];
+      if (lgDef && log && Math.hypot(log.x - lgDef.rest.x, log.y - lgDef.rest.y) > 6) {
+        const dx = log.x - state.candyX;
+        const dy = log.y - state.candyY;
+        const d = Math.hypot(dx, dy) || 1;
+        const sx = state.candyX + (dx / d) * 23;
+        const sy = state.candyY + (dy / d) * 23;
+        const ex = log.x - (dx / d) * log.r * 0.8;
+        const ey = log.y - (dy / d) * log.r * 0.8;
+        this.drawSimpleRope(ctx, sx, sy, ex, ey);
+      }
+      ctx.restore();
+      return;
+    }
     for (const log of state.logs) {
       const dx = log.x - state.candyX;
       const dy = log.y - state.candyY;
@@ -3844,20 +3870,24 @@ export class CanvasRenderer {
       ctx.stroke();
       ctx.restore();
     };
-    if (!roto.released) drawRope(candyAx, candyAy + 14, state.candyX, state.candyY - 24);
-    if (!roto.logHeld) drawRope(logAx, logAy + 14, roto.logX, roto.logY - roto.logR + 4);
+    if (!roto.carrierCandyRopeCut) drawRope(candyAx, candyAy + 14, state.candyX, state.candyY - 24);
+    if (!roto.carrierLogCut && !roto.logHeld) {
+      drawRope(logAx, logAy + 14, roto.logX, roto.logY - roto.logR + 4);
+    }
     this.drawAnchor(ctx, candyAx, candyAy, false);
     this.drawAnchor(ctx, logAx, logAy, false);
-    // 圆木盘（原创年轮木切片）
-    ctx.save();
-    ctx.translate(roto.logX, roto.logY);
-    ctx.rotate(roto.logRot);
-    ctx.fillStyle = 'rgba(30,48,18,0.22)';
-    ctx.beginPath();
-    ctx.ellipse(3, 6, roto.logR, roto.logR * 0.94, 0, 0, TAU);
-    ctx.fill();
-    this.drawWoodSlice(ctx, roto.logR, 13);
-    ctx.restore();
+    // 圆木盘（原创年轮木切片）：被带到左上端点放下后不再绘制
+    if (!roto.carrierLogGone) {
+      ctx.save();
+      ctx.translate(roto.logX, roto.logY);
+      ctx.rotate(roto.logRot);
+      ctx.fillStyle = 'rgba(30,48,18,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(3, 6, roto.logR, roto.logR * 0.94, 0, 0, TAU);
+      ctx.fill();
+      this.drawWoodSlice(ctx, roto.logR, 13);
+      ctx.restore();
+    }
     // 碗叶里的团仔
     const omHappy = state.levelStatus === 'won' || state.mouthEat > 0.2;
     const omSad = state.levelStatus === 'failed' || state.sadTimer > 0;

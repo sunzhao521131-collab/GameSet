@@ -1046,3 +1046,10 @@
 - 第一章回归（抽查 DEMO/IDLE）通过（沿用上一轮结果）；沙漠主题在 headless 截图（1280×900）与三视口 smoke 见证据。
 - 未覆盖：真机触控；2-5..2-24 尚未按 382×854 指南重排（2-5/2-6 探索性修改已回退，保留现状待下轮）；同风格原创美术并排截图复核待下一轮补齐。
 
+
+## 第50轮复核（1-14 圆木吊绳）
+- `npm run typecheck`、`SITE_REPO=GameSet npm run build` 通过。
+- 本地静态构建 `verify-levels`：1-14 DEMO PASS 3★500 winOverlay、IDLE PASS 0★0 playing；回归 1-13、1-15 DEMO/IDLE PASS。
+- 截图抽验 `.zcode/tmp/r50-14-afterpop-350ms.png`：点破左气球后剩余右气球—糖果—左圆木盘吊绳保留、右圆木脱绳下落；`r50-14-afterpop-1300ms.png` 左圆木盘落定后绳收起、气球糖果悬停，符合指南 02/03 帧。
+- 未覆盖：真机触控；其余第二章关卡仍待重排。
+
