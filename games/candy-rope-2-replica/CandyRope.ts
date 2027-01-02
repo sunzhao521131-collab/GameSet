@@ -3907,11 +3907,13 @@ export class CandyRope implements GameModule {
             rt.vx = 0;
             rt.vy = 0;
           } else {
+            const L1 = Math.hypot(lg.x0 - def.candyStart.x, lg.y0 - def.candyStart.y) * 1.45;
             rt.vy += GRAVITY * 0.9 * h;
             rt.x += rt.vx * h;
             rt.y += rt.vy * h;
             rt.rot += rt.vx * h * 0.003;
-            rt.vx *= 1 - 0.25 * h;
+            rt.vx *= 1 - 0.2 * h;
+            rt.vy *= 1 - 0.1 * h;
             let touched = false;
             for (const s of this.leafSegs) {
               const dxs = s.bx - s.ax;
@@ -3937,13 +3939,13 @@ export class CandyRope implements GameModule {
                 rt.y = qy + ny * minD;
                 const vn = rt.vx * nx + rt.vy * ny;
                 if (vn < 0) {
-                  rt.vx -= nx * vn * 1.15;
-                  rt.vy -= ny * vn * 1.15;
+                  rt.vx -= nx * vn * 1.1;
+                  rt.vy -= ny * vn * 1.1;
                 }
                 const txv = -ny;
                 const tyv = nx;
                 const vt = rt.vx * txv + rt.vy * tyv;
-                const kk = 1 - Math.exp(-3.0 * h);
+                const kk = 1 - Math.exp(-2.0 * h);
                 rt.vx -= txv * vt * kk;
                 rt.vy -= tyv * vt * kk;
                 rt.rot += vt * h * 0.02;
@@ -3951,9 +3953,19 @@ export class CandyRope implements GameModule {
               }
             }
             if (touched) rt.vx += 140 * h;
-            if (rt.y > 1320) {
-              lg.gone = true;
-              lg.settled = true;
+            const rdx = rt.x - c.x;
+            const rdy = rt.y - c.y;
+            const rd = Math.hypot(rdx, rdy) || 1;
+            if (rd > L1) {
+              const rnx = rdx / rd;
+              const rny = rdy / rd;
+              rt.x = c.x + rnx * L1;
+              rt.y = c.y + rny * L1;
+              const rvn = rt.vx * rnx + rt.vy * rny;
+              if (rvn > 0) {
+                rt.vx -= rnx * rvn;
+                rt.vy -= rny * rvn;
+              }
             }
           }
           continue;
