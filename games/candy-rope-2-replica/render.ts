@@ -851,6 +851,7 @@ export interface DrawState {
   /** 红绳活跃状态（与 level.redRopes 同序） */
   redRopeActive: readonly boolean[];
   logs: readonly LogRuntime[];
+  swingLogCut?: readonly boolean[];
   logChains: readonly LogChainRuntime[];
   extraCandyList: readonly ExtraCandyRuntime[];
   patrols: readonly PatrolRuntime[];
@@ -3421,32 +3422,15 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  /** 1-14：初始双气球+糖果+双圆木盘的菱形悬挂细棕绳（气球-糖果绳由 drawBalloons 负责） */
+  /** 1-14：糖果与未划断圆木盘之间的悬挂细棕绳（气球-糖果绳由 drawBalloons 负责） */
   private drawSwing14Ropes(ctx: CanvasRenderingContext2D, state: DrawState): void {
     if (!state.level.swing14) return;
-    const alive = state.balloons.filter((b) => b.alive).length;
-    if (alive === 0) return;
     ctx.save();
     ctx.lineCap = 'round';
-    if (alive === 1) {
-      const remIdx = state.balloons.findIndex((b) => b.alive);
-      const attachedIdx = 1 - remIdx;
-      const lgDef = state.level.swing14.logs[attachedIdx];
-      const log = state.logs[attachedIdx];
-      if (lgDef && log && Math.hypot(log.x - lgDef.rest.x, log.y - lgDef.rest.y) > 6) {
-        const dx = log.x - state.candyX;
-        const dy = log.y - state.candyY;
-        const d = Math.hypot(dx, dy) || 1;
-        const sx = state.candyX + (dx / d) * 23;
-        const sy = state.candyY + (dy / d) * 23;
-        const ex = log.x - (dx / d) * log.r * 0.8;
-        const ey = log.y - (dy / d) * log.r * 0.8;
-        this.drawSimpleRope(ctx, sx, sy, ex, ey);
-      }
-      ctx.restore();
-      return;
-    }
-    for (const log of state.logs) {
+    for (let i = 0; i < state.logs.length; i++) {
+      if (state.swingLogCut?.[i]) continue;
+      const log = state.logs[i];
+      if (!log) continue;
       const dx = log.x - state.candyX;
       const dy = log.y - state.candyY;
       const d = Math.hypot(dx, dy) || 1;

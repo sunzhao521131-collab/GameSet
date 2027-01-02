@@ -272,6 +272,13 @@ interface Swing14Runtime {
     r: number;
     t: number;
     settled: boolean;
+    cut: boolean;
+    vx: number;
+    vy: number;
+    gone: boolean;
+    ang0: number;
+    ang: number;
+    angVel: number;
   }[];
 }
 
@@ -1789,6 +1796,7 @@ export class CandyRope implements GameModule {
       mouthY: 0,
       redRopeActive: [],
       logs: [],
+      swingLogCut: [],
       logChains: [],
       extraCandyList: [],
       patrols: [],
@@ -3094,6 +3102,15 @@ export class CandyRope implements GameModule {
     }
     const cutTolerance = Math.max(CUT_TOLERANCE, CUT_TOLERANCE_CSS / Math.max(scale, 1e-6));
     const tolSq = cutTolerance * cutTolerance;
+    if (this.level.code === '1-14' && this.swing14) {
+      for (let i = 0; i < this.swing14.logs.length; i++) {
+        const lg = this.swing14.logs[i];
+        const rt = this.logs[i];
+        if (!lg || !rt || lg.cut || lg.gone) continue;
+        closestSegSeg(this.candy.x, this.candy.y, rt.x, rt.y, x0, y0, x1, y1, this.closest);
+        if (this.closest.d2 <= tolSq * 1.2) this.cutSwing14Log(i);
+      }
+    }
     for (const rope of this.ropes) {
       if (rope.cut) continue;
       sampleRope(
@@ -3444,10 +3461,6 @@ export class CandyRope implements GameModule {
       st.remStartY = rem ? rem.y : this.candy.y + def.balloonOffset.y;
       st.phase = 'drift';
       st.t = 0;
-      for (const lg of st.logs) {
-        lg.t = 0;
-        lg.settled = false;
-      }
     } else if (st.phase === 'drift' || st.phase === 'hover') {
       const c = this.candy;
       const mx = this.mouth.x;
@@ -3502,6 +3515,23 @@ export class CandyRope implements GameModule {
     return { x, y };
   }
 
+  /** 1-14：划断吊着圆木盘的绳子，让该圆木盘自由落下 */
+  private cutSwing14Log(index: number): boolean {
+    const st = this.swing14;
+    const lg = st?.logs[index];
+    const rt = this.logs[index];
+    if (!st || !lg || !rt || lg.cut || lg.gone) return false;
+    lg.cut = true;
+    lg.settled = false;
+    lg.t = 0;
+    if (Math.abs(rt.vx) < 1e-3) rt.vx = 0;
+    if (Math.abs(rt.vy) < 1e-3) rt.vy = 0;
+    this.spawnFiberBurst((this.candy.x + rt.x) / 2, (this.candy.y + rt.y) / 2);
+    this.sfx.play('cut');
+    this.syncView();
+    return true;
+  }
+
   /** 1-14 专用轻量状态机（不影响其他关卡气球物理） */
   private updateSwing14(h: number): void {
     const st = this.swing14;
@@ -3515,9 +3545,7 @@ export class CandyRope implements GameModule {
       c.y = def.candyStart.y;
       c.vx = 0;
       c.vy = 0;
-      return;
-    }
-    if (st.phase === 'drift') {
+    } else if (st.phase === 'drift') {
       st.t += h;
       const f = clamp(st.t / def.pathSec, 0, 1);
       const e = f * f * (3 - 2 * f);
@@ -3579,21 +3607,55 @@ export class CandyRope implements GameModule {
         this.fail('ground');
       }
     }
-    // 圆木盘：第一次点破后一只落到底部大波浪叶左段，另一只滚落右侧
+    // 圆木盘：未断绳时随糖果悬挂摆动（idle 保持原位）；断绳后自由落下
     if (st.phase !== 'failed') {
       for (let i = 0; i < st.logs.length; i++) {
         const lg = st.logs[i];
         const rt = this.logs[i];
-        if (!rt || lg.settled) continue;
-        lg.t = Math.min(1, lg.t + h / 1.1);
-        const f = lg.t;
-        const e = f * f;
-        rt.x = lg.x0 + (lg.rx - lg.x0) * e;
-        rt.y = lg.y0 + (lg.ry - lg.y0) * e;
-        rt.rot = e * (i === 0 ? -0.55 : 1.3);
-        rt.vx = ((lg.rx - lg.x0) * 2 * f) / 1.1;
-        rt.vy = ((lg.ry - lg.y0) * 2 * f) / 1.1;
-        if (lg.t >= 1) lg.settled = true;
+        if (!lg || !rt) continue;
+        if (!lg.cut) {
+          if (st.phase === 'idle') {
+            rt.x = lg.x0;
+            rt.y = lg.y0;
+            rt.rot = 0;
+            rt.vx = 0;
+            rt.vy = 0;
+          } else {
+            const L = Math.hypot(lg.x0 - def.candyStart.x, lg.y0 - def.candyStart.y);
+            const target = lg.ang0 - clamp(c.vx / 780, -0.85, 0.85);
+            lg.angVel += ((target - lg.ang) * 16 - lg.angVel * 4.5) * h;
+            lg.ang += lg.angVel * h;
+            const px = rt.x;
+            const py = rt.y;
+            rt.x = c.x + Math.sin(lg.ang) * L;
+            rt.y = c.y + Math.cos(lg.ang) * L;
+            rt.rot = lg.ang * 0.55;
+            rt.vx = (rt.x - px) / Math.max(h, 1e-4);
+            rt.vy = (rt.y - py) / Math.max(h, 1e-4);
+          }
+          continue;
+        }
+        if (lg.settled || lg.gone) continue;
+        rt.vy += GRAVITY * 0.9 * h;
+        rt.x += rt.vx * h;
+        rt.y += rt.vy * h;
+        rt.rot += rt.vx * h * 0.003;
+        rt.vx *= 1 - 0.25 * h;
+        if (i === 0) {
+          if (rt.y >= 560) rt.vx += ((lg.rx - rt.x) * 4 - rt.vx * 1.5) * h;
+          if (rt.y >= lg.ry) {
+            rt.y = lg.ry;
+            rt.vy = 0;
+            if (Math.abs(rt.x - lg.rx) < 6) {
+              rt.x = lg.rx;
+              lg.settled = true;
+              rt.vx = 0;
+            }
+          }
+        } else if (rt.y > 1080) {
+          lg.gone = true;
+          lg.settled = true;
+        }
       }
     }
   }
@@ -5952,15 +6014,25 @@ export class CandyRope implements GameModule {
         targetMouth: false,
         remStartX: 0,
         remStartY: 0,
-        logs: def.swing14.logs.map((lg) => ({
-          x0: lg.x,
-          y0: lg.y,
-          rx: lg.rest.x,
-          ry: lg.rest.y,
-          r: lg.r,
-          t: 0,
-          settled: false,
-        })),
+        logs: def.swing14.logs.map((lg) => {
+          const ang0 = Math.atan2(lg.x - def.swing14!.candyStart.x, lg.y - def.swing14!.candyStart.y);
+          return {
+            x0: lg.x,
+            y0: lg.y,
+            rx: lg.rest.x,
+            ry: lg.rest.y,
+            r: lg.r,
+            t: 0,
+            settled: false,
+            cut: false,
+            vx: 0,
+            vy: 0,
+            gone: false,
+            ang0,
+            ang: ang0,
+            angVel: 0,
+          };
+        }),
       };
       this.balloons.forEach((b, index) => {
         const bd = def.balloons?.[index];
@@ -10344,6 +10416,10 @@ export class CandyRope implements GameModule {
         const st = this.relay22;
         return !st || st.ropesCut[action.rope] === true;
       }
+      case 'cutSwingLog': {
+        const st = this.swing14;
+        return !st || st.logs[action.log]?.cut === true;
+      }
       case 'cutCradle23': {
         const st = this.cradle23;
         return !st || st.ropesCut[action.rope] === true;
@@ -10537,6 +10613,21 @@ export class CandyRope implements GameModule {
           bx: seg.bx,
           by: seg.by,
           l0: 0,
+        };
+      }
+      case 'cutSwingLog': {
+        const st = this.swing14;
+        const rt = this.logs[action.log];
+        const lg = st?.logs[action.log];
+        if (!st || !rt || !lg || lg.cut || lg.gone) return null;
+        return {
+          kind: 'cut',
+          ready,
+          ax: this.candy.x,
+          ay: this.candy.y,
+          bx: rt.x,
+          by: rt.y,
+          l0: Math.hypot(rt.x - this.candy.x, rt.y - this.candy.y),
         };
       }
       case 'cutCradle23': {
@@ -10924,6 +11015,8 @@ export class CandyRope implements GameModule {
                 ? `cutRelay18:${step.rope}`
                 : step.kind === 'cutCarrierRope'
                   ? `cutCarrierRope:${step.rope}`
+                  : step.kind === 'cutSwingLog'
+                    ? `cutSwingLog:${step.log}`
                   : step.kind === 'cutChain'
                     ? `cutChain:${step.chain}.${step.segment ?? ''}`
                     : step.kind,
@@ -10957,6 +11050,10 @@ export class CandyRope implements GameModule {
           if (this.isHintActionDone(action)) return true;
         }
         return false;
+      }
+      case 'cutSwingLog': {
+        this.cutSwing14Log(action.log);
+        return this.isHintActionDone(action);
       }
       case 'cutCradle': {
         const st = this.cradle15;
@@ -11810,6 +11907,7 @@ export class CandyRope implements GameModule {
     v.mouthY = this.mouth.y;
     v.redRopeActive = this.activeRedRopes;
     v.logs = this.logs;
+    v.swingLogCut = this.swing14 ? this.swing14.logs.map((l) => l.cut) : [];
     v.logChains = this.logChains;
     v.extraCandyList = this.extraCandies;
     v.patrols = this.patrols;

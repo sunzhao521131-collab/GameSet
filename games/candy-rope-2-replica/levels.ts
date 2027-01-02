@@ -1749,7 +1749,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 14,
     name: '复刻 1-14',
-    hint: '先点破一只红气球，让糖果和剩下的气球荡过三颗星；再点破另一只红气球，让糖果落进团仔嘴里。',
+    hint: '先点破一只红气球；再划断吊着两根圆木盘的绳子，让圆木盘落开；等糖果荡过三颗星悬停后，点破剩下的红气球，糖果落进团仔嘴里。',
     candy: { x: 810, y: 315 },
     ropes: [],
     stars: [
@@ -2680,6 +2680,7 @@ export type SolutionAction =
   | { readonly kind: 'popSpare' }
   | { readonly kind: 'dropCandy' }
   | { readonly kind: 'dropRoto'; readonly atX?: number }
+  | { readonly kind: 'cutSwingLog'; readonly log: number }
   | { readonly kind: 'cutCradle'; readonly rope: number }
   | { readonly kind: 'cutCarrierRope'; readonly rope: number }
   | { readonly kind: 'cutChain'; readonly chain: number; readonly segment?: number }
@@ -2929,6 +2930,9 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     code: '1-14',
     steps: [
       { kind: 'popBalloon', balloon: 0 },
+      { kind: 'wait', sec: 0.9 },
+      { kind: 'cutSwingLog', log: 0 },
+      { kind: 'cutSwingLog', log: 1 },
       {
         kind: 'waitFor',
         cond: 's.stars.every((x) => x.collected) && s.swingPhase >= 1',
@@ -2938,7 +2942,7 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
       { kind: 'popBalloon', balloon: 1 },
       { kind: 'wait', sec: 2.5 },
     ],
-    note: '先点破左侧红气球，右侧剩余气球牵糖果与左侧圆木盘沿弧线荡过三颗星并落定；再点破右侧红气球，糖果落进团仔嘴里，3★ 500 过关。',
+    note: '点破左气球后圆木绳仍在，划断双圆木绳后左圆木盘落大叶、右落出屏，糖荡过三星再点破右气球，糖果落进团仔嘴里，3★ 500 过关。',
   },
   '1-15': {
     code: '1-15',

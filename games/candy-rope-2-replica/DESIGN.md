@@ -801,3 +801,9 @@
 - 验证/发布记录见 REVIEW.md 第 52 轮。
 
 
+
+## 第53轮：1-14 圆木盘吊绳必须手动划断修正
+- 纠正第50轮误解：原版视频 4fps 帧显示点破气球后两根圆木绳仍保留、圆木盘随糖果摆动；约 340.25s 玩家白色斜线滑过两根绳才同时割断，左圆木盘落到底部大叶、右圆木盘坠出屏幕下方。
+- 实现：`CandyRope.ts` Swing14Runtime 增加 cut/vx/vy/gone 与吊摆角；未割断圆木用固定绳长随糖果摆动，划断后自由落体/落下；`cutAlongSegment` 对 1-14 检测 candy→log 绳段（一次滑动可断两根）；新增 `cutSwingLog` SolutionAction（isHintActionDone/guideForHintAction/performDemoAction 全分支）；`render.ts` `drawSwing14Ropes` 按每个 log 的 cut 状态画绳、不再看气球存活数；`levels.ts` 1-14 hint/solution 改为 popBalloon0→wait0.9→cutSwingLog0/1→waitFor三星+悬停→popBalloon1。
+
+

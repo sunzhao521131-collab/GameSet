@@ -1082,3 +1082,11 @@
 - **说明/已知偏差**：WorkBuddy `candy-rope-2-replica-r52`（`deepseek-v4.1-flash`）实现与验证脚本，`candy-rope-2-replica-r52-fix1`（`hy4.1-flash`）收敛摆幅；非交互 Bash 被拒，typecheck/构建/验证/门禁/发布/线上复验由 ZCode 实跑；文档由 `hy4.1-flash` 追加。本地验证使用 `SITE_REPO=GameSet` 构建产物经临时静态服务器（Vite dev server 仍挂起）。未验证真机触控/真实音频；本轮回归 1-15/1-14/1-13/1-12/1-10 与道具，未逐关重放其它关卡；秋千摆动为单摆近似（非逐绳物理），第一刀后吊椅几何从绕中点旋转切到绕剩余锚点旋转并做 Om Nom 位置连续处理；1-15 未新增手势教程，提示按钮已更新为喷壶/划断流程。
 
 
+
+## 第53轮复核（1-14 圆木绳手动割断）
+- 合并并行第51/52轮后的本地 typecheck/build 通过。
+- `verify-levels`（1-14/1-13/1-15）：DEMO 均 PASS 3★500 winOverlay，IDLE 均 PASS 0★0 playing，problems 0。
+- 手动探针：点破左气球后 cut=[false,false] 双绳与圆木仍在（`.zcode/tmp/r51-afterpop1250.png`）；滑动割断左绳后 cut=[true,false]（`r51-cut0.png`）；再割右绳后 [true,true] 右圆木落出屏幕。
+- 未覆盖：真机触控。
+
+
