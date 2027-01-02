@@ -24,6 +24,8 @@ export interface RopeDef {
   readonly slack?: number;
   /** 不可伸长刚性约束绳（1-4 下绳：糖果绕引脚沿圆弧摆荡，而非松弛直落） */
   readonly rigid?: boolean;
+  /** 不可伸长但可松弛：仅拉直时约束为绳长（超过 l0 才拉回），松弛时不推离（2-3/2-4 摆绳） */
+  readonly inextensible?: boolean;
 }
 
 /** 第 2 章红绳：嘟嘟拉直的绷紧红绳，可作滑轨/挡板（静态线段碰撞） */
@@ -44,10 +46,50 @@ export interface RedRopeDef {
   readonly activeFrom?: number;
   /** 活跃窗口终点（秒，相对 physicsTime；缺省 ∞） */
   readonly activeUntil?: number;
+  /**
+   * true 时 activeFrom / activeUntil 改为相对「首次切绳/首次解除 hold 的时刻」计时，
+   * 且首切前红绳不触发；缺省 false 保持相对 physicsTime 的旧语义
+   */
+  readonly relativeToFirstCut?: boolean;
+  /**
+   * 糖果落到该红绳并滑到指定端附近时永久收起该红绳（'a' = ax,ay 端；'b' = bx,by 端）
+   */
+  readonly retractAtCandyEnd?: 'a' | 'b';
+  /** retractAtCandyEnd 触发前要求已激活的另一条红绳索引（2-2：等左下嘟嘟拉出下绳后上绳再收） */
+  readonly retractRequiresActive?: number;
+  /** retractAtCandyEnd 的端部/贴绳判定容差（世界像素，默认 90） */
+  readonly retractTolerance?: number;
+  /**
+   * 事件出现：所列吊绳全部被割断后才出现（首切前不出现，出现后保持；
+   * 与 appearWhenCandyAboveY 同时给出时须同时满足）
+   */
+  readonly appearWhenRopesCut?: readonly number[];
+  /** 已收起的红绳在所列吊绳全部被割断后重新伸出（2-4 上红绳：团仔离开后收回，切左吊绳再伸出接糖） */
+  readonly reappearWhenRopesCut?: readonly number[];
+  /** 事件出现：糖果中心 y <= 该值（升到该高度以上）后出现，出现后保持 */
+  readonly appearWhenCandyAboveY?: number;
+  /** 事件收起：团仔贴到指定索引红绳（例如从绳上滑落到下一条红绳）后本绳永久收起 */
+  readonly retractWhenMouthOnRedRope?: number;
+  /** 团仔贴在本红绳上且中心 x <= 该值时本绳收起（2-4 团仔沿上红绳滑到左端后上绳收起，团仔落到下绳左下） */
+  readonly retractWhenMouthXAtMost?: number;
+  /** retractWhenMouthOnRedRope 的贴绳判定容差（世界像素，默认 18） */
+  readonly retractMouthTolerance?: number;
+  /** 未激活时隐藏嘟嘟（2-3 拉出前、2-4 上绳收回后） */
+  readonly hideDuduWhenInactive?: boolean;
+  /** 事件收回附加条件：糖果已收集指定索引星（与其他收回条件同时满足才收） */
+  readonly retractWhenStarCollected?: number;
+  /** 事件收回附加条件：糖果中心 x <= 该值（2-4 糖沿上红绳返回左侧时收上绳） */
+  readonly retractWhenCandyXAtMost?: number;
+  /** 事件收回附加条件：团仔已贴到指定索引红绳（2-4 团仔换乘到下红绳后） */
+  readonly retractRequiresMouthOnRedRope?: number;
+  /** 单向红绳：只从上方承接糖果，糖果/气球从下方上升时穿过 */
+  readonly oneWayTop?: boolean;
 }
 
 /** 可移动团仔（坐红绳滑索 / 水中上浮 / 落到平台） */
 export interface MouthMotionDef {
+  /** 开局团仔位置（缺省用 level.mouth；2-4 开局坐在上红绳上） */
+  readonly start?: Vec2;
   /** 与当前活跃红绳线段做圆-线段碰撞（低摩擦 0.1、低回弹 0.05） */
   readonly supportRedRopes?: boolean;
   /** 关卡有 waterY 时在水中上浮到水面附近 */
@@ -56,6 +98,11 @@ export interface MouthMotionDef {
   readonly floorY?: number;
   /** 碰撞半径（默认 44） */
   readonly radius?: number;
+  /** 首切保持期间团仔仍沿红绳滑动（2-4 开局团仔自己滑到左下） */
+  readonly movesDuringHold?: boolean;
+  /** 团仔身体接触也收星（2-4 团仔滑到左下时收左下星） */
+  readonly collectStars?: boolean;
+  /** 团仔水平下限（2-4 滑到左下嘴边后停在原地不再滑出屏幕） */ readonly minX?: number;
 }
 
 /** 动态圆木盘（可吊绳 / 浮水 / 被气球吊起 / 被糖果推动） */
@@ -119,6 +166,8 @@ export interface LeafDef {
   readonly balloonCollide?: boolean;
   /** 渲染种子（叶脉 / 锯齿） */
   readonly seed?: number;
+  /** 碰撞回弹（缺省沿用 LEAF_REST 0.05；2-3 右岩壁需要较高回弹让糖果反弹回左） */
+  readonly restitution?: number;
 }
 
 /** 可被运动糖果撞倒的动态木板（撞倒后绕底部端点在重力下倾倒成桥） */

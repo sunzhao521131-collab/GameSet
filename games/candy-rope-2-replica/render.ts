@@ -284,6 +284,7 @@ export interface RopeRuntime {
   readonly l0: number;
   readonly maxLen: number;
   readonly rigid: boolean;
+  readonly inextensible: boolean;
   readonly colorIndex: number;
   cut: boolean;
   cutX: number;
@@ -7373,7 +7374,7 @@ export class CanvasRenderer {
         ctx.lineTo(rr.bx, rr.by - 1.2);
         ctx.stroke();
       }
-      if (rr.dudu) {
+      if (rr.dudu && (active || !rr.hideDuduWhenInactive)) {
       const dx = rr.dudu.x;
       const dy = rr.dudu.y;
       ctx.translate(dx, dy);

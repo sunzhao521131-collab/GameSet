@@ -16,6 +16,7 @@ import {
   levelIdOf,
   type DiscDef,
   type LevelDef,
+  type RedRopeDef,
   type Relay22Def,
   type SolutionAction,
   type TutorialDef,
@@ -1117,6 +1118,7 @@ interface LeafSegment {
   readonly r: number;
   readonly friction?: number;
   readonly restitution?: number;
+  readonly oneWayTop?: boolean;
 }
 
 type DeckMode = 'two' | 'swing' | 'lean' | 'free';
@@ -1353,6 +1355,9 @@ function levelCameraBounds(def: LevelDef): CameraBounds {
   for (const h of def.balloonHints ?? []) add(h.x, h.y, 40);
   for (const e of def.extraCandies ?? []) add(e.x, e.y, 44);
   if (def.candySpawn) add(def.candySpawn.x, def.candySpawn.y, 44);
+  if (def.mouthMotion?.start) {
+    add(def.mouthMotion.start.x, def.mouthMotion.start.y, (def.mouthMotion.radius ?? 44) + 24);
+  }
   if (def.mouthMotion?.floorY !== undefined) {
     add(def.mouth.x, def.mouthMotion.floorY, (def.mouthMotion.radius ?? 44) + 24);
   }
@@ -1941,7 +1946,14 @@ export class CandyRope implements GameModule {
   private performedActions = new WeakSet<SolutionAction>();
   private requestedLevel: number | null = null;
   private physicsTime = 0;
+  /** 首次切绳 / 首次解除 hold 的时刻（相对 physicsTime，重开归零为 -1） */
+  private firstCutAt = -1;
   private awaitingFirstCut = false;
+  /** retractAtCandyEnd 红绳已收起锁存（与 level.redRopes 同序） */
+  private redRopeRetracted: boolean[] = [];
+  private redRopeCycled: boolean[] = [];
+  /** 事件出现红绳已出现锁存（与 level.redRopes 同序） */
+  private redRopeAppeared: boolean[] = [];
   private pendingRopeReleases: { index: number; due: number; cutX: number; cutY: number }[] = [];
 
   private readonly remnants: Remnant[] = [];
@@ -3158,7 +3170,7 @@ export class CandyRope implements GameModule {
     this.candy.vy = 0;
     this.trail.length = 0;
     // 抓取绕过切绳：清掉首切保持标记，让松手后物理立即按绳约束/重力继续
-    if (this.awaitingFirstCut) this.awaitingFirstCut = false;
+    if (this.awaitingFirstCut) this.noteFirstCut();
     this.accumulator = 0;
     try {
       this.ctx.canvas.setPointerCapture(event.pointerId);
@@ -3611,7 +3623,7 @@ export class CandyRope implements GameModule {
         log.vy = 0;
       }
     }
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     this.spawnFiberBurst(cutX, cutY);
     this.sfx.play('cut');
     this.endIntro();
@@ -3640,7 +3652,7 @@ export class CandyRope implements GameModule {
     } else {
       return;
     }
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     this.spawnFiberBurst(cutX, cutY);
     this.sfx.play('cut');
     this.endIntro();
@@ -3648,7 +3660,7 @@ export class CandyRope implements GameModule {
   }
 
   private cutRope(rope: RopeRuntime, cutX: number, cutY: number): void {
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     rope.cut = true;
     rope.cutX = cutX;
     rope.cutY = cutY;
@@ -3689,7 +3701,7 @@ export class CandyRope implements GameModule {
     if (side === 'right' && (plank.rightCut || !plank.rightPeg)) return;
     const peg = side === 'left' ? plank.leftPeg : plank.rightPeg;
     if (!peg) return;
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     if (side === 'left') plank.leftCut = true;
     else plank.rightCut = true;
     for (const rel of this.level.releaseRopesOnPlankCut ?? []) {
@@ -3787,7 +3799,7 @@ export class CandyRope implements GameModule {
     const def = this.level.swing14;
     const b = this.balloons[index];
     if (!st || !def || !b || !b.alive) return;
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     b.alive = false;
     b.pop = 1;
     this.spawnBalloonBurst(b.x, b.y);
@@ -4268,7 +4280,7 @@ export class CandyRope implements GameModule {
     if (!st || !def || st.broken || st.stage === 'won' || st.stage === 'failed') return;
     if (index !== 0 && index !== 1) return;
     if (st.ropesCut[index]) return;
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     st.ropesCut[index] = true;
     this.endIntro();
     this.sfx.play('cut');
@@ -4415,7 +4427,7 @@ export class CandyRope implements GameModule {
     const def = this.level.hang16;
     if (!st || !def) return;
     if (index < 0 || index > 2 || st.cut[index] || st.stage === 'won' || st.stage === 'failed') return;
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     st.cut[index] = true;
     this.endIntro();
     this.sfx.play('cut');
@@ -5697,7 +5709,7 @@ export class CandyRope implements GameModule {
     if (st.stage === 'won' || st.stage === 'failed') return;
     const seg = this.relay22RopeSegment(index);
     st.ropesCut[index] = true;
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     this.endIntro();
     this.sfx.play('cut');
     if (seg) this.spawnFiberBurst((seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2);
@@ -5749,7 +5761,7 @@ export class CandyRope implements GameModule {
     if (st.stage === 'won' || st.stage === 'failed') return;
     if (this.physicsTime < st.blowerCoolUntil[index]) return;
     if (st.stage === 'idle') st.stage = 'active';
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     this.endIntro();
     if (index === 0) st.blowLT = Math.max(st.blowLT, CRADLE23_BLOW_SEC);
     else st.blowRT = Math.max(st.blowRT, CRADLE23_BLOW_SEC);
@@ -5779,7 +5791,7 @@ export class CandyRope implements GameModule {
     if (st.stage === 'won' || st.stage === 'failed') return;
     const seg = this.cradle23RopeSegment(index);
     st.ropesCut[index] = true;
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     this.endIntro();
     this.sfx.play('cut');
     if (seg) this.spawnFiberBurst((seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2);
@@ -6065,7 +6077,7 @@ export class CandyRope implements GameModule {
     const def = this.level.claw24;
     if (!st || !def) return;
     if (st.stage === 'won' || st.stage === 'failed') return;
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     this.endIntro();
     if (st.stage === 'idle') st.stage = 'active';
     const midX = (def.rotoStart.x + def.rotoEnd.x) / 2;
@@ -6099,7 +6111,7 @@ export class CandyRope implements GameModule {
       bl.cooldownUntil = bl.blowUntil + 0.25;
       bl.tapped = true;
     }
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     this.endIntro();
     this.syncView();
   }
@@ -7123,7 +7135,7 @@ export class CandyRope implements GameModule {
     if (st.stage === 'won' || st.stage === 'failed') return;
     const seg = this.net21RopeSegment(index);
     st.ropesCut[index] = true;
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     this.endIntro();
     this.sfx.play('cut');
     if (seg) this.spawnFiberBurst((seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2);
@@ -7957,7 +7969,7 @@ export class CandyRope implements GameModule {
     }
     const b = this.balloons[index];
     if (!b || !b.alive) return;
-    this.awaitingFirstCut = false;
+    this.noteFirstCut();
     b.alive = false;
     b.pop = 1;
     this.spawnBalloonBurst(b.x, b.y);
@@ -8121,8 +8133,8 @@ export class CandyRope implements GameModule {
     this.candy.vx = def.initialVelocity?.x ?? 0;
     this.candy.vy = def.initialVelocity?.y ?? 0;
     this.candy.rot = 0;
-    this.mouth.x = def.mouth.x;
-    this.mouth.y = def.mouth.y;
+    this.mouth.x = def.mouthMotion?.start?.x ?? def.mouth.x;
+    this.mouth.y = def.mouthMotion?.start?.y ?? def.mouth.y;
     this.mouth.vx = 0;
     this.mouth.vy = 0;
     this.mouth.r = def.mouthMotion?.radius ?? 44;
@@ -8147,7 +8159,11 @@ export class CandyRope implements GameModule {
     this.freezeLeft = 0;
     this.performedActions = new WeakSet<SolutionAction>();
     this.physicsTime = 0;
+    this.firstCutAt = -1;
     this.awaitingFirstCut = def.holdUntilFirstCut === true;
+    this.redRopeRetracted = [];
+    this.redRopeCycled = [];
+    this.redRopeAppeared = [];
     this.pendingRopeReleases = [];
     this.chainsActive = false;
     this.omReleaseTime = -1;
@@ -8167,6 +8183,7 @@ export class CandyRope implements GameModule {
         l0,
         maxLen: l0 * MAX_STRETCH * ropeStretch,
         rigid: rope.rigid === true,
+        inextensible: rope.inextensible === true,
         colorIndex: index,
         cut: false,
         cutX: 0,
@@ -9127,7 +9144,7 @@ export class CandyRope implements GameModule {
           ay += r;
           by += r;
         }
-        const seg: LeafSegment = { ax, ay, bx, by, r };
+        const seg: LeafSegment = { ax, ay, bx, by, r, ...(leaf.restitution !== undefined ? { restitution: leaf.restitution } : {}) };
         if (candyCollide) segs.push(seg);
         if (balloonCollide) balloonSegs.push(seg);
       }
@@ -9144,6 +9161,7 @@ export class CandyRope implements GameModule {
         r: rr.radius ?? 7,
         friction: rr.friction ?? 0.04,
         restitution: 0.05,
+        ...(rr.oneWayTop ? { oneWayTop: true } : {}),
       };
     });
     this.activeRedRopes = (def.redRopes ?? []).map(() => false);
@@ -9360,21 +9378,176 @@ export class CandyRope implements GameModule {
 
   // ---------- 物理 ----------
 
-  /** 按 physicsTime 更新红绳活跃窗口；活跃状态变化时重建 leafSegs / balloonLeafSegs */
+  /** 记录首次切绳 / 首次解除 hold 的时刻（只记第一次） */
+  private noteFirstCut(): void {
+    if (this.firstCutAt < 0) this.firstCutAt = this.physicsTime;
+    this.awaitingFirstCut = false;
+  }
+
+  /** 糖果是否已落在该红绳上并滑到指定端附近（贴绳 + 靠近端点） */
+  private candyReachedRedRopeEnd(rr: RedRopeDef, end: 'a' | 'b'): boolean {
+    const tol = rr.retractTolerance ?? 90;
+    const ex = end === 'a' ? rr.ax : rr.bx;
+    const ey = end === 'a' ? rr.ay : rr.by;
+    const dx = rr.bx - rr.ax;
+    const dy = rr.by - rr.ay;
+    const lenSq = dx * dx + dy * dy;
+    let t = 0;
+    if (lenSq > 1e-9) {
+      t = clamp(((this.candy.x - rr.ax) * dx + (this.candy.y - rr.ay) * dy) / lenSq, 0, 1);
+    }
+    const qx = rr.ax + dx * t;
+    const qy = rr.ay + dy * t;
+    const segDist = Math.hypot(this.candy.x - qx, this.candy.y - qy);
+    const endDist = Math.hypot(this.candy.x - ex, this.candy.y - ey);
+    const nearRope = CANDY_RADIUS + (rr.radius ?? 7) + 16;
+    return segDist <= nearRope && endDist <= tol;
+  }
+
+  /** 按 physicsTime（或首次切绳相对时间）、事件触发与糖果/团仔位置更新红绳活跃状态 */
   private updateRedRopeActivity(): void {
     const defs = this.level.redRopes ?? [];
     if (this.activeRedRopes.length !== defs.length) {
       this.activeRedRopes = defs.map(() => false);
+      this.redRopeRetracted = defs.map(() => false);
+      this.redRopeCycled = defs.map(() => false);
+      this.redRopeAppeared = defs.map(() => false);
       this.rebuildSegLists();
+    }
+    if (this.redRopeRetracted.length !== defs.length) {
+      const prev = this.redRopeRetracted;
+      this.redRopeRetracted = defs.map((_, i) => prev[i] === true);
+    }
+    if (this.redRopeAppeared.length !== defs.length) {
+      const prev = this.redRopeAppeared;
+      this.redRopeAppeared = defs.map((_, i) => prev[i] === true);
+    }
+    if (this.redRopeCycled.length !== defs.length) {
+      const prev = this.redRopeCycled;
+      this.redRopeCycled = defs.map((_, i) => prev[i] === true);
+    }
+    const on: boolean[] = defs.map((rr, i) => {
+      const from = rr.activeFrom ?? 0;
+      const until = rr.activeUntil ?? Infinity;
+      let active: boolean;
+      if (rr.relativeToFirstCut) {
+        if (this.firstCutAt < 0) active = false;
+        else {
+          const t = this.physicsTime - this.firstCutAt;
+          active = t >= from && t < until;
+        }
+      } else {
+        active = this.physicsTime >= from && this.physicsTime < until;
+      }
+      const hasAppearEvent = rr.appearWhenRopesCut !== undefined || rr.appearWhenCandyAboveY !== undefined;
+      if (hasAppearEvent) {
+        if (this.firstCutAt < 0) {
+          active = false;
+        } else {
+          if (!this.redRopeAppeared[i]) {
+            const ropesOk =
+              !rr.appearWhenRopesCut || rr.appearWhenRopesCut.every((ri) => this.ropes[ri]?.cut === true);
+            const heightOk =
+              rr.appearWhenCandyAboveY === undefined || this.candy.y <= rr.appearWhenCandyAboveY;
+            if (ropesOk && heightOk) this.redRopeAppeared[i] = true;
+          }
+          if (!this.redRopeAppeared[i]) active = false;
+        }
+      }
+      return active;
+    });
+    for (let i = 0; i < defs.length; i++) {
+      const rr = defs[i];
+      if (this.redRopeRetracted[i]) {
+        const reap = rr.reappearWhenRopesCut;
+        if (reap && !this.redRopeCycled[i] && this.firstCutAt >= 0 && reap.every((ri) => this.ropes[ri]?.cut === true)) {
+          this.redRopeRetracted[i] = false;
+          this.redRopeCycled[i] = true;
+          on[i] = true;
+        } else {
+          on[i] = false;
+          continue;
+        }
+      }
+      if (rr.retractWhenMouthOnRedRope !== undefined && on[i] && !this.redRopeCycled[i]) {
+        const target = rr.retractWhenMouthOnRedRope;
+        const seg = this.redRopeSegs[target];
+        if (target >= 0 && target < defs.length && target !== i && on[target] && seg) {
+          const dx = seg.bx - seg.ax;
+          const dy = seg.by - seg.ay;
+          const lenSq = dx * dx + dy * dy;
+          let t = 0;
+          if (lenSq > 1e-9) {
+            t = clamp(((this.mouth.x - seg.ax) * dx + (this.mouth.y - seg.ay) * dy) / lenSq, 0, 1);
+          }
+          const qx = seg.ax + dx * t;
+          const qy = seg.ay + dy * t;
+          const tol = rr.retractMouthTolerance ?? 18;
+          if (Math.hypot(this.mouth.x - qx, this.mouth.y - qy) <= this.mouth.r + seg.r + tol) {
+            this.redRopeRetracted[i] = true;
+            on[i] = false;
+            continue;
+          }
+        }
+      }
+      if (rr.retractWhenMouthXAtMost !== undefined && on[i] && !this.redRopeCycled[i]) {
+        const selfSeg = this.redRopeSegs[i];
+        if (selfSeg && this.mouth.x <= rr.retractWhenMouthXAtMost) {
+          const dx = selfSeg.bx - selfSeg.ax;
+          const dy = selfSeg.by - selfSeg.ay;
+          const lenSq = dx * dx + dy * dy;
+          let t = 0;
+          if (lenSq > 1e-9) t = clamp(((this.mouth.x - selfSeg.ax) * dx + (this.mouth.y - selfSeg.ay) * dy) / lenSq, 0, 1);
+          const qx = selfSeg.ax + dx * t;
+          const qy = selfSeg.ay + dy * t;
+          const tol = rr.retractMouthTolerance ?? 18;
+          if (Math.hypot(this.mouth.x - qx, this.mouth.y - qy) <= this.mouth.r + selfSeg.r + tol) {
+            this.redRopeRetracted[i] = true;
+            on[i] = false;
+          }
+        }
+      }
+      if (rr.retractAtCandyEnd && on[i] && this.firstCutAt >= 0) {
+        const req = rr.retractRequiresActive;
+        if (req === undefined || on[req]) {
+          if (this.candyReachedRedRopeEnd(rr, rr.retractAtCandyEnd)) {
+            this.redRopeRetracted[i] = true;
+            on[i] = false;
+          }
+        }
+      }
+      const hasCandyRetract =
+        rr.retractWhenStarCollected !== undefined || rr.retractWhenCandyXAtMost !== undefined;
+      if (hasCandyRetract && on[i] && this.firstCutAt >= 0) {
+        let ok = true;
+        const reqMouth = rr.retractRequiresMouthOnRedRope;
+        if (reqMouth !== undefined) {
+          const ms = this.redRopeSegs[reqMouth];
+          if (!ms) ok = false;
+          else {
+            const dx = ms.bx - ms.ax;
+            const dy = ms.by - ms.ay;
+            const lenSq = dx * dx + dy * dy;
+            let t = 0;
+            if (lenSq > 1e-9) t = clamp(((this.mouth.x - ms.ax) * dx + (this.mouth.y - ms.ay) * dy) / lenSq, 0, 1);
+            const qx = ms.ax + dx * t;
+            const qy = ms.ay + dy * t;
+            const tol = rr.retractMouthTolerance ?? 18;
+            if (Math.hypot(this.mouth.x - qx, this.mouth.y - qy) > this.mouth.r + ms.r + tol) ok = false;
+          }
+        }
+        if (rr.retractWhenStarCollected !== undefined && this.stars[rr.retractWhenStarCollected]?.collected !== true) ok = false;
+        if (rr.retractWhenCandyXAtMost !== undefined && this.candy.x > rr.retractWhenCandyXAtMost) ok = false;
+        if (ok) {
+          this.redRopeRetracted[i] = true;
+          on[i] = false;
+        }
+      }
     }
     let changed = false;
     for (let i = 0; i < defs.length; i++) {
-      const rr = defs[i];
-      const from = rr.activeFrom ?? 0;
-      const until = rr.activeUntil ?? Infinity;
-      const on = this.physicsTime >= from && this.physicsTime < until;
-      if (this.activeRedRopes[i] !== on) {
-        this.activeRedRopes[i] = on;
+      if (this.activeRedRopes[i] !== on[i]) {
+        this.activeRedRopes[i] = on[i];
         changed = true;
       }
     }
@@ -9521,6 +9694,10 @@ export class CandyRope implements GameModule {
     if (this.awaitingFirstCut) {
       this.physicsTime += h;
       this.updateRedRopeActivity();
+      if (this.level.mouthMotion?.movesDuringHold) {
+        this.updateMouth(h);
+        if (this.level.mouthMotion.collectStars) this.collectStars(this.mouth.x, this.mouth.y, this.mouth.r + 20);
+      }
       this.updateMovers();
       this.updatePatrols();
       return;
@@ -9911,6 +10088,10 @@ export class CandyRope implements GameModule {
         if (m.vy > 0) m.vy = 0;
         m.vx *= Math.exp(-8 * h);
       }
+    }
+    if (mm.minX !== undefined && m.x < mm.minX) {
+      m.x = mm.minX;
+      if (m.vx < 0) m.vx = 0;
     }
   }
 
@@ -10458,9 +10639,10 @@ export class CandyRope implements GameModule {
           c.vy -= ny * radial;
           continue;
         }
-        if (dist > rope.maxLen) {
-          c.x = rope.ax + nx * rope.maxLen;
-          c.y = rope.ay + ny * rope.maxLen;
+        const lim = rope.inextensible ? rope.l0 : rope.maxLen;
+        if (dist > lim) {
+          c.x = rope.ax + nx * lim;
+          c.y = rope.ay + ny * lim;
           const radial = c.vx * nx + c.vy * ny;
           if (radial > 0) {
             c.vx -= nx * radial;
@@ -11536,6 +11718,7 @@ export class CandyRope implements GameModule {
       const qy = s.ay + dy * t;
       const ex = c.x - qx;
       const ey = c.y - qy;
+      if (s.oneWayTop && (c.y >= qy || c.vy < 0)) continue;
       const minD = CANDY_RADIUS + s.r;
       const d2 = ex * ex + ey * ey;
       if (d2 >= minD * minD) continue;
@@ -11795,6 +11978,7 @@ export class CandyRope implements GameModule {
     let y = b.y;
     const leafR = b.radius * (this.level.balloonLeafRadiusScale ?? 1);
     for (const s of this.balloonLeafSegs) {
+      if (s.oneWayTop) continue;
       const dx = s.bx - s.ax;
       const dy = s.by - s.ay;
       const lenSq = dx * dx + dy * dy;
@@ -11974,8 +12158,8 @@ export class CandyRope implements GameModule {
     // 第 40 轮：按原版 1-9，糖果摆荡经过气球不会把气球撞破；只保留玩家点按气球的旧交互
   }
 
-  private collectStars(x: number, y: number): void {
-    const pickR = this.level.starRadius ?? STAR_PICK_RADIUS;
+  private collectStars(x: number, y: number, pickRadius?: number): void {
+    const pickR = pickRadius ?? this.level.starRadius ?? STAR_PICK_RADIUS;
     const pickSq = pickR * pickR;
     for (let i = 0; i < this.stars.length; i++) {
       const star = this.stars[i];
@@ -12089,6 +12273,7 @@ export class CandyRope implements GameModule {
     const c = this.candy;
     this.collectStars(c.x, c.y);
     this.collectClovers(c.x, c.y);
+    if (this.level.mouthMotion?.collectStars) this.collectStars(this.mouth.x, this.mouth.y, this.mouth.r + 20);
     for (const e of this.extraCandies) {
       this.collectStars(e.x, e.y);
       this.collectClovers(e.x, e.y);

@@ -1205,3 +1205,9 @@
 - smoke 三视口 1280×720/390×844/844×390 PASS；`check:game --gate G5 --local` 通过；`SITE_REPO=GameSet npm run check:dist` 通过；`check:docs` 0 失败 0 警告。
 - WorkBuddy：24a（deepseek 真实物理主实现）、24b/24c/24d/24f（hy4.1 叶杯轮廓/风与绳阻尼/槽位微调）、24e（deepseek 三视口验证脚本）、24g/24h（hy4.1 阈值与绘制层级小修）。
 - 未覆盖：真机触控/真实音频/性能；仅无头 Chrome 三视口真实 pointer 模拟。结论：1-24 本地复核通过。
+
+## 第53轮复核：2-1..2-4 真实物理 1:1 返工（2027-01-03）
+- 验证：`npm run typecheck` 0 错；`npm run build`、`npm run smoke -- candy-rope-2-replica --build` 三视口 1280×720/390×844/844×390 PASS；`verify-levels` 2-1/2-2/2-3 DEMO 3★500 + IDLE 0★0 PASS；2-4 DEMO 3★500 winOverlay PASS、IDLE 1★100 playing（团仔按原版自然滑落接触收左下星，不过关；非强制收星）。
+- 真实物理：2-3 用不可伸长柔性绳+右壁回弹+单向斜红绳，切绳时机与气球升空/掉落全由物理决定，无脚本轨迹/无强制补星；2-4 团仔沿红绳真实滑动/坠落、上红绳事件收起-重伸-再收、糖摆落上红绳滑行、切右吊绳后自由下落穿星进嘴；接触收星、嘴接触才胜，越界 fail。
+- WorkBuddy：ch2a1（2-1/2-2 实现）、ch2a2..ch2a2g（2-3/2-4 初版与调试）、ch2a3a..ch2a3e（2-3 单向红绳/回弹/切绳时机）、ch2a4a..ch2a4g（2-4 红绳循环/团仔滑索/收星半径/切右吊绳），均 hy4.1-flash 小步修改。
+- 未覆盖：真机触控/真实音频/性能；仅无头 Chrome 视口与本地 DEMO/IDLE 脚本验证。结论：2-1..2-4 本地复核通过。
