@@ -1115,3 +1115,10 @@
   - 手动标准割绳顺序（A）：得分 500（3★）并进嘴；探针截图 `r55-13-B-top.png`（圆木在顶端仍在，Roto 位于其左上）、`r55-13-C-push.png`（回程圆木在左侧顶着糖果向右推）。
 - `levels.ts` 1-13 大斜叶/星半径/释放参数为贴近原版与稳定 3★ 的调参；未改其他关卡与共享文件。
 - 未覆盖：真机触控/真实音频；开发期间 Bash 非交互权限被拒，typecheck/build/verify/探针/门禁/发布/线上复验由 ZCode 实跑，WorkBuddy 承担实现与参数/文档（任务 r55-13 用 deepseek-v4.1-flash，fix1..fix6 与 docs 用 hy4.1-flash）。
+
+## 第56轮复核（1-13 回程速度与圆木-大斜叶缝隙）
+- wt-r56（基于 b152b3b=远端 b278fcc 树）typecheck/build 通过；`verify-levels` 1-13 DEMO 3★500 winOverlay PASS、IDLE 0★0 playing PASS；回归 1-12/1-14/1-15 DEMO/IDLE 全 PASS，problems 0。
+- 探针（`.zcode/tmp/r55-probe13-r56.log`）：只割圆木绳观察 10s+，状态循环 wait→carry→return→carry，圆木 `logHeld` 全程 true、`carrierLogGone` 全程 false，坐标 x 584..864、y 256..623；`carrierReturnSec` 与 `carrierFlySec` 均为 1.8s，回落与上升同速；回程割糖果绳仍被圆木向右推（x 699→739→809，vx 最高约 +482）；手动标准割绳得分 500（3★）。
+- 截图核对：`r55-13-A-2.png`（上程糖果/圆木贴近大斜叶上缘，无明显可漏糖缝隙）、`r55-13-B-top.png`（回程圆木仍紧贴叶缘且圆木可见）。
+- smoke 三视口 1280×720/390×844/844×390 PASS；`check:game --gate G5 --local` PASS；`check:docs` PASS；`check:dist` PASS。
+- 未覆盖：真机触控与真实音频；WorkBuddy `candy-rope-2-replica-r56-13`（hy4.1-flash，参数/几何小改）与 `r56-13-docs`（hy4.1-flash 文档草稿），非交互 Bash 被拒，typecheck/build/verify/探针/门禁/发布/线上复验由 ZCode 实跑。

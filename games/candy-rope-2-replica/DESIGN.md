@@ -828,3 +828,8 @@
 - 实现（`levels.ts` 1-13）：`RotoDef` 新增可选 `carrierLogCarryDx`；1-13 取 `carrierLogCarryDx: 31`、`carrierLogCarryDy: 55`（圆木位于 Roto 右下，糖果位于圆木左上/左侧，避免与 Roto 重叠）；大斜叶 points 改为 (505,290)/(616,447)/(734,613)、thickness 44（更贴近原版布局并让圆木沿叶缘顶糖）；`starRadius: 100`（开局距顶星 108 不误收，途中经过再收）；`leafFriction: 0.6`；`carrierDropT: 0.7`、`carrierDropVx: -360`、`carrierDropVy: -180`；hint 与 `LEVEL_SOLUTIONS['1-13'].note` 更新说明巡回、圆木推挤、回程向右推与顶端左滚；solution 保持 cutCarrierRope 1 → wait 0.9 → cutCarrierRope 0 → waitFor(三星+candyEaten, maxMs 9000) → wait 2.5。
 - 实现（`render.ts`）：`RotoRuntime` 新增 `carrierCandyRollOffT`（接口与 view 同步）；圆木盘在 `!roto.carrierLogGone` 时全程绘制（carrier 循环中恒 true，不再消失）；未新增美术/音频/依赖。
 - 桌面/手机：桌面键鼠/触控、手机竖屏 390×844 与横屏 844×390 使用同一套真实划绳与物理逻辑；smoke 结果见 REVIEW 与发布记录；重开状态复位。
+
+## 第56轮：1-13 圆木回落与上升同速、大斜叶贴近圆木路径消除漏糖缝隙
+- 根因：1-13 `carrierReturnSec: 0.8` 远小于上升 `carrierFlySec: 1.8`，圆木回落明显快于上升；大斜叶 points (505,290)/(616,447)/(734,613) 的碰撞顶缘（points 即上缘）距圆木巡回路径约 90~100 世界像素，超过糖果直径（约 52），圆木与大斜叶之间形成大缝隙，糖果在顶推途中可从缝隙漏出。原版圆木沿大斜叶上缘滚动，两者间隙很小。
+- 实现（`levels.ts` 1-13，其余逻辑/参数/解法保持不变）：`carrierReturnSec: 0.8 → 1.8`，使回落与上升同速（两端停顿仍各 0.2s）；大斜叶 points 改为 (544,309)/(660,452)/(824,656)，`thickness: 44` 不变，上缘贴近圆木巡回路径下方、缝隙远小于糖果直径，同时保持圆木盘在叶缘上方滚动的视觉关系。
+- 验证：1-13 DEMO 3★500、IDLE 0★0 通过；回归 1-12/1-14/1-15 通过；探针确认回程耗时与上升一致、圆木全程可见、回程仍可将糖果向右推（x 699→739→809，vx 最高约 +482），上程糖果不再从圆木与大斜叶缝隙漏出并收齐三星；截图 `r55-13-A-2.png`、`r55-13-B-top.png` 显示圆木紧贴大斜叶上缘、间隙明显缩小。

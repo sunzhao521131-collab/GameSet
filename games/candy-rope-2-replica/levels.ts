@@ -1691,11 +1691,11 @@ export const LEVELS: readonly LevelDef[] = [
     leafFriction: 0.6,
     leaves: [
       {
-        // 中央大斜叶：与圆木盘巡回轨迹平行，糖果被圆木盘从右下顶着沿叶向左上移动
+        // 中央大斜叶：上缘贴近圆木巡回路径下方，缝隙远小于糖果直径以防漏糖
         points: [
-          { x: 505, y: 290 },
-          { x: 616, y: 447 },
-          { x: 734, y: 613 },
+          { x: 544, y: 309 },
+          { x: 660, y: 452 },
+          { x: 824, y: 656 },
         ],
         thickness: 44,
         kind: 'leaf',
@@ -1755,7 +1755,7 @@ export const LEVELS: readonly LevelDef[] = [
       carrierEnd: { x: 553, y: 221 },
       carrierEndCtrl: { x: 693, y: 394.5 },
       carrierFlySec: 1.8,
-      carrierReturnSec: 0.8,
+      carrierReturnSec: 1.8,
       carrierLogRadius: 44,
       carrierLogCarryDy: 55,
       // 正值让圆木盘位于 Roto 右下
