@@ -749,6 +749,7 @@ interface Relay22Draw {
 
 export interface DrawState {
   level: LevelDef;
+  chapter: number;
   candyX: number;
   candyY: number;
   candyRot: number;
@@ -1404,7 +1405,7 @@ export class CanvasRenderer {
       ctx.translate((Math.random() - 0.5) * 2 * amount, (Math.random() - 0.5) * 2 * amount);
     }
 
-    this.drawBackdrop(ctx, state.time);
+    this.drawBackdrop(ctx, state.time, state.chapter);
     this.drawWater(ctx, state);
     this.drawLeaves(ctx, state);
     this.drawPlanks(ctx, state);
@@ -1647,7 +1648,11 @@ export class CanvasRenderer {
 
   // ---------- 舞台内背景 ----------
 
-  private drawBackdrop(ctx: CanvasRenderingContext2D, time: number): void {
+  private drawBackdrop(ctx: CanvasRenderingContext2D, time: number, chapter = 1): void {
+    if (chapter === 2) {
+      this.drawDesertBackdrop(ctx, time);
+      return;
+    }
     const layout = this.layout;
     if (bgSlopeImage.complete && bgSlopeImage.naturalWidth > 0) {
       if (layout.portrait) {
@@ -1877,11 +1882,536 @@ export class CanvasRenderer {
     }
   }
 
+  /** 第 2 章：原创程序化沙漠大坝峡谷背景（1280×900 世界坐标，暖桃/赭红/奶油色） */
+  private drawDesertBackdrop(ctx: CanvasRenderingContext2D, time: number): void {
+    const layout = this.layout;
+    const topWorld = layout.originY > 0 ? -layout.originY / layout.scale : Math.min(0, layout.viewY);
+    if (topWorld < 0) {
+      ctx.fillStyle = '#8fd6e6';
+      ctx.fillRect(0, topWorld, STAGE_WIDTH, -topWorld + 1);
+    }
+
+    // 天空：浅青蓝 → 奶油暖米黄光带
+    const sky = ctx.createLinearGradient(0, 0, 0, STAGE_HEIGHT);
+    sky.addColorStop(0, '#8fd6e6');
+    sky.addColorStop(0.3, '#c2e4dd');
+    sky.addColorStop(0.5, '#f7e8c8');
+    sky.addColorStop(0.68, '#ffe2b0');
+    sky.addColorStop(1, '#d99a7a');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+
+    const poly = (points: readonly (readonly number[])[], fill: string): void => {
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+    const ridge = (points: readonly (readonly number[])[], color: string, width: number): void => {
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    };
+
+    // 地平线暖光与雾化日轮
+    const glow = ctx.createRadialGradient(640, 520, 20, 640, 520, 560);
+    glow.addColorStop(0, 'rgba(255,244,214,0.78)');
+    glow.addColorStop(0.4, 'rgba(255,226,176,0.34)');
+    glow.addColorStop(1, 'rgba(255,226,176,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 100, STAGE_WIDTH, 740);
+    ctx.fillStyle = 'rgba(255,248,226,0.7)';
+    ctx.beginPath();
+    ctx.arc(640, 468, 56, 0, TAU);
+    ctx.fill();
+
+    // 中部远处雾化岩柱 / 山影
+    const pillars: readonly (readonly [number, number, number])[] = [
+      [338, 74, 214],
+      [438, 52, 154],
+      [520, 44, 118],
+      [760, 48, 130],
+      [846, 62, 176],
+      [940, 82, 222],
+    ];
+    for (let i = 0; i < pillars.length; i++) {
+      const [px, pw, ph] = pillars[i];
+      const baseY = 668;
+      const topY = baseY - ph;
+      const lean = (i % 2 === 0 ? -1 : 1) * pw * 0.12;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(201,124,98,0.34)' : 'rgba(217,154,122,0.36)';
+      ctx.beginPath();
+      ctx.moveTo(px - pw * 0.5, baseY);
+      ctx.lineTo(px - pw * 0.36 + lean, baseY - ph * 0.76);
+      ctx.lineTo(px - pw * 0.18 + lean, topY);
+      ctx.lineTo(px + pw * 0.2 + lean, topY + ph * 0.06);
+      ctx.lineTo(px + pw * 0.38 + lean, baseY - ph * 0.68);
+      ctx.lineTo(px + pw * 0.5, baseY);
+      ctx.closePath();
+      ctx.fill();
+      // 背光面
+      ctx.fillStyle = 'rgba(112,52,78,0.18)';
+      ctx.beginPath();
+      ctx.moveTo(px + pw * 0.06 + lean, topY + ph * 0.04);
+      ctx.lineTo(px + pw * 0.2 + lean, topY + ph * 0.06);
+      ctx.lineTo(px + pw * 0.38 + lean, baseY - ph * 0.68);
+      ctx.lineTo(px + pw * 0.5, baseY);
+      ctx.lineTo(px + pw * 0.12, baseY);
+      ctx.closePath();
+      ctx.fill();
+      // 受光顶棱
+      ctx.strokeStyle = 'rgba(255,226,176,0.42)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(px - pw * 0.18 + lean, topY + 1);
+      ctx.lineTo(px + pw * 0.2 + lean, topY + ph * 0.06 + 1);
+      ctx.stroke();
+    }
+
+    // 远处大坝剪影（梯形坝体 + 扶壁分缝）
+    ctx.fillStyle = 'rgba(201,124,98,0.32)';
+    ctx.beginPath();
+    ctx.moveTo(286, 672);
+    ctx.lineTo(322, 592);
+    ctx.lineTo(452, 574);
+    ctx.lineTo(828, 574);
+    ctx.lineTo(958, 592);
+    ctx.lineTo(994, 672);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(112,52,78,0.16)';
+    for (let i = 0; i < 7; i++) {
+      const bx = 352 + i * 96;
+      ctx.beginPath();
+      ctx.moveTo(bx, 584);
+      ctx.lineTo(bx + 26, 584);
+      ctx.lineTo(bx + 34, 668);
+      ctx.lineTo(bx - 8, 668);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(255,232,190,0.42)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(452, 576);
+    ctx.lineTo(828, 576);
+    ctx.stroke();
+
+    // 中景雾带
+    const mist = ctx.createLinearGradient(0, 530, 0, 730);
+    mist.addColorStop(0, 'rgba(247,232,200,0)');
+    mist.addColorStop(0.45, 'rgba(255,232,190,0.52)');
+    mist.addColorStop(1, 'rgba(247,232,200,0)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, 530, STAGE_WIDTH, 200);
+
+    // 左侧分层峡谷岩壁：浅桃远景 → 暖橙中景 → 赭红近景 → 暗紫红背光面
+    poly(
+      [[0, 0], [238, 0], [212, 92], [256, 168], [214, 268], [288, 358], [252, 468], [332, 558], [282, 678], [352, 780], [300, 900], [0, 900]],
+      '#f1c9a5',
+    );
+    poly(
+      [[256, 168], [214, 268], [288, 358], [252, 468], [332, 558], [282, 678], [352, 780], [300, 900], [0, 900], [0, 640], [150, 560], [92, 402], [174, 262]],
+      'rgba(112,52,78,0.22)',
+    );
+    poly(
+      [[0, 150], [154, 118], [188, 230], [132, 340], [218, 430], [172, 540], [248, 640], [202, 760], [262, 900], [0, 900]],
+      '#d99a7a',
+    );
+    poly(
+      [[0, 360], [98, 318], [138, 430], [88, 540], [168, 640], [132, 760], [184, 900], [0, 900]],
+      '#c97c62',
+    );
+    poly(
+      [[98, 318], [138, 430], [88, 540], [168, 640], [132, 760], [184, 900], [0, 900], [0, 700], [70, 610], [44, 468], [82, 398]],
+      'rgba(86,38,64,0.38)',
+    );
+    ridge([[238, 0], [212, 92], [256, 168], [214, 268], [288, 358]], 'rgba(255,236,208,0.78)', 6);
+    ridge([[154, 118], [188, 230], [132, 340], [218, 430], [172, 540], [248, 640]], 'rgba(255,226,188,0.62)', 5);
+    ridge([[98, 318], [138, 430], [88, 540], [168, 640]], 'rgba(255,214,176,0.52)', 4);
+    ridge([[46, 248], [118, 288], [86, 356]], 'rgba(255,238,214,0.34)', 3);
+    ridge([[24, 504], [110, 548], [84, 604]], 'rgba(86,38,64,0.24)', 3);
+
+    // 右侧分层峡谷岩壁（与左侧错落呼应）
+    poly(
+      [[1280, 0], [1044, 0], [1068, 104], [1020, 190], [1064, 290], [994, 382], [1032, 502], [958, 602], [1002, 712], [932, 812], [970, 900], [1280, 900]],
+      '#f1c9a5',
+    );
+    poly(
+      [[1020, 190], [1064, 290], [994, 382], [1032, 502], [958, 602], [1002, 712], [932, 812], [970, 900], [1280, 900], [1280, 630], [1134, 552], [1190, 410], [1104, 274]],
+      'rgba(112,52,78,0.22)',
+    );
+    poly(
+      [[1280, 132], [1122, 96], [1082, 222], [1146, 332], [1052, 432], [1102, 552], [1012, 662], [1068, 782], [1000, 900], [1280, 900]],
+      '#d99a7a',
+    );
+    poly(
+      [[1280, 332], [1182, 292], [1132, 422], [1192, 542], [1102, 662], [1152, 792], [1088, 900], [1280, 900]],
+      '#c97c62',
+    );
+    poly(
+      [[1182, 292], [1132, 422], [1192, 542], [1102, 662], [1152, 792], [1088, 900], [1280, 900], [1280, 720], [1212, 622], [1244, 486], [1202, 380]],
+      'rgba(86,38,64,0.38)',
+    );
+    ridge([[1044, 0], [1068, 104], [1020, 190], [1064, 290], [994, 382]], 'rgba(255,236,208,0.74)', 6);
+    ridge([[1122, 96], [1082, 222], [1146, 332], [1052, 432], [1102, 552], [1012, 662]], 'rgba(255,226,188,0.6)', 5);
+    ridge([[1182, 292], [1132, 422], [1192, 542], [1102, 662]], 'rgba(255,214,176,0.5)', 4);
+    ridge([[1226, 236], [1158, 278], [1190, 348]], 'rgba(255,238,214,0.32)', 3);
+    ridge([[1248, 520], [1176, 562], [1202, 618]], 'rgba(86,38,64,0.24)', 3);
+
+    // 峡谷地面 / 暖色岩层
+    const floorY = Math.max(GROUND_Y - 26, 700);
+    const floor = ctx.createLinearGradient(0, floorY - 20, 0, STAGE_HEIGHT);
+    floor.addColorStop(0, '#d99a7a');
+    floor.addColorStop(0.5, '#c97c62');
+    floor.addColorStop(1, '#9e5c5c');
+    ctx.fillStyle = floor;
+    ctx.beginPath();
+    ctx.moveTo(0, floorY + 18);
+    ctx.lineTo(214, floorY - 12);
+    ctx.lineTo(432, floorY + 8);
+    ctx.lineTo(640, floorY - 20);
+    ctx.lineTo(882, floorY + 4);
+    ctx.lineTo(1082, floorY - 16);
+    ctx.lineTo(STAGE_WIDTH, floorY + 14);
+    ctx.lineTo(STAGE_WIDTH, STAGE_HEIGHT);
+    ctx.lineTo(0, STAGE_HEIGHT);
+    ctx.closePath();
+    ctx.fill();
+    poly([[0, floorY + 96], [332, floorY + 72], [538, floorY + 128], [268, floorY + 216], [0, floorY + 196]], 'rgba(241,201,165,0.34)');
+    poly([[760, floorY + 106], [1080, floorY + 82], [1280, floorY + 124], [1280, floorY + 232], [1010, floorY + 204]], 'rgba(241,201,165,0.28)');
+    poly([[402, floorY + 164], [690, floorY + 138], [856, floorY + 190], [610, floorY + 250]], 'rgba(86,38,64,0.22)');
+    ridge(
+      [[0, floorY + 18], [214, floorY - 12], [432, floorY + 8], [640, floorY - 20], [882, floorY + 4], [1082, floorY - 16], [STAGE_WIDTH, floorY + 14]],
+      'rgba(255,226,188,0.55)',
+      5,
+    );
+    ridge([[0, floorY + 132], [286, floorY + 112], [512, floorY + 158]], 'rgba(255,214,176,0.3)', 3);
+    ridge([[792, floorY + 150], [1044, floorY + 124], [1280, floorY + 160]], 'rgba(86,38,64,0.24)', 3);
+
+    // 缓慢上升的暖色尘埃 / 光点
+    ctx.save();
+    for (let i = 0; i < 28; i++) {
+      const seed = hash01(i * 1.73 + 0.5, 61.7);
+      const speed = 9 + hash01(i * 2.11 + 0.2, 63.9) * 17;
+      const cycle = 780;
+      const baseX = 36 + hash01(i * 3.7 + 0.9, 67.3) * (STAGE_WIDTH - 72);
+      const y = 860 - ((time * speed + seed * cycle) % cycle);
+      const x = baseX + Math.sin(time * 0.55 + i * 1.9) * 24 + Math.sin(time * 0.23 + i * 0.7) * 11;
+      const twinkle = 0.22 + 0.42 * (0.5 + 0.5 * Math.sin(time * 1.8 + i * 2.7));
+      const r = 1.4 + hash01(i * 4.3 + 0.4, 69.1) * 2.6;
+      ctx.fillStyle =
+        i % 3 === 0
+          ? `rgba(255,244,214,${twinkle.toFixed(3)})`
+          : `rgba(255,205,150,${twinkle.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 竖屏安全区兜底（保持与第一章相同的页底覆盖方式）
+    const bottomWorld = (layout.height - layout.originY) / layout.scale;
+    if (bottomWorld > STAGE_HEIGHT) {
+      ctx.fillStyle = '#9e5c5c';
+      ctx.fillRect(0, STAGE_HEIGHT - 0.5, STAGE_WIDTH, bottomWorld - STAGE_HEIGHT + 1);
+    }
+  }
+
+  /** 第 2 章：深紫切角岩台 / 岩柱 / U 形岩槽（沿 leaf.points/kind/thickness 原几何绘制） */
+  private drawRockLeaf(ctx: CanvasRenderingContext2D, leaf: LeafDef, seed: number): void {
+    const pts = leaf.points;
+    if (pts.length < 2) return;
+    const thickness = leaf.thickness ?? 26;
+    const kind = leaf.kind ?? 'leaf';
+    const collide = leaf.collide !== false;
+    const alpha = collide ? 1 : 0.86;
+    const rnd = (n: number): number => hash01(seed * 1.37 + n * 2.19 + 0.3, 71.3 + n * 0.7);
+    const trace = (shape: readonly { x: number; y: number }[]): void => {
+      ctx.beginPath();
+      ctx.moveTo(shape[0].x, shape[0].y);
+      for (let i = 1; i < shape.length; i++) ctx.lineTo(shape[i].x, shape[i].y);
+      ctx.closePath();
+    };
+    const traceLine = (shape: readonly { x: number; y: number }[]): void => {
+      ctx.beginPath();
+      ctx.moveTo(shape[0].x, shape[0].y);
+      for (let i = 1; i < shape.length; i++) ctx.lineTo(shape[i].x, shape[i].y);
+    };
+
+    let body: { x: number; y: number }[] = [];
+    let highlight: { x: number; y: number }[] = [];
+    let trough: { x: number; y: number }[] | null = null;
+    let troughRim: { x: number; y: number }[] | null = null;
+
+    if (kind === 'wall') {
+      if (leaf.centerline) {
+        const ax = pts[0].x;
+        const ay = pts[0].y;
+        const bx = pts[1].x;
+        const by = pts[1].y;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+        const nx = -uy;
+        const ny = ux;
+        const h = Math.max(4, thickness / 2);
+        const c = Math.min(h * 0.75, len * 0.24 + 2);
+        const pt = (s: number, t: number): { x: number; y: number } => ({
+          x: ax + ux * s + nx * t,
+          y: ay + uy * s + ny * t,
+        });
+        body = [
+          pt(-h, -h * 0.5),
+          pt(-h + c, -h * 0.86),
+          pt(len + h - c, -h * 0.86),
+          pt(len + h, -h * 0.5),
+          pt(len + h, h * 0.5),
+          pt(len + h - c, h * 0.86),
+          pt(-h + c, h * 0.86),
+          pt(-h, h * 0.5),
+        ];
+        highlight = [pt(-h + c * 0.7, -h * 0.74), pt(len + h - c * 0.7, -h * 0.74)];
+      } else {
+        const side = leaf.side ?? 1;
+        const x0 = pts[0].x;
+        const yTop = Math.min(pts[0].y, pts[1].y);
+        const yBot = Math.max(pts[0].y, pts[1].y);
+        const xL = side >= 0 ? x0 : x0 - thickness;
+        const xR = side >= 0 ? x0 + thickness : x0;
+        const ch = Math.max(4, Math.min(thickness * 0.3, (yBot - yTop) * 0.18));
+        body = [
+          { x: xL + ch, y: yTop },
+          { x: xR - ch, y: yTop },
+          { x: xR, y: yTop + ch },
+          { x: xR, y: yBot - ch },
+          { x: xR - ch, y: yBot },
+          { x: xL + ch, y: yBot },
+          { x: xL, y: yBot - ch },
+          { x: xL, y: yTop + ch },
+        ];
+        highlight = [
+          { x: xL + ch, y: yTop + 1.5 },
+          { x: xR - ch, y: yTop + 1.5 },
+        ];
+      }
+    } else {
+      const n = pts.length;
+      const profile =
+        leaf.thicknessProfile && leaf.thicknessProfile.length === n ? leaf.thicknessProfile : null;
+      const bottomDef =
+        leaf.bottomPoints && leaf.bottomPoints.length >= 2 ? leaf.bottomPoints : null;
+      const top: { x: number; y: number }[] = [];
+      const bottom: { x: number; y: number }[] = [];
+      for (let i = 0; i < n; i++) {
+        const p = pts[i];
+        top.push({ x: p.x, y: p.y });
+        const t = i / Math.max(1, n - 1);
+        const taper = Math.sin(Math.PI * clamp(t, 0, 1));
+        const th = profile ? Math.max(2, profile[i]) : thickness * (0.35 + 0.65 * Math.pow(taper, 0.6));
+        bottom.push({ x: p.x, y: p.y + th });
+      }
+      if (bottomDef) {
+        const customBottom = bottomDef.map((p) => ({ x: p.x, y: p.y }));
+        body = top.concat([...customBottom].reverse());
+        if (kind === 'bowl') {
+          const innerBottom = customBottom.map((p) => ({
+            x: p.x,
+            y: p.y - Math.max(4, thickness * 0.18),
+          }));
+          trough = top
+            .map((p) => ({ x: p.x, y: p.y + Math.max(5, thickness * 0.26) }))
+            .concat([...innerBottom].reverse());
+          troughRim = top.map((p) => ({ x: p.x, y: p.y + Math.max(5, thickness * 0.26) }));
+        }
+      } else {
+        body = top.concat([...bottom].reverse());
+        if (kind === 'bowl') {
+          const innerBottom = bottom.map((p) => ({
+            x: p.x,
+            y: p.y - Math.max(4, thickness * 0.18),
+          }));
+          trough = top
+            .map((p) => ({ x: p.x, y: p.y + Math.max(5, thickness * 0.26) }))
+            .concat([...innerBottom].reverse());
+          troughRim = top.map((p) => ({ x: p.x, y: p.y + Math.max(5, thickness * 0.26) }));
+        }
+      }
+      highlight = top;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    let minX = body[0].x;
+    let maxX = body[0].x;
+    let minY = body[0].y;
+    let maxY = body[0].y;
+    for (const p of body) {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    }
+    const spanX = Math.max(1, maxX - minX);
+    const spanY = Math.max(1, maxY - minY);
+
+    // 1) 底部深色投影
+    ctx.save();
+    ctx.translate(5, 8);
+    trace(body);
+    ctx.fillStyle = 'rgba(31,16,36,0.34)';
+    ctx.fill();
+    ctx.restore();
+
+    // 2) 暗紫体积渐变
+    const g = ctx.createLinearGradient(minX, minY, maxX, maxY);
+    g.addColorStop(0, '#5e3a65');
+    g.addColorStop(0.48, '#4a2c55');
+    g.addColorStop(1, '#3a2445');
+    trace(body);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // 3) 切面 / 裂纹 / 斑点（裁剪在岩体轮廓内）
+    ctx.save();
+    trace(body);
+    ctx.clip();
+    // 受光切面（左上）与背光切面（右下）
+    ctx.fillStyle = 'rgba(141,106,152,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(minX, minY);
+    ctx.lineTo(minX + spanX * 0.56, minY);
+    ctx.lineTo(minX + spanX * 0.28, maxY);
+    ctx.lineTo(minX, maxY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(31,16,36,0.24)';
+    ctx.beginPath();
+    ctx.moveTo(maxX, minY);
+    ctx.lineTo(maxX, maxY);
+    ctx.lineTo(minX + spanX * 0.72, maxY);
+    ctx.lineTo(minX + spanX * 0.58, minY);
+    ctx.closePath();
+    ctx.fill();
+    // 顶部暖高光带
+    const topBand = ctx.createLinearGradient(0, minY, 0, minY + Math.min(spanY * 0.42, 22));
+    topBand.addColorStop(0, 'rgba(201,160,192,0.42)');
+    topBand.addColorStop(1, 'rgba(141,106,152,0)');
+    ctx.fillStyle = topBand;
+    ctx.fillRect(minX - 4, minY - 4, spanX + 8, Math.min(spanY * 0.42, 22) + 4);
+    // 底部深色投影带
+    const bottomShade = ctx.createLinearGradient(0, maxY - Math.min(spanY * 0.5, 26), 0, maxY);
+    bottomShade.addColorStop(0, 'rgba(58,36,69,0)');
+    bottomShade.addColorStop(1, 'rgba(27,14,34,0.5)');
+    ctx.fillStyle = bottomShade;
+    ctx.fillRect(minX - 4, maxY - Math.min(spanY * 0.5, 26), spanX + 8, Math.min(spanY * 0.5, 26) + 4);
+
+    // U 形岩槽内壁
+    if (trough) {
+      trace(trough);
+      ctx.fillStyle = 'rgba(58,36,69,0.58)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(31,16,36,0.45)';
+      ctx.lineWidth = Math.max(2, thickness * 0.07);
+      ctx.lineJoin = 'bevel';
+      ctx.stroke();
+    }
+
+    // 切面棱线
+    ctx.strokeStyle = 'rgba(141,106,152,0.28)';
+    ctx.lineWidth = Math.max(1.5, thickness * 0.05);
+    ctx.lineJoin = 'bevel';
+    const facetCount = 2 + Math.floor(rnd(1) * 2);
+    for (let k = 0; k < facetCount; k++) {
+      const fx = minX + spanX * (0.18 + rnd(4 + k * 4) * 0.52);
+      ctx.beginPath();
+      ctx.moveTo(fx, minY + spanY * 0.08);
+      ctx.lineTo(fx + spanX * (rnd(5 + k * 4) - 0.5) * 0.2, minY + spanY * 0.52);
+      ctx.lineTo(fx + spanX * (rnd(6 + k * 4) - 0.5) * 0.26, maxY - spanY * 0.06);
+      ctx.stroke();
+    }
+    // 裂纹
+    ctx.strokeStyle = 'rgba(31,16,36,0.55)';
+    ctx.lineWidth = Math.max(1.2, thickness * 0.045);
+    const crackCount = 2 + Math.floor(rnd(2) * 2);
+    for (let k = 0; k < crackCount; k++) {
+      const cx = minX + spanX * (0.16 + rnd(30 + k * 5) * 0.68);
+      const cy = minY + spanY * (0.2 + rnd(31 + k * 5) * 0.24);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + (rnd(32 + k * 5) - 0.5) * spanX * 0.16, cy + spanY * 0.22);
+      ctx.lineTo(cx + (rnd(33 + k * 5) - 0.5) * spanX * 0.24, cy + spanY * 0.48);
+      ctx.stroke();
+    }
+    // 斑点
+    const speckCount = 6 + Math.floor(rnd(3) * 4);
+    for (let k = 0; k < speckCount; k++) {
+      const px = minX + spanX * (0.1 + rnd(50 + k * 4) * 0.8);
+      const py = minY + spanY * (0.14 + rnd(51 + k * 4) * 0.72);
+      const r = 1.1 + rnd(52 + k * 4) * 2.3;
+      ctx.fillStyle = k % 2 === 0 ? 'rgba(201,160,192,0.28)' : 'rgba(31,16,36,0.34)';
+      ctx.beginPath();
+      ctx.moveTo(px, py - r);
+      ctx.lineTo(px + r, py);
+      ctx.lineTo(px, py + r);
+      ctx.lineTo(px - r, py);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 4) 深色描边（切角棱角感）
+    trace(body);
+    ctx.strokeStyle = '#2c1737';
+    ctx.lineWidth = Math.max(3, Math.min(5, thickness * 0.14));
+    ctx.lineJoin = 'bevel';
+    ctx.stroke();
+
+    // 5) 顶面受光棱：暗紫过渡 + 暖高光
+    if (highlight.length >= 2) {
+      ctx.lineJoin = 'bevel';
+      ctx.lineCap = 'butt';
+      traceLine(highlight);
+      ctx.strokeStyle = '#8d6a98';
+      ctx.lineWidth = Math.max(4, Math.min(8, thickness * 0.18));
+      ctx.stroke();
+      traceLine(highlight.map((p) => ({ x: p.x, y: p.y - 1.2 })));
+      ctx.strokeStyle = '#c9a0c0';
+      ctx.lineWidth = Math.max(1.8, Math.min(4, thickness * 0.075));
+      ctx.stroke();
+    }
+    if (troughRim && troughRim.length >= 2) {
+      traceLine(troughRim);
+      ctx.strokeStyle = 'rgba(201,160,192,0.42)';
+      ctx.lineWidth = Math.max(2, Math.min(4, thickness * 0.09));
+      ctx.lineJoin = 'bevel';
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
   // ---------- 叶片 / 吊床 / 叶墙 ----------
 
   private drawLeaves(ctx: CanvasRenderingContext2D, state: DrawState): void {
     const leaves = state.level.leaves;
     if (!leaves) return;
+    if (state.chapter === 2) {
+      for (let i = 0; i < leaves.length; i++) {
+        this.drawRockLeaf(ctx, leaves[i], i);
+      }
+      return;
+    }
     for (let i = 0; i < leaves.length; i++) {
       this.drawLeaf(ctx, leaves[i]);
     }
@@ -6469,9 +6999,10 @@ export class CanvasRenderer {
     if (wy === undefined) return;
     const top = Math.max(0, wy);
     const g = ctx.createLinearGradient(0, top, 0, STAGE_HEIGHT);
-    g.addColorStop(0, 'rgba(76,170,214,0.34)');
-    g.addColorStop(0.35, 'rgba(42,126,186,0.42)');
-    g.addColorStop(1, 'rgba(18,74,128,0.58)');
+    const desert = state.chapter === 2;
+    g.addColorStop(0, desert ? 'rgba(112,196,198,0.36)' : 'rgba(76,170,214,0.34)');
+    g.addColorStop(0.35, desert ? 'rgba(54,142,164,0.46)' : 'rgba(42,126,186,0.42)');
+    g.addColorStop(1, desert ? 'rgba(22,84,112,0.60)' : 'rgba(18,74,128,0.58)');
     ctx.fillStyle = g;
     ctx.fillRect(0, top, STAGE_WIDTH, STAGE_HEIGHT - top);
     ctx.save();

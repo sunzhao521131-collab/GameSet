@@ -1740,6 +1740,7 @@ export class CandyRope implements GameModule {
 
     this.view = {
       level: this.level,
+      chapter: this.level.chapter,
       candyX: 0,
       candyY: 0,
       candyRot: 0,
@@ -11360,6 +11361,7 @@ export class CandyRope implements GameModule {
   private syncView(): void {
     const v = this.view;
     v.level = this.level;
+    v.chapter = this.level.chapter;
     v.candyX = this.candy.x;
     v.candyY = this.candy.y;
     v.candyRot = this.candy.rot;
