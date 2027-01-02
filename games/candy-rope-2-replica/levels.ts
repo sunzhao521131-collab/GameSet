@@ -286,6 +286,8 @@ export interface RotoDef {
   readonly carrierLogRadius?: number;
   /** 被抓走后圆木相对 Roto 本体中心的下垂偏移（默认 50） */
   readonly carrierLogCarryDy?: number;
+  /** 被抓走后圆木相对 Roto 本体中心的水平偏移（默认 0；正值让圆木盘位于 Roto 右下） */
+  readonly carrierLogCarryDx?: number;
   /** 顶部两个悬吊锚点（仅渲染） */
   readonly carrierCandyAnchor?: Vec2;
   readonly carrierLogAnchor?: Vec2;
@@ -1674,7 +1676,7 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 13,
     name: '复刻 1-13',
-    hint: '先划断右边绑着圆木盘的绳子，让小飞侠接住圆木盘；再划断糖果绳，糖果会竖直落到圆木盘上随小飞侠上移，从盘左侧滚落穿过三颗星滚进团仔嘴里。',
+    hint: '先划断右边绑着圆木盘的绳子，小飞侠会接住圆木盘沿点线轨道来回巡回；再划断糖果绳，糖果由圆木盘顶着沿大斜叶向左上移动，到顶端后从左侧滚落穿过三颗星；回程圆木盘还会把挡路的糖果向右推，最后滚进团仔嘴里。',
     candy: { x: 699, y: 254 },
     ropes: [],
     stars: [
@@ -1684,18 +1686,18 @@ export const LEVELS: readonly LevelDef[] = [
     ],
     mouth: { x: 850, y: 790 },
     mouthRadius: 100,
-    starRadius: 108,
+    starRadius: 100,
     airDamping: 0.08,
     leafFriction: 0.6,
     leaves: [
       {
-        // 中央大斜叶（供糖果滚落；左上端略让开糖果飞行路径）
+        // 中央大斜叶：与圆木盘巡回轨迹平行，糖果被圆木盘从右下顶着沿叶向左上移动
         points: [
-          { x: 585, y: 405 },
-          { x: 670, y: 500 },
-          { x: 760, y: 630 },
+          { x: 505, y: 290 },
+          { x: 616, y: 447 },
+          { x: 734, y: 613 },
         ],
-        thickness: 36,
+        thickness: 44,
         kind: 'leaf',
         seed: 131,
       },
@@ -1755,14 +1757,16 @@ export const LEVELS: readonly LevelDef[] = [
       carrierFlySec: 1.8,
       carrierReturnSec: 0.8,
       carrierLogRadius: 44,
-      carrierLogCarryDy: 50,
+      carrierLogCarryDy: 55,
+      // 正值让圆木盘位于 Roto 右下
+      carrierLogCarryDx: 31,
       carrierCandyAnchor: { x: 697, y: 98 },
       carrierLogAnchor: { x: 841, y: 94 },
       carrierReleaseVx: 0,
       carrierReleaseVy: 0,
-      carrierDropT: 0.8,
-      carrierDropVx: -230,
-      carrierDropVy: -20,
+      carrierDropT: 0.7,
+      carrierDropVx: -360,
+      carrierDropVy: -180,
       carrierCatchTol: 0,
       carrierDotGap: 26,
     },
@@ -2904,7 +2908,7 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     code: '1-13',
     steps: [
       { kind: 'cutCarrierRope', rope: 1 },
-      { kind: 'wait', sec: 1.15 },
+      { kind: 'wait', sec: 0.9 },
       { kind: 'cutCarrierRope', rope: 0 },
       {
         kind: 'waitFor',
@@ -2913,7 +2917,7 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
       },
       { kind: 'wait', sec: 2.5 },
     ],
-    note: '先划断右侧圆盘绳，让小飞侠接住圆盘；再划断左侧糖果绳，糖果无水平初速度竖直落到圆木盘上，随小飞侠向左上移动，到 carrierT≥carrierDropT 时从盘左侧滚落，依次穿过三星（顶星 592,269 骑盘时已收，左星 426,544、底星 617,694）沿叶片滚入右下碗叶团仔嘴里 (850,790)，3★ 500 过关。',
+    note: '先划断右侧圆盘绳，小飞侠接住圆木盘后沿点线轨道左上→顶端折返→右下循环巡回，圆木盘全程可见；再划断左侧糖果绳，糖果竖直下落由圆木盘从右下顶着沿大斜叶向左上移动（独立物理，不吸附圆木盘/小飞侠），到顶端附近受一次轻推并从左侧滚落，依次穿过三星（顶星 592,269 被顶升途中收，左星 426,544、底星 617,694），沿小叶滚入右下碗叶团仔嘴里 (850,790)；回程圆木盘向右下移动时可把挡路的糖果向右推，3★ 500 过关。',
   },
   '1-14': {
     code: '1-14',

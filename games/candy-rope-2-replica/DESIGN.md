@@ -821,3 +821,10 @@
 - 操作与验证：桌面鼠标与手机竖屏 390×844 / 横屏 844×390 触摸均使用真实指针事件完成三关；复核记录见 REVIEW.md 第53轮（B1 1-16..1-18）。
 
 
+
+## 第55轮：1-13 小飞侠带圆木循环巡回与圆木推挤（糖果不再吸附）
+- 根因：第54轮把糖果吸附到圆木盘顶并随 Roto 上移（渲染与 Roto 重叠，看起来“跑到小飞侠那”）；且 `carrierT>=1` 时置 `carrierLogGone=true`、`logHeld=false`、Roto 空手 `return→done`，圆木在顶端消失且不巡回。对照原版 1-13 视频 312.0-320.0：划断右圆木绳→圆木掉到 Roto 下方；Roto 带圆木沿点线轨道左上→顶端稍停折返→带圆木右下返回并循环；圆木全程可见；回程向右下移动时圆木可把左侧糖果向右推；糖果保持独立物理，不被吸附/瞬移到 Roto 或圆木中心。
+- 实现（`CandyRope.ts`）：`updateRoto` carrier 状态机改为 `wait`（右绳断、圆木落到 Roto+(dx,dy) 被接住）→`carry`（p0→p2，carrierFlySec 1.8s）→顶端停 0.2s→`return`（p2→p0，carrierReturnSec 0.8s）→底端停 0.2s→`carry` 无限循环；`logHeld` 全程 true、`carrierLogGone` 始终 false；新增 `logCarryDx/logVx/logVy/carrierPauseT/carrierCandyRollOffT` 字段。删除 `carrierCandyOnLog` 吸附、`releaseCarrierCandy` 与 stepPhysics 骑盘同步返回；新增 `pushCarrierCandyByLog()` 运动学圆形推挤：接触半径 `logR+12`，重叠沿法向推出，圆木法向压入时加法向冲量，切向按 0.25 速度差拖拽；`carrierCandyDropped` 后跳过推挤。上程圆木从右下顶糖沿大斜叶向左上，回程向右下把左侧糖果向右推；糖果独立重力/叶片/收星/嘴判定，不吸附不瞬移。顶端滚落：`state==='carry' && carrierT>=carrierDropT` 且糖果在圆木附近（≤ `logR+CANDY_RADIUS+60`）时触发一次轻推 `vx=carrierDropVx, vy=carrierDropVy` 并置 `carrierCandyDropped=true`、`carrierCandyRollOffT=0.35`；`collideLeaves` 在该 0.35s 内跳过糖果叶片碰撞，让糖果越过叶尖从左侧脱离，随后恢复正常物理。
+- 实现（`levels.ts` 1-13）：`RotoDef` 新增可选 `carrierLogCarryDx`；1-13 取 `carrierLogCarryDx: 31`、`carrierLogCarryDy: 55`（圆木位于 Roto 右下，糖果位于圆木左上/左侧，避免与 Roto 重叠）；大斜叶 points 改为 (505,290)/(616,447)/(734,613)、thickness 44（更贴近原版布局并让圆木沿叶缘顶糖）；`starRadius: 100`（开局距顶星 108 不误收，途中经过再收）；`leafFriction: 0.6`；`carrierDropT: 0.7`、`carrierDropVx: -360`、`carrierDropVy: -180`；hint 与 `LEVEL_SOLUTIONS['1-13'].note` 更新说明巡回、圆木推挤、回程向右推与顶端左滚；solution 保持 cutCarrierRope 1 → wait 0.9 → cutCarrierRope 0 → waitFor(三星+candyEaten, maxMs 9000) → wait 2.5。
+- 实现（`render.ts`）：`RotoRuntime` 新增 `carrierCandyRollOffT`（接口与 view 同步）；圆木盘在 `!roto.carrierLogGone` 时全程绘制（carrier 循环中恒 true，不再消失）；未新增美术/音频/依赖。
+- 桌面/手机：桌面键鼠/触控、手机竖屏 390×844 与横屏 844×390 使用同一套真实划绳与物理逻辑；smoke 结果见 REVIEW 与发布记录；重开状态复位。

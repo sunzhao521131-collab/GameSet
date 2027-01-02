@@ -1105,3 +1105,13 @@
 - 结论：B1 通过本地复核。
 
 
+
+## 第55轮复核（1-13 圆木巡回不消失与圆木推挤）
+- 代码基于 b1a4d57（=远端 508247d，含第54轮）在 wt-r55 实现并 typecheck/build 通过；随后与远端最新 1fa11f2（并行轮 1-16..1-18）做三方合并到 wt-r55m，无冲突，合并后 typecheck/build 通过。
+- `verify-levels`（wt-r55m 构建产物，1280×720 桌面视口）：1-13 DEMO 3★500 winOverlay PASS、IDLE 0★0 playing PASS；回归 1-12/1-14/1-15 以及并行 1-16/1-17/1-18 的 DEMO/IDLE 全 PASS，problems 0。
+- 手动探针（wt-r55 构建，`.zcode/tmp/r55-probe13.mjs` / `r55-probe13c.log`）：
+  - 只割圆木绳观察 10s+（B）：Roto 状态循环 wait→carry→return→carry 多轮；`logHeld` 全程 true、`carrierLogGone` 全程 false；圆木盘全程绘制，坐标 x 584..864、y 257..623（含顶端折返点），不再消失。
+  - 回程割糖果绳（C）：糖果落到圆木左侧接触后被回程向右下的圆木向右推，x 699→752→828、vx 最高约 +520，随后入嘴；糖果与 Roto 无吸附/重叠。
+  - 手动标准割绳顺序（A）：得分 500（3★）并进嘴；探针截图 `r55-13-B-top.png`（圆木在顶端仍在，Roto 位于其左上）、`r55-13-C-push.png`（回程圆木在左侧顶着糖果向右推）。
+- `levels.ts` 1-13 大斜叶/星半径/释放参数为贴近原版与稳定 3★ 的调参；未改其他关卡与共享文件。
+- 未覆盖：真机触控/真实音频；开发期间 Bash 非交互权限被拒，typecheck/build/verify/探针/门禁/发布/线上复验由 ZCode 实跑，WorkBuddy 承担实现与参数/文档（任务 r55-13 用 deepseek-v4.1-flash，fix1..fix6 与 docs 用 hy4.1-flash）。

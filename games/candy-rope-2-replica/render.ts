@@ -512,7 +512,7 @@ export interface RotoRuntime {
   candyDy: number;
   /** 轨道圆点间距 */
   trackDotGap: number;
-  /** wait = 上叶待机，leap = 自动跳扑到 Roto 下方，fly = 携带/巡逻飞行；carrier：wait/carry/return/done */
+  /** wait = 上叶待机，leap = 自动跳扑到 Roto 下方，fly = 携带/巡逻飞行；carrier：wait → carry ⇄ return 循环 */
   state: 'wait' | 'leap' | 'fly' | 'carry' | 'return' | 'done';
   waitT: number;
   waitSec: number;
@@ -546,18 +546,26 @@ export interface RotoRuntime {
   logRot: number;
   logHeld: boolean;
   logCarryDy: number;
+  /** 1-13 carrier：携带圆木相对 Roto 本体的水平偏移（默认 0；负值让 Roto 位于圆木右上） */
+  logCarryDx: number;
+  /** 1-13 carrier：圆木盘本帧速度（位置差分，用于运动学推挤糖果） */
+  logVx: number;
+  logVy: number;
+  /** 1-13 carrier：两端折返短暂停顿计时 */
+  carrierPauseT: number;
   /** 1-13 carrier：左侧糖果绳已划断（糖果释放） */
   carrierCandyRopeCut: boolean;
   /** 1-13 carrier：右侧圆盘绳已划断（圆盘开始下落） */
   carrierLogCut: boolean;
   carrierLogFalling: boolean;
   carrierLogVy: number;
-  /** 1-13 carrier：圆盘被带到左上端点后放下/消失 */
+  /** 1-13 carrier：兼容保留，巡回中圆木盘全程可见，始终 false */
   carrierLogGone: boolean;
-  /** 1-13 carrier：糖果已落到圆木盘顶并随盘移动（运动学同步） */
+  /** 1-13 carrier：兼容保留，糖果走独立物理不再吸附，始终 false */
   carrierCandyOnLog: boolean;
-  /** 1-13 carrier：糖果已从圆木盘左侧滚落（继续受重力/碰撞/星星/叶片） */
+  /** 1-13 carrier：已触发一次性顶端轻推（之后仍走独立物理） */
   carrierCandyDropped: boolean;
+  carrierCandyRollOffT: number;
 }
 
 /** 1-12 动态圆木链上的单个圆木盘运行时 */
@@ -4043,7 +4051,7 @@ export class CanvasRenderer {
     }
     this.drawAnchor(ctx, candyAx, candyAy, false);
     this.drawAnchor(ctx, logAx, logAy, false);
-    // 圆木盘（原创年轮木切片）：被带到左上端点放下后不再绘制
+    // 圆木盘（原创年轮木切片）：沿点线轨道循环巡回，全程可见（carrierLogGone 保持 false）
     if (!roto.carrierLogGone) {
       ctx.save();
       ctx.translate(roto.logX, roto.logY);
