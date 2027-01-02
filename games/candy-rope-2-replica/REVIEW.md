@@ -1122,3 +1122,9 @@
 - 截图核对：`r55-13-A-2.png`（上程糖果/圆木贴近大斜叶上缘，无明显可漏糖缝隙）、`r55-13-B-top.png`（回程圆木仍紧贴叶缘且圆木可见）。
 - smoke 三视口 1280×720/390×844/844×390 PASS；`check:game --gate G5 --local` PASS；`check:docs` PASS；`check:dist` PASS。
 - 未覆盖：真机触控与真实音频；WorkBuddy `candy-rope-2-replica-r56-13`（hy4.1-flash，参数/几何小改）与 `r56-13-docs`（hy4.1-flash 文档草稿），非交互 Bash 被拒，typecheck/build/verify/探针/门禁/发布/线上复验由 ZCode 实跑。
+
+## 第53轮复核（后续关卡 1-19 1:1 真实物理返工，2027-01-02）
+- 验证：`npm run typecheck` 0 错；`SITE_REPO=GameSet npm run build` 通过；`verify-1-19-r53.mjs` 三视口（desktop 1280×720 鼠标、mobile 390×844 触摸、landscape 844×390 触摸）48 PASS / 0 FAIL，problems 0；`verify-levels` `CODES=1-16,1-17,1-18,1-19 MODE=both` DEMO 3★500 + IDLE 0★0 全 PASS（回归 1-16..1-18）；`npm run smoke -- candy-rope-2-replica --build` 三视口通过；`check:game --gate G5 --local`、`check:docs`、`SITE_REPO=GameSet check:dist` 通过。
+- WorkBuddy：首派 `candy-rope-2-replica-r53-19`（deepseek-v4.1-flash）因账号频控 429 未改动失败；改派 `candy-rope-2-replica-r53-19b`（deepseek-v4.1-flash）完成实现；`r53-19-fix1`（hy4.1-flash）修 Carry19Def.mouth 类型错误；`r53-19-fix2`/`r53-19-fix3`（deepseek-v4.1-flash）修圆木撞屋后沿团仔右侧落碗静置及验证状态捕获。WorkBuddy 非交互 Bash 被拒，全部 typecheck/build/验证由 ZCode 实跑。
+- 未覆盖：真机触控 / 真实音频策略 / 性能；仅无头 Chrome 三视口与真实 pointer 事件模拟。
+- 结论：1-19 本地复核通过。

@@ -813,21 +813,48 @@ export interface DrawState {
   carry19?: {
     stage: string;
     ropeCut: boolean;
-    balloonAlive: boolean;
-    crateBroken: boolean;
     candyX: number;
     candyY: number;
+    candyRot: number;
+    candyCarriedBy: 'roto' | null;
+    candyEaten: boolean;
     logX: number;
     logY: number;
     logRot: number;
-    frameT: number;
-    blowT: number;
+    logCarriedBy: 'roto' | null;
+    logResting: boolean;
+    houseIntact: boolean;
+    pieces: readonly {
+      kind: string;
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      rot: number;
+      angVel: number;
+      halfLen: number;
+      radius: number;
+      resting: boolean;
+      gone: boolean;
+    }[];
+    balloonX: number;
+    balloonY: number;
+    balloonVx: number;
+    balloonVy: number;
+    balloonFree: boolean;
+    balloonReleased: boolean;
+    balloonPopped: boolean;
+    balloonGone: boolean;
+    balloonWobbleT: number;
     omX: number;
     omY: number;
     omCelebrate: boolean;
     rotoX: number;
     rotoY: number;
-    rotoCarrying: boolean;
+    rotoVx: number;
+    rotoVy: number;
+    rotoCarrying: 'log' | 'candy' | null;
+    rotoPhase: string;
   } | null;
   lift20?: {
     stage: string;
@@ -4845,15 +4872,24 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  /** 1-19 专用：W 形深绿叶枝 + 菱形叶杯蓝壶 + 圆木 + 红气球 + A 字木屋 + 碗叶 + 轨道/Roto */
+  /** 1-19 专用：W 顶叶托 + 上叶杯/蓝鱼 + 圆木 + 红气球 + A 字木屋（刚体片段）+ 碗叶 + 点线轨道/Roto */
   private drawCarry19(ctx: CanvasRenderingContext2D, state: DrawState): void {
     const st = state.carry19;
     const def = state.level.carry19;
     if (!st || !def) return;
     const time = state.time || 0;
 
-    // 顶部 W 形深绿叶枝
-    const branch = (x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, w: number, color: string) => {
+    // 顶部 W 形深绿叶托
+    const branch = (
+      x0: number,
+      y0: number,
+      cx: number,
+      cy: number,
+      x1: number,
+      y1: number,
+      w: number,
+      color: string,
+    ) => {
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.quadraticCurveTo(cx, cy, x1, y1);
@@ -4882,142 +4918,175 @@ export class CanvasRenderer {
       ctx.fill();
     }
 
-    // 锚点与锚点绳
+    // 锚点与顶绳（真实连接糖果；断后留残端）
     this.drawAnchor(ctx, def.anchor.x, def.anchor.y, !st.ropeCut);
     if (!st.ropeCut) {
+      this.drawSimpleRope(ctx, def.anchor.x, def.anchor.y + 6, st.candyX, st.candyY - 18);
+    } else {
       ctx.beginPath();
-      ctx.moveTo(def.anchor.x, def.anchor.y + 6);
-      ctx.lineTo(def.candyStart.x, def.candyStart.y);
+      ctx.moveTo(def.anchor.x, def.anchor.y + 8);
+      ctx.quadraticCurveTo(def.anchor.x - 4, def.anchor.y + 20, def.anchor.x + 2, def.anchor.y + 30);
       ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
       ctx.strokeStyle = '#9a7444';
       ctx.stroke();
     }
 
-    // 圆点弧线轨道
-    let acc = 0;
-    let nextD = 0;
-    for (let i = 1; i < def.track.length; i++) {
-      const a = def.track[i - 1];
-      const b = def.track[i];
-      const segLen = Math.hypot(b.x - a.x, b.y - a.y);
-      while (nextD <= acc + segLen) {
-        const u = segLen > 0 ? (nextD - acc) / segLen : 0;
-        const px = a.x + (b.x - a.x) * u;
-        const py = a.y + (b.y - a.y) * u;
-        ctx.beginPath();
-        ctx.arc(px, py, 4.2, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(247,241,222,0.85)';
-        ctx.fill();
-        nextD += 28;
+    // 点线弧轨迹（Roto 巡逻路径）
+    {
+      let acc = 0;
+      let nextD = 0;
+      for (let i = 1; i < def.track.length; i++) {
+        const a = def.track[i - 1];
+        const b = def.track[i];
+        const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+        while (nextD <= acc + segLen) {
+          const u = segLen > 0 ? (nextD - acc) / segLen : 0;
+          const px = a.x + (b.x - a.x) * u;
+          const py = a.y + (b.y - a.y) * u;
+          ctx.beginPath();
+          ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(247,241,222,0.85)';
+          ctx.fill();
+          nextD += 28;
+        }
+        acc += segLen;
       }
-      acc += segLen;
     }
 
     // 底部深绿碗叶
-    const rimY = def.bowl.y - def.bowl.ry * 0.8;
-    const bottomY = def.bowl.y + def.bowl.ry * 0.9;
+    const bw = def.bowl;
+    const rimY = bw.y - bw.ry * 0.8;
+    const bottomY = bw.y + bw.ry * 0.9;
     ctx.beginPath();
-    ctx.moveTo(def.bowl.x - def.bowl.rx, rimY);
-    ctx.quadraticCurveTo(def.bowl.x - def.bowl.rx * 0.5, rimY - 14, def.bowl.x, rimY - 6);
-    ctx.quadraticCurveTo(def.bowl.x + def.bowl.rx * 0.5, rimY - 14, def.bowl.x + def.bowl.rx, rimY);
-    ctx.quadraticCurveTo(def.bowl.x + def.bowl.rx * 0.72, bottomY, def.bowl.x, bottomY);
-    ctx.quadraticCurveTo(def.bowl.x - def.bowl.rx * 0.72, bottomY, def.bowl.x - def.bowl.rx, rimY);
+    ctx.moveTo(bw.x - bw.rx, rimY);
+    ctx.quadraticCurveTo(bw.x - bw.rx * 0.5, rimY - 14, bw.x, rimY - 6);
+    ctx.quadraticCurveTo(bw.x + bw.rx * 0.5, rimY - 14, bw.x + bw.rx, rimY);
+    ctx.quadraticCurveTo(bw.x + bw.rx * 0.72, bottomY, bw.x, bottomY);
+    ctx.quadraticCurveTo(bw.x - bw.rx * 0.72, bottomY, bw.x - bw.rx, rimY);
     ctx.closePath();
     ctx.fillStyle = '#255c33';
     ctx.fill();
     ctx.lineWidth = 6;
     ctx.strokeStyle = '#173f22';
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(120,190,120,0.25)';
+    ctx.lineWidth = 3;
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 5;
+      const x = bw.x - bw.rx + bw.rx * 2 * t;
+      ctx.beginPath();
+      ctx.moveTo(x, rimY + 12);
+      ctx.quadraticCurveTo(x + (t - 0.5) * 26, (rimY + bottomY) / 2, x + (t - 0.5) * 48, bottomY - 12);
+      ctx.stroke();
+    }
 
-    // 中央深绿菱形叶杯
+    // 上叶杯（椭圆浅杯 + 右沿栖架托住圆木）
     const cup = def.cup;
-    ctx.beginPath();
-    ctx.moveTo(cup.x - cup.rx, cup.y);
-    ctx.quadraticCurveTo(cup.x - cup.rx * 0.35, cup.y - cup.ry, cup.x, cup.y - cup.ry);
-    ctx.quadraticCurveTo(cup.x + cup.rx * 0.35, cup.y - cup.ry, cup.x + cup.rx, cup.y);
-    ctx.quadraticCurveTo(cup.x + cup.rx * 0.35, cup.y + cup.ry, cup.x, cup.y + cup.ry);
-    ctx.quadraticCurveTo(cup.x - cup.rx * 0.35, cup.y + cup.ry, cup.x - cup.rx, cup.y);
-    ctx.closePath();
-    ctx.fillStyle = '#2c6b3a';
-    ctx.fill();
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = '#1c4827';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cup.x - cup.rx * 0.72, cup.y);
-    ctx.quadraticCurveTo(cup.x, cup.y - cup.ry * 0.62, cup.x + cup.rx * 0.72, cup.y);
-    ctx.quadraticCurveTo(cup.x, cup.y + cup.ry * 0.62, cup.x - cup.rx * 0.72, cup.y);
-    ctx.closePath();
-    ctx.fillStyle = '#3d8049';
-    ctx.fill();
-
-    // 叶杯内嵌蓝壶（触发时吹气高亮与风线）
-    const bl = def.blower;
-    const blowing = st.blowT >= 0 && st.blowT < 1.2;
-    const dirLen = Math.hypot(bl.dirX, bl.dirY) || 1;
-    const ux = bl.dirX / dirLen;
-    const uy = bl.dirY / dirLen;
-    ctx.beginPath();
-    ctx.arc(bl.x, bl.y, 34, 0, Math.PI * 2);
-    ctx.fillStyle = blowing ? '#57a8ef' : '#3f8fd8';
-    ctx.fill();
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = '#235a94';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(bl.x + ux * 28 - uy * 13, bl.y + uy * 28 + ux * 13);
-    ctx.lineTo(bl.x + ux * 62 - uy * 9, bl.y + uy * 62 + ux * 9);
-    ctx.lineTo(bl.x + ux * 62 + uy * 9, bl.y + uy * 62 - ux * 9);
-    ctx.lineTo(bl.x + ux * 28 + uy * 13, bl.y + uy * 28 - ux * 13);
-    ctx.closePath();
-    ctx.fillStyle = '#2f78bd';
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#235a94';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(bl.x, bl.y, 12, 0, Math.PI * 2);
-    ctx.fillStyle = '#bfe0ff';
-    ctx.fill();
-    if (blowing) {
-      const alpha = Math.max(0, 1 - st.blowT / 1.2);
+    {
+      const cg = ctx.createLinearGradient(cup.x, cup.y - cup.ry, cup.x, cup.y + cup.ry);
+      cg.addColorStop(0, '#3d8049');
+      cg.addColorStop(0.55, '#2c6b3a');
+      cg.addColorStop(1, '#1c4827');
+      ctx.beginPath();
+      ctx.ellipse(cup.x, cup.y, cup.rx, cup.ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = cg;
+      ctx.fill();
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = '#1c4827';
+      ctx.stroke();
+      // 杯内叶脉
       ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = '#eaf6ff';
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 3; i++) {
-        const off = (i - 1) * 22;
-        const startD = 74 + i * 14 + ((time * 180) % 20);
+      ctx.beginPath();
+      ctx.ellipse(cup.x, cup.y, cup.rx - 8, cup.ry - 8, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(130,200,130,0.28)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI + (i / 5) * Math.PI;
         ctx.beginPath();
-        ctx.moveTo(bl.x + ux * startD - uy * off, bl.y + uy * startD + ux * off);
-        ctx.lineTo(bl.x + ux * (startD + 44) - uy * off, bl.y + uy * (startD + 44) + ux * off);
+        ctx.moveTo(cup.x, cup.y + cup.ry * 0.2);
+        ctx.quadraticCurveTo(
+          cup.x + Math.cos(a) * cup.rx * 0.5,
+          cup.y + Math.sin(a) * cup.ry * 0.5,
+          cup.x + Math.cos(a) * cup.rx * 0.95,
+          cup.y + Math.sin(a) * cup.ry * 0.95,
+        );
         ctx.stroke();
       }
       ctx.restore();
+      // 右上栖架（圆木落座的小凸沿）
+      const perch = def.logPerch;
+      ctx.beginPath();
+      ctx.moveTo(perch.x1, perch.y + 8);
+      ctx.quadraticCurveTo((perch.x1 + perch.x2) / 2, perch.y - 6, perch.x2, perch.y + 10);
+      ctx.lineWidth = 9;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#2f6d3b';
+      ctx.stroke();
     }
 
-    // 木质 A 字架小屋（蓝弧铰链），点破气球后向两侧倾倒
-    const f = def.frame;
-    const wood = '#b07a3e';
-    const hinge = '#3f8fd8';
-    const beam = (x0: number, y0: number, x1: number, y1: number, w: number) => {
+    // 杯内蓝鱼装饰（纯视觉，点按无效果）
+    {
+      const fx = def.fish.x;
+      const fy = def.fish.y;
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(-0.22);
       ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.lineWidth = w;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = wood;
+      ctx.moveTo(-26, 0);
+      ctx.lineTo(-46, -14);
+      ctx.lineTo(-42, 0);
+      ctx.lineTo(-46, 14);
+      ctx.closePath();
+      ctx.fillStyle = '#2f78bd';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 28, 15, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#4aa3ea';
+      ctx.fill();
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#235a94';
       ctx.stroke();
-      ctx.lineWidth = Math.max(2, w * 0.28);
-      ctx.strokeStyle = 'rgba(125,82,36,0.55)';
+      ctx.beginPath();
+      ctx.moveTo(-2, -13);
+      ctx.quadraticCurveTo(4, -24, 14, -18);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#2f78bd';
       ctx.stroke();
-    };
-    if (!st.crateBroken) {
-      beam(f.top.x, f.top.y, f.leftFoot.x, f.leftFoot.y, 23);
-      beam(f.top.x, f.top.y, f.rightFoot.x, f.rightFoot.y, 23);
-      beam(f.leftPostX, f.postTopY, f.leftPostX, f.postBottomY, 18);
-      beam(f.rightPostX, f.postTopY, f.rightPostX, f.postBottomY, 18);
+      ctx.beginPath();
+      ctx.arc(14, -3, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#102a44';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(15, -4, 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = '#eaf6ff';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // A 字木屋：完整时画梁/屋顶/底座与蓝钉；散架后按片段刚体位置旋转绘制
+    if (st.houseIntact) {
+      const f = def.frame;
+      const wood = '#b07a3e';
+      const hinge = '#3f8fd8';
+      const beam = (x0: number, y0: number, x1: number, y1: number, w: number) => {
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.lineWidth = w;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = wood;
+        ctx.stroke();
+        ctx.lineWidth = Math.max(2, w * 0.28);
+        ctx.strokeStyle = 'rgba(125,82,36,0.55)';
+        ctx.stroke();
+      };
+      beam(f.top.x, f.top.y, f.leftFoot.x, f.leftFoot.y, 24);
+      beam(f.top.x, f.top.y, f.rightFoot.x, f.rightFoot.y, 24);
+      const baseY = Math.max(f.leftFoot.y, f.rightFoot.y) - 12;
+      beam(f.leftFoot.x + f.baseInset, baseY, f.rightFoot.x - f.baseInset, baseY, 20);
+      beam(f.top.x - f.roofHalfWidth, f.top.y, f.top.x + f.roofHalfWidth, f.top.y, 26);
       const arc = (x: number, y: number, r: number, a0: number, a1: number) => {
         ctx.beginPath();
         ctx.arc(x, y, r, a0, a1);
@@ -5026,89 +5095,80 @@ export class CanvasRenderer {
         ctx.strokeStyle = hinge;
         ctx.stroke();
       };
-      arc(f.top.x, f.top.y + 18, 20, Math.PI * 1.1, Math.PI * 1.9);
-      arc(f.leftFoot.x, f.leftFoot.y - 12, 18, Math.PI * 1.2, Math.PI * 1.95);
-      arc(f.rightFoot.x, f.rightFoot.y - 12, 18, Math.PI * 1.05, Math.PI * 1.8);
+      arc(f.top.x, f.top.y + 16, 20, Math.PI * 1.1, Math.PI * 1.9);
+      arc(f.leftFoot.x, f.leftFoot.y - 12, 17, Math.PI * 1.2, Math.PI * 1.95);
+      arc(f.rightFoot.x, f.rightFoot.y - 12, 17, Math.PI * 1.05, Math.PI * 1.8);
     } else {
-      const e = st.frameT * st.frameT;
-      const fallSide = (pivotX: number, pivotY: number, dir: number, fn: () => void) => {
+      for (const p of st.pieces) {
+        if (p.gone) continue;
         ctx.save();
-        ctx.translate(pivotX + dir * e * 22, pivotY + e * 24);
-        ctx.rotate(dir * e * 2.3);
-        ctx.translate(-pivotX, -pivotY);
-        fn();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        const w = p.radius * 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-p.halfLen, 0);
+        ctx.lineTo(p.halfLen, 0);
+        ctx.lineWidth = w;
+        ctx.strokeStyle = p.kind === 'roof' ? '#9a6a34' : p.kind === 'base' ? '#a8733a' : '#b07a3e';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-p.halfLen + 6, -p.radius * 0.34);
+        ctx.lineTo(p.halfLen - 6, -p.radius * 0.34);
+        ctx.lineWidth = Math.max(2, p.radius * 0.5);
+        ctx.strokeStyle = 'rgba(255,225,170,0.35)';
+        ctx.stroke();
+        if (p.kind === 'beam') {
+          ctx.fillStyle = '#3f8fd8';
+          for (const sx of [-1, 1]) {
+            ctx.beginPath();
+            ctx.arc(sx * (p.halfLen - 9), 0, 4.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
         ctx.restore();
-      };
-      fallSide(f.leftFoot.x, f.leftFoot.y, -1, () => {
-        beam(f.top.x, f.top.y, f.leftFoot.x, f.leftFoot.y, 23);
-        beam(f.leftPostX, f.postTopY, f.leftPostX, f.postBottomY, 18);
-      });
-      fallSide(f.rightFoot.x, f.rightFoot.y, 1, () => {
-        beam(f.top.x, f.top.y, f.rightFoot.x, f.rightFoot.y, 23);
-        beam(f.rightPostX, f.postTopY, f.rightPostX, f.postBottomY, 18);
-      });
+      }
     }
 
     // 年轮圆木盘
-    const lr = def.log.r;
     ctx.save();
     ctx.translate(st.logX, st.logY);
     ctx.rotate(st.logRot);
-    ctx.beginPath();
-    ctx.arc(0, 0, lr, 0, Math.PI * 2);
-    ctx.fillStyle = '#c08a45';
-    ctx.fill();
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = '#7a4e20';
-    ctx.stroke();
-    for (const rr of [lr * 0.68, lr * 0.4, lr * 0.16]) {
-      ctx.beginPath();
-      ctx.arc(0, 0, rr, 0, Math.PI * 2);
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = '#9a6a2f';
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(lr * 0.62, -lr * 0.3);
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-lr * 0.5, lr * 0.44);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#8a5a26';
-    ctx.stroke();
+    this.drawWoodSlice(ctx, def.log.r, 19);
     ctx.restore();
 
-    // 红气球与气绳
-    if (st.balloonAlive) {
-      ctx.beginPath();
-      ctx.moveTo(def.balloon.x, def.balloon.y + def.balloon.r + 2);
-      ctx.lineTo(def.balloonRopeEnd.x, def.balloonRopeEnd.y);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#9a7444';
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(def.balloon.x, def.balloon.y, def.balloon.r * 0.86, def.balloon.r, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#e23b3b';
-      ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#a82222';
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(def.balloon.x - def.balloon.r * 0.28, def.balloon.y - def.balloon.r * 0.32, def.balloon.r * 0.2, def.balloon.r * 0.32, -0.5, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,220,220,0.55)';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(def.balloon.x - 7, def.balloon.y + def.balloon.r);
-      ctx.lineTo(def.balloon.x + 7, def.balloon.y + def.balloon.r);
-      ctx.lineTo(def.balloon.x, def.balloon.y + def.balloon.r + 12);
-      ctx.closePath();
-      ctx.fillStyle = '#b02c2c';
-      ctx.fill();
+    // 红气球与气球绳（脱离屋顶后只留短飘带，随浮力上浮）
+    const br = def.balloon.r;
+    if (!st.balloonGone && st.balloonY > -120) {
+      if (!st.balloonReleased) {
+        this.drawSimpleRope(
+          ctx,
+          st.balloonX,
+          st.balloonY + br * 0.9,
+          def.balloonRopeEnd.x,
+          def.balloonRopeEnd.y,
+        );
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(st.balloonX, st.balloonY + br * 0.92);
+        ctx.quadraticCurveTo(
+          st.balloonX + Math.sin(time * 8) * 8,
+          st.balloonY + br + 18,
+          st.balloonX + Math.sin(time * 6) * 5,
+          st.balloonY + br + 34,
+        );
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#9a7444';
+        ctx.stroke();
+      }
+      this.drawBalloonShape(ctx, st.balloonX, st.balloonY, br, time * 2.2);
     }
 
     // Roto（白色螺旋桨小飞虫）
     ctx.save();
     ctx.translate(st.rotoX, st.rotoY);
+    ctx.save();
     ctx.rotate(time * 16);
     ctx.beginPath();
     ctx.ellipse(0, -13, 26, 7, 0, 0, Math.PI * 2);
@@ -5119,25 +5179,30 @@ export class CanvasRenderer {
     ctx.fill();
     ctx.restore();
     ctx.beginPath();
-    ctx.arc(st.rotoX, st.rotoY, 16, 0, Math.PI * 2);
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
     ctx.fillStyle = '#f4f1e8';
     ctx.fill();
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#8a8a80';
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(st.rotoX - 5, st.rotoY - 2, 2.4, 0, Math.PI * 2);
-    ctx.arc(st.rotoX + 5, st.rotoY - 2, 2.4, 0, Math.PI * 2);
+    ctx.arc(-5, -2, 2.4, 0, Math.PI * 2);
+    ctx.arc(5, -2, 2.4, 0, Math.PI * 2);
     ctx.fillStyle = '#2b2b2b';
     ctx.fill();
-    if (st.rotoCarrying) {
+    if (st.rotoCarrying !== null) {
+      const holdY = st.rotoCarrying === 'log' ? 20 : 14;
       ctx.beginPath();
-      ctx.moveTo(st.rotoX, st.rotoY + 16);
-      ctx.lineTo(st.rotoX, st.rotoY + 28);
-      ctx.lineWidth = 2.5;
+      ctx.moveTo(-6, 12);
+      ctx.lineTo(-6, holdY);
+      ctx.moveTo(6, 12);
+      ctx.lineTo(6, holdY);
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
       ctx.strokeStyle = '#9a7444';
       ctx.stroke();
     }
+    ctx.restore();
   }
 
   /** 1-20 专用：四条深绿弯叶臂 + 三红气球 + 弧形棕绳 + 底锚点 + Roto/圆点弧线轨道 */

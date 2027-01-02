@@ -457,44 +457,46 @@ export interface Relay18Def {
   readonly relayTimeoutSec: number;
 }
 
-/** 1-19 专用：切绳+点气球双步触发 —— 蓝壶吹落圆木、A 字木屋解体、Roto 带糖果过三星送团仔 */
+/** 1-19 专用：真实物理 —— 划断顶绳落糖、点 Roto 沿点线搬运圆木撞散 A 字木屋、气球脱离上浮、带糖过三星送团仔 */
 export interface Carry19FrameDef {
   readonly top: Vec2;
   readonly leftFoot: Vec2;
   readonly rightFoot: Vec2;
-  readonly postTopY: number;
-  readonly postBottomY: number;
-  readonly leftPostX: number;
-  readonly rightPostX: number;
+  readonly roofHalfWidth: number;
+  readonly baseInset: number;
 }
 
 export interface Carry19Def {
   readonly anchor: Vec2;
   readonly candyStart: Vec2;
-  /** 切绳后糖果落入叶杯的待命点 */
-  readonly candyHold: Vec2;
-  /** 中央深绿菱形叶杯（椭圆近似） */
+  readonly candyR: number;
+  /** 上叶杯（椭圆浅杯，左侧托住落糖，右上栖架托住圆木） */
   readonly cup: { readonly x: number; readonly y: number; readonly rx: number; readonly ry: number };
-  /** 叶杯内嵌蓝壶 */
-  readonly blower: { readonly x: number; readonly y: number; readonly r: number; readonly dirX: number; readonly dirY: number };
+  /** 杯内蓝色鱼形装饰（仅视觉，点按无效果） */
+  readonly fish: { readonly x: number; readonly y: number };
   readonly log: { readonly x: number; readonly y: number; readonly r: number };
-  /** 圆木被吹落停靠点（团仔右侧碗叶上） */
+  /** 圆木初始栖架（上叶杯右上沿） */
+  readonly logPerch: { readonly x1: number; readonly x2: number; readonly y: number };
+  /** 圆木最终落点参考（碗叶团仔右侧，非脚本强制） */
   readonly logEnd: Vec2;
   readonly balloon: { readonly x: number; readonly y: number; readonly r: number };
   readonly balloonRopeEnd: Vec2;
   readonly frame: Carry19FrameDef;
   /** 底部深绿碗叶（椭圆近似） */
   readonly bowl: { readonly x: number; readonly y: number; readonly rx: number; readonly ry: number };
+  readonly omStart: Vec2;
   readonly rotoStart: Vec2;
-  /** 奶白圆点弧线轨道（巡逻往返路径） */
+  /** 小飞侠巡逻点线弧（左→右） */
   readonly track: readonly Vec2[];
   readonly patrolSpeed: number;
-  /** Roto 携糖飞行路径：叶杯 → 左中星 → 左下星 → 右星 → 团仔嘴 */
-  readonly carryPath: readonly Vec2[];
-  readonly catchSec: number;
   readonly flySpeed: number;
-  readonly frameFallSec: number;
-  readonly logFallSec: number;
+  /** 携带糖果经过的星位路线（糖果中心轨迹，最后到团仔嘴） */
+  readonly carryPath: readonly Vec2[];
+  readonly grabReach: number;
+  /** 携带圆木撞向木屋的目标点（Roto 位置） */
+  readonly knockPoint: Vec2;
+  readonly knockSpeed: number;
+  readonly timeoutSec: number;
 }
 
 export interface Lift20BalloonDef {
@@ -2108,42 +2110,42 @@ export const LEVELS: readonly LevelDef[] = [
     chapter: 1,
     index: 19,
     name: '复刻 1-19',
-    hint: '先划断顶部绳子接住糖果，再点破红气球：木屋散架、圆木落到碗叶，小飞侠会带着糖果绕过三颗星送进团仔嘴里。',
+    hint: '先划断顶部绳子让糖果落下；点按小飞侠沿点线飞行，抓起上叶杯的圆木撞散木屋，红气球会脱离屋顶飘走；小飞侠再接住糖果，依次经过三颗星送进团仔嘴里。',
     holdUntilFirstCut: false,
     staticCandy: true,
-    candy: { x: 566, y: 253 },
+    candy: { x: 563, y: 260 },
     ropes: [],
     stars: [
-      { x: 848, y: 431 },
-      { x: 450, y: 580 },
-      { x: 527, y: 630 },
+      { x: 848, y: 439 },
+      { x: 446, y: 584 },
+      { x: 527, y: 629 },
     ],
-    mouth: { x: 660, y: 700 },
-    mouthRadius: 90,
-    starRadius: 115,
+    mouth: { x: 680, y: 744 },
+    mouthRadius: 78,
+    starRadius: 58,
     airDamping: 0.08,
     leafFriction: 0.35,
     carry19: {
-      anchor: { x: 655, y: 98 },
-      candyStart: { x: 566, y: 253 },
-      candyHold: { x: 600, y: 300 },
-      cup: { x: 650, y: 345, rx: 138, ry: 60 },
-      blower: { x: 650, y: 340, r: 62, dirX: -0.55, dirY: -0.83 },
-      log: { x: 733, y: 244, r: 42 },
-      logEnd: { x: 733, y: 700 },
-      balloon: { x: 658, y: 455, r: 42 },
+      anchor: { x: 656, y: 105 },
+      candyStart: { x: 563, y: 260 },
+      candyR: 28,
+      cup: { x: 650, y: 345, rx: 135, ry: 58 },
+      fish: { x: 660, y: 345 },
+      log: { x: 731, y: 247, r: 37 },
+      logPerch: { x1: 696, x2: 768, y: 284 },
+      logEnd: { x: 740, y: 752 },
+      balloon: { x: 662, y: 454, r: 40 },
       balloonRopeEnd: { x: 658, y: 600 },
       frame: {
         top: { x: 658, y: 600 },
-        leftFoot: { x: 570, y: 700 },
-        rightFoot: { x: 758, y: 700 },
-        postTopY: 690,
-        postBottomY: 758,
-        leftPostX: 583,
-        rightPostX: 752,
+        leftFoot: { x: 590, y: 755 },
+        rightFoot: { x: 742, y: 755 },
+        roofHalfWidth: 44,
+        baseInset: 14,
       },
-      bowl: { x: 650, y: 825, rx: 165, ry: 55 },
-      rotoStart: { x: 840, y: 355 },
+      bowl: { x: 650, y: 830, rx: 150, ry: 55 },
+      omStart: { x: 680, y: 738 },
+      rotoStart: { x: 840, y: 360 },
       track: [
         { x: 510, y: 415 },
         { x: 600, y: 432 },
@@ -2151,23 +2153,18 @@ export const LEVELS: readonly LevelDef[] = [
         { x: 790, y: 405 },
         { x: 870, y: 365 },
       ],
-      patrolSpeed: 70,
+      patrolSpeed: 260,
+      flySpeed: 420,
       carryPath: [
-        { x: 600, y: 300 },
-        { x: 500, y: 420 },
-        { x: 450, y: 580 },
-        { x: 527, y: 630 },
-        { x: 650, y: 480 },
-        { x: 790, y: 405 },
-        { x: 848, y: 431 },
-        { x: 820, y: 550 },
-        { x: 740, y: 640 },
-        { x: 660, y: 700 },
+        { x: 446, y: 584 },
+        { x: 527, y: 629 },
+        { x: 848, y: 439 },
+        { x: 680, y: 744 },
       ],
-      catchSec: 0.5,
-      flySpeed: 430,
-      frameFallSec: 0.8,
-      logFallSec: 0.8,
+      grabReach: 34,
+      knockPoint: { x: 658, y: 536 },
+      knockSpeed: 150,
+      timeoutSec: 45,
     },
   },
 
@@ -2679,7 +2676,7 @@ export type SolutionAction =
   | { readonly kind: 'cutClaw24'; readonly rope: number }
   | { readonly kind: 'tapClaw24'; readonly blower: number }
   | { readonly kind: 'cutCarry19'; readonly rope: number }
-  | { readonly kind: 'popCarry19'; readonly balloon: number }
+  | { readonly kind: 'tapRoto19' }
   | { readonly kind: 'cutLift20'; readonly rope: number }
   | { readonly kind: 'wait'; readonly sec: number }
   | { readonly kind: 'waitFor'; readonly cond: string; readonly maxMs?: number };
@@ -3046,11 +3043,17 @@ export const LEVEL_SOLUTIONS: Record<string, LevelSolution> = {
     code: '1-19',
     steps: [
       { kind: 'cutCarry19', rope: 0 },
-      { kind: 'wait', sec: 0.3 },
-      { kind: 'popCarry19', balloon: 0 },
-      { kind: 'wait', sec: 4 },
+      { kind: 'wait', sec: 0.4 },
+      { kind: 'tapRoto19' },
+      {
+        kind: 'waitFor',
+        cond:
+          's.phase === "winOverlay" && s.carry19 && s.carry19.candyEaten && s.stars.every((x) => x.collected)',
+        maxMs: 30000,
+      },
+      { kind: 'wait', sec: 0.4 },
     ],
-    note: '划断顶部锚点绳（655,98→566,253）糖果落入叶杯 (600,300)；点破红气球 (658,455)：A 字木屋解体、蓝壶吹落圆木到 (733,700)、Roto 带糖果沿路径收左中/左下/右三星送进团仔嘴 (660,700)，3★ 500 过关。',
+    note: '真实动作：划断顶部锚点绳（656,105→563,260），糖果落到上叶杯沿；点按小飞侠沿点线弧巡逻 → 抓住上叶杯右上的圆木 → 带圆木真实撞散 A 字木屋，红气球随屋顶脱落上浮，圆木受重力落碗叶团仔右侧 → 小飞侠接住糖果沿左星 (446,584)、下星 (527,629)、右星 (848,439) 送进团仔嘴 (680,744)，3★ 500 过关。',
   },
   '1-20': {
     code: '1-20',
